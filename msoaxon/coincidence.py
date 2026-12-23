@@ -38,6 +38,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import dataclasses
+import inspect
 import math
 from collections.abc import Sequence
 from concurrent import futures
@@ -67,8 +68,11 @@ START = _common.START
 T_END = _common.T_END
 # spike = axon rises this far above soma (as in the EPSGpair sweeps)
 FACTOR = _common.FACTOR
-# lowest_threshold's check for a lower minimum, with inhibition
+# lowest_threshold's check for a lower minimum: at least this many delays,
+# and more for a span above 0.5 ms, so that they are never further apart
+# than GRID_STEP (#442)
 GRID_DELAYS = 21
+GRID_STEP = 0.05  # [ms]
 # axon_spike_height's run, as a multiple of the 10 mV threshold
 HEIGHT_AT = 2.0
 HEIGHT_REL_TOL = 1e-3  # that threshold's tolerance: the height is flat there
@@ -342,6 +346,108 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
         )
 
 
+def _check_pair_delay(delay: float, name: str = "delay") -> None:
+    """Rejects a plain pair's delay that starts an EPSG before the run (#442).
+
+    The first EPSG is at START and the second at START + delay, so a delay
+    below -START is before 0 ms: the run would start with that EPSG under
+    way, or past. A synaptic.PairSource refuses such an onset
+    (synaptic.check_events); the plain pair took it in silence.
+
+    Raises:
+        ValueError: If delay is below -START.
+    """
+    if delay < -START:
+        raise ValueError(
+            f"{name} must be >= {-START:g} ms, got {delay!r}: the first EPSG "
+            f"starts at {START:g} ms, so the second would start before the "
+            f"run, at {START + delay:g} ms"
+        )
+
+
+# what a message calls the search: the public function and its settings
+Named = tuple[str, dict[str, Any]]
+# what a public function takes for the run itself (models._enter): a
+# message shows them as the call's keywords, not as the cell's
+_RUN_OPTIONS = ("max_step",)
+
+
+def _given(fn: str, always: tuple[str, ...] = (), **values: object) -> Named:
+    """A public call as the message of a cell that fires alone shows it.
+
+    That message gives the call as code to paste, which must raise the
+    same error (#446). The rule: every argument of the call that can
+    change a result is shown, unless it has the function's own default.
+    So there is no stim (2.0 has none), an input_node2 only where one was
+    given, and the kinetics, tolerances, limits and criterion that are
+    not the defaults. Only workers and executor are left out: they change
+    no result. A function's body passes all the others here.
+
+    Args:
+        fn: The public function's name in this module.
+        always: Arguments to show whatever their value: those without a
+            default, and the delay.
+        **values: The call's arguments, by the public function's names.
+    """
+    defaults = inspect.signature(globals()[fn]).parameters
+    shown = {
+        name: value
+        for name, value in values.items()
+        if name in always or not _is_default(value, defaults[name].default)
+    }
+    return fn, shown
+
+
+def _is_default(value: object, default: object) -> bool:
+    """Whether an argument is its function's default."""
+    if value is default:
+        return True
+    if value is None or default is None or isinstance(value, Relative):
+        return False
+    try:
+        if isinstance(default, tuple):  # time constants, as any sequence
+            given = tuple(value)  # type: ignore[arg-type]
+            return all(map(_plain, given)) and given == default
+        return _plain(value) and bool(value == default)
+    except (TypeError, ValueError):
+        return False
+
+
+def _plain(value: object) -> bool:
+    """Whether a number computes as Python's own of the same value.
+
+    np.float16(0.1) == 0.1 is True to NumPy, which compares in the
+    narrower type, and a run with it is still another run.
+    """
+    return not isinstance(value, np.floating) or isinstance(value, np.float64)
+
+
+def _fires_alone(
+    named: Named, cell: models._Resolved, error: object
+) -> _bisect.FiresWithoutInputError:
+    """The error of a cell that fires with no input, with its call (#446).
+
+    The call is code to paste. Its run options stand after the cell, not
+    in it (a Two would show them among its params, which do not take
+    them), and a Relative criterion is shown as its own call, not as the
+    mV it came to: only with a Relative one may events come with sites.
+    """
+    fn, settings = named
+    settings = dict(settings)
+    kw = dict(cell.kw or {})
+    settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
+    cell = cell._replace(kw=kw)
+    criterion, more = settings.get("criterion"), ""
+    if isinstance(criterion, Relative):
+        del settings["criterion"]
+        shown = models._code(criterion.fraction)
+        more = f", criterion=coincidence.Relative({shown})"
+    text = _dispatch.named(
+        f"coincidence.{fn}", cell, error, more=more, **settings
+    )
+    return _bisect.FiresWithoutInputError(text)
+
+
 def _threshold(
     cell: models._Resolved,
     delay: float,
@@ -355,8 +461,14 @@ def _threshold(
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
+    named: Named | None = None,
 ) -> float:
-    """coincident_threshold's body, on a resolved cell."""
+    """coincident_threshold's body, on a resolved cell.
+
+    `named` is the public function this search is part of and the settings
+    of its call, for the message of a cell that fires with no input;
+    None: coincident_threshold with this call's own.
+    """
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
@@ -372,7 +484,9 @@ def _threshold(
     source = _source(events)
     _check_source(source)
     _check_delay(source, delay)
-    guess = _bisect.start(guess, ceiling)
+    if source is None:
+        _check_pair_delay(delay)
+    first_guess, guess = guess, _bisect.start(guess, ceiling)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
@@ -400,18 +514,22 @@ def _threshold(
                 )  # fmt: skip
         return found
     except _bisect.FiresWithoutInputError as e:
-        raise _bisect.FiresWithoutInputError(
-            _dispatch.named(
-                "coincidence.coincident_threshold",
-                models._Resolved(model, v0, node, model_kw),
-                e,
-                delay=delay,
-                stim=stim,
-                input_node=input_node,
-                input_node2=input_node2,
-                **({} if source is None else {"events": type(source).__name__}),
-            )
-        ) from e
+        # the call as 2.0 code, of the function the user called (#446)
+        named = named or _given(
+            "coincident_threshold",
+            ("delay",),
+            delay=delay,
+            epsg_tau=epsg_tau,
+            rel_tol=rel_tol,
+            guess=first_guess,
+            ceiling=ceiling,
+            input_node=input_node,
+            input_node2=input_node2,
+            criterion=criterion,
+            events=source,
+        )
+        cell = models._Resolved(model, v0, node, model_kw)
+        raise _fires_alone(named, cell, e) from e
 
 
 def _known_firing(
@@ -541,6 +659,7 @@ def _calibrate_gna2(
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
+    _check_pair_delay(delay)
     if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
         raise ValueError(f"samples must be an int >= 2, got {samples!r}")
     model_kw = dict(model_kw or {})
@@ -670,15 +789,33 @@ def _threshold_curve(
     _check_source(source)
     for d in delays:
         _check_delay(source, float(d))
+        if source is None:
+            _check_pair_delay(float(d), "each delay")
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     cell = models._Resolved(model, v0, node, model_kw or {})
     site["criterion"] = _resolve_criterion(criterion, cell, epsg_tau, **site)
+    shown = _given(
+        "coincident_threshold_curve",
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=source,
+    )[1]
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
     tasks = [
         (
             (cell, float(d), tuple(epsg_tau), rel_tol),
-            site,
+            {
+                **site,
+                # a message shows the curve's call with this delay alone
+                "named": (
+                    "coincident_threshold_curve",
+                    {"delays": [float(d)], **shown},
+                ),
+            },
         )
         for d in delays
     ]
@@ -775,6 +912,23 @@ def _window(
     source = _source(
         events, dt_inh, inh, tau=epsg_tau, node=input_node, node2=input_node2
     )
+    # the call as the user made it: with events, or with dt_inh / inh
+    named = _given(
+        "coincidence_window",
+        ("margin",),
+        margin=margin,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        delay_tol=delay_tol,
+        max_delay=max_delay,
+        threshold0=threshold0,
+        input_node=input_node,
+        input_node2=input_node2,
+        criterion=criterion,
+        events=None if events is None else source,
+        dt_inh=dt_inh,
+        inh=inh,
+    )
     if source is not None:
         if threshold0 is not None:
             raise ValueError(
@@ -792,6 +946,7 @@ def _window(
             criterion=criterion,
             # a Relative criterion's spike: the pair at the sites (#323)
             site=(_pair_stim(input_node2), input_node, input_node2),
+            named=named,
         )
         return edges.width, edges.th0
     if threshold0 is None:
@@ -819,6 +974,7 @@ def _window(
             input_node=input_node,
             input_node2=input_node2,
             criterion=factor,
+            named=named,
         )
     )
     if not np.isfinite(th0):
@@ -925,8 +1081,12 @@ def _best_delay(
     *,
     events: synaptic.EventsLike | None = None,
     criterion: Criterion = FACTOR,
+    named: Named | None = None,
 ) -> tuple[float, float]:
-    """lowest_threshold's body, on a resolved cell."""
+    """lowest_threshold's body, on a resolved cell.
+
+    `named`: see _threshold; None: lowest_threshold with this call's own.
+    """
     model, v0, node, model_kw = cell
     _checks.check_finite(span=span)
     _checks.check_not_negative(span=span)
@@ -939,8 +1099,23 @@ def _best_delay(
     _bisect.check_positive("rel_tol", rel_tol)
     source = _source(events)
     _check_source(source)
+    if source is None and span > START:  # the delays tried go down to -span
+        raise ValueError(
+            f"span must be <= {START:g} ms for the EPSG pair, got {span!r}: "
+            f"the first EPSG starts at {START:g} ms, so at a delay of -span "
+            "the second would start before the run"
+        )
     factor = _resolve_criterion(
         criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
+    )
+    named = named or _given(
+        "lowest_threshold",
+        events=source,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        span=span,
+        delay_tol=delay_tol,
+        criterion=criterion,
     )
 
     def th(d: float) -> float:
@@ -951,6 +1126,7 @@ def _best_delay(
             rel_tol,
             criterion=factor,
             events=source,
+            named=named,
         )
 
     def refine(lo: float, hi: float) -> tuple[float, float]:
@@ -959,7 +1135,9 @@ def _best_delay(
         )
         return float(res.x), float(res.fun)
 
-    best = refine(-span, span) if np.isfinite(th(0.0)) else (np.nan, np.inf)
+    th0 = th(0.0)
+    best = refine(-span, span) if np.isfinite(th0) else (np.nan, np.inf)
+    found = best
     if source is None or (
         type(source) is synaptic.PairSource
         and source.inh is None
@@ -970,7 +1148,14 @@ def _best_delay(
         for d in (-span, span):
             if abs(best[0] - d) <= 2 * delay_tol:
                 best = min(best, (d, th(d)), key=lambda at: at[1])
-        return best
+        if not np.isfinite(th0):
+            return best  # a plain pair that does not fire at delay 0
+        found = best
+        # one minimisation over a wide span can end in a side dip, or on
+        # the flat curve between the dips, above the threshold at delay 0
+        # that this search began with (#442): that one is then kept, and
+        # the minimisation repeated around it below
+        best = min(best, (0.0, th0), key=lambda at: at[1])
 
     def lower(d: float) -> bool:
         """Whether delay d fires below the best threshold so far."""
@@ -984,13 +1169,14 @@ def _best_delay(
         # each delay may move the first onset, so each is checked (#280)
         return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
 
-    found = best
-    for d in np.linspace(-span, span, GRID_DELAYS).tolist():
+    # an odd number of delays, so that delay 0 is one of them
+    n_grid = max(GRID_DELAYS, 2 * math.ceil(span / GRID_STEP) + 1)
+    for d in np.linspace(-span, span, n_grid).tolist():
         if lower(d):
             best = min(best, (d, th(d)), key=lambda at: at[1])
     if best is found:
         return best
-    step = 2 * span / (GRID_DELAYS - 1)
+    step = 2 * span / (n_grid - 1)
     near = refine(max(best[0] - step, -span), min(best[0] + step, span))
     return min(best, near, key=lambda at: at[1])
 
@@ -1007,11 +1193,13 @@ def _window_edges(
     events: synaptic.EventsLike,
     criterion: Criterion = FACTOR,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
+    named: Named | None = None,
 ) -> WindowEdges:
     """coincidence_window_edges's body, on a resolved cell.
 
     `site` is (stim, input_node, input_node2) of the pair whose spike a
-    Relative criterion is measured against.
+    Relative criterion is measured against. `named`: see _threshold; None:
+    coincidence_window_edges with this call's own.
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("margin", margin)
@@ -1036,12 +1224,25 @@ def _window_edges(
         input_node=input_node,
         input_node2=input_node2,
     )
+    named = named or _given(
+        "coincidence_window_edges",
+        ("margin",),
+        margin=margin,
+        events=source,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        delay_tol=delay_tol,
+        max_delay=max_delay,
+        reference=reference,
+        criterion=criterion,
+    )
     best, th0 = reference or _best_delay(
         models._Resolved(model, v0, node, model_kw),
         epsg_tau,
         rel_tol,
         events=source,
         criterion=factor,
+        named=named,
     )
     nan = float("nan")
     if not np.isfinite(th0):
@@ -1147,7 +1348,41 @@ def _event_trial(args: tuple[Any, ...]) -> bool:
     )
 
 
+def _swapped(
+    site: tuple[str, int, int | None],
+) -> tuple[str, int, int | None] | None:
+    """A pair's site with its two compartments exchanged, or None (#443).
+
+    None where both EPSGs enter one compartment: their order is then all
+    the same.
+    """
+    stim, input_node, input_node2 = site
+    if input_node2 is None or input_node2 == input_node:
+        return None
+    return stim, input_node2, input_node
+
+
 def _trial(args: tuple[Any, ...]) -> bool:
+    """One (amp, t1, t2) trial: t1 is input_node's onset, t2 input_node2's.
+
+    A run has its earlier EPSG at the first site. So where the second
+    site's EPSG comes first (a negative delay, or jitter), the sites are
+    exchanged for that trial, and each EPSG stays at its own (#443).
+    """
+    model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
+    swapped = _swapped(site)
+    if swapped is not None:
+        # as doubles, which is how the run takes them: see _trial_chunk
+        t1, t2 = float(t1), float(t2)
+        if t2 < t1:
+            site = swapped
+    return _ordered_trial(
+        (model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor)
+    )
+
+
+def _ordered_trial(args: tuple[Any, ...]) -> bool:
+    """_trial with the earlier EPSG at the site's first compartment."""
     model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
     first, second = min(t1, t2), max(t1, t2)
     return _spikes(
@@ -1165,13 +1400,59 @@ def _trial(args: tuple[Any, ...]) -> bool:
 
 
 def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """_trial over (amp, t1, t2) trials, in one Rust call."""
+    """_trial over (amp, t1, t2) trials, in one Rust call, or two.
+
+    With two sites, the trials whose second site's EPSG comes first are
+    run apart, with the sites exchanged (see _trial): a second Rust call.
+    """
     model, trials, *run = args
+    swapped = _swapped(run[3])
+    if swapped is None:
+        return _ordered_trials(model, trials, run)
+    # The onsets as Python floats, and these very trials go on to the run:
+    # Rust takes each onset as the same double and orders the pair with
+    # the same `t2 < t1`, so the two cannot disagree. A narrow NumPy onset
+    # would be compared in its own type, where 5.0 is not before
+    # 5.00000003. A plain bool per trial, so each trial is in the one
+    # group or the other
+    trials = [(amp, float(t1), float(t2)) for amp, t1, t2 in trials]
+    late = [t2 < t1 for _, t1, t2 in trials]
+    groups = (
+        ([i for i, second_first in enumerate(late) if not second_first], run),
+        (
+            [i for i, second_first in enumerate(late) if second_first],
+            [*run[:3], swapped, *run[4:]],
+        ),
+    )
+    hits: list[bool | None] = [None] * len(trials)
+    for chosen, group_run in groups:
+        if not chosen:
+            continue
+        group = [trials[i] for i in chosen]
+        try:
+            done = _ordered_trials(model, group, group_run)
+        except ValueError:
+            if group_run is not run and not groups[0][0]:
+                # no trial has run with the sites as the caller gave them:
+                # if a site is wrong, that run names the caller's argument
+                _ordered_trials(model, group[:1], run)
+            raise
+        for i, hit in zip(chosen, done, strict=True):
+            hits[i] = hit
+    if None in hits:
+        raise RuntimeError("spike_probability left a trial out")
+    return hits  # type: ignore[return-value]
+
+
+def _ordered_trials(
+    model: str, trials: list[tuple[float, float, float]], run: Sequence[Any]
+) -> list[bool]:
+    """_ordered_trial over (amp, t1, t2) trials, in one Rust call."""
     search = _respond(
         model, trials[0][0], 0.0, *run[:-1], factor=run[-1], search="pairs"
     )
     if search is None:  # not native, or a _run stand-in
-        return [_trial((model, *trial, *run)) for trial in trials]
+        return [_ordered_trial((model, *trial, *run)) for trial in trials]
     done = search.pair_trials(run[2], trials, _dispatch.STOP_WHEN_SETTLED)
     return [spiked for spiked, _ in done]
 
@@ -1233,6 +1514,8 @@ def _probability_trials(
             (_pair_stim(input_node2), input_node, input_node2),
             epsg_tau,
         )
+    for d in delays:
+        _check_pair_delay(float(d), "each delay")
     site = (stim, input_node, input_node2)
     factor = _resolve_criterion(
         criterion,
@@ -1245,14 +1528,20 @@ def _probability_trials(
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     draws = []
-    for d in delays:
+    two_sites = _swapped(site) is not None
+    for given in delays:
+        # two sites: a double before the onsets are made. A float32 delay
+        # would round the second onset, and so could change the pair's
+        # order. One site keeps its arithmetic as it was
+        d = float(given) if two_sites else given
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
-    # 16 trials a task: one pair run's setup, all in Rust
+    # up to 16 trials a task, all in Rust: one pair run's setup, or two
+    # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
     done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
@@ -1413,8 +1702,16 @@ def _spike_height(
             HEIGHT_REL_TOL,
             criterion=FACTOR,
             **site,
+            named=_given(
+                "axon_spike_height",
+                epsg_tau=epsg_tau,
+                input_node=input_node,
+                input_node2=input_node2,
+            ),
         )
     except _bisect.FiresWithoutInputError as e:
+        if str(e).startswith("coincidence.axon_spike_height("):
+            raise  # _threshold has named this call
         raise _bisect.FiresWithoutInputError(
             f"coincidence.axon_spike_height: {e}"
         ) from e
@@ -1665,6 +1962,16 @@ def _prepulse_thresholds(
     factor = _resolve_criterion(
         criterion, models._Resolved(model, v0, node, model_kw), epsg_tau
     )
+    named = _given(
+        "prepulse_coincident_thresholds",
+        ("pre_dts",),
+        pre_dts=[float(dt) for dt in pre_dts],
+        g_pre=g_pre,
+        delay=delay,
+        epsg_tau=epsg_tau,
+        rel_tol=rel_tol,
+        criterion=criterion,
+    )
     tasks = [
         (
             (
@@ -1673,7 +1980,11 @@ def _prepulse_thresholds(
                 tuple(epsg_tau),
                 rel_tol,
             ),
-            {"events": src, "criterion": factor},
+            {
+                "events": src,
+                "criterion": factor,
+                "named": named,
+            },
         )
         for src in sources
     ]
@@ -1733,7 +2044,8 @@ def coincident_threshold(
 
     Args:
         cell: The model: a models.Multi or models.Two.
-        delay: Time from the first EPSG onset to the second [ms].
+        delay: Time from the first EPSG onset to the second [ms]; negative:
+            the second leads. The first starts at 5 ms, so not below -5.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
         guess: The first amplitude tried; one above `ceiling` starts the
@@ -1769,7 +2081,9 @@ def coincident_threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             and finite (checked before any run, a Relative criterion's
-            included), delay is not finite, ceiling is nan, input_node
+            included), delay is not finite or, for the EPSG pair, below
+            -5 ms (the second EPSG would start before the run; events
+            refuse an onset before 0 themselves), ceiling is nan, input_node
             (other than 1) or input_node2 is given where events replace
             the pair and the criterion is not Relative, or events is a
             plain tuple and delay is not 0.
@@ -1832,7 +2146,9 @@ def coincident_threshold_curve(
         An array of thresholds, one per delay.
 
     Raises:
-        ValueError: If rel_tol is not > 0, input_node (other than 1) or
+        ValueError: If rel_tol is not > 0, a delay of the EPSG pair is
+            below -5 ms (see coincident_threshold()), input_node (other
+            than 1) or
             input_node2 is given where events replace the pair and the
             criterion is not Relative, or events is a plain tuple and a
             delay is not 0.
@@ -1949,8 +2265,19 @@ def coincidence_window(
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) * th0 it stays
-    above. Every saved curve does (their only dips are <0.1% of th0, on
-    the plateau at about twice th0).
+    above. Up to a delay of 1.5 ms every saved curve does (their only
+    dips there are <0.1% of th0, on the plateau at about twice th0).
+    Beyond 1.5 ms the threshold falls again: for Two() and Multi() it is
+    about 1.83 times th0 at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at
+    3 ms, so about 0.23 to 0.24 th0 below the plateau at its lowest
+    (near 2.3 ms). With the default pair and spike criterion, a margin
+    above about 0.77 but below 1 therefore gives a second range of
+    spiking delays near 2 to 3 ms, which this function does not look
+    for. With the default max_delay of 1 ms it cannot meet it. With a
+    larger one the result depends on where max_delay falls: with
+    margin=0.85, Two() and Multi() give nan for max_delay=2.25 (the
+    input still spikes there) and the first boundary for max_delay=3.0
+    (Two(): 0.8109 ms, as with the default).
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -2050,24 +2377,31 @@ def lowest_threshold(
     A bounded scalar minimisation of coincident_threshold() over delay (Brent's
     method, scipy), to delay_tol. For a plain pair (no `inh` and no `pre`)
     the curve is smooth and has one minimum over the +-0.5 ms where the
-    inputs overlap. A prepulse can give a lower one
+    inputs overlap. Further out it is flat, with a shallow dip near
+    +-2.35 ms, so over a wide span the minimisation alone can end there
+    (#442). A prepulse can give a lower minimum
     elsewhere, where the second EPSG sums with it, and strong or axonal
-    inhibition a second one, or delays at which nothing fires (#300); so
-    any source but a PairSource without an `inh` or a `pre` is also
-    checked at GRID_DELAYS delays, both ends included: one run each, below
+    inhibition a second one, or delays at which nothing fires (#300). So
+    the result is also checked on a grid of delays, both ends and delay 0
+    included: GRID_DELAYS of them, and more for a span above 0.5 ms, so
+    that they are at most GRID_STEP (0.05 ms) apart. One run each, below
     the threshold found, says whether that delay needs less: at 1 - 2 *
     rel_tol of it, so that a difference within the tolerance does not
     count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
     fraction is left. If one fires, the minimisation is repeated around the
-    lowest. A minimum narrower than the grid's spacing (0.05 ms at the
-    default span) can still be missed. A plain pair whose minimum lies
-    within 2 * delay_tol of an end of the span is also tried at that end.
+    lowest. A minimum narrower than the grid's spacing can still be
+    missed. A plain pair whose minimum lies
+    within 2 * delay_tol of an end of the span is also tried at that end,
+    and its result is never above its threshold at delay 0, which the
+    search computes first: where that one is lower, the minimisation is
+    repeated around delay 0.
 
     Args:
         cell: The model: a models.Multi or models.Two.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
-        span: The delays searched are -span to +span [ms].
+        span: The delays searched are -span to +span [ms]. Without
+            events at most 5 ms: the pair's first EPSG starts at 5 ms.
         delay_tol: The tolerance of the delay [ms].
         events: The event source (see coincident_threshold()).
         criterion: The spike criterion (see coincident_threshold()).
@@ -2075,12 +2409,14 @@ def lowest_threshold(
 
     Returns:
         (delay, threshold) at the minimum; (nan, inf) if nothing fires at
-        any delay tried (for a plain pair: at delay 0). A delay of -span
+        any delay tried (for a plain pair: at delay 0, and no other delay
+        is then tried). A delay of -span
         or +span is the lowest over the span only: the threshold may fall
         further beyond it, so widen `span` to find where it turns.
 
     Raises:
-        ValueError: If span is not finite and >= 0, or delay_tol or rel_tol is
+        ValueError: If span is not finite and >= 0, or above 5 ms without
+            events, or delay_tol or rel_tol is
             not > 0 and finite (checked before any run); see also
             coincident_threshold().
     """
@@ -2340,7 +2676,8 @@ def calibrated_gna2(
 
     Raises:
         ValueError: If target, rel_tol or ceiling is not > 0 and finite,
-            or delay or the bracket is not finite, ceiling is
+            or delay or the bracket is not finite, delay is below -5 ms
+            (see coincident_threshold()), ceiling is
             not above target, the bracket is not 0 < low < high, samples
             is not an int >= 2, the cell's params set gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
@@ -2390,8 +2727,30 @@ def spike_probability(
 
     This checks threshold_curve_width's shortcut. Noise per trial: the pair's
     amplitude scaled by N(1, amp_cv), and each EPSG's onset jittered by
-    N(0, jitter) ms independently. For EPSGbilateral the earlier EPSG is
-    always at input_node.
+    N(0, jitter) ms independently. With input_node2 each EPSG stays at
+    its own site: the one at input_node2 comes `delay` after the one at
+    input_node, so before it for a negative delay, and also where the
+    jitter changes their order (#443; without events, dt_inh or inh, msoaxon
+    1.x always put the earlier EPSG at input_node, so a negative delay put
+    the EPSGs at the wrong sites). This holds for any two different sites. For
+    mirror-image sites it is the same cell seen in a mirror, so with
+    delays given as Python floats or float64 the native-mode results
+    before and after that change agree, but for a trial within rounding
+    (about 1e-10 nS in the cases measured) of its threshold. With two
+    different sites a delay of a narrower type (float32, float16) is now
+    read as that
+    same number in double precision; msoaxon 1.x added it to the onset in
+    the narrow type, which rounded the onset: a float16 delay of 0.2 ms
+    at the mirror-image sites 46 and 51 of multi.with_dendrites() has
+    its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).
+
+    The first onset is 5 ms before jitter, and the second is 5 ms plus the
+    delay. At delay 0 the two coincide before jitter, and jitter can make
+    either lead (a delay of -0.0 is 0.0). A pair with a negative delay
+    therefore starts earlier in the run than its mirror with a positive
+    one. So exchanging the sites and negating the delay need not give the
+    same result: with one site too, the thresholds of a Multi() at -0.2
+    and +0.2 ms differ by about 0.006 nS (a Two() has the same for both).
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:
@@ -2434,7 +2793,9 @@ def spike_probability(
         ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
             is not finite, one of the last three is negative, or
             n_trials is not a whole number >= 1 (checked before any
-            run), or if input_node (other than 1) or input_node2 is given
+            run), if a delay of the EPSG pair (no events, dt_inh or inh)
+            is below -5 ms (see coincident_threshold()), or if input_node
+            (other than 1) or input_node2 is given
             with events, which they would not apply to.
     """
     return _probability_trials(

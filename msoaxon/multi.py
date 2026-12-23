@@ -196,22 +196,52 @@ MAX_STEP_FRACTION = 0.1
 _GATE0 = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22)
 
 
-def _chain_jac_sparsity() -> sparse.csc_matrix:
+def _index_type(jac: Any) -> type[np.signedinteger]:
+    """Returns the index type scipy's sparse matrices chose for a pattern."""
+    fits = max(jac.nnz, *jac.shape) <= np.iinfo(np.int32).max
+    return np.int32 if fits else np.int64
+
+
+def _in_order(jac: sparse.csc_array) -> bool:
+    """Returns whether each column's rows rise, so none is there twice.
+
+    The pattern's own flags are not asked: they are what its maker said.
+    """
+    rises = np.diff(jac.indices) > 0
+    ends = np.asarray(jac.indptr[1:-1])
+    rises[ends[(ends > 0) & (ends < jac.indices.size)] - 1] = True
+    return bool(rises.all())
+
+
+def _narrow(jac: sparse.csc_array) -> sparse.csc_array:
+    """Gives a pattern's index arrays the type scipy's sparse matrices chose.
+
+    That is int32 where the shape and the count fit, as here. A sparse
+    array keeps the type it was given, int64 from numpy's index arrays, and
+    _contents reads the type: equal patterns must have one. In place.
+    """
+    kind = _index_type(jac)
+    jac.indices = jac.indices.astype(kind, copy=False)
+    jac.indptr = jac.indptr.astype(kind, copy=False)
+    return jac
+
+
+def _chain_jac_sparsity() -> sparse.csc_array:
     """Returns the Jacobian pattern of msoAxon.m's unbranched chain.
 
     dV couples to neighbouring V and its own gates; each gate to its own V.
     """
-    I = sparse.eye(N)
-    tri = sparse.diags([1.0, 1.0, 1.0], [-1, 0, 1], shape=(N, N))
+    I = sparse.eye_array(N)
+    tri = sparse.diags_array([1.0, 1.0, 1.0], offsets=[-1, 0, 1], shape=(N, N))
     blocks = [[tri] + [I] * 6] + [
         [I] + [I if j == i else None for j in range(6)] for i in range(6)
     ]
-    return sparse.bmat(blocks).tocsc()
+    return _narrow(sparse.block_array(blocks).tocsc())
 
 
 def _tree_jac_sparsity(
     n: int, parent: np.ndarray, child: np.ndarray, gates: int = 6
-) -> sparse.csc_matrix:
+) -> sparse.csc_array:
     """Returns _chain_jac_sparsity's pattern for any tree.
 
     dV couples to its own V, to each V it shares an edge
@@ -219,8 +249,8 @@ def _tree_jac_sparsity(
     own V. `gates` is Membrane.blocks - 1: 6, and one more for each of
     the M gate and the slow h gate.
     """
-    I = sparse.eye(n, format="csr")
-    adj = sparse.coo_matrix(
+    I = sparse.eye_array(n, format="csr")
+    adj = sparse.coo_array(
         (
             np.ones(2 * len(parent)),
             (np.r_[parent, child], np.r_[child, parent]),
@@ -233,15 +263,15 @@ def _tree_jac_sparsity(
         [I] + [I if j == i else None for j in range(gates)]
         for i in range(gates)
     ]
-    return sparse.bmat(blocks).tocsc()
+    return _narrow(sparse.block_array(blocks).tocsc())
 
 
 # jac_sparsity's patterns with more than six gates, by the morphology's
 # _contents (a subclass may have its own ==) and gate count
-_M_JAC: dict[tuple[Any, ...], sparse.csc_matrix] = {}
+_M_JAC: dict[tuple[Any, ...], sparse.csc_array] = {}
 
 
-def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_matrix:
+def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_array:
     """Returns the Jacobian pattern of a run on morph with mem.
 
     morph.jac, unless mem has the M current or the two-gate h current: then
@@ -352,7 +382,10 @@ class Morphology(_Bundle):
         chain: True if the edges are exactly 0-1-2-..., as in
             msoAxon.m.
         jac: Sparsity pattern of the 7n x 7n Jacobian for the BDF
-            solver.
+            solver, kept as a scipy.sparse.csc_array. A pattern in
+            another form, dense or a sparse matrix too, is converted.
+            It was a sparse matrix before 2.0: with an array, ``*``
+            multiplies entry by entry and ``@`` is the matrix product.
         labels: A name per compartment ("soma", "AIS", "node", "lateral
             dendrite", ...).
         lateral: 1-indexed compartment numbers of the lateral dendrite,
@@ -373,7 +406,7 @@ class Morphology(_Bundle):
     child: np.ndarray
     g_ax: np.ndarray
     chain: bool
-    jac: sparse.csc_matrix
+    jac: sparse.csc_array
     labels: tuple[str, ...]
     lateral: np.ndarray | None = None
     medial: np.ndarray | None = None
@@ -568,14 +601,27 @@ def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
     return np.ndarray(a.shape, a.dtype, a.tobytes())
 
 
-def _fixed_pattern(jac: Any) -> sparse.csc_matrix:
-    """Returns a sparsity pattern in one form, CSC, with _fixed arrays."""
+def _fixed_pattern(jac: Any) -> sparse.csc_array:
+    """Returns a sparsity pattern in one form, CSC, with _fixed arrays.
+
+    That form is a csc_array without duplicates, its rows sorted in each
+    column, its index arrays of _index_type. A pattern that is all of this
+    already is returned as it is; any other is copied. One of scipy's
+    older sparse matrices is taken too. It first becomes the sparse array
+    of its own format: scipy 2.0 makes a deprecated matrix on the way from
+    a matrix straight to another format.
+    """
     names = ("data", "indices", "indptr")
-    if isinstance(jac, sparse.csc_matrix) and all(
-        _is_fixed(getattr(jac, name)) for name in names
+    if (
+        isinstance(jac, sparse.csc_array)
+        and all(_is_fixed(getattr(jac, name)) for name in names)
+        and jac.indices.dtype == jac.indptr.dtype == _index_type(jac)
+        and _in_order(jac)
     ):
         return jac
-    jac = sparse.csc_matrix(jac, copy=True)
+    if sparse.issparse(jac) and not isinstance(jac, sparse.sparray):
+        jac = getattr(sparse, f"{jac.format}_array")(jac)
+    jac = _narrow(sparse.csc_array(jac, copy=True))
     jac.sum_duplicates()  # and sorts
     for name in names:
         setattr(jac, name, _fixed(getattr(jac, name)))
@@ -1870,7 +1916,7 @@ def _solve_rest(
     return x[: morph.n], mem.vlk
 
 
-def _column_groups(pattern: sparse.csc_matrix) -> list[np.ndarray]:
+def _column_groups(pattern: sparse.csc_array) -> list[np.ndarray]:
     """Groups the columns of a sparsity pattern that share no row.
 
     Greedy first fit. Perturbing a group's columns together gives each
@@ -1912,7 +1958,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
     morph = mem.morph
     x = initial_state(morph, mem, mem.v0)
     rhs = _fast.quiet(mem, morph)
-    pattern = sparse.csc_matrix(jac_sparsity(morph, mem))
+    pattern = sparse.csc_array(jac_sparsity(morph, mem))
     J = np.zeros((x.size, x.size))
     for cols in _column_groups(pattern):
         h = 1e-6 * np.maximum(1.0, np.abs(x[cols]))
