@@ -4,14 +4,16 @@
 # [fault.ID]: `text` says what goes wrong. `switch` (Rust faults) is the number
 # MSOAXON_MUTANT takes to turn the fault on in an extension built with the
 # switches below. [[fault.ID.edit]] (Python faults) replaces `old`, which must
-# be in `file` exactly once, with `new`. P: Python only. R: Rust only. B: the
-# same wrong idea in both. C00: no fault, the control.
+# be in `file` exactly once, with `new`. P: Python only (22). R: Rust only
+# (23). B: the same wrong idea in both (B14, B24, B25, B26, B30); B27, B28 and
+# B31 keep their names but are Rust only now, since Python's half of each was
+# deleted with the code it was in. C00: no fault, the control.
 #
 # [[switch]]: the edits that put every Rust fault into the source, off until
 # MSOAXON_MUTANT names its number. `old` must be in `file` `count` times.
 #
 # When code changes under an `old`, `planted_faults.py check` (and
-# tests/test_planted_faults.py) says which entry no longer fits: move the
+# tests/test_planted_faults_script.py) says which entry no longer fits: move the
 # entry to the new text, keeping the fault the same.
 
 [fault.C00]
@@ -59,11 +61,11 @@ old = 'pts = {start, stop, *(float(o) for o in onsets)}'
 new = 'pts = {start, stop}'
 
 [fault.B27]
-text = "initiation times at the sample, not the vertex (Rust only now)"
+text = "initiation times at the sample, not the vertex (Rust only: Python's half is deleted code)"
 switch = 27
 
 [fault.B28]
-text = "an upstroke counts from 5% of the steepest, not 50% (Rust only now)"
+text = "an upstroke counts from 5% of the steepest, not 50% (Rust only: Python's half is deleted code)"
 switch = 28
 
 [fault.B30]
@@ -84,7 +86,7 @@ _predict(pts, level, math.log, _exp) or 4 * lo,
                 4 * lo,'''
 
 [fault.B31]
-text = "the -50 mV cutoff of the settled stop gone (Rust only now)"
+text = "the -50 mV cutoff of the settled stop gone (Rust only: Python's half is deleted code)"
 switch = 31
 
 [fault.P01]
@@ -173,7 +175,7 @@ old = 'cap2 = tau2 * (gTot2 + gC) * axon_cap_scale'
 new = 'cap2 = tau2 * (gTot2 + gC) * axon_cap_scale * 1.01'
 
 [fault.P10]
-text = "with_axon: nodes' capacitance 1% high when a hillock is there"
+text = "with_axon: the hillock gets myelin's capacitance (0.01), not the soma's (0.8)"
 
 [[fault.P10.edit]]
 file = "msoaxon/multi.py"
@@ -181,7 +183,7 @@ old = 'cap = np.insert(cap, 1, _SOMA_CM * 1e6 * 1e-8)'
 new = 'cap = np.insert(cap, 1, _MYELIN_CM * 1e6 * 1e-8)'
 
 [fault.P11]
-text = "window edges: amplitude margin * th0 measured from the delay-0 threshold"
+text = "window edges are returned without the best delay added"
 
 [[fault.P11.edit]]
 file = "msoaxon/coincidence.py"

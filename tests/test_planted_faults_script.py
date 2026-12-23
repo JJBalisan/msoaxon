@@ -13,7 +13,8 @@ import sys
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-# the faults of the table at #440: 22 in Python, 23 in Rust, 8 in both
+# the faults of the table at #440 by their letter: 22 in Python, 23 in Rust,
+# 8 that were in both (three of them are Rust only now)
 COUNTS = {"P": 22, "R": 23, "B": 8, "C": 1}
 
 
@@ -27,6 +28,12 @@ def pf():
     return mod
 
 
+def _mark(pf, root):
+    """Marks root as `planted_faults.py copy` does."""
+    (root / pf.OWN).mkdir()
+    (root / pf.OWN / pf.MARK).write_text("a copy\n")
+
+
 def test_the_table_has_the_faults_it_had(pf):
     faults = pf.table()["fault"]
     assert {k: sum(f[0] == k for f in faults) for k in COUNTS} == COUNTS
@@ -34,6 +41,8 @@ def test_the_table_has_the_faults_it_had(pf):
     for fid, fault in faults.items():
         assert ("switch" in fault) == (fid[0] in "RB"), fid
         assert fault["text"]
+    both = sorted(k for k, f in faults.items() if k[0] == "B" and "edit" in f)
+    assert both == ["B14", "B24", "B25", "B26", "B30"]
 
 
 @pytest.mark.repository("the Rust source")
@@ -69,6 +78,9 @@ def test_the_switches_go_in_once_and_keep_the_line_ends(pf, tmp_path):
             raw = raw.replace(b"\n", b"\r\n")
         (tmp_path / f).write_bytes(raw)
     assert pf.switches_in(tmp_path) == set()
+    with pytest.raises(pf.PlantError, match="is not a copy made by"):
+        pf.write_switches(pf.a_copy(tmp_path))
+    _mark(pf, tmp_path)
     assert pf.write_switches(tmp_path) == len(pf.table()["switch"])
     assert pf.switches_in(tmp_path) == {*range(1, 18), *range(19, 32)}
     for f in files:
@@ -115,6 +127,7 @@ def small(pf, tmp_path, monkeypatch):
         "from msoaxon import x\n\n\n"
         "def test_add():\n    assert x.add(1, 2) == 3\n"
     )
+    _mark(pf, root)
     monkeypatch.setattr(pf, "table", lambda: TABLE)
     return root
 
@@ -131,7 +144,7 @@ def test_a_run_counts_and_puts_the_files_back(pf, small, capsys):
     ]
     assert "tests/test_x.py::test_add" in out[1]
     assert out[3] == "1 of 2 caught; survived: P02"
-    log = small / "planted_faults_log"
+    log = small / ".planted_faults" / "log"
     assert (log / "results.tsv").read_text().splitlines() == out[:3]
     assert "1 failed" in (log / "P01.txt").read_text()
     # without --first too
@@ -184,3 +197,121 @@ def test_a_rust_fault_needs_its_switch_in_the_copy(
     monkeypatch.setattr(pf, "table", lambda: table)
     assert pf.main(["run", str(small), "R01"]) == 2
     assert "Rust source lacks the switches [1]" in capsys.readouterr().err
+
+
+def test_only_a_marked_copy_is_ever_changed(pf, small, capsys):
+    # 484: a fault planted in a working tree could stay there after a kill
+    (small / pf.OWN / pf.MARK).unlink()
+    before = (small / "msoaxon" / "x.py").read_bytes()
+    for command in ("run", "switches", "restore"):
+        assert pf.main([command, str(small)]) == 2
+        assert "is not a copy made by" in capsys.readouterr().err
+    # nor this checkout, whatever is in it
+    with pytest.raises(pf.PlantError, match="no file of a working tree"):
+        pf.a_copy(REPO)
+    assert (small / "msoaxon" / "x.py").read_bytes() == before
+    assert pf.main(["copy", str(small)]) == 2
+    assert "is there already" in capsys.readouterr().err
+
+
+def test_a_killed_run_s_files_are_found_and_put_back(pf, small, capsys):
+    path = small / "msoaxon" / "x.py"
+    before = path.read_bytes()
+    pf.plant(small, TABLE["fault"]["P01"]["edit"], "P01")  # and no restore
+    assert b"a + b + 1" in path.read_bytes()
+    assert b"\r\n" in path.read_bytes() and b"\r\r" not in path.read_bytes()
+    assert [p.name for p in pf.leftover(small)] == ["x.py"]
+    assert pf.main(["run", str(small), "P02"]) == 2
+    assert "files of a run that did not end" in capsys.readouterr().err
+    assert pf.main(["restore", str(small)]) == 0
+    assert capsys.readouterr().out.startswith("1 files put back")
+    assert path.read_bytes() == before and pf.leftover(small) == []
+    assert not list(small.rglob("*.planted-new"))
+
+
+@pytest.mark.parametrize("file", ["../outside.py", "msoaxon", "msoaxon/no.py"])
+def test_a_file_outside_the_copy_is_refused(pf, small, file):
+    (small.parent / "outside.py").write_text("a + b\n")
+    edits = [{"file": file, "old": "a + b", "new": "a - b"}]
+    with pytest.raises(pf.PlantError, match="not a file of its own inside"):
+        pf.plant(small, edits, "P01")
+    assert (small.parent / "outside.py").read_text() == "a + b\n"
+    assert pf.leftover(small) == []
+
+
+def test_a_link_out_of_the_copy_is_refused(pf, small):
+    outside = small.parent / "elsewhere"
+    outside.mkdir()
+    (outside / "y.py").write_text("a + b\n")
+    try:
+        (small / "msoaxon" / "linked").symlink_to(outside, True)
+    except OSError:
+        pytest.skip("no right to make a link here")
+    edits = [{"file": "msoaxon/linked/y.py", "old": "a + b", "new": "a"}]
+    with pytest.raises(pf.PlantError, match="not a file of its own inside"):
+        pf.plant(small, edits, "P01")
+    assert (outside / "y.py").read_text() == "a + b\n"
+
+
+CARGO_FAILS = """
+running 3 tests
+..F
+failures:
+    tests::holds
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+"""
+
+
+def test_a_crate_that_does_not_compile_is_no_catch(pf):
+    # 484: cargo test exits with 101 for a failed test and a failed build
+    assert (
+        pf.cargo_outcome(0, "test result: ok. 3 passed; 0 failed") == "passed"
+    )
+    assert pf.cargo_outcome(101, CARGO_FAILS) == "failed"
+    for output in ("error[E0308]: mismatched types\n", "", "0 failed"):
+        assert pf.cargo_outcome(101, output).startswith("error (cargo exit 101")
+    none_failed = "test result: FAILED. 2 passed; 0 failed; 0 ignored"
+    assert pf.cargo_outcome(101, none_failed).startswith("error")
+    assert pf.cargo_outcome(1, CARGO_FAILS).startswith("error (cargo exit 1 ")
+
+
+def test_only_a_named_failed_test_is_a_catch(pf):
+    named = "FAILED tests/test_x.py::test_add - assert 4 == 3\n1 failed in 1s\n"
+    stop = named + "!!! stopping after 1 failures !!!\n"
+    assert pf.pytest_outcome(0, "3 passed", False) == "passed"
+    assert pf.pytest_outcome(1, named, False) == "failed"
+    assert pf.pytest_outcome(2, stop, True) == "failed"
+    # a stopped run without -x, an exit 1 without a failed test, a crash
+    assert pf.pytest_outcome(2, stop, False) == "error (pytest exit 2)"
+    assert pf.pytest_outcome(2, "Interrupted: 1 error", True).startswith(
+        "error"
+    )
+    assert pf.pytest_outcome(1, "no tests ran", False).startswith("error")
+    assert pf.pytest_outcome(3, named, False) == "error (pytest exit 3)"
+
+
+def test_without_rust_only_the_python_half_is_planted(
+    pf, small, monkeypatch, capsys
+):
+    table = {
+        "fault": {
+            "C00": {"text": "control"},
+            "B14": {
+                "text": "both",
+                "switch": 14,
+                "edit": TABLE["fault"]["P01"]["edit"],
+            },
+            "R01": {"text": "a Rust fault", "switch": 1},
+        },
+        "switch": [],
+    }
+    monkeypatch.setattr(pf, "table", lambda: table)
+    assert pf.main(["run", str(small), "--no-rust", "--first"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "--no-rust: not run, Rust only: R01"
+    assert [ln.split("\t")[:2] for ln in out[1:3]] == [
+        ["C00", "survived"],
+        ["B14", "caught"],
+    ]
+    assert out[3] == "1 of 1 caught"

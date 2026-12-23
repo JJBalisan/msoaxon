@@ -15,19 +15,26 @@ surviving fault cost a whole run of the suite without its slow tests.
 
     planted_faults.py list
     planted_faults.py check
+    planted_faults.py copy DIR
     planted_faults.py switches DIR
-    planted_faults.py run DIR [ID ...] [--first] [--cargo]
+    planted_faults.py run DIR [ID ...] [--first] [--cargo] [--no-rust]
+    planted_faults.py restore DIR
 
 `check` reads this checkout and writes nothing: it says which entry no
-longer fits the code (tests/test_planted_faults.py runs it). The other two
-change files in DIR, so DIR should be a copy made for this, for example
-`git worktree add DIR`. `run` puts every file back after each fault, and
-refuses to start while DIR's msoaxon/ has changes git knows of.
+longer fits the code (tests/test_planted_faults_script.py runs it).
+
+No command changes a file of a working tree. `copy` makes DIR, a git
+worktree of this checkout's HEAD, and marks it; `switches`, `run` and
+`restore` refuse a folder without that mark, and this checkout itself.
+Every file they change is checked to lie inside DIR. `run` saves each
+file in DIR/.planted_faults/backup before it plants in it and puts it
+back afterwards. A run that was killed leaves the saved files there, and
+the next one refuses to start until `restore DIR` has put them back.
+When done: `git worktree remove --force DIR`.
 
 The whole procedure:
 
-1. Make the copy, and write the Rust switches into it:
-   `planted_faults.py switches DIR`.
+1. `planted_faults.py copy DIR`, then `planted_faults.py switches DIR`.
 2. Build that extension into an environment of its own and install the
    copy's Python package there, editable:
    `uv build --wheel DIR/rust -o WHEELS`, then
@@ -35,11 +42,15 @@ The whole procedure:
    with the development packages (pytest, pytest-xdist).
 3. `planted_faults.py run DIR --python ENV/python --first --cargo`.
 
-Without steps 1 and 2 the Python faults can still run (P..): `run` stops
-with a message at a Rust fault whose switch is not in the copy.
+Without the switches and that build, `run --no-rust` plants the Python
+faults and the Python half of the faults in both languages (B14, B24,
+B25, B26, B30), with the ordinary extension.
 
-With --first a run stops at the first test that fails, so a caught fault
-costs seconds; without it the output lists every test that noticed. With
+What counts: "caught" needs a test that failed, in pytest's output or in
+cargo's. A run that ends in another way is "error", and so is a fault
+with which the crate does not compile; neither is counted as caught. With
+--first a run stops at the first test that fails, so a caught fault costs
+seconds; without it the output lists every test that noticed. With
 --tests only some test files run: a quick sample, in which "survived"
 says nothing about the whole suite.
 
@@ -52,6 +63,7 @@ caught. 1: one survived. 2: one could not be planted or run.
 import argparse
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -63,21 +75,24 @@ REPO = HERE.parent
 TABLE = HERE / "planted_faults.toml"
 CONTROL = "C00"
 SWITCH_VARIABLE = "MSOAXON_MUTANT"
+# the script's own folder in a copy: the mark, the saved files, the log
+OWN = ".planted_faults"
+MARK = "copy"
 # what a run must not take from the caller: a mode or options of theirs, or
 # another checkout's package
 DROPPED = ("MSOAXON_MODE", "PYTEST_ADDOPTS", "PYTHONPATH", SWITCH_VARIABLE)
 # tests that read the source as text. The first counts the literals of the
 # Rust source, so it sees the switches themselves; the second checks the
-# table below against the code, so it fails for every planted Python fault
+# table against the code, so it fails for every planted Python fault
 # whatever the fault does
 DESELECTED = (
     "tests/test_fast.py::test_no_shared_constant_literal_outside_consts",
     "tests/test_planted_faults_script.py",
 )
-# pytest's exit status with failed tests, and cargo test's
-FAILED, CARGO_FAILED = 1, 101
-# pytest's when a run was stopped
-INTERRUPTED = 2
+# pytest's exit status with failed tests and with a stopped run; cargo
+# test's with failed tests or a crate that does not compile
+FAILED, INTERRUPTED, CARGO_FAILED = 1, 2, 101
+CARGO_RESULT = re.compile(r"^test result: FAILED\..*?\b[1-9]\d* failed", re.M)
 
 
 class PlantError(Exception):
@@ -95,11 +110,21 @@ def _read(path: pathlib.Path) -> str:
     return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
-def _write(path: pathlib.Path, text: str, like: bytes) -> None:
-    """Writes text with the line ends that `like`, the old content, has."""
+def _encode(text: str, like: bytes) -> bytes:
+    """Returns text with the line ends that `like`, the old content, has."""
     if b"\r\n" in like:
         text = text.replace("\n", "\r\n")
-    path.write_bytes(text.encode("utf-8"))
+    return text.encode("utf-8")
+
+
+def _replace(path: pathlib.Path, raw: bytes) -> None:
+    """Gives path the content raw in one step: whole, or not at all."""
+    new = path.with_name(path.name + ".planted-new")
+    with open(new, "wb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(new, path)
 
 
 def problems(root: pathlib.Path = REPO) -> list[str]:
@@ -144,6 +169,98 @@ def _numbers(text: str) -> list[int]:
     return [int(p.split(")")[0]) for p in parts if p[:1].isdigit()]
 
 
+def make_copy(root: pathlib.Path) -> None:
+    """Makes root, a git worktree of this checkout's HEAD, and marks it."""
+    if root.exists():
+        raise PlantError(f"{root} is there already: `copy` makes it")
+    done = subprocess.run(  # noqa: S603
+        ["git", "worktree", "add", "--detach", str(root), "HEAD"],  # noqa: S607
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode:
+        raise PlantError(f"git made no worktree at {root}:\n{done.stderr}")
+    (root / OWN).mkdir()
+    (root / OWN / MARK).write_text(f"a copy of {REPO}\n", encoding="utf-8")
+
+
+def a_copy(root: pathlib.Path) -> pathlib.Path:
+    """Returns root, resolved, if it is a copy that `copy` made.
+
+    Raises:
+        PlantError: It is this checkout, or has no mark. Nothing in a
+            working tree is ever changed.
+    """
+    root = root.resolve()
+    if root == REPO or not (root / OWN / MARK).is_file():
+        raise PlantError(
+            f"{root} is not a copy made by `planted_faults.py copy`: "
+            f"no file of a working tree is changed"
+        )
+    return root
+
+
+def target(root: pathlib.Path, file: str) -> pathlib.Path:
+    """Returns the file of the table in root, if it really is inside root.
+
+    Raises:
+        PlantError: The path leaves root (.., a link, a junction), is a
+            link itself, or is no file.
+    """
+    path = root / file
+    real = path.resolve()
+    if (
+        root not in real.parents
+        or real != path.absolute()
+        or path.is_symlink()
+        or not path.is_file()
+    ):
+        raise PlantError(f"{file} is not a file of its own inside {root}")
+    return path
+
+
+def leftover(root: pathlib.Path) -> list[pathlib.Path]:
+    """Returns the files saved in root by a run that did not put them back."""
+    saved = root / OWN / "backup"
+    return sorted(p for p in saved.rglob("*") if p.is_file())
+
+
+def restore(root: pathlib.Path) -> int:
+    """Puts every saved file back in its place; returns how many."""
+    saved = root / OWN / "backup"
+    files = leftover(root)
+    for backup in files:
+        path = target(root, backup.relative_to(saved).as_posix())
+        _replace(path, backup.read_bytes())
+        backup.unlink()
+    return len(files)
+
+
+def plant(root: pathlib.Path, edits: list[dict[str, str]], fid: str) -> None:
+    """Saves each file of the edits, then plants the edits in it.
+
+    Raises:
+        PlantError: An old text is not in its file exactly once. The
+            files planted so far are saved; the caller restores.
+    """
+    for e in edits:
+        path = target(root, e["file"])
+        backup = root / OWN / "backup" / e["file"]
+        raw = path.read_bytes()
+        if not backup.exists():
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            _replace(backup, raw)
+        text = _read(path)
+        if text.count(e["old"]) != 1:
+            raise PlantError(
+                f"{fid}: {e['file']}: {text.count(e['old'])} times, "
+                f"not 1: {e['old']!r}"
+            )
+        _replace(path, _encode(text.replace(e["old"], e["new"]), raw))
+
+
 def write_switches(root: pathlib.Path) -> int:
     """Writes every Rust switch into root's source; returns their count.
 
@@ -154,7 +271,7 @@ def write_switches(root: pathlib.Path) -> int:
     switches = table()["switch"]
     texts: dict[pathlib.Path, str] = {}
     for e in switches:
-        path = root / e["file"]
+        path = target(root, e["file"])
         if path not in texts:
             texts[path] = _read(path)
             if (
@@ -169,8 +286,10 @@ def write_switches(root: pathlib.Path) -> int:
                 f"{e.get('count', 1)}: {e['old'].strip()!r}"
             )
         texts[path] = text.replace(e["old"], e["new"])
+    # every text is ready before the first file changes, and each file
+    # changes in one step
     for path, text in texts.items():
-        _write(path, text, path.read_bytes())
+        _replace(path, _encode(text, path.read_bytes()))
     return len(switches)
 
 
@@ -199,29 +318,26 @@ def _probe(python: str, root: pathlib.Path, code: str) -> str:
     return done.stdout.strip()
 
 
-def check_setting(
-    python: str, root: pathlib.Path, ids: list[str], faults: dict[str, Any]
-) -> None:
-    """Raises PlantError unless the given faults can be seen from root.
+def check_setting(python: str, root: pathlib.Path, switches: set[int]) -> None:
+    """Raises PlantError unless faults can be seen from root.
 
     The interpreter has to import root's msoaxon: with another checkout's,
     no test could see a fault, and every fault would count as surviving.
-    For a Rust fault the source and the built extension have to hold its
-    switch.
+    For the Rust faults the source and the built extension have to hold
+    their switches.
     """
     where = pathlib.Path(
         _probe(python, root, "import msoaxon; print(msoaxon.__file__)")
     ).resolve()
-    if root.resolve() not in where.parents:
+    if root not in where.parents:
         raise PlantError(f"{python} imports msoaxon from {where}, not {root}")
-    wanted = {faults[i]["switch"] for i in ids if "switch" in faults[i]}
-    if not wanted:
+    if not switches:
         return
-    missing = sorted(wanted - switches_in(root))
+    missing = sorted(switches - switches_in(root))
     if missing:
         raise PlantError(
             f"{root}'s Rust source lacks the switches {missing}: "
-            f"`planted_faults.py switches`, then build it"
+            f"`planted_faults.py switches`, then build it (or --no-rust)"
         )
     ext = pathlib.Path(
         _probe(python, root, "import msoaxon_core as m; print(m.__file__)")
@@ -233,23 +349,23 @@ def check_setting(
         )
 
 
-def _changed(root: pathlib.Path) -> str:
-    """Returns git's list of changes in root's msoaxon/ ('' without git)."""
-    if not (root / ".git").exists():
-        return ""
-    done = subprocess.run(  # noqa: S603
-        ["git", "status", "--porcelain", "--", "msoaxon"],  # noqa: S607
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return done.stdout.strip()
+def cargo_outcome(status: int, output: str) -> str:
+    """Returns "passed", "failed" or "error ..." for one cargo test run.
+
+    "failed" needs cargo's line of a test result with failed tests: the
+    exit status 101 is also that of a crate that does not compile, which
+    is no test that noticed.
+    """
+    if status == 0:
+        return "passed"
+    if status == CARGO_FAILED and CARGO_RESULT.search(output):
+        return "failed"
+    return f"error (cargo exit {status} without a failed test: a build error?)"
 
 
-def _cargo(root: pathlib.Path, env: dict[str, str]) -> tuple[list[int], str]:
-    """Runs the crate's own tests as CI does; returns (statuses, output)."""
-    codes, out = [], ""
+def _cargo(root: pathlib.Path, env: dict[str, str]) -> tuple[list[str], str]:
+    """Runs the crate's own tests as CI does; returns (outcomes, output)."""
+    outcomes, out = [], ""
     for args in (["-p", "msoaxon-engine"], []):
         done = subprocess.run(  # noqa: S603
             ["cargo", "test", "-q", *args],  # noqa: S607
@@ -261,14 +377,28 @@ def _cargo(root: pathlib.Path, env: dict[str, str]) -> tuple[list[int], str]:
         )
         out += f"\n=== cargo test {' '.join(args)}: {done.returncode}\n"
         out += done.stdout + done.stderr
-        # a status that is neither passed nor failed (a build error) must
-        # not look like pytest's
-        codes.append(
-            {0: 0, CARGO_FAILED: FAILED}.get(
-                done.returncode, 1000 + done.returncode
-            )
-        )
-    return codes, out
+        outcomes.append(cargo_outcome(done.returncode, done.stdout))
+    return outcomes, out
+
+
+def pytest_outcome(status: int, output: str, first: bool) -> str:
+    """Returns "passed", "failed" or "error ..." for one pytest run.
+
+    "failed" needs a test that pytest names as FAILED. With -x,
+    pytest-xdist ends as a stopped run (2) after the failure it stopped
+    at; any other stopped run is an error.
+    """
+    if status == 0:
+        return "passed"
+    named = "\nFAILED " in "\n" + output
+    stopped = (
+        first
+        and status == INTERRUPTED
+        and "stopping after 1 failures" in output
+    )
+    if named and (status == FAILED or stopped):
+        return "failed"
+    return f"error (pytest exit {status})"
 
 
 def run_one(fid: str, fault: dict[str, Any], a: argparse.Namespace) -> str:
@@ -276,30 +406,20 @@ def run_one(fid: str, fault: dict[str, Any], a: argparse.Namespace) -> str:
 
     Returns:
         "caught" (a test failed), "survived" (none did) or "error ..."
-        (a run ended in another way, such as an interrupted one).
+        (a run ended in another way, or the crate did not compile).
     """
     root: pathlib.Path = a.dir
-    if _changed(root):
+    if leftover(root):
         raise PlantError(
-            f"{root}/msoaxon has changes before {fid} (a fault left in?):\n"
-            f"{_changed(root)}"
+            f"{root} has files of a run that did not end: "
+            f"`planted_faults.py restore {root}` first"
         )
-    switch = fault.get("switch", 0)
+    switch = 0 if a.no_rust else fault.get("switch", 0)
     env = {k: v for k, v in os.environ.items() if k not in DROPPED}
     env.update({SWITCH_VARIABLE: str(switch), "MPLBACKEND": "Agg"})
-    saved: dict[pathlib.Path, bytes] = {}
     start = time.monotonic()
     try:
-        for e in fault.get("edit", []):
-            path = root / e["file"]
-            saved.setdefault(path, path.read_bytes())
-            text = _read(path)
-            if text.count(e["old"]) != 1:
-                raise PlantError(
-                    f"{fid}: {e['file']}: {text.count(e['old'])} times, "
-                    f"not 1: {e['old']!r}"
-                )
-            _write(path, text.replace(e["old"], e["new"]), saved[path])
+        plant(root, fault.get("edit", []), fid)
         done = subprocess.run(  # noqa: S603
             [
                 a.python,
@@ -316,37 +436,27 @@ def run_one(fid: str, fault: dict[str, Any], a: argparse.Namespace) -> str:
             text=True,
             check=False,
         )
-        codes, out = [done.returncode], done.stdout + done.stderr
-        # with -x, pytest-xdist ends as an interrupted run (2) after the
-        # failure it stopped at
-        if (
-            a.first
-            and done.returncode == INTERRUPTED
-            and "stopping after 1 failures" in done.stdout
-            and "\nFAILED " in done.stdout
-        ):
-            codes = [FAILED]
+        outcomes = [pytest_outcome(done.returncode, done.stdout, a.first)]
+        out = done.stdout + done.stderr
         if a.cargo and (switch or fid == CONTROL):
             more, text = _cargo(root, env)
-            codes += more
+            outcomes += more
             out += text
     finally:
-        for path, raw in saved.items():
-            path.write_bytes(raw)
+        restore(root)
     (a.log / f"{fid}.txt").write_text(out, encoding="utf-8")
-    other = [c for c in codes if c not in (0, FAILED)]
-    status = (
-        f"error (exit {other[0]})"
-        if other
-        else "caught"
-        if FAILED in codes
-        else "survived"
-    )
+    errors = [x for x in outcomes if x.startswith("error")]
+    if errors:
+        status = errors[0]
+    else:
+        status = "caught" if "failed" in outcomes else "survived"
     failed = [
         ln.split(" ")[1]
         for ln in done.stdout.splitlines()
         if ln.startswith("FAILED ")
     ]
+    if "failed" in outcomes[1:]:
+        failed.append("cargo test")
     line = "\t".join(
         [
             fid,
@@ -369,7 +479,13 @@ def run(a: argparse.Namespace) -> int:
     unknown = [i for i in ids if i not in faults]
     if unknown:
         raise PlantError(f"no such fault: {', '.join(unknown)}")
-    check_setting(a.python, a.dir, ids, faults)
+    if a.no_rust:
+        skipped = [i for i in ids if i != CONTROL and not faults[i].get("edit")]
+        ids = [i for i in ids if i not in skipped]
+        if skipped:
+            print(f"--no-rust: not run, Rust only: {', '.join(skipped)}")
+    wanted = {faults[i]["switch"] for i in ids if "switch" in faults[i]}
+    check_setting(a.python, a.dir, set() if a.no_rust else wanted)
     # pytest makes its --basetemp, but not the folder above it
     (a.log / "bt").mkdir(parents=True, exist_ok=True)
     found = {}
@@ -393,7 +509,7 @@ def run(a: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    """Returns the parser of the four commands."""
+    """Returns the parser of the commands."""
     p = argparse.ArgumentParser(
         description=__doc__.split("\n")[0],
         epilog="The module's docstring has the whole procedure.",
@@ -401,9 +517,14 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="the faults, one line each")
     sub.add_parser("check", help="whether every fault still fits this code")
-    s = sub.add_parser("switches", help="write the Rust switches into DIR")
-    s.add_argument("dir", type=pathlib.Path, metavar="DIR")
-    r = sub.add_parser("run", help="plant faults in DIR and run its tests")
+    for name, text in (
+        ("copy", "make DIR, a marked git worktree of this checkout's HEAD"),
+        ("switches", "write the Rust switches into the copy DIR"),
+        ("restore", "put back the files a killed run left planted in DIR"),
+    ):
+        s = sub.add_parser(name, help=text)
+        s.add_argument("dir", type=pathlib.Path, metavar="DIR")
+    r = sub.add_parser("run", help="plant faults in the copy DIR, run tests")
     r.add_argument("dir", type=pathlib.Path, metavar="DIR")
     r.add_argument("ids", nargs="*", metavar="ID", help="default: all")
     r.add_argument(
@@ -421,6 +542,11 @@ def parser() -> argparse.ArgumentParser:
         help="for a Rust fault and the control, the crate's own tests too",
     )
     r.add_argument(
+        "--no-rust",
+        action="store_true",
+        help="plant the Python edits only, with no switch on",
+    )
+    r.add_argument(
         "--tests",
         nargs="+",
         default=["tests"],
@@ -430,10 +556,22 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--log",
         type=pathlib.Path,
-        help="folder for results.tsv and the outputs "
-        "(default: DIR/planted_faults_log)",
+        help=f"folder for results.tsv and the outputs (default: DIR/{OWN}/log)",
     )
     return p
+
+
+def in_copy(a: argparse.Namespace) -> int:
+    """Runs a command that changes files, in a copy only."""
+    a.dir = a_copy(a.dir)
+    if a.command == "restore":
+        print(f"{restore(a.dir)} files put back in {a.dir}")
+        return 0
+    if a.command == "switches":
+        print(f"{write_switches(a.dir)} switch edits written to {a.dir}")
+        return 0
+    a.log = (a.log or a.dir / OWN / "log").resolve()
+    return run(a)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -443,20 +581,19 @@ def main(argv: list[str] | None = None) -> int:
         if a.command == "list":
             for fid, fault in table()["fault"].items():
                 print(f"{fid}\t{fault['text']}")
-            return 0
-        if a.command == "check":
+        elif a.command == "check":
             found = problems()
             print("\n".join(found) or "every fault fits")
             return 2 if found else 0
-        a.dir = a.dir.resolve()
-        if a.command == "switches":
-            print(f"{write_switches(a.dir)} switch edits written to {a.dir}")
-            return 0
-        a.log = (a.log or a.dir / "planted_faults_log").resolve()
-        return run(a)
+        elif a.command == "copy":
+            make_copy(a.dir.resolve())
+            print(f"{a.dir.resolve()} is a copy of {REPO}'s HEAD")
+        else:
+            return in_copy(a)
     except PlantError as e:
         print(f"planted_faults: {e}", file=sys.stderr)
         return 2
+    return 0
 
 
 if __name__ == "__main__":
