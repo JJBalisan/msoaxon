@@ -454,7 +454,7 @@ def start_up_spike(
     where the soma rises with the axon, so that (a) stays under the
     criterion.
 
-    This is the whole rule, as decided for 2.1 (first review of #468);
+    This is the whole rule, as the owner decided (first review of #468);
     a test for a real spike in its place is #476. To change the rule,
     change this function.
 
