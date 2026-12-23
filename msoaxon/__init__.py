@@ -8,8 +8,10 @@ and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
 for a 45-compartment cell started away from its rest, and StimulusWarning, for
-a stimulus that gives no input or another than its arguments say (silence any
-with warnings.simplefilter("ignore", msoaxon.<name>)).
+a stimulus that gives no input or another than its arguments say, and
+ShortLeadWarning, for initiation.initiation_fractions on an axon too slow for
+its look-back (silence any with
+warnings.simplefilter("ignore", msoaxon.<name>)).
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
@@ -32,7 +34,7 @@ from msoaxon._common import (
 from msoaxon._dispatch import run
 from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._version import __version__
-from msoaxon.initiation import Fractions, Spike
+from msoaxon.initiation import Fractions, ShortLeadWarning, Spike
 from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
 from msoaxon.synaptic import Event, SynParams
@@ -46,6 +48,7 @@ __all__ = [
     "Multi",
     "NotAtRestWarning",
     "ShortInputWarning",
+    "ShortLeadWarning",
     "Spike",
     "StimulusWarning",
     "SynParams",

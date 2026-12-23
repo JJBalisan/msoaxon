@@ -31,8 +31,13 @@ and 58% as `ais_start` goes to 0), so they warn: compare `node=4` there, and go 
 `Morphology.labels` across a sweep. `spiking()` and the plots still read the
 45-compartment layout, so they are not valid on a hillock chain. Longer axons
 also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
-default 0.35-0.4 ms conduction: raise `lead` with the conduction time, as the
-sweeps below do. Axial resistivity stays 100 Ω·cm.
+default 0.35-0.4 ms conduction. `lead` must cover the conduction time from the
+start site to the reference node: raise it with the conduction time, as the
+sweeps below do. `initiation.spike_sites` and `initiation.initiation_fractions`
+both take `lead`. With too short a `lead` a later compartment is named:
+`with_axon(internode_length=150)` gives 32% of the spikes to the AIS at the
+default 0.6 ms and all of them at 1.5 ms. `initiation_fractions` then issues
+`msoaxon.ShortLeadWarning`; `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
 ### Sweeps of the axon geometry (#81)
 

@@ -42,6 +42,13 @@ spike itself is found on all samples.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
+
+`lead` must cover the conduction time from the start site to the reference
+node. LEAD suits the default axon, where the AIS leads the last node by
+0.35-0.4 ms. On an axon that conducts more slowly the true start falls before
+the window, and a later compartment is named (issue #444): give a longer
+`lead` there. initiation_fractions warns (ShortLeadWarning) when its spikes
+show this.
 """
 
 import dataclasses
@@ -89,8 +96,31 @@ STAND_OUT = 1e-7
 # over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
 # the 2e-4 that STAND_OUT asks for.
 SPACING = 1e-5
+# initiation_fractions takes a spike's earliest rise as cut off by the
+# look-back window if it is this close [ms] to the window's start, and warns
+# if that holds for half the spikes or more. Measured with LEAD at gE 5e6 to
+# 1.04e8, 200 to 600 Hz and three seeds: with_axon(internode_length=150) has
+# 50-100% of its spikes this close and internode_length=200 all of them; the
+# default axon, with_dendrites(), with_axon(ais_length=24) and
+# with_axon(ais_start=4) have 0-33%, and none with a lead of 1.5.
+EDGE = 0.05
 # the groups site_fractions() reports, in its order
 GROUPS = ("AIS", "node 1", "node 2", "other")
+
+
+class ShortLeadWarning(UserWarning):
+    """The look-back window may be too short to hold a spike's true start.
+
+    initiation_fractions issues this, once a call, when the earliest
+    steepest rise of half its spikes or more is within EDGE (0.05 ms) of
+    the start of the window that `lead` sets. The axon then conducts too
+    slowly for `lead`, and the site named can be a later compartment than
+    the true start. Give a `lead` that covers the conduction time from the
+    start site to the last node.
+
+    A spike whose AIS has no rise in the window does not count by itself:
+    that is also what a spike that starts at a node looks like.
+    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -173,7 +203,12 @@ def spike_sites(
         labels: The labels of the compartments eligible as the site. The
             soma never is: a site must rise faster than it.
         lead: How long before the reference's steepest rise [ms] a
-            compartment's steepest rise is sought.
+            compartment's steepest rise is sought. It must cover the
+            conduction time from the start site to the reference: a rise
+            before the window is not seen, and a later compartment is
+            named. The default suits the default axon (0.35-0.4 ms);
+            raise it for an axon that conducts more slowly. This function
+            does not warn about it; initiation_fractions does.
 
     Returns:
         One Spike per spike, in time order; empty if there is none.
@@ -256,6 +291,41 @@ def site_fractions(
     )
 
 
+def _cut_off(
+    spikes: Sequence[Spike], morph: multi.Morphology, lead: float
+) -> int:
+    """Counts the spikes whose start the look-back window may have cut off.
+
+    A spike counts if its site's rise is within EDGE of the window's
+    start. The start is taken as `lead` before the last node's rise. A
+    window that the neighbouring spike or REACH cuts shorter starts later,
+    which this does not see.
+
+    Args:
+        spikes: spike_sites' result, on the default labels and reference.
+        morph: The morphology the run used.
+        lead: The lead spike_sites was given [ms].
+
+    Returns:
+        The number of such spikes.
+    """
+    ref = _sites(morph, SITE_LABELS)[-1]
+    return sum(bool(s.time - (s.times[ref] - lead) <= EDGE) for s in spikes)
+
+
+def _short_lead(lead: float) -> str:
+    """Returns ShortLeadWarning's text for a look-back of `lead` [ms]."""
+    return (
+        f"initiation_fractions: the look-back of lead={lead:g} ms may be "
+        "too short for this axon, so the start sites may be wrong. In "
+        "half the spikes or more the earliest rise is at the very start "
+        "of the window. lead must cover the conduction time from the "
+        "start site to the last node: pass a longer lead (to "
+        'silence this: warnings.simplefilter("ignore", '
+        "category=msoaxon.ShortLeadWarning))."
+    )
+
+
 @_keywords.checked
 def initiation_fractions(
     cell: models.Multi,
@@ -265,12 +335,22 @@ def initiation_fractions(
     t_end: float = 100.0,
     random_in: int = 1396,
     max_step: float | None = None,
+    lead: float = LEAD,
 ) -> Fractions:
     """Runs the model on sustained Synaptic input and reads where it fires.
 
     The input is the gammatone-filtered noise of synaptic.synaptic at
     `freq`, on from 5 ms (_common.START) to the end of the run, into the
     soma. One run of the 45-compartment model.
+
+    A spike's start is sought from `lead` before its steepest rise at the
+    last node. `lead` must cover the conduction time from the start site
+    to that node. On an axon that conducts more slowly than the default
+    one, for example multi.with_axon(internode_length=150), the default is
+    too short and a later compartment is named. The function then issues
+    ShortLeadWarning: give a longer `lead`, such as 1.5. Much beyond the
+    conduction time, an EPSP's own peak in the AIS can pass for the
+    upstroke, so do not raise it further than needed.
 
     Args:
         cell: The model. cell.node is only range-checked: mso_axon reads
@@ -282,13 +362,16 @@ def initiation_fractions(
             defaults.
         random_in: The noise seed (SynParams.random_in).
         max_step: The solver's largest step [ms]; None: the function's default.
+        lead: How long before the last node's steepest rise [ms] each
+            compartment's steepest rise is sought (spike_sites' lead).
 
     Returns:
         The fractions of spikes by site.
 
     Raises:
         TypeError: If cell is not a Multi.
-        ValueError: If cell.node is out of range.
+        ValueError: If cell.node is out of range, or lead is nan or
+            negative.
     """
     model, v0, node, kw = models._enter(
         cell,
@@ -298,6 +381,8 @@ def initiation_fractions(
     _checks.refuse_mode(kw)
     if model != "multi":
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+    _checks.check_finite_or_inf(lead=lead)  # before the run, as spike_sites
+    _checks.check_not_negative(lead=lead)
     kw = dict(kw)
     morph = kw.pop("morph", None)
     model_type = kw.pop("model_type")
@@ -320,7 +405,10 @@ def initiation_fractions(
         morph=morph,
         **kw,
     )
-    return site_fractions(spike_sites(t, x, morph), morph)
+    spikes = spike_sites(t, x, morph, lead=lead)
+    if spikes and 2 * _cut_off(spikes, morph, lead) >= len(spikes):
+        _common.warn_deferred(_short_lead(lead), ShortLeadWarning)
+    return site_fractions(spikes, morph)
 
 
 __getattr__ = _removed.hook(__name__)
