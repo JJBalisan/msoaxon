@@ -2,6 +2,8 @@
 
     uv run scripts/inhibition_window.py --out-dir figures/inhibition
 
+    uv run scripts/inhibition_window.py --g-inh 60    # Myoga et al's IPSG
+
 An IPSG (rise 0.28 ms, decay 1.5 ms, reversal -80 mV, 40 nS by default) is
 timed `dt_inh` ms after the first EPSG of a pair; the second EPSG is `delay`
 after it, so the window is measured on a signed delay
@@ -34,6 +36,12 @@ shifted -73 us with inhibition lagging by 0.1 ms and +41 us leading by 0.6 ms.
 Roberts et al 2013, Franken et al 2015 and Casarez et al 2026: narrowing without
 a shift of the centre. In vivo IPSG kinetics are not in the literature: the
 kinetics here are slice values.
+
+Myoga et al's own IPSG was 60 nS (--g-inh 60) with a reversal of -90 mV
+(--inh-reversal -90), in cells held at -65 mV; they timed it against the
+contralateral EPSG and gave the other EPSG's lead as a negative delay, as
+here. --rel-tol and --delay-tol set the search tolerances, to see how far
+the numbers are converged. The defaults give the published 40 nS table.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 (the other MATLAB files: the same address with their name)
@@ -121,6 +129,7 @@ def edges(
     tol: float,
     delay_tol: float,
     reference: tuple[float, float] | None = None,
+    e_rev: float = synaptic.IPSG_E_REV,
 ) -> tuple[float, float, float, float]:
     """Runs coincidence_window_edges for one configuration and dt_inh.
 
@@ -135,11 +144,12 @@ def edges(
         delay_tol: The tolerance of each edge [ms].
         reference: (best delay, threshold) to skip the search for the
             lowest threshold, or None.
+        e_rev: The IPSG's reversal potential [mV].
 
     Returns:
         The WindowEdges as a tuple (lo, hi, best, th0), delays in ms.
     """
-    inh = None if dt is None else synaptic.Inhibition(dt, g_inh)
+    inh = None if dt is None else synaptic.Inhibition(dt, g_inh, e_rev=e_rev)
     src = synaptic.PairSource(tau=EPSG, inh=inh)
     return tuple(
         coincidence.coincidence_window_edges(
@@ -199,7 +209,7 @@ def noisy_check(
         epsg_tau=EPSG,
         executor=pool,
         dt_inh=dt,
-        inh=synaptic.Inhibition(dt, a.g_inh),
+        inh=synaptic.Inhibition(dt, a.g_inh, e_rev=a.inh_reversal),
     )
     s = measure.tuning_summary(delays, prob)
     print(
@@ -219,14 +229,51 @@ def noisy_check(
     }
 
 
-def main() -> None:
-    """Parses the command line and runs the inhibition sweep."""
+def positive(text: str) -> float:
+    """An argument that must be > 0."""
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError(f"{text} is not > 0")
+    return value
+
+
+def arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parses the command line.
+
+    Args:
+        argv: The arguments, or None for sys.argv.
+
+    Returns:
+        The settings; rel_tol and delay_tol are None where run() is to
+        take its defaults.
+    """
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/inhibition")
     ap.add_argument("--g-inh", type=float, default=synaptic.IPSG_G)
+    ap.add_argument(
+        "--inh-reversal",
+        type=float,
+        default=synaptic.IPSG_E_REV,
+        help="the IPSG's reversal potential [mV] (default "
+        f"{synaptic.IPSG_E_REV:g}; Myoga et al 2014 set -90)",
+    )
+    ap.add_argument(
+        "--rel-tol",
+        type=positive,
+        default=None,
+        help="relative tolerance of the thresholds (default 1e-4; 1e-2 "
+        "with --quick)",
+    )
+    ap.add_argument(
+        "--delay-tol",
+        type=positive,
+        default=None,
+        help="tolerance of each window edge [ms] (default 1e-3; 2e-3 with "
+        "--quick)",
+    )
     ap.add_argument("--trials", type=int, default=30)
     ap.add_argument(
         "--quick",
@@ -234,7 +281,16 @@ def main() -> None:
         help="two-compartment model, one dt_inh, 1%% tolerances, no fixed-"
         "excitation block: a smoke test, not results",
     )
-    a = ap.parse_args()
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parses the command line and runs the inhibition sweep.
+
+    Args:
+        argv: The arguments, or None for sys.argv.
+    """
+    a = arguments(argv)
     with msoaxon.process_pool() as pool:
         run(a, pool)
 
@@ -248,23 +304,27 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
     """
     out = pathlib.Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    tol = 1e-2 if a.quick else 1e-4
-    delay_tol = 2e-3 if a.quick else 1e-3  # [ms]
+    tol = a.rel_tol or (1e-2 if a.quick else 1e-4)
+    delay_tol = a.delay_tol or (2e-3 if a.quick else 1e-3)  # [ms]
     dts = (0.2,) if a.quick else DT_INH
     cfgs = cells(-68.0)
     if a.quick:  # the 45-compartment windows take longest
         cfgs = {k: v for k, v in cfgs.items() if k in QUICK_CONFIGS}
     print(
         f"IPSG {a.g_inh:g} nS, rise/decay {synaptic.IPSG_TAU}, reversal "
-        f"{synaptic.IPSG_E_REV:g} mV; EPSG {EPSG}, margin {MARGIN:.0%}; "
+        f"{a.inh_reversal:g} mV; EPSG {EPSG}, margin {MARGIN:.0%}; "
         f"delay = {SIGNED}"
     )
     jobs = {
-        (name, dt): pool.submit(edges, cell, dt, a.g_inh, tol, delay_tol)
+        (name, dt): pool.submit(
+            edges, cell, dt, a.g_inh, tol, delay_tol, None, a.inh_reversal
+        )
         for name, cell in cfgs.items()
         for dt in (None, *dts)
     }
     res: dict[str, Any] = {"g_inh": a.g_inh, "margin": MARGIN}
+    if a.inh_reversal != synaptic.IPSG_E_REV:  # the default's JSON is as before
+        res["inh_reversal"] = a.inh_reversal
     first = {name: jobs[name, None].result() for name in cfgs}
     # the same input held at 3% above the no-inhibition threshold
     fixed = (
@@ -279,6 +339,7 @@ def run(a: argparse.Namespace, pool: futures.Executor) -> None:
                 tol,
                 delay_tol,
                 (jobs[name, dt].result()[2], first[name][3]),
+                a.inh_reversal,
             )
             for name, cell in cfgs.items()
             for dt in dts
