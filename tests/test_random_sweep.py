@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import pathlib
+import subprocess
 import sys
+import warnings
 
 import numpy as np
 import pytest
@@ -39,6 +41,60 @@ def test_the_quick_sweep_agrees(rs, tmp_path):
     assert (found["stable"], found["unstable"]) == (8, 2)
     assert 0 < found["worst"] < 1
     assert found["past"] == found["failed"] == []
+
+
+def test_the_cells_away_from_rest_get_one_line(tmp_path):
+    # 440: each such cell printed a NotAtRestWarning of several lines. Only
+    # a pool hands the warnings of its workers on, and its workers have to
+    # import the script: so the script itself, with two workers
+    done = subprocess.run(
+        [
+            sys.executable,
+            *("-W", "default"),
+            str(REPO / "scripts" / "random_sweep.py"),
+            *("--quick", "--workers", "2", "--out-dir", str(tmp_path)),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    found = json.loads((tmp_path / "random_sweep.json").read_text())
+    assert (found["runs"], found["unstable"]) == (10, 2)
+    err = done.stderr.splitlines()
+    (line,) = [x for x in err if "NotAtRestWarning" in x]
+    assert line.startswith("NotAtRestWarning for 1 of the cells")
+    assert "the first: the 45-compartment cell starts at" in line
+    # the others come through as they did
+    assert sum("StimulusWarning: the ramp2 puts" in x for x in err) == 1
+
+
+def test_other_warnings_are_issued_as_they_were(rs):
+    def call():
+        warnings.warn("one", rs._common.NotAtRestWarning, stacklevel=1)
+        warnings.warn("two", rs._common.StimulusWarning, stacklevel=1)
+        warnings.warn("three", rs._common.NotAtRestWarning, stacklevel=1)
+        return 7
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert rs.away_from_rest(call) == (7, ["one", "three"])
+    assert [(str(w.message), w.category) for w in caught] == [
+        ("two", rs._common.StimulusWarning)
+    ]
+    assert caught[0].filename == __file__  # where it was issued, not here
+
+
+@pytest.mark.parametrize("kind", ["NotAtRestWarning", "StimulusWarning"])
+def test_a_warning_made_an_error_still_is_one(rs, kind):
+    category = getattr(rs._common, kind)
+
+    def call():
+        warnings.warn("stop", category, stacklevel=1)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", category)
+        with pytest.raises(category, match="stop"):
+            rs.away_from_rest(call)
 
 
 def test_the_seed_fixes_the_draws(rs):
