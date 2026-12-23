@@ -255,10 +255,15 @@ before, every step, Newton iteration, Jacobian, LU and event test, until
 `t_end` (exactly) or an event, and returns the whole trajectory at once: the
 start, every accepted step, and the end or the event. The pre-stimulus prefix
 comes from Rust's own cache (`msoaxon_core.Integrator.quiet_prefix`,
-`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes, oldest dropped first, by
+`rust/msoaxon-engine/src/quiet.rs`): 64 prefixes and 256 MiB of buffers at
+most (the fixed bytes of an entry are not counted), the one used longest ago
+dropped first, a larger one not kept, by
 the model's settings, with the key pickled and the floats
-compared by their bits (`_solve.quiet_cache_len()` and
-`_solve.clear_quiet_cache()` read and empty it). The searches' yes/no runs
+compared by their bits. `_solve` is a private interface for diagnosis: after
+`from msoaxon import _solve`, `_solve.quiet_cache_len()` and
+`_solve.quiet_cache_bytes()` read the cache and `_solve.clear_quiet_cache()`
+empties it; a run that a caller still holds stays, and whether the system
+gets the memory back then is the allocator's choice. The searches' yes/no runs
 (`_dispatch.spikes`, `response`) go one step further: Rust reads the run as
 `_solve.spike_decision` does (`Integrator.decide_segments`) and returns only
 (spiked, peak, t_last), so no trajectory crosses the binding. The EPSG-pair
