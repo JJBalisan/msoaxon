@@ -12,6 +12,7 @@ import msoaxon
 from msoaxon import (
     _common,
     _dispatch,
+    _fast,
     _parallel,
     _solve,
     coincidence,
@@ -235,7 +236,7 @@ def _same(a, b):
     return all(x.tobytes() == y.tobytes() for x, y in zip(a, b, strict=True))
 
 
-def test_the_quiet_cache_is_bounded_in_bytes(fresh_quiet_cache):
+def test_the_quiet_cache_is_bounded_in_bytes(fresh_quiet_cache, monkeypatch):
     """A late input and a small max_step: 121 MiB a prefix (#432)."""
     limit = _solve._QUIET_CACHE_BYTES  # Rust's too (consts.rs)
     assert limit == 256 * 2**20
@@ -248,22 +249,39 @@ def test_the_quiet_cache_is_bounded_in_bytes(fresh_quiet_cache):
         _late(500.0 + i)
         assert _solve.quiet_cache_bytes() <= limit
     assert _solve.quiet_cache_len() == 2
-    # the first has gone and is solved again: the same to the bit
+    # the first has gone and is solved again: the same to the bit, and the
+    # same as a run that never asks the cache
     assert _same(first, _late(500.0))
+    assert _same(first, _uncached(monkeypatch, 500.0))
     assert _solve.quiet_cache_len() == 2
     assert _solve.quiet_cache_bytes() <= limit
     _solve.clear_quiet_cache()
     assert _solve.quiet_cache_bytes() == 0
 
 
-def test_a_prefix_over_the_byte_limit_is_not_cached(fresh_quiet_cache):
+def _uncached(monkeypatch, start):
+    """_late(start) with its prefix solved as one plain segment, no cache."""
+
+    def solved(self, key, b, y0, rtol, atol, max_step):  # noqa: ARG001
+        return self.segment(0.0, b, y0, rtol, atol, max_step)[:2]
+
+    with monkeypatch.context() as m:
+        m.setattr(_fast.Native, "quiet_prefix", solved)
+        return _late(start)
+
+
+def test_a_prefix_over_the_byte_limit_is_not_cached(
+    fresh_quiet_cache, monkeypatch
+):
     """It is solved each time, changes no bit and drops nothing (#432)."""
     two.two_cpt("EPSG", 1, 2, 9.0, 3, "passive", 2, -68.0, 1)
     held = _solve.quiet_cache_bytes()
     big = _late(1100.0)  # 110 000 rows of 315 states: 266 MiB
     assert (big[0].nbytes + big[1].nbytes) > _solve._QUIET_CACHE_BYTES
     assert (_solve.quiet_cache_len(), _solve.quiet_cache_bytes()) == (1, held)
-    assert _same(big, _late(1100.0))
+    # the whole right trace: that of a run that never asks the cache
+    assert big[0][-1] == 1102.0
+    assert _same(big, _uncached(monkeypatch, 1100.0))
     assert (_solve.quiet_cache_len(), _solve.quiet_cache_bytes()) == (1, held)
 
 

@@ -30,11 +30,14 @@ later, `PYTHON_CPU_COUNT=2`: the tests pass these on to the scripts.
 
 Each process also keeps the stretch before the stimulus of its last runs, so
 that the next run of the same cell starts from it: up to 64 of them and 256 MiB
-in all, the oldest dropped first (one larger than that is not kept). With a
-late input and a small `max_step` a single one is large (121 MiB for a `Multi`
-with its input at 500 ms and `max_step=0.01`).
-`msoaxon._solve.clear_quiet_cache()` gives this memory back and changes no
-result; `_solve.quiet_cache_bytes()` says how much it is.
+in all, the oldest dropped first (one larger than that is not kept). The limit
+is on the buffers kept (times, states and keys); a few fixed bytes for each
+run are not counted. With a late input and a small `max_step` a single one is
+large (121 MiB for a `Multi` with its input at 500 ms and `max_step=0.01`).
+`_solve` is a private interface for diagnosis, not part of the API: after
+`from msoaxon import _solve`, `_solve.quiet_cache_bytes()` says how much is
+kept and `_solve.clear_quiet_cache()` drops it all and changes no result.
+Whether the system gets the memory back then is the allocator's choice.
 
 `tests/test_forwarding.py` checks, without running a model, that each new name
 hands every argument and default on to its old function and the result back; a

@@ -6,8 +6,10 @@
 //! it holds `QUIET_CACHE_SIZE` prefixes, or once another would take it past
 //! `QUIET_CACHE_BYTES` (#432): a prefix with a late input and a small
 //! max_step is many megabytes. One that is larger than that by itself is
-//! not kept at all. The cache only saves time: a run is the same from it,
-//! solved again, or left out of it.
+//! not kept at all. The limit is on the buffers held: the room of each run's
+//! times and states and of its key's two copies, spare room too; the few
+//! fixed bytes of an entry are not counted. The cache only saves time: a run
+//! is the same from it, solved again, or left out of it.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -18,9 +20,9 @@ use crate::integrate::Run;
 /// Up to `count` prefixes of `bytes` in all by key, oldest first out.
 #[derive(Debug)]
 pub struct QuietCache {
-    runs: HashMap<Vec<u8>, Arc<Run>>,
+    runs: HashMap<Vec<u8>, Held>,
     order: VecDeque<Vec<u8>>,
-    /// What the entries held take: see [`size`].
+    /// What the entries held take: the sum of their charges.
     bytes: usize,
     /// The most entries held.
     max_count: usize,
@@ -35,13 +37,25 @@ impl Default for QuietCache {
     }
 }
 
-/// The bytes an entry is counted as: its times, its states and its key
-/// twice (the map's and the queue's). Their lengths, as the binding keeps a
-/// run without spare room; the few fixed bytes of each entry are left out.
-fn size(key: &[u8], run: &Run) -> usize {
-    (run.t.len() + run.y.len())
+/// A run held, and the bytes it was counted as when it went in: what leaves
+/// the count again when it goes.
+#[derive(Debug)]
+struct Held {
+    run: Arc<Run>,
+    charge: usize,
+}
+
+/// The bytes an entry's buffers take: the room of its times and of its
+/// states, and `keys`, the room of the key's two copies (the map's and the
+/// queue's). Room, not length: a vector that grew holds more than it uses,
+/// and the binding keeps one as it is when a copy without spare room does
+/// not fit (#432). The few fixed bytes of each entry are left out.
+fn charge(run: &Run, keys: usize) -> usize {
+    run.t
+        .capacity()
+        .saturating_add(run.y.capacity())
         .saturating_mul(size_of::<f64>())
-        .saturating_add(2 * key.len())
+        .saturating_add(keys)
 }
 
 impl QuietCache {
@@ -58,19 +72,21 @@ impl QuietCache {
 
     /// The run cached under `key`, if any.
     pub fn get(&self, key: &[u8]) -> Option<Arc<Run>> {
-        self.runs.get(key).cloned()
+        self.runs.get(key).map(|held| held.run.clone())
     }
 
     /// Caches `run` under `key`, dropping the oldest entries until it fits
     /// both limits; a key already held keeps its run and its place (the
     /// first solve wins, as when two threads miss together). A run larger
     /// than the limit by itself is handed back and not kept, and drops
-    /// nothing.
-    pub fn insert(&mut self, key: Vec<u8>, run: Run) -> Arc<Run> {
+    /// nothing. The key's spare room is given up first.
+    pub fn insert(&mut self, mut key: Vec<u8>, run: Run) -> Arc<Run> {
         if let Some(held) = self.runs.get(&key) {
-            return held.clone();
+            return held.run.clone();
         }
-        let new = size(&key, &run);
+        key.shrink_to_fit();
+        let queued = key.clone();
+        let new = charge(&run, key.capacity().saturating_add(queued.capacity()));
         let run = Arc::new(run);
         if new > self.max_bytes || self.max_count == 0 {
             return run;
@@ -80,12 +96,16 @@ impl QuietCache {
                 break;
             };
             if let Some(old) = self.runs.remove(&oldest) {
-                self.bytes -= size(&oldest, &old);
+                self.bytes -= old.charge;
             }
         }
         self.bytes += new;
-        self.order.push_back(key.clone());
-        self.runs.insert(key, run.clone());
+        self.order.push_back(queued);
+        let held = Held {
+            run: run.clone(),
+            charge: new,
+        };
+        self.runs.insert(key, held);
         run
     }
 
@@ -99,7 +119,8 @@ impl QuietCache {
         self.order.is_empty()
     }
 
-    /// The bytes the prefixes held take, as the limit counts them.
+    /// The bytes the buffers of the prefixes held take, spare room too, as
+    /// the limit counts them.
     pub fn bytes(&self) -> usize {
         self.bytes
     }
@@ -131,6 +152,51 @@ mod tests {
             y: vec![1.5; 3 * rows],
             stopped: false,
         }
+    }
+
+    /// `rows` rows of 3 states in vectors with room for `room` rows.
+    fn roomy(rows: usize, room: usize) -> Run {
+        let (mut t, mut y) = (Vec::with_capacity(room), Vec::with_capacity(3 * room));
+        t.resize(rows, 0.5);
+        y.resize(3 * rows, 1.5);
+        Run {
+            t,
+            y,
+            stopped: false,
+        }
+    }
+
+    /// The bytes that the buffers of the run under `key` take.
+    fn room(cache: &QuietCache, key: &[u8]) -> usize {
+        let run = cache.get(key).unwrap();
+        (run.t.capacity() + run.y.capacity()) * size_of::<f64>()
+    }
+
+    #[test]
+    fn spare_room_counts_as_held() {
+        // 10 rows are 320 bytes by their length, but these hold 30 rows' room
+        let mut cache = QuietCache::with_limits(64, 1000);
+        let mut key = Vec::with_capacity(500);
+        key.push(0u8);
+        cache.insert(key, roomy(10, 30));
+        let held = room(&cache, &[0]);
+        assert!(held >= 960, "{held}");
+        // the key's own spare room was given up: 1 byte, twice
+        assert_eq!(cache.bytes(), held + 2);
+        // so a second like it does not fit beside the first, as 322 would
+        cache.insert(vec![1], roomy(10, 30));
+        assert_eq!(cache.len(), 1);
+        assert!(cache.get(&[0]).is_none());
+        assert_eq!(cache.bytes(), room(&cache, &[1]) + 2);
+        // and one whose room alone is over the limit is not kept
+        let big = cache.insert(vec![2], roomy(10, 40));
+        assert_eq!(*big, rows(10));
+        assert!(cache.get(&[2]).is_none() && cache.get(&[1]).is_some());
+        // what goes takes exactly what it brought: nothing is left over
+        cache.insert(vec![5; 4], rows(31));
+        assert_eq!((cache.len(), cache.bytes()), (1, 1000));
+        cache.insert(vec![6], roomy(1, 31));
+        assert_eq!((cache.len(), cache.bytes()), (1, room(&cache, &[6]) + 2));
     }
 
     #[test]
