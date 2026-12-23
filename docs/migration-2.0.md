@@ -57,7 +57,7 @@ PyPI and never will, so whatever is there is somebody else's code.
 | `b = multi.membrane(-68.0, morph=a.morph, soma_klt_scale=0.5)` after `a = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5)` | `b = multi.membrane(-68.0, morph=cell, ih_density_scale=1.5, soma_klt_scale=0.5)`: all settings in one call. The old lines run, but `b` loses `a`'s settings |
 | `mem.morph.g_na`, `.g_klt`, `.g_h`, `.g_kht`, `.g_lk`, `.cap` | `mem.g_na`, `mem.g_klt`, `mem.g_h`, `mem.g_kht`, `mem.g_lk`, `mem.cap`. The old names still exist, but hold the values the membrane started from: with `temperature=30.0` the largest `mem.morph.g_na` was 2.828 nS/µm² and is 4.0 now, and `g_klt` was 1.096 and is 1.55 |
 | `mem.key[0]` | `mem.v0` |
-| `morph.jac * other` with `morph.jac` a `scipy.sparse.csc_matrix` (the matrix product) | `morph.jac @ other`. `Morphology.jac` is a `scipy.sparse.csc_array` now, as scipy 2.0 asks: **`*` multiplies entry by entry**, so the old line runs but gives another result (for the default cell, `jac * jac` has 943 stored entries, `jac @ jac` 3,435). `.A` and `.H` are gone too: use `.toarray()` |
+| `morph.jac * other` with `morph.jac` a `scipy.sparse.csc_matrix` (the matrix product) | `morph.jac @ other`. `Morphology.jac` is a `scipy.sparse.csc_array` now, as scipy 2.0 asks: **`*` multiplies entry by entry**, so the old line runs but gives another result (for the default cell, `jac * jac` has 943 stored entries, `jac @ jac` 3,435). Since SciPy 1.14, use `.toarray()` for `.A` and `.T.conjugate()` for `.H` |
 | `mem.key` | `mem.settings`: `((name, value), ...)`, the voltage and every setting not at its default |
 | `mem.morph_key` | `mem.morph` |
 | `multi.Applied`, `Morphology.applied` | `mem.settings` |
