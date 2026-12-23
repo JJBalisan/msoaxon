@@ -105,10 +105,18 @@ def test_single_runs_and_trials_do_not_raise():
 
 def test_the_criterion_decides_what_counts_as_an_early_spike():
     """The default cell settles by a fraction of a mV, as any other may."""
-    cell = models.Multi(v0=-55.0)  # 6.5 mV before the input
+    # the far axon rises 6.9 mV above the soma before the input, and the
+    # cell's node 0.2 mV: every compartment counts (#430). Until then the
+    # cell here was Multi(v0=-55.0), 6.5 mV at its node, whose far axon
+    # fires a spike at the start: every search refuses it now
+    cell = models.Multi(v0=-63.0)
     assert np.isfinite(coincidence.coincident_threshold(cell, rel_tol=0.01))
-    with pytest.raises(_bisect.FiresWithoutInputError, match="reached 6.5"):
+    with pytest.raises(
+        _bisect.FiresWithoutInputError, match="compartment 45 .* risen 6.9"
+    ):
         coincidence.coincident_threshold(cell, criterion=6.0)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="risen 112.4"):
+        coincidence.coincident_threshold(models.Multi(v0=-55.0))
 
 
 @pytest.mark.parametrize("events", [None, synaptic.PairSource()])
@@ -127,7 +135,7 @@ def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     )
     coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
-    assert checks[0][1:] == (10.0, 5.0)
+    assert checks[0][1:] == (10.0, 5.0, None)  # a Two: only its node
     assert len(prefixes) == 1  # no probe comes back to Python
 
 

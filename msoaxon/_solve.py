@@ -259,6 +259,7 @@ def integrate(
     quiet: tuple[Hashable, "_fast.Native"] | None = None,
     stop_event: Event | list[Event] | None = None,
     decide: bool | str = False,
+    n_volt: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
@@ -293,6 +294,9 @@ def integrate(
             run's own prefix (for probes whose first onset may move).
             "trials": return Native.event_trials over this "Events" run
             (quiet given), solving nothing here.
+        n_volt: The number of compartments, whose voltages are the first
+            states. Given, the check of the prefix looks at every one of
+            them, not only at the spike event's (#430); None: only at that.
 
     Returns:
         (t, y) with y shaped (n_times, n_states); with decide, a
@@ -301,7 +305,8 @@ def integrate(
     Raises:
         _bisect.FiresWithoutInputError: With decide="search" or
             "checked", if axon - soma reaches the criterion in the
-            quiet prefix.
+            quiet prefix, at the spike event's compartment or, with
+            n_volt, at any.
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
@@ -321,7 +326,9 @@ def integrate(
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
     if decide in ("search", "checked"):
         first = cuts[0] if cuts else t_end
-        _bisect.check_quiet_prefix(early, spike.factor, first)
+        _bisect.check_quiet_prefix(
+            early, spike.factor, first, _highest(prefix, n_volt)
+        )
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -357,6 +364,23 @@ def _prefix_peak(
         return -np.inf
     t, y = prefix
     return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
+
+
+def _highest(
+    prefix: tuple[np.ndarray, np.ndarray] | None, n_volt: int | None
+) -> tuple[float, int] | None:
+    """The largest compartment - soma in the quiet prefix, and where.
+
+    (peak [mV], compartment, 1-indexed) over the first n_volt states, the
+    voltages; None without a prefix or n_volt. The start of a cell that is
+    not at rest can fire far from the compartment a search watches (#430).
+    """
+    if prefix is None or n_volt is None:
+        return None
+    y = prefix[1]
+    above = (y[:n_volt] - y[0]).max(axis=1)
+    k = int(above.argmax())
+    return float(above[k]), k + 1
 
 
 def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:

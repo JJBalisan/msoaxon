@@ -2288,6 +2288,7 @@ def mso_axon(
             node - 1, stop_on_spike, stop_when_settled, stim_type, s
         ),
         decide=_decide,
+        n_volt=morph.n,
     )
 
 

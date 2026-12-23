@@ -294,6 +294,9 @@ starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `_bisect.FiresWithoutInputError` if it holds a spike
 (#280); they used to return a threshold for the cell as the spike left it.
+In the 45-compartment model they look at every compartment there, not only at
+the cell's `node`: a cell started above about −62 mV without `rebalance_rest`
+fires in its far axon, 5 mV high at the default node (#430).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak

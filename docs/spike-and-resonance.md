@@ -190,7 +190,13 @@ than the spike.
   A `Multi` whose v0 is not −68 mV and whose membrane has no
   `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
   only starts at v0, goes back to about −68 mV within 5 ms, and from a v0 of
-  about −62 mV up that start fires a spike in its far axon.
+  about −62 mV up that start fires a spike in its far axon. A search (a
+  threshold, a rheobase, a window) refuses a cell that fires so, with
+  `FiresWithoutInputError`: it looks at every compartment before the input
+  starts, not only at the cell's `node`. `ap_amplitude` measures such a
+  cell's `peak_above_rest` from the soma's voltage just before the step,
+  since the soma has left v0 by then; where the cell starts at rest, it is
+  the peak above v0.
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
 - Gate knobs (#82), for the cell-to-cell diversity along the frequency map
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.

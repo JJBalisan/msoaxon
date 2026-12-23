@@ -30,6 +30,7 @@ from msoaxon import (
     _removed,
     coincidence,
     models,
+    multi,
     synaptic,
 )
 
@@ -355,8 +356,35 @@ def _sharpest(
     return float(t[k] + at[0]), float(fit(at[0]))
 
 
+def _rest(cell: models._Resolved, t: np.ndarray, x: np.ndarray) -> float:
+    """The soma's potential that ap_amplitude's peak is measured from [mV].
+
+    v0 where the cell starts at rest, as every Two does (two.initial_state)
+    and a Multi at -68 mV or with rebalance_rest (multi.starts_at_rest).
+    Another Multi has drifted from v0 by the time the step starts, so the
+    soma's voltage just before the step, at START, is taken (#430).
+
+    Args:
+        cell: The cell.
+        t: The run's times [ms].
+        x: Its states; the soma's voltage is the first.
+    """
+    if cell.model != "multi" or multi.starts_at_rest(
+        cell.v0, cell.kw.get("mem")
+    ):
+        return cell.v0
+    return float(np.interp(START, t, x[:, 0]))
+
+
 class SpikeAmplitude(NamedTuple):
-    """ap_amplitude's result [mV, ms]."""
+    """ap_amplitude's result [mV, ms].
+
+    peak_above_rest is the soma's peak above v0, the potential the cell
+    rests at. A Multi that does not start at rest (another v0 than -68 mV
+    and no rebalance_rest, see msoaxon.NotAtRestWarning) has left v0 when
+    the step starts: its peak is measured from the soma's voltage just
+    before the step.
+    """
 
     amplitude: float | None
     distinct: bool
@@ -424,7 +452,12 @@ def ap_amplitude(
         None unless with_trace. `distinct` says whether the soma has an
         inflection; when it is False, amplitude, t_inflection and
         v_inflection are None, while peak_above_rest and t_spike are
-        still valid. None if the step doesn't fire.
+        still valid. None if the step doesn't fire. peak_above_rest is the
+        soma's peak above v0 where the cell starts at rest: every Two, and
+        a Multi at -68 mV or with rebalance_rest. A Multi that starts away
+        from its rest (msoaxon.NotAtRestWarning) drifts before the step,
+        so there it is the peak above the soma's voltage just before the
+        step, at 5 ms (#430).
 
     Raises:
         ValueError: If amp is not finite.
@@ -477,7 +510,7 @@ def ap_amplitude(
     result = {
         "amplitude": None,
         "distinct": False,
-        "peak_above_rest": V[i_pk] - cell.v0,
+        "peak_above_rest": V[i_pk] - _rest(cell, t, x),
         "t_spike": ts,
         "t_inflection": None,
         "v_inflection": None,

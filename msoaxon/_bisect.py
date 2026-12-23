@@ -516,17 +516,27 @@ class FiresWithoutInputError(ValueError):
     """The cell fires with no input, so no smallest firing input exists."""
 
 
-def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
+def check_quiet_prefix(
+    peak: float,
+    criterion: float,
+    onset: float,
+    anywhere: tuple[float, int] | None = None,
+) -> None:
     """Raises FiresWithoutInputError if the cell fires before its input.
 
     No run's spike test looks there (the stretch is solved once, with no
     input, and shared by every probe), so a search would answer for the
-    cell as that spike left it (#280).
+    cell as that spike left it (#280). A spike there need not reach the
+    cell's node: a 45-compartment cell started away from its rest fires in
+    the far axon only. So every compartment is looked at (#430).
 
     Args:
-        peak: The largest axon - soma before the first onset [mV].
+        peak: The largest axon - soma before the first onset [mV], at
+            the cell's node.
         criterion: The spike criterion [mV].
         onset: The first onset [ms].
+        anywhere: The largest of that over every compartment, and the
+            compartment, 1-indexed; None: only the node is known.
     """
     if peak >= criterion:
         raise FiresWithoutInputError(
@@ -535,6 +545,16 @@ def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
             f"mV (the criterion is {criterion:.4g} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
+        )
+    if anywhere is not None and anywhere[0] >= criterion:
+        raise FiresWithoutInputError(
+            "the cell fires with no input: before the input starts, at "
+            f"t = {onset:g} ms, compartment {anywhere[1]} has already risen "
+            f"{anywhere[0]:.4g} mV above the soma (the criterion is "
+            f"{criterion:.4g} mV; at the cell's node, where a spike is "
+            f"looked for, axon - soma reached only {peak:.4g} mV), so there "
+            "is no smallest input that fires. v0 is not a resting potential "
+            "of this cell, or the cell is spontaneously active. " + REST_HINT
         )
 
 
