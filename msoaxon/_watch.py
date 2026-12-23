@@ -195,6 +195,12 @@ _SOMA = (
     "and only the whole array can be given "
     "(`dataclasses.replace(morph, g_ax=...)`)"
 )
+# as docs/migration-2.0.md: 1.x's soma area went into its first axial link too
+_SOMA_AREA = (
+    _NONE + ": the soma's area also fixes its axial coupling. "
+    "`dataclasses.replace(morph, sa=...)` changes the membrane area only, "
+    "which is not the same model (docs/migration-2.0.md)"
+)
 _NA_VHALF = "give `Two(params={'soma_na_vhalf': ..., 'axon_na_vhalf': ...})`"
 # What to use in place of a refused constant, by name. A name that is not here
 # gets its kind's text (_USE_KIND). A test pins that each one is stated.
@@ -212,8 +218,8 @@ USE: dict[str, str] = {
     "`params={'h1': ...}`",
     "constants.G_LK": _ARR.format(f="g_lk")
     + "; or `membrane={'ais_leak_scale': ...}`",
-    "constants.SA": _ARR.format(f="sa"),
-    "constants.SA_CM": _ARR.format(f="sa"),
+    "constants.SA": _SOMA_AREA,
+    "constants.SA_CM": _SOMA_AREA,
     "multi.CAP": _ARR.format(f="cap")
     + "; or `membrane={'ais_cap_scale': ...}`",
     "multi._SOMA_CM": _ARR.format(f="cap"),
@@ -441,7 +447,9 @@ def _plain(value: Any) -> Any:  # noqa: C901, PLR0911  (one return per kind)
             return ("objects", value.shape, _plain(value.tolist()))
         return ("array", value.dtype.str, value.shape, value.tobytes())
     if sparse.issparse(value):
-        value = sparse.csc_matrix(value)
+        if not isinstance(value, sparse.sparray):  # a sparse matrix
+            value = getattr(sparse, f"{value.format}_array")(value)
+        value = sparse.csc_array(value)
         parts = (value.indptr, value.indices, value.data)
         return ("sparse", value.shape, *map(_plain, parts))
     if isinstance(value, tuple | list):

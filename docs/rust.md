@@ -15,8 +15,24 @@ across operating systems and languages, and only builds with the same compiler
 reproduced each other. Bit-identity is therefore a single-platform test, not a
 contract: the Rust right-hand side equals numpy's bit for bit on darwin-arm64
 only (`tests/test_fast.py`), and the integrator, whose steps are its own, is
-judged by the golden traces and by `scripts/benchmark_search.py --check` (0
-flipped spike decisions).
+judged by these:
+
+- `tests/test_golden.py` holds every golden case to the tolerance above.
+- `tests/test_parity.py` holds traces, search values, published numbers and
+  the 28 halving outputs to stored fixtures, each with its own tolerance (P1
+  to P4, under "Port contract" below).
+- `tests/test_reference.py` and `tests/test_random_searches.py` compare runs
+  and searches with a second implementation, the small numpy and scipy model
+  in `tests/reference`. The nightly workflow gives the random searches new
+  cells and inputs every night.
+- The nightly job `published` runs `scripts/check_published.py`. It runs the
+  scripts behind the published tables again and fails on a number outside the
+  tolerance approved for it.
+
+`scripts/benchmark_search.py --check` is not among them. It runs every spike
+decision of 20 searches with and without the settled stop, which is off by
+default (#363), so it compares the integrator with itself. `check_published.py`
+runs it too, as a check of that stop.
 Moving a published number beyond the golden tolerance is a new minor version
 at least (CHANGELOG).
 
@@ -277,9 +293,10 @@ numpy. The integrator is built once per right-hand side and reused for every
 segment of the run.
 
 **Agreement.** The integrator's steps are diffsol's, not scipy's, so it is not bit for
-bit the reference. It is judged as the contract says: `tests/test_golden.py`
-runs every case, dendrite trees included, and
-`uv run scripts/benchmark_search.py --check` flips 0 spike decisions.
+bit the reference. It is judged as the contract says ("Agreement contract"
+above): `tests/test_golden.py` runs every case, dendrite trees included, and
+the parity fixtures, the reference model and the nightly check of the
+published numbers hold the rest.
 
 **Jacobian.** diffsol is given the pattern explicitly, not left to detect it:
 `core::tree_jac_sparsity` of the run's own morphology (the Rust twin of

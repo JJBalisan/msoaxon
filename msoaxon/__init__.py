@@ -11,7 +11,9 @@ for a 45-compartment cell started away from its rest, and StimulusWarning, for
 a stimulus that gives no input or another than its arguments say, and
 ShortLeadWarning, for initiation.initiation_fractions on an axon too slow for
 its look-back (silence any with
-warnings.simplefilter("ignore", msoaxon.<name>)).
+warnings.simplefilter("ignore", msoaxon.<name>)), and
+FiresWithoutInputError, the ValueError of a search on a cell that fires before
+its input starts, for a scan over many cells to catch.
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
@@ -26,6 +28,7 @@ from msoaxon import _removed, _watch
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
+from msoaxon._bisect import FiresWithoutInputError
 from msoaxon._common import (
     NotAtRestWarning,
     ShortInputWarning,
@@ -45,6 +48,7 @@ _watch.seal()  # what is set on a watched module from here is a change
 
 __all__ = [
     "Event",
+    "FiresWithoutInputError",
     "Fractions",
     "Multi",
     "NotAtRestWarning",

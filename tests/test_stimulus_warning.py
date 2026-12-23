@@ -200,3 +200,126 @@ def test_a_long_epsg_keeps_nothing_after_it(tau):
     assert _common.epsg_after(0.0, tau) == pytest.approx(1.0, rel=1e-12)
     assert _common.epsg_after(1e4, tau) == 0.0
     assert _common.epsg_after(0.4, tau) == _common.epsg_after(0.4, tau[::-1])
+
+
+# an input away from the soma in the 45-compartment model (#441)
+
+AIS = 20.734511513692635 / 8750.0  # compartment 3's area over the soma's
+T8 = SynParams(t_end=8.0)
+
+
+@pytest.mark.parametrize(
+    ("stim", "k", "says"),
+    [
+        ("step", 3, "the step enters the soma, not compartment 3"),
+        ("ramp", 3, "the ramp puts 0.00237 times I into compartment 3"),
+        ("ramp2", 3, "(I / 422)"),
+        ("sine", 3, "Multiply I by 422 for I pA there"),
+        ("sine", 5, "(I / 4220)"),  # a node of Ranvier
+        ("Synaptic", 3, "Multiply SynParams' gE by 422"),
+        ("SynapticPair", 3, "is 0.00237 times the one SynParams gives"),
+    ],
+)
+def test_a_current_away_from_the_soma_warns_with_the_factor(stim, k, says):
+    (w,) = caught(
+        lambda: msoaxon.run(Multi(), stim, 5, 7, 100.0, 8, input_node=k, syn=T8)
+    )
+    assert w.filename == __file__
+    assert says in str(w.message)
+
+
+@pytest.mark.parametrize(
+    ("cell", "stim", "k"),
+    [
+        (Multi(), "EPSG", 3),
+        (Multi(), "EPSGpair", 3),
+        (Multi(), "Events", 3),  # each event has its own compartment
+        *[(Multi(), stim, 1) for stim in ("step", *_common.SOMA_SCALED)],
+        *[(Two(), stim, 2) for stim in ("step", "ramp", "sine", "Synaptic")],
+        (Two(), "EPSG", 3),
+    ],
+)
+def test_an_input_that_enters_where_it_says_does_not_warn(cell, stim, k):
+    syn = SynParams(t_end=8.0, events=(msoaxon.Event(5.0, 3, 10.0),))
+    amp = 1.0 if stim == "Events" else 100.0
+    assert not caught(
+        lambda: msoaxon.run(cell, stim, 5, 7, amp, 8, input_node=k, syn=syn)
+    )
+
+
+def _charge(stim, k, amp):
+    """The charge [pA ms] a passive cell holds 0.02 ms after the start."""
+    cell, morph = Multi(model_type="passive"), multi.LUMPED
+    at = (5.0, 5.01), 5.02
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", msoaxon.StimulusWarning)
+        _, x = msoaxon.run(
+            cell, stim, *at[0], amp, at[1], input_node=k, max_step=0.001
+        )
+        _, x0 = msoaxon.run(
+            cell, stim, *at[0], 0.0, at[1], input_node=k, max_step=0.001
+        )
+    return float(np.sum(morph.cap * morph.sa * (x[-1, :45] - x0[-1, :45])))
+
+
+def test_the_factor_in_the_text_is_the_one_the_cell_gets():
+    """A ramp2 of 0.01 ms, held: 1000 pA for 0.015 ms, less a little leak."""
+    whole = _charge("ramp2", 1, 1000.0)
+    assert whole == pytest.approx(15.0, rel=0.03)
+    assert _charge("ramp2", 3, 1000.0) == pytest.approx(AIS * whole, rel=0.03)
+    # and the amplitude the text recommends gives the whole current there
+    text = _common.site_quirk("ramp2", 3, AIS)
+    times = float(text.split("Multiply I by ")[1].split(" ")[0])
+    assert times == pytest.approx(1 / AIS, rel=1e-3)
+    assert _charge("ramp2", 3, 1000.0 * times) == pytest.approx(whole, rel=0.03)
+
+
+def test_a_step_away_from_the_soma_is_the_step_into_the_soma():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", msoaxon.StimulusWarning)
+        t3, x3 = msoaxon.run(Multi(), "step", 1, 3, 500.0, 5, input_node=3)
+    t1, x1 = msoaxon.run(Multi(), "step", 1, 3, 500.0, 5)
+    assert np.array_equal(t3, t1)
+    assert np.array_equal(x3, x1)
+
+
+def test_the_site_and_the_timing_are_both_told():
+    (w,) = caught(
+        lambda: msoaxon.run(Multi(), "ramp", 3, 7, 8000.0, 10, input_node=3)
+    )
+    text = str(w.message)
+    assert "jumps on to 50% of I" in text
+    assert "Also: the ramp puts 0.00237 times I" in text
+
+
+def test_the_factor_is_that_of_the_cells_own_morphology():
+    morph = multi.with_dendrites()
+    k = int(morph.lateral[0])
+    share = float(morph.sa[k - 1] / morph.sa[0])
+    cell = Multi(morph=morph, membrane={"rebalance_rest": True})
+    (w,) = caught(
+        lambda: msoaxon.run(cell, "sine", 5, 7, 100.0, 8, input_node=k)
+    )
+    assert f"puts {share:.4g} times I into compartment {k}" in str(w.message)
+    assert _common.site_quirk("sine", k, 1.0) is None  # an equal area
+
+
+@pytest.mark.parametrize(
+    ("stim", "times", "syn"),
+    [
+        ("ramp", (1.0, 3.0), SynParams()),
+        ("sine", (5.0, 8.0), SynParams(f=0.0)),
+    ],
+)
+def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
+    """Found in review of #452: "gives no input" and "puts 0.00237 times I"."""
+    text = _common.stimulus_quirk("multi", stim, *times, syn, 3, 1 / 422)
+    assert "gives no input" in text
+    assert " Also, once it gives an input: the " in text
+    assert " Also: " not in text
+
+
+def test_the_zero_frequency_text_has_the_formula_of_the_docs():
+    """t is in ms and f in Hz, so the wave has a / 1000 (review of #452)."""
+    text = _common.stimulus_quirk("two", "sine", 5.0, 8.0, SynParams(f=0.0))
+    assert "sin(2 pi f (t - start) / 1000) with t in ms" in text
