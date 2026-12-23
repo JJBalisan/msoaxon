@@ -487,6 +487,11 @@ tables; the nightly check accepts either set as a whole (#318).
   with `while processing 'xs'` in the notes.
   `inspect.signature(msoaxon_core.Integrator)` now gives `()` where it raised
   `ValueError`; calling `Integrator()` still raises `TypeError` (#445).
+- Building `msoaxon-core` from source needs maturin 1.9.4 or newer (it was
+  1.5). pyo3's deprecated `extension-module` feature is no longer turned on
+  for the wheels: maturin keeps libpython out of the extension by itself
+  from that version. The prebuilt wheels do not change in tags, files or
+  linked libraries (#464).
 - `msoaxon-core`'s locked crates no longer hold the four versions that their
   authors withdrew (`serde`, `serde_core` and `serde_derive` 1.0.229,
   `pin-project-lite` 0.2.17), and `serde_json` is 1.0.157; `uv.lock` has
@@ -759,6 +764,61 @@ tables; the nightly check accepts either set as a whole (#318).
   reads its spikes. A model with more compartments than memory holds can
   still end the process in the solver's own matrices. Calls through msoaxon's
   own functions are unchanged (#435).
+- More error messages print the call that was made, as code to paste (#460):
+  - "no EPSG pair up to the ceiling spikes" (`axon_spike_height`, and the
+    functions with a `Relative` criterion) showed a `Two`'s `max_step` among
+    its `params`, which refuse it, and the removed keyword `stim`. It now
+    reads, for example,
+    `coincidence.axon_spike_height(Two(v0=-45.0, node=3), max_step=0.01)`.
+  - `somatic.rheobase_current`'s message of a cell that fires with no input
+    left out `max_step`, `criterion`, `rel_tol` and `guess`, so the pasted
+    call could succeed, and showed events as `events=True`.
+  - With a `Relative` criterion whose reference pair does not spike,
+    `coincidence_window`, `spiking_trials`, `bilateral_spike_probability`,
+    `fibre_window` and `itd_tuning` named a `coincident_threshold` in place
+    of their own call.
+  - The message of one delay of `coincident_threshold_curve` now says that
+    it shows that delay alone.
+
+  Only the texts of these errors change, with two exceptions. For a cell
+  that fires with no input, `coincident_threshold` with `guess=10**5000` or
+  `rel_tol=10**5000` raised Python's `ValueError` about the length of the
+  integer, which came from making the text; it now raises
+  `FiresWithoutInputError`, with the value shown as `<a int>`. And
+  `coincident_threshold_curve(Two(), [0.0], epsg_tau=iter((0.1, 0.18)))`
+  returns its threshold, where making the text used the iterator up and the
+  call raised an unpacking `ValueError`; with two or more delays it still
+  raises.
+- Scripts and plotting, small faults (#448):
+  - `scripts/benchmark_search.py` printed "runs 0, sim 0.0 ms" for all 20
+    searches, which run whole in Rust. It now times each search as msoaxon
+    makes it, and counts runs and simulated time on a second pass made from
+    Python, which must return the same value. `--check` with
+    `--no-settled-stop` is refused: it compared nothing.
+  - `na_availability.py`, `inhibition_window.py`, `event_protocols.py` and
+    `initiation_site.py` write a `"meta"` entry in their JSON (script,
+    version, arguments, seeds), so a `--quick` file can be told from a full
+    one.
+  - `publish_tables.py` stops with a message when git is missing, and when
+    it is not in msoaxon's own checkout (an unpacked source package inside
+    another repository), before any table runs. It asks git without
+    `GIT_DIR`, `GIT_WORK_TREE` and the like, so another checkout's commit is
+    not recorded. `plotting.version()`, which gives each script's
+    `meta["version"]`, asks git in the same way, and takes `git describe`
+    only in msoaxon's own checkout; elsewhere it gives the package version.
+  - `coincidence_window.py`, `dendrites.py`, `event_protocols.py` and
+    `inhibition_window.py` take `--workers`.
+  - `combine_all.py` refuses a wrong `--graph`, a missing output folder, a
+    `--window` that is not T0 < T1 and a negative `--factor` before its
+    three runs.
+  - The `dendrites.py` figure shows panel E's curves to their end, and its
+    legends have a strip of their own, so no text leaves the page.
+  - `plotting.plot_thresholds` and `plotting.threshold_ratio_panel` mark a
+    point that is nan or inf on the panel's edge, with an entry in the
+    legend. `threshold_ratio_panel` draws no ratio for a curve whose first
+    value is inf, nan or not above 0, and says so in its label.
+
+  No published number or stored table changes by these.
 - For `lead=Decimal("NaN")` and `lead=10**400`, `initiation.spike_sites` now
   raises a `ValueError` naming `lead`. These calls raised
   `decimal.InvalidOperation` and `OverflowError`, respectively.
