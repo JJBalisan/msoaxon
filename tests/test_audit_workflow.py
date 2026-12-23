@@ -70,6 +70,26 @@ def test_the_audit_runs_on_mondays_and_by_hand_only():
     ]
 
 
+# what would let a finding pass, or skip a job or a step
+_PASSES = r"continue-on-error|\|\| *true|\|\| *:|^\s+(?:- )?if:"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    if: false",
+        "      - if: false",
+        "        if: ${{ false }}",
+        "        continue-on-error: true",
+        "        run: uv audit --locked || true",
+        "        run: uv audit --locked ||:",
+    ],
+)
+def test_the_pattern_finds_each_way_to_pass(line):
+    """`- if: false` first in a step was not found (review of #455)."""
+    assert re.search(_PASSES, f"jobs:\n{line}\n", re.M)
+
+
 def test_both_jobs_run_their_audit_and_can_fail():
     lines = _lines("audit.yml")
     assert lines[0] == "name: audit"
@@ -83,8 +103,7 @@ def test_both_jobs_run_their_audit_and_can_fail():
     assert python == [["uv audit --locked --preview-features audit-command"]]
     # nothing that would let a finding pass, or leave a job out
     text = "\n".join(lines)
-    passes = r"continue-on-error|\|\| *true|\|\| *:|^\s+if:"
-    assert not re.search(passes, text, re.M)
+    assert not re.search(_PASSES, text, re.M)
     assert not re.search(r"--ignore|--no-dev|--no-group|--only-", text)
     jobs = "\n".join(_block(lines, "jobs:"))
     assert re.findall(r"^  (\w+):$", jobs, re.M) == ["crates", "python"]
