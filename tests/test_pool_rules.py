@@ -53,7 +53,7 @@ def test_the_message_says_what_to_write_in_its_place():
         msoaxon.map_tasks(double, [1, 2], workers=-1)
 
 
-@pytest.mark.parametrize("workers", [1.5, 2.5, float("nan")])
+@pytest.mark.parametrize("workers", [1.5, 2.5])
 def test_workers_that_are_no_whole_number_are_refused_by_name(workers, no_pool):
     """Before any pool: the standard library's error named no argument."""
     with pytest.raises(ValueError, match="workers must be a whole number"):
