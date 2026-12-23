@@ -741,6 +741,13 @@ fn quiet_cache_len() -> PyResult<usize> {
     Ok(QUIET.lock(true)?.len())
 }
 
+/// The bytes the buffers of the prefixes in the native quiet-prefix cache
+/// take, as its limit counts them (`consts::QUIET_CACHE_BYTES`).
+#[pyfunction]
+fn quiet_cache_bytes() -> PyResult<usize> {
+    Ok(QUIET.lock(true)?.bytes())
+}
+
 /// Empties the native quiet-prefix cache.
 #[pyfunction]
 fn quiet_cache_clear() -> PyResult<()> {
@@ -1164,7 +1171,9 @@ impl Integrator {
         b: f64,
         (rtol, atol, max_step): (f64, f64, f64),
     ) -> Result<Arc<integrate::Run>, integrate::RunError> {
-        let mut full = (key.len() as u64).to_le_bytes().to_vec();
+        // of its final size: the cache counts the room that it holds
+        let mut full = Vec::with_capacity(8 + key.len() + 8 * (y0.len() + 4));
+        full.extend_from_slice(&(key.len() as u64).to_le_bytes());
         full.extend_from_slice(key);
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
             full.extend_from_slice(&v.to_le_bytes());
@@ -1179,7 +1188,9 @@ impl Integrator {
             let mut it = self.held().map_err(busy)?;
             it.run_segments(y0, &[0.0, b], rtol, atol, max_step, &events)?
         };
-        (run.t, run.y) = (fitted(run.t), fitted(run.y)); // kept, so no spare
+        // kept, so no spare room; if that copy does not fit, the cache counts
+        // the room of the vectors as they are
+        (run.t, run.y) = (fitted(run.t), fitted(run.y));
         Ok(QUIET.lock(true).map_err(busy)?.insert(full, run))
     }
 
@@ -1582,6 +1593,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_cache_len, m)?)?;
+    m.add_function(wrap_pyfunction!(quiet_cache_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_cache_clear, m)?)?;
     m.add_function(wrap_pyfunction!(shared_consts, m)?)?;
     m.add_function(wrap_pyfunction!(breakpoints, m)?)?;
