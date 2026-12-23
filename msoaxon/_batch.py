@@ -40,6 +40,26 @@ def _row(
     return {**row, **fields, "error": None}
 
 
+@dataclasses.dataclass(frozen=True)
+class _Rows:
+    """_row, with the quantity that every task holds.
+
+    So that map_tasks can say, before a pool starts, that the quantity
+    cannot be sent to a worker process, and name it (#434).
+    """
+
+    quantity: Callable[..., Any]
+
+    def __call__(self, task: tuple[Any, ...]) -> dict[str, Any]:
+        """Returns _row(task)."""
+        return _row(task)
+
+    @property
+    def sent_as(self) -> tuple[str, Any]:
+        """The caller's argument, for _parallel._importable's message."""
+        return "quantity", self.quantity
+
+
 def batch(
     quantity: Callable[..., Any],
     cells: Sequence[models.Cell],
@@ -71,10 +91,12 @@ def batch(
         quantity: A new-API entry point taking the cell first, e.g.
             somatic.rheobase_current; a module-level function when the
             cells run in worker processes.
-        cells: The models.Multi or models.Two cells.
+        cells: The models.Multi or models.Two cells: a list, or anything a
+            for loop reads (a generator too).
         seed: The base seed rows' seeds are spawned from.
         workers: Without an executor, the size of a pool made for this
-            call (default: all CPUs, or 1 in a process that
+            call: a whole number of at least 1, or None (default: all CPUs,
+            or 1 in a process that
             multiprocessing started); 1 runs in-process, and so by
             default do the quantity's own trials (see map_tasks).
         executor: An existing pool, e.g. msoaxon.process_pool().
@@ -88,6 +110,7 @@ def batch(
             not take the cell and kw.
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
+    cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
@@ -102,4 +125,4 @@ def batch(
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)
         for cell, s in zip(cells, spawned, strict=True)
     ]
-    return _parallel.map_tasks(_row, tasks, workers, executor)
+    return _parallel.map_tasks(_Rows(quantity), tasks, workers, executor)

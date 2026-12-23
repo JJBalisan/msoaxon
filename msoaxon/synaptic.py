@@ -4,9 +4,11 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
 import dataclasses
 import functools
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -708,6 +710,33 @@ def event_syn(
     return SynParams(t_end=t_end, events=tuple(source(delay, amp)))
 
 
+# The BLAS thread limit belongs to the whole process, so overlapping tables
+# in several threads share one: the first sets it and the last puts the
+# count back. Each with a limit of its own, the one that ended last put back
+# the 1 that it had found, and BLAS stayed at one thread (#433).
+_blas_lock = threading.Lock()
+_blas_users = 0
+_blas_limit: Any = None
+
+
+@contextlib.contextmanager
+def _one_blas_thread() -> Iterator[None]:
+    """Limits BLAS to one thread while any thread is inside."""
+    global _blas_users, _blas_limit  # noqa: PLW0603  (one limit per process)
+    with _blas_lock:
+        if _blas_users == 0:
+            _blas_limit = threadpool_limits(limits=1, user_api="blas")
+        _blas_users += 1
+    try:
+        yield
+    finally:
+        with _blas_lock:
+            _blas_users -= 1
+            if _blas_users == 0:
+                limit, _blas_limit = _blas_limit, None
+                limit.restore_original_limits()
+
+
 def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     """Makes the synaptic conductance: filtered noise convolved with an EPSG.
 
@@ -772,7 +801,7 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with threadpool_limits(limits=1, user_api="blas"):
+    with _one_blas_thread():
         rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
         g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller

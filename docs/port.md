@@ -165,6 +165,28 @@ in-process by default, so `batch` starts one pool, not one more per worker;
 with `workers=1` the rows run in-process, and so do the quantity's own trials
 unless the quantity itself asks for more than one worker.
 
+The rules of `batch` and `map_tasks` (#434):
+
+- `workers` is a whole number of at least 1, or None for all CPUs. `0` and
+  negative numbers raise `ValueError`: until 2.0.0, `0` was all CPUs and `-1`
+  ran in-process, without saying so.
+- The cells or tasks may be a generator: they are all read before the first
+  run.
+- For worker processes the function must be at the top level of a module. A
+  lambda, or a function defined inside another, raises `TypeError` before
+  any process starts. In-process (`workers=1`) and in threads any function
+  runs.
+
+In a `ThreadPoolExecutor` that you pass as `executor=`, a quantity that makes
+a pool of its own by default gets that thread's share of the CPUs: 3 threads
+on 32 CPUs make 3 pools of 10 processes, not of 32 (#433). A quantity that you
+start in a thread yourself, without `executor=`, still makes a pool of all
+CPUs. Two limits remain with threads: two threads must not use the same two
+integrators of `msoaxon_core` in swapped roles (each would wait for the
+other; msoaxon's own functions do not do this), and Ctrl-C is not covered
+for a pool that was started from a thread other than the main one, on
+platforms that fork.
+
 ```python
 import msoaxon
 from msoaxon import Two, somatic
