@@ -802,6 +802,7 @@ def row_of(text: str, title: str, start: str) -> str:
 def test_the_run_is_named_when_given(tmp_path):
     write(tmp_path, files())
     text, _ = report.build_page(tmp_path, CJ, "12345")
+    assert text.splitlines()[0].endswith("MATLAB code: run 12345")
     assert text.splitlines()[2].startswith(
         "Run 12345 of the `compare-matlab` workflow. MATLAB R2026b"
     )

@@ -1394,8 +1394,9 @@ def header(D: dict, run: str = "") -> str:
         return x.get(k, "not recorded")
 
     made = f"Run {run} of the `compare-matlab` workflow. " if run else ""
+    title = f": run {run}" if run else ""
     return (
-        "# msoaxon against the original MATLAB code\n\n"
+        f"# msoaxon against the original MATLAB code{title}\n\n"
         f"{made}MATLAB {g(m, 'matlab')} ({g(m, 'computer')}) on "
         f"{g(m, 'cpu')}. msoaxon {g(p, 'msoaxon')}, "
         f"Python {g(p, 'python')}, numpy {g(p, 'numpy')}, on {g(p, 'cpu')} "
