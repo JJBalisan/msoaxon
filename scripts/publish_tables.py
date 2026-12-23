@@ -107,7 +107,7 @@ def git_top() -> pathlib.Path | None:
     """Returns the top of the checkout git finds from REPO, or None."""
     try:
         top = git("rev-parse", "--show-toplevel")
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return pathlib.Path(top) if top else None
 
@@ -149,14 +149,18 @@ def git(*args: str) -> str:
     """Returns the output of a git command in the repo, stripped."""
     # git from PATH, with fixed arguments: not untrusted input
     cmd = ["git", *args]
-    return subprocess.run(  # noqa: S603
+    out = subprocess.run(  # noqa: S603
         cmd,  # noqa: S607
         cwd=REPO,
         env=git_env(),
         capture_output=True,
-        text=True,
         check=True,
-    ).stdout.strip()
+    ).stdout
+    # git for Windows writes a path in UTF-8, whatever the code page;
+    # elsewhere a path is the file system's own bytes
+    if sys.platform == "win32":
+        return out.decode("utf-8").strip()
+    return os.fsdecode(out).strip()
 
 
 def quoted(argv: list[str]) -> str:

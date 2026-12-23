@@ -141,15 +141,19 @@ def version() -> str:
         env = {k: v for k, v in os.environ.items() if k not in _GIT_SELECTORS}
 
         def ask(*args: str) -> str:
-            return subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+            out = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
                 [git, *args],
                 cwd=pathlib.Path(__file__).parent,
                 env=env,
                 capture_output=True,
-                text=True,
                 check=True,
                 timeout=10,
-            ).stdout.strip()
+            ).stdout
+            # git for Windows writes a path in UTF-8, whatever the code
+            # page; elsewhere a path is the file system's own bytes
+            if sys.platform == "win32":
+                return out.decode("utf-8").strip()
+            return os.fsdecode(out).strip()
 
         try:
             found = ask("rev-parse", "--show-toplevel")
@@ -157,7 +161,7 @@ def version() -> str:
                 described = ask("describe", "--tags", "--always", "--dirty")
                 if described:
                     return described
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             pass
     return f"msoaxon {_version.__version__}"
 

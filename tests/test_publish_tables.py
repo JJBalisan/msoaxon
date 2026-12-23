@@ -310,6 +310,26 @@ def test_a_git_folder_that_git_does_not_take_is_refused(
     assert top is None or os.path.samefile(top, outer)
 
 
+@pytest.mark.parametrize("name", ["caf\u00e9", "M\u0101ori"])
+def test_a_checkout_in_a_folder_with_letters_beyond_ascii(
+    pt, tmp_path, monkeypatch, name
+):
+    # fourth check of #480: git for Windows writes the folder in UTF-8,
+    # and read in the code page it was another folder (or no text at all)
+    if pt.shutil.which("git") is None:
+        pytest.skip("needs git")
+    top = tmp_path / name
+    try:
+        top.mkdir()
+    except (OSError, UnicodeError):
+        pytest.skip("this file system takes no such name")
+    (top / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    _another_repository(top)
+    monkeypatch.setattr(pt, "REPO", top)
+    assert os.path.samefile(pt.git_top(), top)
+    pt.need_git()
+
+
 @pytest.mark.repository("its git history")
 def test_a_table_s_own_version_is_not_another_checkout_s(
     pt, tmp_path, monkeypatch

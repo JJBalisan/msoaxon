@@ -1013,6 +1013,37 @@ def test_version_is_not_that_of_a_checkout_around_an_unpacked_copy(
         plotting.version.cache_clear()
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("name", ["caf\u00e9", "M\u0101ori"])
+def test_version_in_a_folder_with_letters_beyond_ascii(
+    tmp_path, monkeypatch, name
+):
+    # fourth check of #480: git for Windows writes the folder in UTF-8,
+    # and read in the code page it was another folder (or no text at all)
+    top = tmp_path / name
+    try:
+        (top / "msoaxon").mkdir(parents=True)
+    except (OSError, UnicodeError):
+        pytest.skip("this file system takes no such name")
+    (top / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    for command in (
+        ["init", "-q"],
+        ["add", "pyproject.toml"],
+        [*who, "commit", "-q", "--no-gpg-sign", "-m", "one"],
+        [*who, "tag", "--no-sign", "v9.9.9"],
+    ):
+        subprocess.run([shutil.which("git"), *command], cwd=top, check=True)
+    monkeypatch.setattr(
+        plotting, "__file__", str(top / "msoaxon" / "plotting.py")
+    )
+    plotting.version.cache_clear()
+    try:
+        assert plotting.version() == "v9.9.9"
+    finally:
+        plotting.version.cache_clear()
+
+
 def test_version_falls_back_without_git(monkeypatch):
     plotting.version.cache_clear()
     monkeypatch.setattr(plotting.shutil, "which", lambda _: None)
