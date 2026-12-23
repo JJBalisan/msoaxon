@@ -950,7 +950,10 @@ def unbounded(
 
     find(ceiling) is the search. With an infinite ceiling, on a cell that
     cannot fire, it steps up until the solver fails, at about 1e15 nS for an
-    EPSG pair (#429). What follows then, in this order:
+    EPSG pair (1e12 on some platforms: where the solver fails is their
+    arithmetic's; #429). If no run failed, the way up would end at
+    _bisect.MOST and the search return inf with no warning. What follows a
+    failure, in this order:
 
     1. The way up is gone over again, amplitude by amplitude, to learn
        the last one that ran and the one that failed (_bisect.last_run).
