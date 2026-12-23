@@ -2172,11 +2172,12 @@ def _cut_at_stretch(
     The end of the stretch that a search's run checks (_first_input) is a
     breakpoint of the run, as an event listed there makes it. It is one
     already, unless the search gave the stretch (_until: its probe at
-    zero, whose list has lost the events that set it). The run is then
-    the one that the list with those events makes: solved on the same
-    segments, and watched by the solver's own spike event from the
-    stretch's end on, also before the first event still listed (fifth
-    review of #468). No copy of that event reads the stretch's samples.
+    zero, whose list may have lost the events that set it). The run is
+    then watched by the solver's own spike event from the stretch's end
+    on, also before the first event still listed (fifth review of #468).
+    No copy of that event reads the stretch's samples. A search's probe
+    at zero has the protocol's other onsets too: they come in its event
+    list, at no conductance (_dispatch.Stretch, sixth review).
 
     Returns:
         (onsets, start) for _solve.breakpoints and

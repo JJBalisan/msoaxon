@@ -313,9 +313,12 @@ is read to the end of the run. Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
 zero, which a search makes when its guess fires, has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at
-the cell's `node` like any run: its run is cut at that moment, as the run of
-a list with an event there is, so it is the same run whether or not the
-source lists events of no conductance. So for events at fixed times the stretch is
+the cell's `node` like any run. That run has every event of the guess's
+list besides its own, at no conductance: an event shapes how a run is solved
+by its onset, where the run is cut, and by its decay (the slowest sets where
+a run may end as settled), so the run at zero is the same run whether or not
+the source lists its events of no conductance there. So for events at fixed
+times the stretch is
 the same for every amplitude, and a source, a list and a `PairSource` of the
 same events are treated alike; a source that moves its onsets with the
 amplitude is checked up to the first input of each amplitude tried. What the
