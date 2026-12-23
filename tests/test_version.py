@@ -119,6 +119,27 @@ def test_the_readme_works_on_pypi(folder):
     assert [x for x in links if not x.startswith("https://")] == []
 
 
+def test_the_readme_links_to_the_release_it_installs():
+    """PyPI keeps a release's README: a link to main shows later pages (#447).
+
+    The links name the tag of the version in the pip line. Two stay on main:
+    CONTRIBUTING.md, which is about work on main, and LICENSE.
+    """
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    release = re.search(r"pip install msoaxon==(\S+)", text).group(1)
+    links = re.findall(
+        r"github\.com/JJBalisan/msoaxon/(?:blob|tree)/([^/)\s]+)/([^)\s]*)",
+        text,
+    )
+    assert {path for ref, path in links if ref == "main"} == {
+        "CONTRIBUTING.md",
+        "LICENSE",
+    }
+    # v1.14.0 keeps the MATLAB files
+    assert {ref for ref, _ in links} == {"main", "v1.14.0", f"v{release}"}
+    assert f"tree/v{release}/scripts)" in text
+
+
 @pytest.mark.repository("rust/")
 def test_the_crate_carries_the_repositorys_licence():
     # rust/ is packaged on its own, so it has a copy of the file

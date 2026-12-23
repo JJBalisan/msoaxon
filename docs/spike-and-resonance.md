@@ -27,6 +27,9 @@ than the spike.
   report "∼10 mV" for their model too.
 - **The KLT block reproduces the developmental mechanism:** the spike roughly
   doubles, and rheobase falls from 3784 to 200 pA. No tuning was needed.
+  The measured fall is smaller: dendrotoxin-K lowered the threshold current
+  from 2.7 ± 0.19 to 0.9 ± 0.09 nA in the same five P20–21 cells (Scott et
+  al. 2005, Results and Fig. 5D,F).
 - **Valid range: about 1.4× to 4.6× rheobase** (multi and two models, 10 mV
   criterion). `ap_amplitude` returns `distinct=True` there. Outside it the
   step still fires but `distinct` is `False`, and `amplitude`, `t_inflection`
@@ -269,7 +272,14 @@ width against a resonance, a mismatch of measure.
   impedance. It changes by at most 2% when one setting is changed at a time (5 to
   80 pA, 30 to 100 ms of settling, 4 to 20 cycles; 20 to 800 Hz, both models) and
   by at most 0.5% at 350 Hz; with several changed together, by up to 3.5% at 20
-  Hz. Q is the peak over |Z| at 20 Hz, not over the input
+  Hz. The solver's largest step, a 64th of the period, adds a smaller error:
+  against a step 8 times finer, |Z| reads 0.03 to 0.09% low (20 to 800 Hz,
+  both models; 0.07% on average), and the amount changes from one frequency to
+  the next, a ripple of about 0.06%. The peak is flat, within 0.06% of its top
+  over 13 Hz, so the ripple can move the resonance frequency a little: with a
+  largest step of 0.002 ms, `f_res` of the default scan moved by 0.6 Hz
+  (45-compartment) and 0.1 Hz (2-compartment).
+  Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
   Q by 3%) and 3% above it for the 2-compartment one, so the choice does not

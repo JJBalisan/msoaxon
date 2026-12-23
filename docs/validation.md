@@ -2,7 +2,20 @@
 
 ## Validation
 
-There is no MATLAB here, so nothing was compared run-for-run. What was checked:
+A run-for-run comparison with the unchanged 2020 MATLAB files exists since
+2.0 (#329). `scripts/compare_matlab/` and the hand-started `compare-matlab`
+workflow run those files, taken from tag v1.14.0, and msoaxon on one GitHub
+machine, in turns. The cases are in `scripts/compare_matlab/cases.json`: traces
+of `EPSGpair`, `EPSG`, `step` and `ramp` runs, the rest, thresholds over the
+delay of an EPSG pair, the rheobase and one `Synaptic` input. The workflow
+writes a page with both sides' values and their differences, the accuracy of
+each side against a much tighter tolerance, and the speeds. The page is the
+job summary of the workflow's run, and the raw results are its artifact. It
+gives no cause and no verdict: the causes of differences are examined by hand
+from the raw files. No run's results are stored in this repository, so this
+page gives none of them.
+
+The tests run no MATLAB. What they and the earlier work checked:
 
 - **Constants:** `Area.mat`, `Fractions.mat` and `Coupling.mat` match the Python
   values to 1e-12 (`tests/`).
@@ -26,10 +39,12 @@ There is no MATLAB here, so nothing was compared run-for-run. What was checked:
     error in the original runs or a code change after the jpgs were made (they
     came from an older 11-point `BinarySearch.m`). Telling those apart needs
     MATLAB.
-- **Not validated numerically:** `step`, `ramp`, `ramp2`, `sine`, `EPSG`, and
-  the synaptic inputs. Every stimulus, graph type and threshold sweep runs, and
-  the traces look physiologically sensible, but there's no reference output to
-  compare against.
+- **Not validated numerically by the tests:** `step`, `ramp`, `ramp2`, `sine`,
+  `EPSG`, and the synaptic inputs. Every stimulus, graph type and threshold
+  sweep runs, and the traces look physiologically sensible, but the tests have
+  no reference output to compare against. The MATLAB comparison above runs
+  `step`, `ramp`, `EPSG` and `Synaptic` cases; `ramp2` and `sine` are not among
+  its cases.
 
 ## Deliberate differences
 
@@ -93,7 +108,9 @@ reference these are history; they are not reverted.
   small and did not grow. That is a heuristic, and near an unstable rest it is
   wrong: a cell can hesitate for milliseconds and then fire. In 2,128 cases
   built to have a spike after the input, it stopped 785 before the spike. One
-  threshold came out 4% too high, another six times too high. Other rules on
+  threshold came out 4% too high, another six times too high. A case that this
+  repository can repeat: the pair threshold of `Two(node=45)` is 8.86 nS with
+  the stop and 2.77 nS without it. Other rules on
   the voltages and the gates still failed in 675 or more; rules that wait
   longer failed in 22 to 643, the best of them at almost the cost of no stop.
   These counts are a one-off study for #363 (its pull request has the table

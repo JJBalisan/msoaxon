@@ -91,7 +91,8 @@ moves the first onset instead (the second EPSG comes before `start`). For a
 cell that is not at rest at its start the two can then differ slightly:
 `Multi()` with sites 1 and 2 gives 0.77071 ms by `coincidence_window` and
 0.77043 ms from the edges of `PairSource(node=2, node2=1)`; a rebalanced cell
-gives the same width both ways.
+gives the same width both ways. These widths are at a margin of 10%. At the
+3% of the tables on these pages `coincidence_window` gives 0.5409 ms.
 
 Builders in `msoaxon.synaptic` (each returns events; the seeded generator is
 a `numpy` `Generator` or a seed):
@@ -252,7 +253,8 @@ also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `scripts/inhibition_window.py` prints width and centre against `dt_inh` for the
 45-compartment model with KLT present, with the rest balanced, and with KLT
 replaced by an equal leak at rest (`membrane(klt_to_leak="chord")`: each
-compartment's KLT conductance at rest added to its leak), and for the
+compartment's KLT conductance at rest added to its leak; the script sets
+`rebalance_rest=True` with it), and for the
 two-compartment model with KLT present and with the same substitution
 (`two_cpt(klt_to_leak="chord")`).
 
@@ -281,7 +283,9 @@ below (provenance after this section).
 
 Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 23.10; with it, up to 52.45 / 52.54 / 34.57 / 52.29 / 35.40 (at dt_inh −0.2 or
-−0.4 ms).
+−0.4 ms). The third column is `klt_to_leak="chord"` with
+`rebalance_rest=True`, the second column's cell with the substitution. With
+`klt_to_leak="chord"` alone the 22.31 nS is 23.17 nS.
 
 - **With KLT, inhibition shifts the centre by at most 49 µs and changes the
   width by at most 10 µs** (207 to 223 against 217 to 219 µs), in both models,
@@ -362,7 +366,7 @@ from phasic to tonic (repetitive above about 1250 pA).
   +50%, their own conductances, capacitances and reversal potentials) is
   not part of this scenario, so this table is not a reproduction of their
   model; it is their deprivation changes applied to this repository's cell.
-- 1.x's exact mode gives the control's threshold as 5091.6 pA, the same to the
+- 1.x's exact mode gave the control's threshold as 5091.6 pA, the same to the
   1 pA resolution.
 
 ### Provenance of the #77, #78 and #79 tables
@@ -395,14 +399,15 @@ figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
 and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
 JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
-`mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
+1.x's `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
 not the published row: 8 of its 46 points failed (listed under the row).
-At the 36 points where both modes fire, its g_Na^ref is the native row's
+At the 36 points where both modes fired, its g_Na^ref was the native row's
 to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
 (0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
-Since #275 exact mode runs all 46 points (17 Dec, scipy 1.18.1, Windows
-x86-64): every status is the native row's, g_Na^ref is within 1.9e-6
-relative at all 44 points that fire, and the window within 0.1 µs.
+From #275 on, exact mode ran all 46 points (17 Dec, scipy 1.18.1, Windows
+x86-64): every status was the native row's, g_Na^ref was within 1.9e-6
+relative at all 44 points that fire, and the window within 0.1 µs. 2.0.0
+removed exact mode, so this cannot be run again.
 
 Rerun in native mode after `calibrate_gna2` began sampling its bracket for
 the first crossing (`samples=`, 6 Dec): every published cell, node 3's
