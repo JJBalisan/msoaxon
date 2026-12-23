@@ -26,6 +26,7 @@ PROBE = (
         "dendrites.py",
         "coincidence_window.py",
         "event_protocols.py",
+        "franken_prepulse.py",
         "inhibition_window.py",
         "making_threshold_graphs.py",
         "somatic_spike.py",

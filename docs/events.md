@@ -184,8 +184,10 @@ the sweep is tuned; Casarez's own value is not in those notes).
    Franken varied one main EPSG after a pre-pulse of a ~3 mV EPSP, where the
    table gives the rise of each EPSG of a pair (the two add, so one EPSG
    would need twice the rise), and their threshold is the 50% point of a
-   spike probability, this one a deterministic threshold. A comparison in
-   Franken's protocol is not published here.
+   spike probability, this one a deterministic threshold. The comparison in
+   Franken's own protocol is in
+   [Comparison with the literature](literature.md) (#436): there the models
+   give about twice Franken's rise.
 
 3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
    the train (Khurana 2011: a rise of up to 60%).
@@ -318,6 +320,9 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
   +1 µs, against `coincidence_window_edges`' 217 µs and −5 µs.
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
+- The same table with Myoga's 60 nS IPSG, at this package's reversal and at
+  theirs, is in [Comparison with the literature](literature.md) (#436). The
+  two belong together.
 
 ### Jing et al. 2025's deprivation scenario (#85)
 
