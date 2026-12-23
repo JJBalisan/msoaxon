@@ -382,13 +382,18 @@ def _threshold(
     cell, stim, start, stop, t_end, syn = run
     guess = _bisect.start(guess, ceiling)
 
+    # the runs of this search, each call of the solver inside `with mine`:
+    # no code of a caller's runs in them (_dispatch.unbounded)
+    mine = _bisect.Own()
+
     def respond(amp: float) -> tuple[bool, float]:
-        return _dispatch.response(
-            *(cell, stim, start, stop, amp, t_end),
-            input_node=1,
-            syn=syn,
-            factor=FACTOR,
-        )
+        with mine:
+            return _dispatch.response(
+                *(cell, stim, start, stop, amp, t_end),
+                input_node=1,
+                syn=syn,
+                factor=FACTOR,
+            )
 
     def find(ceiling: float, own: _bisect.Response | None = None) -> float:
         # the call's ceiling, or the guess after a failed search with none;
@@ -396,21 +401,24 @@ def _threshold(
         if own is not None:
             return _bisect.lowest_crossing(own, guess, ceiling, rel_tol, FACTOR)
         if not guess > ceiling:
-            search = _dispatch.search(
-                *(cell, stim, start, stop, guess, t_end),
-                input_node=1,
-                syn=syn,
-                factor=FACTOR,
-            )
-            if search is not None:
-                return search(guess, ceiling, rel_tol, scan=True)
+            with mine:
+                search = _dispatch.search(
+                    *(cell, stim, start, stop, guess, t_end),
+                    input_node=1,
+                    syn=syn,
+                    factor=FACTOR,
+                )
+                if search is not None:
+                    return search(guess, ceiling, rel_tol, scan=True)
         return _bisect.lowest_crossing(respond, guess, ceiling, rel_tol, FACTOR)
 
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
     unit = "nS" if stim == "Events" else "pA"
     return _dispatch.unbounded(
-        find, respond, guess, ceiling, FACTOR, unit, width=_bisect.MIN_WIDTH
+        *(find, respond, guess, ceiling, FACTOR, unit),
+        mine,
+        width=_bisect.MIN_WIDTH,
     )
 
 
@@ -895,7 +903,10 @@ def spike_resonance_scan(
         **kw: dur, rel_tol, guess or ceiling for sine_threshold_current().
             With ceiling=inf, each frequency whose search finds no firing
             range gives inf, and msoaxon.SearchLimitWarning gives the
-            largest amplitude that ran there.
+            largest amplitude that ran there. Where the run at the guess
+            itself fails, or something spikes next to a failed run, the
+            solver's RuntimeError is raised and ends the scan, as that
+            function says.
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
@@ -944,7 +955,9 @@ def epsg_resonance_scan(
         **kw: dur, rel_tol, guess or ceiling for
             epsg_train_threshold_conductance(); with freqs None, also
             rates, 1.x's name of the rates. With ceiling=inf, as
-            spike_resonance_scan().
+            spike_resonance_scan(): inf and a warning, or the solver's
+            RuntimeError where the run at the guess fails or something
+            spikes next to a failed run.
 
     Returns:
         ThresholdResonance(f_best, threshold, dip, resonant, at_edge,
