@@ -432,19 +432,60 @@ def test_a_crossing_at_the_criterion_itself_is_read_on_one_grid():
             )
 
 
+# sixth review of #468: with two excitatory onsets the dropping source's
+# probe at zero had the first back as a breakpoint and not the second, so
+# its steps differed from the full list's (the node peaked at 9.99999785
+# against 10.00046517 mV) and it alone was searched: 23.057696 nS
+
+TWO_ONSETS = models.Multi(-62.5, morph=multi.with_axon(ais_length=45.73))
+
+
 @pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
-@pytest.mark.parametrize("cell", [EDGE, RESTS_HIGH, models.Multi()])
-@pytest.mark.parametrize("start", [0.0, 0.1])
+def test_the_probe_at_zero_keeps_every_onset_of_the_protocol():
+    pair, exact, compact, marked = _sources(0.04, 2.0)
+    for source in (pair, exact, compact, marked):
+        with pytest.raises(_bisect.FiresWithoutInputError):
+            coincidence.coincident_threshold(
+                TWO_ONSETS, 0.2, events=source, guess=50.0
+            )
+
+        def at_delay(delay, g, source=source):  # noqa: ARG001
+            return source(0.2, g)
+
+        with pytest.raises(_bisect.FiresWithoutInputError):
+            somatic.rheobase_current(TWO_ONSETS, events=at_delay, guess=50.0)
+
+
+def test_the_probe_at_zero_has_the_protocols_events_at_no_conductance():
+    _, exact, compact, _ = _sources(0.04, 2.0)
+    stretch = _dispatch.Stretch()
+    assert stretch.of(compact(0.2, 0.0), 0.0, 100.0) is True  # none yet
+    assert stretch.of(compact(0.2, 50.0), 50.0, 100.0) == 0.04
+    kept = stretch.of(compact(0.2, 0.0), 0.0, 100.0)
+    assert type(kept) is _dispatch.Kept
+    assert kept == 0.04
+    assert [(e.t, e.g, e.tau) for e in kept.inert] == [
+        (e.t, 0.0, e.tau) for e in exact(0.2, 50.0)
+    ]
+    # a later probe that is not at zero does not change the protocol
+    assert type(stretch.of(compact(0.3, 60.0), 60.0, 100.0)) is float
+    assert stretch.of(compact(0.2, 0.0), 0.0, 100.0).inert == kept.inert
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("cell", [EDGE, TWO_ONSETS, RESTS_HIGH, models.Multi()])
+@pytest.mark.parametrize("start", [0.0, 0.04, 0.1])
+@pytest.mark.parametrize("delay", [0.0, 0.2, 0.4])
 def test_the_probe_at_zero_is_the_run_of_the_list_with_its_inert_events(
-    cell, start
+    cell, start, delay
 ):
     _, exact, compact, _ = _sources(start, 2.0)
     stretch = _dispatch.Stretch()
-    stretch.of(exact(0.0, 50.0), 50.0, coincidence.T_END)
+    stretch.of(exact(delay, 50.0), 50.0, coincidence.T_END)
     assert stretch.until == start
     runs = []
     for source in (exact, compact):
-        syn = synaptic.event_syn(source, 0.0, 0.0, coincidence.T_END)
+        syn = synaptic.event_syn(source, delay, 0.0, coincidence.T_END)
         until = stretch.of(syn.events, 0.0, coincidence.T_END)
         try:
             runs.append(
@@ -461,8 +502,8 @@ def test_the_probe_at_zero_is_the_run_of_the_list_with_its_inert_events(
                 )  # fmt: skip
             )
         except _bisect.FiresWithoutInputError as e:
-            # the node's own check, on the stretch to 0.1 ms: the cell
-            # whose node rests 11.82 mV above its soma (as on main)
+            # the node's own check, on the stretch before the input: the
+            # cell whose node rests 11.82 mV above its soma (as on main)
             runs.append(str(e))
     assert runs[0] == runs[1]  # spiked and peak, to the bit
     assert isinstance(runs[0], str) == (cell is RESTS_HIGH and start > 0)

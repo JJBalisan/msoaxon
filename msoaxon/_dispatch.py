@@ -493,6 +493,19 @@ def check_spike_site(cell: models.AnyCell) -> None:
         )
 
 
+class Kept(float):  # noqa: SLOT000
+    """The protocol's stretch [ms] for a search's probe at zero.
+
+    A float, the end of the stretch (Stretch.until), with what else of
+    the protocol the probe's run keeps.
+
+    Attributes:
+        inert: The protocol's events, each with a conductance of zero.
+    """
+
+    inert: tuple[Any, ...] = ()
+
+
 class Stretch:
     """The stretch before the input that each probe of one search checks.
 
@@ -515,26 +528,46 @@ class Stretch:
     guess), as a search in Rust does, whose stretch is set from the
     events at amplitude 1.
 
+    It keeps the protocol's grid too (sixth review of #468). A run's
+    events shape how it is solved by their onsets, each a breakpoint
+    (the first and the last are the run's start and stop), and by their
+    decays, the slowest of which sets with the last onset where a run
+    may end as settled (_solve.input_end); nothing else of the list does
+    (tolerances and the largest step are the call's). A source may leave
+    out at zero the events it scales, and its run was then solved on
+    other steps than that of the full list. So the probe at zero is run
+    with every event of the protocol added at a conductance of zero
+    (`inert`, through response()): such an event adds an exact zero to
+    the equations, and the list's onsets and decays are those of the
+    protocol whether or not the source lists its silent events.
+
     Attributes:
         until: The protocol's stretch [ms], once a probe has set it.
+        inert: The protocol's events, each with a conductance of zero.
     """
 
     def __init__(self) -> None:
         self.until: float | None = None
+        self.inert: tuple[Any, ...] = ()
 
     def of(
         self, events: Sequence[Any], amplitude: float, t_end: float
     ) -> bool | float:
         """response()'s check_quiet for a probe with these events."""
         if amplitude == 0:
-            return True if self.until is None else self.until
+            if self.until is None:
+                return True
+            kept = Kept(self.until)
+            kept.inert = self.inert
+            return kept
         try:  # synaptic.first_input, without the arrays
             real = [float(e.t) for e in events if e.g != 0]
+            inert = tuple(dataclasses.replace(e, g=0.0) for e in events)
         except (AttributeError, TypeError, ValueError):
             return True  # the run refuses such events itself
         own = min(real) if real else float(t_end)
         if self.until is None:
-            self.until = own
+            self.until, self.inert = own, inert
         return own
 
 
@@ -619,7 +652,8 @@ def response(
             stretch at hand, so the check costs nothing. A float (from a
             Stretch): the end of the stretch to check [ms], whatever
             this run's own events are (a Multi's "Events" run; else as
-            True).
+            True). A Kept, for the probe at zero: that run also has the
+            protocol's events, at no conductance (Stretch).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
 
@@ -641,9 +675,13 @@ def response(
         check_quiet=check_quiet,
     )
     quiet = _or(a["check_quiet"], False)
-    fixed = type(quiet) is float
+    syn = _or(a["syn"], None)
+    fixed = type(quiet) in (float, Kept)
     if fixed and stim == "Events" and models._kind(cell) == "multi":
-        kw = {**kw, "_until": quiet}
+        kw = {**kw, "_until": float(quiet)}
+        inert = getattr(quiet, "inert", ())
+        if inert and syn is not None:
+            syn = dataclasses.replace(syn, events=(*syn.events, *inert))
     return _margin_run(
         cell,
         stim,
@@ -652,7 +690,7 @@ def response(
         I,
         t_end,
         _or(a["input_node"], 1),
-        _or(a["syn"], None),
+        syn,
         _required(a["factor"], "response"),
         kw,
         "checked" if fixed or quiet else True,
