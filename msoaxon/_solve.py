@@ -349,10 +349,15 @@ def integrate(
             # events of no conductance came first: the cell has no input
             # until lead[2], and the check reads all of that
             first = min(lead[2], t_end)
-            with _bisect.runs_of(own):
-                before = lead[1].quiet_prefix(
-                    lead[0], first, np.asarray(y0, float), rtol, atol, max_step
-                )
+            before = lead[1].quiet_prefix(
+                lead[0],
+                first,
+                np.asarray(y0, float),
+                rtol,
+                atol,
+                max_step,
+                **mine,
+            )
             peak = _prefix_peak(before, spike, t_end)
         _bisect.check_quiet_prefix(
             peak,
