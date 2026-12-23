@@ -268,7 +268,18 @@ class Fixed:
             ValueError: If amp is not finite.
         """
         _checks.finite(amp=amp)
-        return tuple(dataclasses.replace(e, g=e.g * amp) for e in self.events)
+        events = self.events
+        if not (type(events) is tuple or type(events) is list):
+            # a deque, a named tuple: read once, and its events checked as
+            # those of a tuple are (one may have been changed since)
+            events = tuple(events)
+            _checks.held("events", events, "Fixed")
+        for i, e in enumerate(events):
+            if _checks.input_class_of(e) is None:
+                # no Event, but an object with a g: no method of it is
+                # called for the product
+                _checks.only_plain(f"events[{i}].g", e.g, "Fixed", single=True)
+        return tuple(dataclasses.replace(e, g=e.g * amp) for e in events)
 
 
 @_checks.input_class
@@ -320,6 +331,16 @@ class PairSource:
         out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
         if self.inh is not None:
             i = self.inh
+            if _checks.input_class_of(i) is None:
+                # no Inhibition, but an object with its fields: its
+                # numbers are read as an Inhibition's are
+                for name in ("dt", "node", "g", "e_rev"):
+                    _checks.only_plain(
+                        f"inh.{name}",
+                        getattr(i, name),
+                        "PairSource",
+                        single=True,
+                    )
             # as ipsg, without its refusal of what is not finite: a run
             # refuses that in its own words (check_events)
             _checks.only_plain("inh.tau", i.tau, "PairSource")
@@ -596,10 +617,12 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
         dict with t, k (0-based compartment), g, rise, decay, inv_peak
         (epsg_inv_peak per event) and e_rev, one entry per event.
     """
+    if not (type(events) is list or type(events) is tuple):
+        # a deque, a named tuple, an iterator: read once, here, and its
+        # events checked as those of a tuple are
+        events = tuple(events)
     _checks.held("events", events, "event_arrays")
-    # a list or a tuple only, as held: an iterator is read once, below
-    listed = type(events) is list or type(events) is tuple
-    for i, e in enumerate(events if listed else ()):
+    for i, e in enumerate(events):
         if _checks.input_class_of(e) is None:
             # no Event, but an object with an Event's fields: its numbers
             # are read below as an Event's are

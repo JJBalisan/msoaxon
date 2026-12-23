@@ -9,6 +9,7 @@ import numbers
 import operator
 import os
 import reprlib
+import sys
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -304,7 +305,7 @@ def only_plain(
                 else "numbers, not bools"
             )
             raise fault(
-                _BOOL, f"{name} must be {what}, got {value!r}", name, where
+                _BOOL, f"{name} must be {what}, got {shown(value)}", name, where
             )
     elif kind is list or kind is tuple or id(kind) in _OWN_IDS:
         if issubclass(kind, float):  # msoaxon's own float
@@ -349,7 +350,8 @@ def shown(value: Any) -> str:
     kind = type(value)
     if not _safely_shown(value):
         if kind is np.ndarray:  # one that holds objects
-            return f"array(..., dtype={value.dtype}) of shape {value.shape}"
+            dtype = _dtype_text(value.dtype)
+            return f"array(..., dtype={dtype}) of shape {value.shape}"
         name = _class_name(kind)
         return f"{'an' if name[:1] in 'aeiouAEIOU' else 'a'} {name} object"
     text = " ".join(reprlib.repr(value).split())  # an array's has lines
@@ -363,7 +365,12 @@ def _safely_shown(value: Any) -> bool:
     if key in _PLAIN_IDS or key in _NUMPY_SHOWN:
         return True
     if kind is np.ndarray:
-        return not value.dtype.hasobject
+        # with a formatter of the caller's in NumPy's print options, the
+        # text of an array is that function's
+        return (
+            _plain_dtype(value.dtype)
+            and np.get_printoptions().get("formatter") is None
+        )
     if kind is range:
         return (
             type(value.start) is int
@@ -381,9 +388,33 @@ def _safely_shown(value: Any) -> bool:
     )
 
 
+# the kinds of dtype whose text NumPy alone writes: bools, whole, real and
+# complex numbers, bytes and text of a fixed length, time spans and dates
+_SHOWN_KINDS = frozenset("biufcSUmM")
+
+
+def _plain_dtype(dtype: Any) -> bool:
+    """Whether str(dtype) runs only NumPy's own code.
+
+    Not for a record (a field's title can be any object, whose __repr__
+    the text calls), a StringDType (its na_object) or a dtype of objects.
+    """
+    kind = dtype.kind
+    return type(kind) is str and kind in _SHOWN_KINDS and dtype.names is None
+
+
+def _dtype_text(dtype: Any) -> str:
+    """Returns a dtype as a message shows it: its text, or else its class."""
+    return str(dtype) if _plain_dtype(dtype) else _class_name(type(dtype))
+
+
 def _class_name(kind: type) -> str:
     """Returns a class as "module.Name", as the class itself has it."""
     name = _name_of(kind)
+    if type(name) is not str:
+        # a name of a text class of the caller's: its letters, by str
+        # itself (its __format__ and __str__ are not asked)
+        name = str.__str__(name)
     module = _module_of(kind)
     if type(module) is str and module not in ("builtins", "numpy"):
         name = f"{module}.{name}"
@@ -415,7 +446,7 @@ def _not_plain(
     )
     if is_a(value, np.ndarray):
         if kind is np.ndarray:
-            what = f"an array of dtype {value.dtype}"
+            what = f"an array of dtype {_dtype_text(value.dtype)}"
         return (
             f"{name} must be a plain array of whole or real numbers, got "
             f"{got}: {what} is not taken. Pass a numpy.ndarray of floats "
@@ -517,19 +548,40 @@ def _advice_exact(value: Any, whole: bool) -> str | None:
 
     kind = type(value)
     if kind is fractions.Fraction:
-        fits = value.denominator == 1 if whole else abs(value) < _FLOAT_MAX
+        if (
+            type(value.numerator) is not int
+            or type(value.denominator) is not int
+        ):
+            return ""  # changed after it was made: not read
+        fits = value.denominator == 1 if whole else _a_float(abs(value))
     elif kind is decimal.Decimal:
         if not value.is_finite():
             fits = not (whole or value.is_snan())
+        elif whole:
+            fits = value == value.to_integral_value()
         else:
-            fits = not whole or value == value.to_integral_value()
+            fits = _a_float(abs(fractions.Fraction(*value.as_integer_ratio())))
     else:
         return None
     return (_TO_INT if whole else _TO_FLOAT) if fits else ""
 
 
-# above any float: float(...) of a Fraction past it is an OverflowError
-_FLOAT_MAX = 2**1024
+def _a_float(size: Any) -> bool:
+    """Whether float(...) of an exact number of this size keeps it a number.
+
+    Not past the largest float (float(...) of a Fraction there is an
+    OverflowError, of a Decimal inf) and not so small that it would be
+    0.0 without a word.
+    """
+    import fractions  # noqa: PLC0415  (only for a refusal)
+
+    least = fractions.Fraction(*_FLOAT_LEAST_RATIO)
+    return size == 0 or least <= size <= _FLOAT_MOST
+
+
+# the largest float and the smallest above zero, as exact whole ratios
+_FLOAT_MOST = int(sys.float_info.max)
+_FLOAT_LEAST_RATIO = (5e-324).as_integer_ratio()
 
 
 def _inside(
@@ -860,11 +912,13 @@ def handed_on(
         *targets: The functions that the keywords reach, each with its
             numbers (msoaxon_numbers).
     """
-    if type(given) is not dict:
+    given = _as_dict(given)
+    if given is None:
         return
     found = [fn.msoaxon_numbers for fn in targets]  # type: ignore[attr-defined]
-    for key, value in given.items():
-        if id(type(value)) in _PLAIN_IDS or type(key) is not str:
+    for named, value in given.items():
+        key = _as_name(named)
+        if id(type(value)) in _PLAIN_IDS or key is None:
             continue
         inner = f"{name}[{key!r}]"
         for target in found:
@@ -884,6 +938,33 @@ def handed_on(
             only_plain(inner, value, where, whole=whole, single=single)
         else:
             held(inner, value, where)
+
+
+def _as_dict(given: Any) -> dict[Any, Any] | None:
+    """Returns a mapping of keywords as a dict; None for what is none.
+
+    An OrderedDict or a UserDict is read as the function that is given
+    it reads it: dict(...) of it.
+    """
+    if type(given) is dict:
+        return given
+    if not _defines(type(given), "keys"):
+        return None
+    try:
+        return dict(given)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_name(key: Any) -> str | None:
+    """Returns a keyword's name as a str; None for what is no text.
+
+    Of a text class that is not str (numpy.str_("max_step")) its
+    letters, by str itself.
+    """
+    if type(key) is str:
+        return key
+    return str.__str__(key) if is_a(key, str) else None
 
 
 def input_class_of(value: Any) -> type | None:
@@ -915,6 +996,13 @@ def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
                     held(f"{name}[{at}]", item, where, _deep - 1)
     elif input_class_of(value) is not None:
         plain_fields(value, name, where)
+    elif _deep and is_a(value, tuple, list):
+        # a named tuple of events, a list class of the caller's: read by
+        # tuple's or list's own __iter__, not the class's
+        read = tuple.__iter__ if is_a(value, tuple) else list.__iter__
+        for at, item in enumerate(read(value)):
+            if id(type(item)) not in _PLAIN_IDS:
+                held(f"{name}[{at}]", item, where, _deep - 1)
 
 
 # What a model or a builder says to the letter, because stored tests hold

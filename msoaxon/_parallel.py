@@ -459,6 +459,9 @@ def map_tasks(
     """
     _checks.check_environment()
     if workers is not None and type(workers) is not int:
+        _checks.only_plain(
+            "workers", workers, "map_tasks", whole=True, single=True
+        )
         # inf was a worker for every task, -inf and nan none
         _checks.finite("map_tasks", workers=workers)
     _checks.only_plain(

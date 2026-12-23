@@ -104,7 +104,7 @@ def _frozen(
     knobs: Mapping[str, Any] | Iterable[tuple[str, Any]] | None,
     allowed: frozenset[str],
     what: str,
-    numeric: frozenset[str] = frozenset(),
+    numeric: _checks.Numbers | None = None,
     cell: str = "",
 ) -> tuple[tuple[str, Any], ...] | None:
     """Returns knobs as sorted (name, value) pairs, checked against allowed.
@@ -125,9 +125,15 @@ def _frozen(
             f"{_keywords.describe(unknown[0], valid)}"
         )
     for k, v in pairs:
-        if k in numeric:
+        if numeric is not None and k in numeric.numeric:
             try:
-                _checks.only_plain(k, v, cell)
+                _checks.only_plain(
+                    k,
+                    v,
+                    cell,
+                    whole=k in numeric.whole,
+                    single=k in numeric.single,
+                )
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
@@ -151,8 +157,8 @@ _PARAMS_KW = _keyword_names(
 
 
 # the builders' numbers: a flag among the keywords stays a bool
-_MEMBRANE_NUMBERS = _checks.numeric_arguments(multi.membrane).numeric
-_PARAMS_NUMBERS = _checks.numeric_arguments(two.get_params).numeric
+_MEMBRANE_NUMBERS = _checks.numeric_arguments(multi.membrane)
+_PARAMS_NUMBERS = _checks.numeric_arguments(two.get_params)
 
 
 _V0_LOW, _V0_HIGH = _common.V0_RANGE
