@@ -187,7 +187,7 @@ def run_counts() -> dict:
 
 
 def peak_rss_mb() -> float | None:
-    """Returns this process's peak memory [MB], None where unknown."""
+    """Returns this process's peak memory [MiB], None where unknown."""
     try:
         import resource
     except ImportError:  # Windows

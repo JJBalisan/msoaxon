@@ -6,8 +6,10 @@
 Counts the lines of the 2020 MATLAB files and of msoaxon (Python package,
 Rust, tests), the tests pytest collects, and the bytes on disk of this
 environment and, when MATLAB's results part names its folder, of MATLAB. A
-"code" line is one that is neither blank nor only a comment (`%` in MATLAB,
-`#` in Python, `//` in Rust; a docstring counts as code). Needs no MATLAB.
+"code" line is one that is not blank and does not begin with the line-comment
+sign (`%` in MATLAB, `#` in Python, `//` in Rust). So a line inside a block
+comment (`%{ ... %}`) or a docstring counts as code, and so do the unit tests
+inside the Rust files. Sizes on disk are in MB (10^6 bytes). Needs no MATLAB.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 """

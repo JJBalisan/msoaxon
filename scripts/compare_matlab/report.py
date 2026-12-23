@@ -69,6 +69,19 @@ RUNS_NOTE = (
     "either side; they reached their end time. The other {} delays of the "
     "sweep were not checked."
 )
+WORK = (
+    "**Not the same work per call.** The times compare the two codes as "
+    "they are shipped, and msoaxon does less integration for a result. "
+    "(1) In a search MATLAB integrates every trial to its end time and then "
+    "scans the saved trace for a spike (BinarySearch.m); msoaxon stops a "
+    "trial at its first spike. Equal numbers of model runs per threshold "
+    "(below) are therefore not equal amounts of integration. (2) msoaxon "
+    "keeps the stretch before the input starts, which is the same for every "
+    "run of one cell, and does not integrate it again: in the trials of a "
+    "search, and in the repeats of a single run, which follow a warm-up "
+    "run of the same cell. MATLAB integrates it every time. How much of "
+    "each ratio comes from these two was not measured.\n\n"
+)
 NOTES = (
     "- **End times:** BinarySearch.m's own inner runs cannot be checked for "
     "reaching their end time without changing the file.{checked} "
@@ -78,13 +91,16 @@ NOTES = (
     "(msoaxon: one with each of its two searches), which are not in the "
     "tables; MATLAB's first call is timed apart (below).\n"
     "- **One core against all cores:** MATLAB's files are serial and "
-    "unchanged. In the 'all cores' rows MATLAB's column is its serial time. "
+    "unchanged. In the 'msoaxon on all cores' rows MATLAB's column is the "
+    "same serial time as in the row above: MATLAB is not asked for more "
+    "threads there (only the larger job does that). "
     "A pool's start-up is inside msoaxon's all-cores time.\n"
     "- **First call inside a running process:** MATLAB's first call "
     "(loading the files) {first}; msoaxon, fresh process: import {imp}, "
     "first run {run}. Whole processes are timed in the start-up section.\n"
     "- **Peak memory** of the speed part's process: MATLAB {mm}; msoaxon "
-    "{pm} (its main process, not its pool's workers).\n\n"
+    "{pm} (its main process, not its pool's workers; MiB, 2^20 bytes)."
+    "\n\n"
 )
 
 
@@ -516,16 +532,52 @@ def job_names(cj: dict, sides: tuple = ("matlab", "python")) -> list[str]:
     ]
 
 
+def job_settings(name: str, x: dict) -> tuple[list, list]:
+    """Returns a job file's (settings, results), to hold against round 1's."""
+    if name.startswith("matlab"):
+        keys = ("default_threads", "processors")
+        threads = [x["one"]["threads"], x["all"]["threads"]]
+        return [*(x[k] for k in keys), *threads], [x["one"]]
+    return [x["cores"]], [x["halving"]["one"], x["search"]["one"]]
+
+
 def job_mismatch(data: dict, cj: dict) -> list[tuple[list[str], str]]:
-    """Returns the job files whose one-core and all-cores results differ."""
+    """Returns the job files that are not one job run the same way.
+
+    One core and all cores must give the same results, and so must every
+    round. MATLAB's "one" must be on one thread and its "all" on as many
+    threads as the machine has processors, the same in every round: the
+    page names those numbers from round 1.
+    """
     out = []
+    first: dict[str, tuple[str, list, list]] = {}
     for name in job_names(cj):
         x = data.get(name)
         if not x:
             continue
-        pairs = (
-            [x] if name.startswith("matlab") else [x["halving"], x["search"]]
+        side = name.split("_")[0]
+        pairs = [x] if side == "matlab" else [x["halving"], x["search"]]
+        if side == "matlab":
+            if x["one"]["threads"] != 1:
+                out.append(([name], "its one-thread run was not on 1 thread"))
+            if x["all"]["threads"] != x["processors"]:
+                out.append(
+                    ([name], "its all-threads run was not on every processor")
+                )
+        settings, results = job_settings(name, x)
+        name1, settings1, results1 = first.setdefault(
+            side, (name, settings, results)
         )
+        if settings != settings1:
+            out.append(
+                ([name1, name], "the threads or processors differ by round")
+            )
+        if any(
+            a[k] != b[k]
+            for a, b in zip(results, results1, strict=True)
+            for k in BOTH
+        ):
+            out.append(([name1, name], "the results differ by round"))
         if x["points"] != cj["sweep_job"]:
             out.append(([name], f"not cases.json's {cj['sweep_job']} delays"))
         if any(p["one"][k] != p["all"][k] for p in pairs for k in BOTH):
@@ -1053,7 +1105,8 @@ def sweep_ratios(D: dict, cj: dict) -> list[tuple[str, list, list, list]]:
         for w, what in (("1", "one core"), ("all", "all cores")):
             b = [r[f"halving{n}_{w}"] for r in ps]
             ratio = [x / y for x, y in zip(a, b, strict=True)]
-            name = f"sweep of {n} delays, both models, bisection, {what}"
+            name = f"sweep of {n} delays, both models, bisection: "
+            name += f"MATLAB serial, msoaxon on {what}"
             out.append((name, a, b, ratio))
     return out
 
@@ -1069,7 +1122,7 @@ def speed_section(D: dict, cj: dict) -> str:
         f"{len(ms)} rounds. Each round's time is the median of its repeats "
         "(a sweep is timed once per round); the table gives the median over "
         "the rounds and, in brackets, their range. The ratio is MATLAB's "
-        "time over msoaxon's, of each round.\n\n"
+        "time over msoaxon's, of each round.\n\n" + WORK
     )
     rows = [
         [lab, k, med(a, 1e3, " ms"), med(b, 1e3, " ms"), med(r, 1, "×")]
@@ -1117,8 +1170,8 @@ def speed_section(D: dict, cj: dict) -> str:
         first=med([r["first_call_s"] for r in ms], 1, " s"),
         imp=med([r["startup"]["import_s"] for r in ps], 1, " s"),
         run=med([r["startup"]["first_run_s"] for r in ps], 1, " s"),
-        mm=med([r["peak_rss_mb"] for r in ms], 1, " MB"),
-        pm=med([r["peak_rss_mb"] for r in ps], 1, " MB"),
+        mm=med([r["peak_rss_mb"] for r in ms], 1, " MiB"),
+        pm=med([r["peak_rss_mb"] for r in ps], 1, " MiB"),
     )
     return text + notes
 
@@ -1197,7 +1250,7 @@ def startup_section(D: dict, cj: dict) -> str:
         [
             what[k],
             med([r[k]["seconds"] for r in s["rounds"]], 1, " s"),
-            med([r[k]["peak_rss_mb"] for r in s["rounds"]], 1, " MB"),
+            med([r[k]["peak_rss_mb"] for r in s["rounds"]], 1, " MiB"),
         ]
         for k in STARTS
     ]
@@ -1207,7 +1260,8 @@ def startup_section(D: dict, cj: dict) -> str:
         f"input 1 ({label_of(0, cj['runs'][0])}) of the unchanged msoAxon.m. "
         "The memory is the largest resident size of the process or of a "
         "child it waited for, so a helper that MATLAB leaves running is not "
-        "in it. Median (range).\n\n"
+        "in it. Memory is in MiB (2^20 bytes); the sizes on disk further "
+        "down are in MB (10^6 bytes). Median (range).\n\n"
         + table(["command", "wall time", "peak memory"], rows)
     )
 
@@ -1231,14 +1285,18 @@ def size_section(D: dict, _cj: dict) -> str:
     disk = [
         ["MATLAB as installed for this run", f"{s['matlab_mb']:.0f} MB"],
         [
-            "msoaxon's environment (every package, with the development "
-            "and documentation tools)",
+            "msoaxon's environment (every package, with the test tools "
+            "and without the documentation tools)",
             f"{s['environment_mb']:.0f} MB",
         ],
         ["the Python it runs on", f"{s['python_mb']:.0f} MB"],
     ]
     return (
-        "A code line is neither blank nor only a comment. The 2020 code has "
+        "A code line is a line that is not blank and does not begin with "
+        "the language's line-comment sign (`%`, `#`, `//`). So a line "
+        "inside a block comment (`%{ ... %}`) or inside a docstring counts "
+        "as code, and so do the unit tests written inside the Rust files; "
+        "'tests' is the Python files under `tests/` only. The 2020 code has "
         f"{s['matlab_data_files']:.0f} data files (`.mat`) and no tests; "
         f"pytest collects {s['tests_collected']:.0f} tests of msoaxon.\n\n"
         + table(["", "files", "lines", "code lines"], rows)
@@ -1252,8 +1310,21 @@ def size_section(D: dict, _cj: dict) -> str:
 def better_section(D: dict, cj: dict) -> str:
     """Returns where MATLAB is as fast or as accurate as msoaxon, or more."""
     names = [*speed_names(cj), "matlab_accuracy.json", "python_accuracy.json"]
+    names += [*job_names(cj), "startup.json"]
     if text := shown(D, names):
         return text
+    ms = [D[n] for n in job_names(cj, ("matlab",))]
+    ps = [D[n] for n in job_names(cj, ("python",))]
+    job = [
+        m[w]["seconds"] / p["halving"][w]["seconds"]
+        for m, p in zip(ms, ps, strict=True)
+        for w in WAYS
+    ]
+    st = D["startup.json"]["rounds"]
+    new = [
+        r["matlab_first_run"]["seconds"] / r["python_first_run"]["seconds"]
+        for r in st
+    ]
     timed = [(f"{a}, {k}", r) for a, k, _, _, r in run_ratios(D, cj)]
     timed += [(name, r) for name, _, _, r in sweep_ratios(D, cj)]
     slow = [f"{name} ({med(r, 1, '×')})" for name, r in timed if min(r) <= 1]
@@ -1263,8 +1334,14 @@ def better_section(D: dict, cj: dict) -> str:
         f"{len(slow)} of the {len(timed)} timed rows above (a row counts if "
         "any round's ratio is 1 or less)"
         + (": " + "; ".join(slow) if slow else "")
-        + f". The smallest ratio of any round is {min(low[1]):.4g}×, in "
-        f"'{low[0]}'.\n\n"
+        + f". The smallest ratio of any round in those rows is "
+        f"{min(low[1]):.4g}×, in '{low[0]}'. Those rows are the single runs "
+        "and the sweeps of the speed section, in a process that is already "
+        "running. The other timed comparisons: the larger job, smallest "
+        f"ratio of any round {min(job):.4g}× (each side on one, and each on "
+        "all); a new process to its first result, smallest ratio of any "
+        f"round {min(new):.4g}×, the smallest on this page. MATLAB was the "
+        f"faster in {sum(x <= 1 for x in job + new)} of these.\n\n"
     )
     rows = []
     for label, model, rm, rp, kn in accuracy_rows(D, cj):
@@ -1281,6 +1358,11 @@ def better_section(D: dict, cj: dict) -> str:
         head = ["input", "model", "MATLAB's error [mV]", "msoaxon's [mV]"]
         return text + ":\n\n" + table(head, rows)
     return text + ".\n\n"
+
+
+def cap(text: str) -> str:
+    """Returns the text with its first letter large, the rest as it is."""
+    return text[:1].upper() + text[1:]
 
 
 def span(v: Any, scale: float = 1.0, unit: str = "") -> str:
@@ -1312,7 +1394,7 @@ def summary_section(D: dict, cj: dict) -> str:
             ]
         )
     rows += [
-        [name.capitalize(), med(a, 1, " s"), med(b, 1, " s"), med(r, 1, "×")]
+        [cap(name), med(a, 1, " s"), med(b, 1, " s"), med(r, 1, "×")]
         for name, a, b, r in sweep_ratios(D, cj)
     ]
     ms = [D[n] for n in job_names(cj, ("matlab",))]
@@ -1348,8 +1430,8 @@ def summary_section(D: dict, cj: dict) -> str:
     rows.append(
         [
             "Peak memory of that process",
-            med(a, 1, " MB"),
-            med(b, 1, " MB"),
+            med(a, 1, " MiB"),
+            med(b, 1, " MiB"),
             med(ratio, 1, "×"),
         ]
     )
@@ -1381,7 +1463,13 @@ def summary_section(D: dict, cj: dict) -> str:
         "median and range; for the single runs the median over the inputs "
         "with the range over every input and round; for the error the "
         "median and range over the inputs (below 1: MATLAB's error is the "
-        "smaller).\n\n"
+        "smaller). The times are of the two codes as shipped, which do "
+        "not do the same work per call: msoaxon stops a trial of a search at "
+        "its first spike and keeps the stretch before the input from one "
+        "run to the next, MATLAB does neither (the speed section says "
+        "more). MATLAB's computational threads are its own choice on this "
+        f"machine, {ms[0]['default_threads']:.0f}, except where a row says "
+        "otherwise.\n\n"
         + table(["", "MATLAB", "msoaxon", "MATLAB over msoaxon"], rows)
     )
 

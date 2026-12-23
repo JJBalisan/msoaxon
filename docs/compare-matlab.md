@@ -15,7 +15,11 @@ of 23 December 2026. [The run's page](compare-matlab-run.md) is what
 `scripts/compare_matlab/report.py` wrote from that run's files, unchanged:
 every table of it, with how each number was measured. This page gives its
 headline numbers, the cause of each difference, and what the script cannot
-measure: what each code can do and what it costs. The run's raw files are
+measure: what each code can do and what it costs.
+[What remains between the tight runs](compare-matlab-residuals.md) is a
+second page from the same files, made by
+`scripts/compare_matlab/residuals.py`: it shows the cause of the differences
+that are left when both codes run at a tight tolerance. The run's raw files are
 its artifact `compare-matlab`, which GitHub keeps for 90 days.
 
 ## How it was measured
@@ -33,6 +37,20 @@ its artifact `compare-matlab`, which GitHub keeps for 90 days.
   the accuracy is measured against.
 - **msoaxon as shipped.** Public calls, the Rust integrator, the default
   tolerance of 1e-8 in both models.
+- **The two codes do not do the same work per call.** The times compare
+  the codes as shipped, and msoaxon integrates less for the same result, in
+  two ways. In a search, `BinarySearch.m` integrates every trial to its end
+  time of 20 ms and then looks through the saved trace for a spike;
+  msoaxon stops a trial at its first spike. So the eight model runs that
+  each code makes for a threshold are not eight equal integrations. And
+  msoaxon keeps the stretch before the input starts (here the first 5 ms),
+  which is the same for every run of one cell, and does not integrate it
+  again; MATLAB integrates it every time. That helps every trial of a
+  search, and also the single runs, whose timed repeats follow a warm-up
+  run of the same cell. A first run in a new process has nothing kept
+  (and pays other first-call costs): for input 1 it took 22.6 ms against
+  16.8 ms for the repeats. How much of each
+  ratio comes from these two was not measured.
 - **Taking turns, several rounds.** The speed part runs five times, MATLAB
   and msoaxon in turns, and who goes first changes with the round; the
   larger job three times; each start-up five times. A table gives the median
@@ -58,12 +76,15 @@ its artifact `compare-matlab`, which GitHub keeps for 90 days.
 gh workflow run compare-matlab.yml -R JJBalisan/msoaxon --ref main
 gh run download RUN -R JJBalisan/msoaxon -n compare-matlab -D results
 uv run scripts/compare_matlab/report.py results page.md RUN
+uv run scripts/compare_matlab/residuals.py results residuals.md RUN
 ```
 
 The workflow needs nothing but a public repository on GitHub: MathWorks
 licenses MATLAB there without charge. It never runs on a pull request. It
-takes a little over an hour. The last command writes the run's page again from the
-files; the workflow also shows it as the run's summary. A new run gives
+takes a little over an hour. The last two commands write the run's page and the page of what
+remains between the tight runs again from the files; the workflow also
+shows the first as the run's summary. The second runs msoaxon on your
+machine, beside MATLAB's saved runs. A new run gives
 other times, and on another processor the last digits of a difference may
 change; the thresholds are whole numbers and should not.
 
@@ -84,26 +105,36 @@ them.
 MATLAB's value, msoaxon's, and MATLAB's over msoaxon's. A time is the
 median over the rounds with the range in brackets; where a row says so,
 it is the range over the eight inputs. The run's page says how each row
-was measured.
+was measured. Three things to read with the table:
+
+- The times are of the two codes as shipped, which do not do the same work
+  per call (above): msoaxon stops a search's trial at the first spike and
+  keeps the stretch before the input.
+- MATLAB is on one computational thread, its own choice on this machine. In
+  the rows "MATLAB serial, msoaxon on all cores" MATLAB's time is the same
+  serial time as in the row above, against msoaxon on four cores. Only the
+  last sweep of 100 delays asks MATLAB for four threads.
+- Memory is in MiB (2^20 bytes): 797.3 and 87.54 MiB are 836.0 and 91.79 MB.
+  Sizes on disk further down are in MB (10^6 bytes).
 
 |  | MATLAB | msoaxon | MATLAB over msoaxon |
 |---|---|---|---|
 | One run, 45 compartments: range over the 8 inputs | 141–556 ms | 4.09–19.9 ms | 32.6× (24.3–36.8) |
 | One run, two compartments: range over the 8 inputs | 15.1–32 ms | 0.919–1.57 ms | 19.7× (16.1–24) |
-| Sweep of 5 delays, both models, bisection, one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
-| Sweep of 5 delays, both models, bisection, all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
-| Sweep of 25 delays, both models, bisection, one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
-| Sweep of 25 delays, both models, bisection, all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
+| Sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
+| Sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
+| Sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
+| Sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
 | Sweep of 100 delays, both models, bisection: MATLAB on one thread, msoaxon on one core | 443.3 (441.8–445.8) s | 5.984 (5.973–6.013) s | 73.97 (73.72–74.5)× |
 | Sweep of 100 delays, both models, bisection: MATLAB on 4 threads, msoaxon on all cores | 366 (364.9–369.8) s | 2.837 (2.825–2.849) s | 129 (128.1–130.9)× |
 | A new process: start, one 45-compartment run, stop | 3.501 (3.364–3.58) s | 0.3603 (0.3577–0.3718) s | 9.506 (9.328–9.966)× |
-| Peak memory of that process | 797.3 (796.6–799.2) MB | 87.54 (87.43–87.76) MB | 9.113 (9.083–9.131)× |
+| Peak memory of that process | 797.3 (796.6–799.2) MiB | 87.54 (87.43–87.76) MiB | 9.113 (9.083–9.131)× |
 | Solver's error at its own tolerance, 45 compartments: range over the 8 inputs | 3.05e-06–1.52e-05 mV | 1.91e-05–0.000205 mV | 0.0994× (0.0649–0.251) |
 | Solver's error at its own tolerance, two compartments: range over the 8 inputs | 0.000167–0.00175 mV | 4.08e-06–6.42e-05 mV | 43.5× (7.95–169) |
 
 The results in short: the 45-compartment model gives the same thresholds in
-both codes at every delay tested, and voltages that differ by the solvers'
-errors only. The two-compartment model differs, by up to 0.72 mV and at 2
+both codes at every delay tested, and voltages whose differences are all
+traced to the solvers. The two-compartment model differs, by up to 0.72 mV and at 2
 of 100 delays by 2 or 3 nS, because msoaxon computes its `gKHT` differently
 on purpose; with `TwoCpt.m`'s value msoaxon reproduces MATLAB's thresholds
 at every delay.
@@ -111,9 +142,14 @@ at every delay.
 ## Every difference and its cause
 
 A difference gets one of three causes: **the solver** (it shrinks to
-nothing when both sides run at a tolerance of 1e-11), **a departure made on
+nothing when both sides run at a tight tolerance), **a departure made on
 purpose** ([Validation](validation.md) lists them under "Deliberate
-differences"), or **UNEXPLAINED**.
+differences"), or **UNEXPLAINED**. No difference of this run is left
+UNEXPLAINED. Four did not pass the limits below as the run's page has
+them, and their cause was shown by a further check, which
+[the second page](compare-matlab-residuals.md) holds: the two `Synaptic`
+runs, and the rest and the inputs of the two-compartment model. That page's
+msoaxon runs were made on another machine than the run's.
 
 What each comparison allows:
 
@@ -135,13 +171,15 @@ What each comparison allows:
 - *Rest:* both drift alike, by −0.103 mV at the soma in 100 ms (the model
   starts from rounded gate values, a quirk kept on purpose). They differ by
   4.1e-6 mV. Cause: **the solver** (tight runs: 1.2e-8 mV).
-- *`Synaptic`:* 0.0030 mV. Cause: **the solver**: msoaxon's own error for
-  this input is 0.0027 mV, and MATLAB's 0.0003 mV. Between the two tight
-  runs 3.5e-5 mV remain, about a hundred times what remains for the other
-  inputs and more than this page allows. That remainder is **UNEXPLAINED**.
-  The input has a corner every 0.01 ms, where the spline that reads a run
-  between its points is less exact, and that may be all of it; this was not
-  shown.
+- *`Synaptic`:* 0.0030 mV; msoaxon's own error for this input is
+  0.0027 mV, and MATLAB's 0.0003 mV. Between the two tight runs 3.5e-5 mV
+  remain, in the axon near 9.34 ms: more than the 1e-5 mV allowed, so the
+  run's page alone does not show the solver as the cause. The second page
+  does. Cause: **the solver**, msoaxon's: for this input 1e-11 is not yet
+  tight enough. msoaxon's run at 1e-11 is 3.3e-5 mV from its own run at
+  1e-13; at 1e-12 it is 2.6e-6 mV from MATLAB's tight run and at 1e-13
+  6.5e-7 mV. Why this input needs a tighter tolerance than the others was
+  not examined; its conductance has a corner every 0.01 ms.
 
 **The two-compartment model (`TwoCpt.m`, `Two`).**
 
@@ -160,28 +198,41 @@ What each comparison allows:
   its error is 4e-6 to 6e-5 mV.
 - *Thresholds:* equal at 24 of the 25 delays and at 98 of the 100; at
   0.44 ms MATLAB has 93 nS and msoaxon 95, at 2.24 ms 83 and 86. The
-  rheobase is equal (3850 pA). Cause: **the same departure**, `gKHT`: the
-  values do not change at the tight tolerance on either side, and with
+  rheobase is equal (3850 pA). Cause: **the same departure**, `gKHT`: with
   `TwoCpt.m`'s `gKHT` and tolerance msoaxon's thresholds equal MATLAB's at
-  all 25 and all 100 delays.
-- *Rest:* MATLAB's run moves by 3.3e-7 mV in 100 ms and msoaxon's not at
+  all 25 and all 100 delays. For the 25 delays the values also do not
+  change at the tight tolerance on either side, so the solver is not the
+  cause there. The 100 delays were not run at a tight tolerance.
+- *Rest:* MATLAB's run moves by −3.3e-7 mV in 100 ms and msoaxon's not at
   all; they differ by 6.4e-7 mV, and by 6.8e-7 mV at the tight tolerance,
-  so this is not the solver. It is far below the 1e-5 mV that this page
-  allows, and its cause was not looked for: **UNEXPLAINED** at that size.
-  The same 6.8e-7 mV is what remains between the tight runs of five of
-  the eight inputs.
+  so this is not the solver. The same 6.8e-7 mV is what remains between
+  the tight runs of five of the eight inputs, and up to 2.3e-6 mV in the
+  other three. Cause: **a departure made on purpose**, KHT at rest.
+  `TwoCptODE.m` keeps the KHT current at rest; `two.py` subtracts it, as it
+  does Na's, KLT's and h's, and takes KHT's resting conductance off the
+  leak, so that rest stays at `v0` ([Validation](validation.md), under
+  `gKHT`). It does so with `TwoCpt.m`'s `gKHT` too. Shown on the second
+  page: with `TwoCptODE.m`'s way put back in memory, msoaxon at 1e-11
+  drifts by the same −3.26094e-7 mV as MATLAB's tight run and is within
+  5.4e-10 mV of it over the whole rest run, and within 1.2e-7 mV for the
+  eight inputs.
 - *`Synaptic`:* 0.72 mV. Cause: **the same departure**, `gKHT` (0.72 mV
   between the tight runs too). With `TwoCpt.m`'s `gKHT`: 0.0034 mV at the
-  codes' own tolerances, the solver's (MATLAB's own error is 0.0075 mV and
-  msoaxon's 0.0042 mV),
-  and 1.7e-5 mV between the tight runs, **UNEXPLAINED** as for the
-  45-compartment model's `Synaptic` run.
+  codes' own tolerances (MATLAB's own error is 0.0075 mV and msoaxon's
+  0.0042 mV), and 1.7e-5 mV between the tight runs, in the axon near
+  9.33 ms: again more than the 1e-5 mV allowed. The second page shows two
+  causes together: **the solver**, msoaxon's at 1e-11 (6.2e-6 mV from its
+  own run at 1e-13), and **the departure** of KHT at rest (see Rest above).
+  With msoaxon at 1e-13, 9.9e-6 mV remain; with `TwoCptODE.m`'s resting KHT
+  put back as well, 1.1e-6 mV.
 
 **Both models.**
 
 - *Time of a peak:* up to 0.008 ms apart (0.012 ms in the run without
-  input, whose peak is flat). Cause: **the solver**. A peak is the largest
-  saved sample, and each solver saves its own time points.
+  input, whose peak is flat). Cause: mostly **the solver**: a peak is the
+  largest saved sample, and each solver saves its own time points. In the
+  two-compartment model the `gKHT` departure changes the voltage itself,
+  and so moves the peak too; the two were not told apart.
 - *Coincidence window:* read off the curves of the same search it is the
   same in both codes, 0.3147 ms for both models. msoaxon's own search gives
   0.3538 ms (45 compartments) and 0.3495 ms (two). Cause: **a departure
@@ -205,14 +256,22 @@ at the search's ceiling. So it says nothing about the negative `ramp2`,
   input (the accuracy table of the run's page).
 - **The `Synaptic` input.** MATLAB's error is 0.0003 mV, msoaxon's
   0.0027 mV, in the 45-compartment model.
-- **Speed.** In no timed row was MATLAB as fast as msoaxon; the smallest
-  ratio of any round is 16.13, for one EPSG in the two-compartment model.
+- **Speed.** In no timed row was MATLAB as fast as msoaxon. The smallest
+  ratio of any round on this page is 9.328, for a new process to its first
+  result. Among the single runs and sweeps in a running process it is
+  16.13, for one EPSG in the two-compartment model.
 - **More cores do not always help msoaxon.** For the sweep of 5 delays its
   pool of processes is slower than one core (0.40 s against 0.20 s),
   since starting the pool costs more than it saves.
 - **Size.** The MATLAB code is 11 files and 1,326 lines of code. msoaxon is
   17,299 lines of Python and 10,070 of Rust, with 37,972 lines of tests.
-- **Nothing to build.** The MATLAB files run as they are in any MATLAB.
+  A code line here is a line that is not blank and does not begin with the
+  comment sign. So the 1,326 hold the nine lines inside `Combine_all.m`'s
+  block comment (1,317 without them), Python's count holds its docstrings,
+  and Rust's count holds the unit tests written inside the Rust files;
+  "tests" is the Python files under `tests/` only.
+- **Nothing to build.** The MATLAB files ran as they are in the run's
+  MATLAB, R2026b without a toolbox; other releases were not tried.
   msoaxon has a compiled part: a wheel for the common platforms, and a Rust
   toolchain to build it elsewhere.
 
@@ -224,12 +283,12 @@ Written by hand from the code of both: the 2020 files at tag
 
 | | The 2020 MATLAB files | msoaxon 2.0.0 |
 |---|---|---|
-| Models | The 45-compartment axon (`msoAxon.m`) and the two-compartment model (`TwoCpt.m`) | The same two (`Multi`, `Two`), and a 45-compartment cell with dendrites (`multi.with_dendrites`) |
+| Models | The 45-compartment axon (`msoAxon.m`) and the two-compartment model (`TwoCpt.m`) | The same two (`Multi`, `Two`), and the same axon with dendrites (`multi.with_dendrites`: 55 compartments by default) |
 | Stimuli | `step`, `ramp`, `ramp2`, `sine`, `EPSG`, `EPSGpair`, `Synaptic`, `SynapticPair` | The same eight, and `EPSGbilateral` (a pair at two sites) and `Events`: a list of synaptic events, each with its own time, size, time constants and compartment, with inhibition (an IPSG) |
 | Currents | Na, KHT, KLT, h and leak; seven sets of active channels (`'active-full'`, `'passive'`, `'active-KLT'`, ...) | The same currents and sets. `membrane()` also changes them: KLT scaled by region or replaced by a leak, the midpoints and slopes of the Na, KHT and h gates, a two-gate h, an M current in place of KLT in the two-compartment model, temperature with Q10s ([The models](models.md)) |
 | Cell shapes | One fixed geometry (`Constants.m`, stored in `Area.mat`); the two-compartment model's coupling for each node from `Coupling.mat`; the resting potential `v0` | The same geometry by default; axon geometry by `with_axon` (internode and node lengths, diameter, the initial segment's length and start, the myelin's capacitance), dendrites, and a rest rebalanced at another `v0` ([Axon geometry and dendrites](geometry.md)) |
 | Thresholds | `BinarySearch.m`: a bisection for both models over a sweep of `step`, `ramp`, `ramp2`, `sine`, `EPSG` or `EPSGpair` | `threshold.halving_threshold`, the port of that bisection, and a search of its own to a relative tolerance: `coincidence.coincident_threshold`, its curve over the delay, `coincidence.coincidence_window`, `somatic.rheobase_current` |
-| Other analyses | Spike count (`Spiking.m`); figures (`Graphing.m`, `Combine_all.m`, `Making_Threshold_graphs.m`); `fitExp.m`, which holds an unresolved merge conflict and does not run | Spike count; the same figures (`plotting.graphing`, `scripts/`); spike probability over trials and ITD tuning; the somatic spike's amplitude; input resistance and time constant; impedance and resonance over frequency; the site where a spike starts; deprivation and inhibition protocols; export to NeuroML |
+| Other analyses | Spike count (`Spiking.m`); figures (`Graphing.m`, `Combine_all.m`, `Making_Threshold_graphs.m`); `fitExp.m`, which holds an unresolved merge conflict and does not run | Spike count; ports of those figures (`plotting.graphing`, `scripts/`), with the corrections that [Validation](validation.md) lists and without `fitExp.m`'s fits; spike probability over trials and ITD tuning; the somatic spike's amplitude; input resistance and time constant; impedance and resonance over frequency; the site where a spike starts; deprivation and inhibition protocols; export to NeuroML |
 | Many runs | One after another | `batch`, `map_tasks` and the searches use a pool of processes (`workers`) |
 | Solver | MATLAB's `ode15s` | A BDF integrator in Rust (diffsol), built into the package's extension `msoaxon-core` |
 | Tests | None | A test suite (its size is in the run's page) |
@@ -241,14 +300,16 @@ Written by hand from the code of both: the 2020 files at tag
 |---|---|---|
 | To run it | MATLAB. No toolbox: the run's MATLAB had none | Python 3.11 or later with numpy, scipy, matplotlib, threadpoolctl and `msoaxon-core`, msoaxon's compiled part: `pip install msoaxon` |
 | Price | MATLAB is commercial software and needs a licence from MathWorks; its price depends on the kind of licence and is not given here. This run used the licence that MathWorks gives public repositories on GitHub's machines without charge | None: msoaxon and everything it needs are free software (msoaxon: GPL-3.0) |
-| On disk, on the run's machine | 4,478 MB | 295 MB for the whole environment of the run, with the test and documentation tools, and 97 MB for Python itself |
+| On disk, on the run's machine | 4,478 MB | 295 MB for the whole environment of the run, with the test tools and without the documentation tools, and 97 MB for Python itself |
 | A new process, to the first result | 3.501 (3.364–3.58) s | 0.3603 (0.3577–0.3718) s |
-| Memory of that process | 797.3 (796.6–799.2) MB | 87.54 (87.43–87.76) MB |
+| Memory of that process | 797.3 (796.6–799.2) MiB | 87.54 (87.43–87.76) MiB |
 | To build from source | Nothing | A Rust toolchain (`cargo`), for platforms without a wheel |
 
 The sizes on disk are of this run's machine: MATLAB as MathWorks' action
 installs it, and msoaxon's environment as `uv sync --locked --all-extras`
-makes it, which holds more than a user's `pip install msoaxon` would.
+makes it: msoaxon's extras and the development group with the test
+tools, which is more than a user's `pip install msoaxon` holds. Sizes on
+disk are in MB (10^6 bytes), memory in MiB (2^20 bytes).
 
 ## Limits of this comparison
 
@@ -265,6 +326,10 @@ makes it, which holds more than a user's `pip install msoaxon` would.
 - The runs inside `BinarySearch.m` cannot be checked for reaching their end
   time without changing the file; the run's page says which were checked
   directly.
+- The second page's msoaxon runs were made on another machine (Windows)
+  than the run's. There msoaxon's `Synaptic` runs at 1e-11 are 3.2e-5 and
+  1.6e-5 mV from MATLAB's tight runs, where the run's own machine had
+  3.5e-5 and 1.7e-5 mV: at that size the digits depend on the processor.
 - The raw files are kept by GitHub for 90 days. After that the numbers are
   pinned by this page and the run's page only, and the workflow repeats the
   measurement, not these digits.

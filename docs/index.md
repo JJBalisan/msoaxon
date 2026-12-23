@@ -51,6 +51,7 @@ rust
 validation
 compare-matlab
 compare-matlab-run
+compare-matlab-residuals
 literature
 spike-and-resonance
 events

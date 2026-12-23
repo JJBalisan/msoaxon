@@ -966,14 +966,87 @@ def test_one_core_and_all_cores_must_agree(tmp_path, name):
     assert body_of(text, title).startswith("Not shown: ")
 
 
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        (("all", "threads", 1), "all-threads run was not on every processor"),
+        (("one", "threads", 2), "one-thread run was not on 1 thread"),
+        (("default_threads", None, 4), "threads or processors differ by round"),
+    ],
+)
+def test_the_threads_of_every_round_are_the_ones_named(tmp_path, change, word):
+    # old code: complete, and "4 threads" from round 1, with round 2 on one
+    content = files()
+    x = content["matlab_job_r2.json"]
+    key, inner, value = change
+    if inner:
+        x[key][inner] = value
+    else:
+        x[key] = value
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert word in gaps_of(text)
+    title = "A larger job, one core and all cores"
+    assert body_of(text, title).startswith("Not shown: ")
+    assert body_of(text, "Summary").startswith("Not shown: ")
+
+
+@pytest.mark.parametrize("name", ["matlab_job_r3.json", "python_job_r2.json"])
+def test_every_round_of_the_job_gives_the_same_thresholds(tmp_path, name):
+    content = files()
+    x = content[name]
+    x = x if "one" in x else x["halving"]
+    for way in ("one", "all"):  # the round agrees with itself
+        x[way]["multi"][40] += 1
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "the results differ by round" in gaps_of(text)
+
+
+def test_processors_that_change_between_rounds_are_a_gap(tmp_path):
+    content = files()
+    content["python_job_r3.json"]["cores"] = 2
+    text, complete = page(tmp_path, content)
+    assert not complete
+    assert "the threads or processors differ by round" in gaps_of(text)
+
+
+def test_the_speed_section_says_the_work_is_not_the_same(tmp_path):
+    text, complete = page(tmp_path, files())
+    assert complete
+    body = body_of(text, "Speed and cost")
+    note = body.index("**Not the same work per call.**")
+    assert note < body.index("| one run |") < body.index("| sweep |")
+    assert "stops a trial at its first spike" in body
+    assert "does not integrate it again" in body
+    rows = [r for r in body.splitlines() if r.startswith("| sweep of")]
+    assert len(rows) == 6
+    assert all("MATLAB serial, msoaxon on" in r for r in rows[:4])
+    assert "do not do the same work per call" in body_of(text, "Summary")
+
+
+def test_memory_and_disk_name_their_units(tmp_path):
+    text, complete = page(tmp_path, files())
+    assert complete
+    start = body_of(text, "Start-up and peak memory")
+    assert "MiB (2^20 bytes)" in start
+    assert " MB |" not in start
+    assert " MB |" not in body_of(text, "Summary")
+    size = body_of(text, "Size of the two projects")
+    assert "(10^6 bytes)" in size
+    assert "MiB" not in size
+    assert "does not begin with the language's line-comment sign" in size
+    assert "with the test tools and without the documentation tools" in size
+
+
 def test_start_up_table_and_a_matlab_that_did_not_start(tmp_path):
     content = files()
     text, complete = page(tmp_path, content)
     title = "Start-up and peak memory"
     assert complete
-    assert "| MATLAB: start and stop | 9 (9–9) s | 800 (800–800) MB |" in text
+    assert "| MATLAB: start and stop | 9 (9–9) s | 800 (800–800) MiB |" in text
     assert row_of(text, title, "| msoaxon: start, import").endswith(
-        "| 0.35 (0.35–0.35) s | 70 (70–70) MB |"
+        "| 0.35 (0.35–0.35) s | 70 (70–70) MiB |"
     )
     # the fourth round's MATLAB failed: startup.py keeps the error text
     content["startup.json"]["rounds"][3]["matlab_start"] = {"error": "exit 1"}
@@ -991,6 +1064,11 @@ def test_where_matlab_does_as_well_or_better(tmp_path):
     body = body_of(text, title)
     n = 2 * N + 4
     assert f"in 0 of the {n} timed rows" in body
+    # the rows above are warm; the larger job and a new process have their
+    # own smallest ratios, and the new process's is the page's smallest
+    assert "the larger job, smallest ratio of any round 60×" in body
+    assert "first result, smallest ratio of any round 31.43×" in body
+    assert "MATLAB was the faster in 0 of these." in body
     # the fixture's two sides have the same traces: the same error everywhere
     assert f"in {2 * len(ACC)} of the {2 * len(ACC)} rows" in body
     content = files(quick=2)  # MATLAB as fast as msoaxon on input 3
@@ -1002,7 +1080,14 @@ def test_where_matlab_does_as_well_or_better(tmp_path):
     body = body_of(text, title)
     assert f"in 2 of the {n} timed rows" in body
     assert "3: EPSGpair 60, node 5, multi (1 (1–1)×)" in body
-    assert "The smallest ratio of any round is 1×" in body
+    assert "The smallest ratio of any round in those rows is 1×" in body
+    late = content["startup.json"]["rounds"][2]
+    late["matlab_first_run"]["seconds"] = 0.3  # MATLAB the faster, once
+    text, complete = page(tmp_path, content)
+    assert complete
+    body = body_of(text, title)
+    assert "first result, smallest ratio of any round 0.8571×" in body
+    assert "MATLAB was the faster in 1 of these." in body
     assert f"in {len(ACC) + 1} of the {2 * len(ACC)} rows" in body
     assert body.count("| two |") == 1  # only the first input's 2-CPT row
 
@@ -1161,7 +1246,8 @@ def test_summary_has_every_headline(tmp_path):
     for row in (
         "| One run, 45 compartments: range over the 8 inputs "
         "| 5.5–110 ms | 5.5–5.5 ms | 20× (1–20) |",
-        "| Sweep of 25 delays, both models, bisection, all cores "
+        "| Sweep of 25 delays, both models, bisection: MATLAB serial, "
+        "msoaxon on all cores "
         "| 60 (60–60) s | 0.9 (0.9–0.9) s | 66.67 (66.67–66.67)× |",
         "| Sweep of 100 delays, both models, bisection: MATLAB on one "
         "thread, msoaxon on one core | 240 (240–240) s | 4 (4–4) s "
@@ -1171,7 +1257,7 @@ def test_summary_has_every_headline(tmp_path):
         "| 133.3 (133.3–133.3)× |",
         "| A new process: start, one 45-compartment run, stop "
         "| 11 (11–11) s | 0.35 (0.35–0.35) s | 31.43 (31.43–31.43)× |",
-        "| Peak memory of that process | 900 (900–900) MB | 70 (70–70) MB "
+        "| Peak memory of that process | 900 (900–900) MiB | 70 (70–70) MiB "
         "| 12.86 (12.86–12.86)× |",
     ):
         assert row in body, row

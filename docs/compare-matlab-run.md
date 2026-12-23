@@ -6,20 +6,20 @@ No cause is given here: causes of differences are examined by hand from the raw 
 
 ## Summary
 
-Every row is from a section below, which says how it was measured. A time is the median over the rounds with their range in brackets, or, where it says so, the range over the inputs of each input's median. The ratio is MATLAB's value over msoaxon's: of each round, median and range; for the single runs the median over the inputs with the range over every input and round; for the error the median and range over the inputs (below 1: MATLAB's error is the smaller).
+Every row is from a section below, which says how it was measured. A time is the median over the rounds with their range in brackets, or, where it says so, the range over the inputs of each input's median. The ratio is MATLAB's value over msoaxon's: of each round, median and range; for the single runs the median over the inputs with the range over every input and round; for the error the median and range over the inputs (below 1: MATLAB's error is the smaller). The times are of the two codes as shipped, which do not do the same work per call: msoaxon stops a trial of a search at its first spike and keeps the stretch before the input from one run to the next, MATLAB does neither (the speed section says more). MATLAB's computational threads are its own choice on this machine, 1, except where a row says otherwise.
 
 |  | MATLAB | msoaxon | MATLAB over msoaxon |
 |---|---|---|---|
 | One run, 45 compartments: range over the 8 inputs | 141–556 ms | 4.09–19.9 ms | 32.6× (24.3–36.8) |
 | One run, two compartments: range over the 8 inputs | 15.1–32 ms | 0.919–1.57 ms | 19.7× (16.1–24) |
-| Sweep of 5 delays, both models, bisection, one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
-| Sweep of 5 delays, both models, bisection, all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
-| Sweep of 25 delays, both models, bisection, one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
-| Sweep of 25 delays, both models, bisection, all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
+| Sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
+| Sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
+| Sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
+| Sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
 | Sweep of 100 delays, both models, bisection: MATLAB on one thread, msoaxon on one core | 443.3 (441.8–445.8) s | 5.984 (5.973–6.013) s | 73.97 (73.72–74.5)× |
 | Sweep of 100 delays, both models, bisection: MATLAB on 4 threads, msoaxon on all cores | 366 (364.9–369.8) s | 2.837 (2.825–2.849) s | 129 (128.1–130.9)× |
 | A new process: start, one 45-compartment run, stop | 3.501 (3.364–3.58) s | 0.3603 (0.3577–0.3718) s | 9.506 (9.328–9.966)× |
-| Peak memory of that process | 797.3 (796.6–799.2) MB | 87.54 (87.43–87.76) MB | 9.113 (9.083–9.131)× |
+| Peak memory of that process | 797.3 (796.6–799.2) MiB | 87.54 (87.43–87.76) MiB | 9.113 (9.083–9.131)× |
 | Solver's error at its own tolerance, 45 compartments: range over the 8 inputs | 3.05e-06–1.52e-05 mV | 1.91e-05–0.000205 mV | 0.0994× (0.0649–0.251) |
 | Solver's error at its own tolerance, two compartments: range over the 8 inputs | 0.000167–0.00175 mV | 4.08e-06–6.42e-05 mV | 43.5× (7.95–169) |
 
@@ -215,6 +215,8 @@ Error: the largest difference [mV], soma or axon, between the run at the time po
 
 5 rounds. Each round's time is the median of its repeats (a sweep is timed once per round); the table gives the median over the rounds and, in brackets, their range. The ratio is MATLAB's time over msoaxon's, of each round.
 
+**Not the same work per call.** The times compare the two codes as they are shipped, and msoaxon does less integration for a result. (1) In a search MATLAB integrates every trial to its end time and then scans the saved trace for a spike (BinarySearch.m); msoaxon stops a trial at its first spike. Equal numbers of model runs per threshold (below) are therefore not equal amounts of integration. (2) msoaxon keeps the stretch before the input starts, which is the same for every run of one cell, and does not integrate it again: in the trials of a search, and in the repeats of a single run, which follow a warm-up run of the same cell. MATLAB integrates it every time. How much of each ratio comes from these two was not measured.
+
 | one run | model | MATLAB | msoaxon | ratio |
 |---|---|---|---|---|
 | 1: EPSGpair 60, node 3 | multi | 440.3 (429.3–486.2) ms | 16.78 (16.62–16.89) ms | 26.19 (25.58–29.26)× |
@@ -236,10 +238,10 @@ Error: the largest difference [mV], soma or axon, between the run at the time po
 
 | sweep | MATLAB | msoaxon | ratio |
 |---|---|---|---|
-| sweep of 5 delays, both models, bisection, one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
-| sweep of 5 delays, both models, bisection, all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
-| sweep of 25 delays, both models, bisection, one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
-| sweep of 25 delays, both models, bisection, all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
+| sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on one core | 16.77 (16.59–16.86) s | 0.1955 (0.1953–0.1999) s | 85.8 (83.89–85.9)× |
+| sweep of 5 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 16.77 (16.59–16.86) s | 0.3973 (0.3921–0.4041) s | 42.26 (41.05–42.73)× |
+| sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on one core | 84.98 (83.97–85.02) s | 1.094 (1.093–1.095) s | 77.63 (76.74–77.75)× |
+| sweep of 25 delays, both models, bisection: MATLAB serial, msoaxon on all cores | 84.98 (83.97–85.02) s | 0.5067 (0.505–0.5072) s | 167.7 (166.3–167.8)× |
 | sweep of 25 delays, msoaxon's own search, one core | not measured | 1.886 (1.884–1.895) s | - |
 | sweep of 25 delays, msoaxon's own search, all cores | not measured | 0.8782 (0.8762–0.8865) s | - |
 
@@ -258,9 +260,9 @@ Model runs per threshold. MATLAB's are the calls of msoAxon and TwoCpt that its 
 
 - **End times:** BinarySearch.m's own inner runs cannot be checked for reaching their end time without changing the file. 72 runs were run directly, in both models, at each threshold found at the first 5 delays and 1 nS either side, and at the rheobase and 10 pA either side; they reached their end time. The other 20 delays of the sweep were not checked. `MATLAB:ode15s:IntegrationTolNotMet` is an error.
 - **Warm-up:** both sides time only the model call. Before the timed runs each side makes one call of each model and a one-point sweep (msoaxon: one with each of its two searches), which are not in the tables; MATLAB's first call is timed apart (below).
-- **One core against all cores:** MATLAB's files are serial and unchanged. In the 'all cores' rows MATLAB's column is its serial time. A pool's start-up is inside msoaxon's all-cores time.
+- **One core against all cores:** MATLAB's files are serial and unchanged. In the 'msoaxon on all cores' rows MATLAB's column is the same serial time as in the row above: MATLAB is not asked for more threads there (only the larger job does that). A pool's start-up is inside msoaxon's all-cores time.
 - **First call inside a running process:** MATLAB's first call (loading the files) 0.619 (0.6092–0.8087) s; msoaxon, fresh process: import 0.254 (0.2524–0.2577) s, first run 0.02259 (0.02244–0.02305) s. Whole processes are timed in the start-up section.
-- **Peak memory** of the speed part's process: MATLAB 872.9 (859–887.3) MB; msoaxon 101.3 (101.1–101.6) MB (its main process, not its pool's workers).
+- **Peak memory** of the speed part's process: MATLAB 872.9 (859–887.3) MiB; msoaxon 101.3 (101.1–101.6) MiB (its main process, not its pool's workers; MiB, 2^20 bytes).
 
 ## A larger job, one core and all cores
 
@@ -279,19 +281,19 @@ Every round of a side gave the same thresholds on one core and on all (a differe
 
 ## Start-up and peak memory
 
-Each command in a new process, 5 rounds, taking turns. MATLAB is started with `/home/runner/work/_actions/matlab-actions/run-command/6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde/dist/bin/glnxa64/run-matlab-command`; the run is input 1 (1: EPSGpair 60, node 3) of the unchanged msoAxon.m. The memory is the largest resident size of the process or of a child it waited for, so a helper that MATLAB leaves running is not in it. Median (range).
+Each command in a new process, 5 rounds, taking turns. MATLAB is started with `/home/runner/work/_actions/matlab-actions/run-command/6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde/dist/bin/glnxa64/run-matlab-command`; the run is input 1 (1: EPSGpair 60, node 3) of the unchanged msoAxon.m. The memory is the largest resident size of the process or of a child it waited for, so a helper that MATLAB leaves running is not in it. Memory is in MiB (2^20 bytes); the sizes on disk further down are in MB (10^6 bytes). Median (range).
 
 | command | wall time | peak memory |
 |---|---|---|
-| MATLAB: start and stop | 2.656 (2.549–2.724) s | 672.4 (671.6–672.7) MB |
-| MATLAB: start, one 45-compartment run, stop | 3.501 (3.364–3.58) s | 797.3 (796.6–799.2) MB |
-| Python: start and stop | 0.01046 (0.01026–0.01062) s | 14.55 (14.55–14.55) MB |
-| Python: start, `import msoaxon`, stop | 0.3391 (0.3328–0.3481) s | 81.3 (81.16–81.5) MB |
-| msoaxon: start, import, the same one run, stop | 0.3603 (0.3577–0.3718) s | 87.54 (87.43–87.76) MB |
+| MATLAB: start and stop | 2.656 (2.549–2.724) s | 672.4 (671.6–672.7) MiB |
+| MATLAB: start, one 45-compartment run, stop | 3.501 (3.364–3.58) s | 797.3 (796.6–799.2) MiB |
+| Python: start and stop | 0.01046 (0.01026–0.01062) s | 14.55 (14.55–14.55) MiB |
+| Python: start, `import msoaxon`, stop | 0.3391 (0.3328–0.3481) s | 81.3 (81.16–81.5) MiB |
+| msoaxon: start, import, the same one run, stop | 0.3603 (0.3577–0.3718) s | 87.54 (87.43–87.76) MiB |
 
 ## Where MATLAB does as well or better
 
-Speed: MATLAB was as fast as msoaxon or faster in 0 of the 20 timed rows above (a row counts if any round's ratio is 1 or less). The smallest ratio of any round is 16.13×, in '4: EPSG 60, node 3, two'.
+Speed: MATLAB was as fast as msoaxon or faster in 0 of the 20 timed rows above (a row counts if any round's ratio is 1 or less). The smallest ratio of any round in those rows is 16.13×, in '4: EPSG 60, node 3, two'. Those rows are the single runs and the sweeps of the speed section, in a process that is already running. The other timed comparisons: the larger job, smallest ratio of any round 73.72× (each side on one, and each on all); a new process to its first result, smallest ratio of any round 9.328×, the smallest on this page. MATLAB was the faster in 0 of these.
 
 Accuracy: at each side's own tolerance MATLAB's error is the smaller or the same in 8 of the 16 rows of the accuracy table:
 
@@ -308,7 +310,7 @@ Accuracy: at each side's own tolerance MATLAB's error is the smaller or the same
 
 ## Size of the two projects
 
-A code line is neither blank nor only a comment. The 2020 code has 3 data files (`.mat`) and no tests; pytest collects 7449 tests of msoaxon.
+A code line is a line that is not blank and does not begin with the language's line-comment sign (`%`, `#`, `//`). So a line inside a block comment (`%{ ... %}`) or inside a docstring counts as code, and so do the unit tests written inside the Rust files; 'tests' is the Python files under `tests/` only. The 2020 code has 3 data files (`.mat`) and no tests; pytest collects 7449 tests of msoaxon.
 
 |  | files | lines | code lines |
 |---|---|---|---|
@@ -322,7 +324,7 @@ On disk, on the machine of this run (10^6 bytes):
 |  | size |
 |---|---|
 | MATLAB as installed for this run | 4478 MB |
-| msoaxon's environment (every package, with the development and documentation tools) | 295 MB |
+| msoaxon's environment (every package, with the test tools and without the documentation tools) | 295 MB |
 | the Python it runs on | 97 MB |
 
 msoaxon's environment holds 24 packages; msoaxon itself requires: matplotlib>=3.9.0, msoaxon-core==2.0.0rc1, numpy>=2.0.0, scipy>=1.13.0, threadpoolctl>=3.1.0.

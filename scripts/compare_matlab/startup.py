@@ -72,7 +72,11 @@ def launchers() -> list[list[str]]:
 
 
 def measure(cmd: list[str], cwd: str) -> dict[str, Any]:
-    """Runs cmd in a new process: its wall time [s] and peak memory [MB]."""
+    """Runs cmd in a new process: its wall time [s] and peak memory [MiB].
+
+    A command that fails gives the end of what it wrote as its error, 120
+    characters at most: the file is kept in the run's artifact.
+    """
     # the messages go to a file: a pipe would stay open with a helper process
     with tempfile.TemporaryFile() as err:
         t0 = time.perf_counter()
@@ -86,7 +90,7 @@ def measure(cmd: list[str], cwd: str) -> dict[str, Any]:
         seconds = time.perf_counter() - t0
         p.returncode = os.waitstatus_to_exitcode(status)
         err.seek(0)
-        text = err.read().decode(errors="replace").strip()[-300:]
+        text = err.read().decode(errors="replace").strip()[-120:]
     if p.returncode:
         return {"error": f"exit {p.returncode}: {text}"}
     scale = 1024 * 1024 if sys.platform == "darwin" else 1024

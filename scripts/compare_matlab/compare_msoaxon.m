@@ -314,7 +314,8 @@ function s = shell(cmd)
 end
 
 function mb = rss_mb()
-% peak resident memory of this MATLAB process (Linux: VmHWM); NaN elsewhere
+% peak resident memory of this MATLAB process in MiB (Linux: VmHWM, kB/1024);
+% NaN elsewhere
 mb = NaN;
 try
     m = regexp(fileread('/proc/self/status'), 'VmHWM:\s+(\d+)', 'tokens', 'once');
