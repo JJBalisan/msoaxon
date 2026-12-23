@@ -276,9 +276,9 @@ train can fire in several ranges of the amplitude (see "Resonance").
 (`Integrator.delay_crossing`): each probe moves the pair's second EPSG and
 rebuilds the run's edges and settled stop as Python would, and
 `spike_probability`'s pair trials run in tasks of up to 16, each task one call
-of `Integrator.pair_trials`, or two for two input sites (the trials of each
-order of the sites run apart), each trial moving both onsets and solving its
-own quiet prefix. An event-driven
+of `Integrator.pair_trials`. With two different input sites it is one call per
+order of the sites that occurs among the task's trials, at most two per task.
+Each trial moves both onsets and solves its own quiet prefix. An event-driven
 search (`events=`, `coincidence_window_edges`, `lowest_threshold`) still probes
 from Python, except a `coincident_threshold` over a `synaptic.PairSource` (as
 `prepulse_coincident_thresholds` runs): Rust holds its pre-pulses and IPSG at

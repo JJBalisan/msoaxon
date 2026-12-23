@@ -2,8 +2,10 @@
 
 The earlier EPSG was always at input_node, so a negative delay gave the
 positive delay's result, and jitter exchanged the sites in about half of
-the trials near delay 0. For one site, or mirror-image sites, that made no
-difference; for other sites it did.
+the trials near delay 0. For one site that made no difference. For
+mirror-image sites it made none beyond rounding (a trial within about
+1e-10 nS of its threshold can fall the other way now). For other sites it
+did.
 """
 
 import numpy as np
@@ -225,3 +227,73 @@ def test_another_error_of_the_exchanged_run_stays_its_own(monkeypatch):
     monkeypatch.setattr(coincidence, "_ordered_trials", ordered)
     with pytest.raises(ValueError, match="the exchanged run's own"):
         chunk(("EPSGbilateral", 50, 51), [(1.0, 5.2, 5.0)])
+
+
+# --- narrow NumPy delays (second review of #454) -----------------------------
+
+NARROW = [
+    (np.float32, 1e-7, 55.520789),
+    (np.float16, 0.001, 55.52),
+]
+
+
+@pytest.mark.parametrize(("kind", "jitter", "amplitude"), NARROW)
+def test_a_narrow_delay_keeps_each_epsg_at_its_site(kind, jitter, amplitude):
+    """In float32, 5.0 is not before 5.00000003: Rust compares doubles."""
+    kw = {"n_trials": 1, "amp_cv": 0, "jitter": jitter, "seed": 7, "workers": 1}
+    want = coincidence.spike_probability(CELL, [0.0], amplitude, **SITES, **kw)
+    assert want.tolist() == [0.0]
+    back = coincidence.spike_probability(
+        CELL, [0.0], amplitude, input_node=51, input_node2=50, **kw
+    )
+    assert back.tolist() == [1.0]  # so the sites decide this trial
+    for delays in (
+        np.array([0], dtype=kind),
+        [kind(0)],
+        np.array([-0.0], kind),
+    ):
+        got = coincidence.spike_probability(
+            CELL, delays, amplitude, **SITES, **kw
+        )
+        assert got.tolist() == [0.0]
+    by_source = coincidence.spike_probability(
+        CELL, np.array([0], dtype=kind), amplitude, events=SOURCE, **kw
+    )
+    assert by_source.tolist() == [0.0]
+
+
+def test_the_run_gets_the_onsets_that_chose_its_sites(monkeypatch):
+    """Narrow onsets become doubles once, for the order and for the run."""
+    seen = []
+
+    def ordered(_model, trials, run):
+        seen.append((run[3], trials))
+        return [True] * len(trials)
+
+    monkeypatch.setattr(coincidence, "_ordered_trials", ordered)
+    there, back = ("EPSGbilateral", 50, 51), ("EPSGbilateral", 51, 50)
+    early, late = 5.0, 5.0000000298745535
+    trials = [(1.0, late, np.float32(early)), (1.0, np.float32(late), early)]
+    assert np.float32(late) == np.float32(early)  # the trap
+    chunk(there, trials)
+    assert seen == [
+        (there, [(1.0, float(np.float32(late)), early)]),
+        (back, [(1.0, late, early)]),
+    ]
+    assert all(type(t) is float for _, ts in seen for _, *on in ts for t in on)
+
+
+def test_one_site_passes_its_trials_on_untouched(monkeypatch):
+    """One site's arithmetic is that of 2.0.0rc1, for narrow delays too."""
+    seen = []
+
+    def ordered(_model, trials, _run):
+        seen.append(trials)
+        return [True] * len(trials)
+
+    monkeypatch.setattr(coincidence, "_ordered_trials", ordered)
+    trials = [(1.0, 5.1, np.float32(5.0))]
+    for site in (("EPSGpair", 1, None), ("EPSGbilateral", 3, 3)):
+        chunk(site, trials)
+    assert seen[0] is trials
+    assert seen[1] is trials

@@ -1370,8 +1370,12 @@ def _trial(args: tuple[Any, ...]) -> bool:
     exchanged for that trial, and each EPSG stays at its own (#443).
     """
     model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor = args
-    if t2 < t1:
-        site = _swapped(site) or site
+    swapped = _swapped(site)
+    if swapped is not None:
+        # as doubles, which is how the run takes them: see _trial_chunk
+        t1, t2 = float(t1), float(t2)
+        if t2 < t1:
+            site = swapped
     return _ordered_trial(
         (model, amp, t1, t2, node, v0, epsg_tau, site, model_kw, factor)
     )
@@ -1405,10 +1409,14 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
     swapped = _swapped(run[3])
     if swapped is None:
         return _ordered_trials(model, trials, run)
-    # a plain bool per trial: an onset from a NumPy delay compares to a
-    # NumPy bool, which is neither True nor False itself. Each trial is in
-    # the one group or the other
-    late = [bool(t2 < t1) for _, t1, t2 in trials]
+    # The onsets as Python floats, and these very trials go on to the run:
+    # Rust takes each onset as the same double and orders the pair with
+    # the same `t2 < t1`, so the two cannot disagree. A narrow NumPy onset
+    # would be compared in its own type, where 5.0 is not before
+    # 5.00000003. A plain bool per trial, so each trial is in the one
+    # group or the other
+    trials = [(amp, float(t1), float(t2)) for amp, t1, t2 in trials]
+    late = [t2 < t1 for _, t1, t2 in trials]
     groups = (
         ([i for i, second_first in enumerate(late) if not second_first], run),
         (
@@ -1520,7 +1528,12 @@ def _probability_trials(
     _checks.check_seed("seed", seed)
     rng = np.random.default_rng(seed)
     draws = []
-    for d in delays:
+    two_sites = _swapped(site) is not None
+    for given in delays:
+        # two sites: a double before the onsets are made. A float32 delay
+        # would round the second onset, and so could change the pair's
+        # order. One site keeps its arithmetic as it was
+        d = float(given) if two_sites else given
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             t1 = START + rng.normal(0, jitter)
@@ -2711,6 +2724,14 @@ def spike_probability(
     holds for any two different sites. For mirror-image sites it is the
     same cell seen in a mirror, so the results are those of 2.0.0rc1 but
     for a trial within rounding (about 1e-10 nS) of its threshold.
+
+    The first onset is 5 ms before jitter, and the second is 5 ms plus the
+    delay. At delay 0 the two coincide before jitter, and jitter can make
+    either lead (a delay of -0.0 is 0.0). A pair with a negative delay
+    therefore starts earlier in the run than its mirror with a positive
+    one. So exchanging the sites and negating the delay need not give the
+    same result: with one site too, the thresholds at -0.2 and +0.2 ms
+    differ by about 0.006 nS.
 
     With events, dt_inh or inh the trial is the event source's events at
     that delay (see coincidence_window()) and amplitude, with the same noise:
