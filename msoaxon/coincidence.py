@@ -579,6 +579,14 @@ def _threshold(
     # with no ceiling the search ends at its own solver failure (#429):
     # its runs are marked as its own, and those in Python are kept
     own = _bisect.Own() if ceiling == math.inf else None
+    if own is not None:
+        # what follows a failure runs the search's amplitudes again in
+        # Python. Those runs get the inputs that the search is built from
+        # here, read once, and not the caller's objects again: time
+        # constants that are an iterator, or that read differently a
+        # second time, would make them other runs (fourth review of #467)
+        epsg_tau = tuple(epsg_tau)
+        source = _held(source)
 
     def respond(I: float) -> tuple[bool, float]:
         # one run in Python
@@ -625,6 +633,27 @@ def _threshold(
             raise  # _source_height names the call it is part of
         cell = models._Resolved(model, v0, node, model_kw)
         raise _fires_alone(shown(), cell, e) from e
+
+
+def _held(source: synaptic.Source | None) -> synaptic.Source | None:
+    """A PairSource with its sequences read, once, into tuples.
+
+    For the runs of one search with no ceiling (_threshold). Only a
+    synaptic.PairSource itself: its search runs in Rust from one reading,
+    and the runs in Python after a failure must be of the same events.
+    Any other source runs in Python throughout and is called as it is.
+    """
+    if type(source) is not synaptic.PairSource:
+        return source
+    inh = source.inh
+    if type(inh) is synaptic.Inhibition:
+        inh = dataclasses.replace(inh, tau=tuple(inh.tau))
+    return dataclasses.replace(
+        source,
+        tau=tuple(source.tau),
+        pre=tuple(tuple(p) for p in source.pre),
+        inh=inh,
+    )
 
 
 def _amplitude_unit(source: synaptic.Source | None) -> str:
@@ -691,6 +720,9 @@ def _search_threshold(
     `own`: as for _respond; the search in Rust is that search's own too.
     """
     if run is not None:
+        if own is not None:
+            # after a failure: with what a search in Rust was given
+            rel_tol, factor = own.rel_tol(rel_tol), own.level(factor)
         return _bisect.smallest_crossing(run, guess, ceiling, rel_tol, factor)
     search = None
     if not guess > ceiling:  # a ceiling below LEAST: no run

@@ -402,8 +402,10 @@ def _threshold(
     def find(ceiling: float, own: _bisect.Response | None = None) -> float:
         # the call's ceiling, or the guess after a failed search with none;
         # own: that search in Python over it (_dispatch.unbounded)
-        if own is not None:
-            return _bisect.lowest_crossing(own, guess, ceiling, rel_tol, FACTOR)
+        if own is not None:  # after a failure: with what Rust was given
+            return _bisect.lowest_crossing(
+                own, guess, ceiling, mine.rel_tol(rel_tol), FACTOR
+            )
         if not guess > ceiling:
             search = _dispatch.search(
                 *(cell, stim, start, stop, guess, t_end),
