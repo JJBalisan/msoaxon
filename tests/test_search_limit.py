@@ -106,6 +106,72 @@ def failure(text=FAILED, own=OWN):
     return e
 
 
+# Where the solver fails out there hangs on the platform's arithmetic (CI:
+# the pair on SILENT fails at 2.5e13 nS on Windows and Linux and runs there
+# on macOS, and the way up from 50 nS ends at 3.5e15 nS on those and on
+# macOS on arm, at 8.6e11 nS on macOS on Intel). So no test names an
+# amplitude where the real solver "must" fail, but for 1e20 and 1e300 (the
+# first test below): a test takes the amplitudes of the platform it runs on
+# from the warning (way_up_ends), or makes the solver fail where it wants
+# (solver_fails_at).
+_ENDS = []
+
+
+def way_up_ends():
+    """(guess, last, failed) of the issue's call, on this platform."""
+    if not _ENDS:
+        _, (w,) = caught(
+            lambda: coincidence.coincident_threshold(
+                SILENT, 0.0, ceiling=math.inf
+            )
+        )
+        _ENDS.extend(float(x) for x in amplitudes(str(w.message)))
+    return tuple(_ENDS)
+
+
+def solver_fails_at(monkeypatch, amps):
+    """Makes the solver fail on every run at one of these amplitudes.
+
+    The run is a real one down to the call into Rust, which raises what
+    Rust raises for a failed run; _fast._solver, the real one, then marks
+    it and claims it for the search. A search made in Rust is left alone:
+    its runs do not come by here (the runs after its failure do).
+    """
+    now = []
+    response, solver = _dispatch.response, _fast._solver
+
+    def run(*a, **kw):
+        now.append(a[4])
+        try:
+            return response(*a, **kw)
+        finally:
+            now.pop()
+
+    def wrapped(call, *a, **kw):
+        def rust(*b, **more):
+            if now and now[-1] in amps:
+                raise RuntimeError(FAILED)
+            return call(*b, **more)
+
+        return solver(rust, *a, **kw)
+
+    monkeypatch.setattr(_dispatch, "response", run)
+    monkeypatch.setattr(_fast, "_solver", wrapped)
+
+
+def test_the_amplitudes_this_file_takes_to_fail_do_fail_here():
+    """The file's one assumption about the real solver, in one place.
+
+    Other tests use 1e20 nS, and a ceiling of 1e300, as "the solver fails
+    there". It did on every platform tried. Where it does not, this test
+    says so, and those are the tests to look at.
+    """
+    with pytest.raises(RuntimeError, match=r"integration failed on \["):
+        one_run(SILENT, 1e20)
+    with pytest.raises(RuntimeError, match=r"integration failed on \["):
+        coincidence.coincident_threshold(SILENT, 0.0, ceiling=1e300)
+
+
 # --- the call of the issue ---------------------------------------------------
 
 
@@ -118,7 +184,9 @@ def test_the_call_of_the_issue_gives_inf_and_warns_at_its_caller():
     text = str(w.message)
     guess, last, failed = (float(x) for x in amplitudes(text))
     assert guess == 50.0
-    assert 1e12 < last < failed <= 2 * last
+    # where the way up ends is the platform's: only how its ends lie
+    assert guess < last < failed <= 2 * last
+    assert (guess, last, failed) == way_up_ends()  # the same again
     assert text.startswith("the search with ceiling=inf found no spike. ")
     assert 'inf here means "no spike at the amplitudes that ran", not' in text
     assert 'warnings.simplefilter("ignore", msoaxon.SearchLimitWarning)' in text
@@ -182,31 +250,35 @@ def test_six_digits_would_not_do():
         respond(float(f"{float(shown):.6g}"))
 
 
-# review 1: the solver fails at 2.5e13 nS and runs at 5e13 and 1.25e13, so the
-# part below the guess failed too, with no warning
+# review 1: the solver fails at 2.5e13 nS and runs at 5e13 and 1.25e13 (on
+# Windows and Linux; not on macOS), so the part below the guess failed too,
+# with no warning. Here the solver is made to fail at half the guess
 @pytest.mark.parametrize("engine", ["rust", "python"])
 def test_a_failed_run_below_the_guess_counts_as_not_run(engine, monkeypatch):
     if engine == "python":
         monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)
-    assert one_run(SILENT, 5e13)[0] is False
-    with pytest.raises(RuntimeError, match=r"integration failed on \["):
-        one_run(SILENT, 2.5e13)
+    start = 1600.0
+    solver_fails_at(monkeypatch, {start / 2})
+    assert one_run(SILENT, start)[0] is False
+    with pytest.raises(RuntimeError, match=r"integration failed on \[") as e:
+        one_run(SILENT, start / 2)
+    assert _bisect.solver_failed(e.value)
     found, (w,) = caught(
         lambda: coincidence.coincident_threshold(
-            SILENT, 0.0, guess=5e13, ceiling=math.inf
+            SILENT, 0.0, guess=start, ceiling=math.inf
         )
     )
     assert found == math.inf
     text = str(w.message)
     guess, last, failed = (float(x) for x in amplitudes(text))
-    assert guess == 5e13 < last < failed
+    assert guess == start < last < failed <= 2 * last
     below = re.search(
         r" The solver failed too at other amplitudes the search tried: "
         r"(.*?) nS\. These count as not run\.",
         text,
     ).group(1)
     first = [float(x) for x in re.findall(NUMBER, below.split(" and ")[0])]
-    assert first[0] == 2.5e13
+    assert first[0] == start / 2
     assert all(x < guess for x in first)
     for x in first:  # each printed one fails as a run of its own
         with pytest.raises(RuntimeError, match=r"integration failed on \["):
@@ -214,13 +286,26 @@ def test_a_failed_run_below_the_guess_counts_as_not_run(engine, monkeypatch):
     # the advice is not a ceiling from this guess: that search raises
     assert "within the range that ran" not in text
     assert "where it meets an amplitude that fails, as those did" in text
-    with pytest.raises(RuntimeError, match=r"integration failed on \["):
-        coincidence.coincident_threshold(SILENT, 0.0, guess=5e13, ceiling=last)
+    if engine == "python":  # its runs come by the solver made to fail
+        with pytest.raises(RuntimeError, match=r"integration failed on \["):
+            coincidence.coincident_threshold(
+                SILENT, 0.0, guess=start, ceiling=last
+            )
 
 
-@pytest.mark.parametrize("guess", [2.5e13, 1e20])
-def test_a_first_run_that_fails_raises_the_solvers_error(guess):
-    """No amplitude ran: there is nothing to report."""
+@pytest.mark.parametrize("guess", ["failed", 1e20, "made"])
+def test_a_first_run_that_fails_raises_the_solvers_error(guess, monkeypatch):
+    """No amplitude ran: there is nothing to report.
+
+    At the amplitude where the way up of the issue's call failed on this
+    platform, at 1e20 nS, and where the solver is made to fail.
+    """
+    if guess == "failed":
+        guess = way_up_ends()[2]
+    elif guess == "made":
+        guess = 75.0
+        monkeypatch.setattr(_dispatch, "search", lambda *a, **kw: None)
+        solver_fails_at(monkeypatch, {guess})
     with pytest.raises(RuntimeError, match=r"integration failed on \["):
         one_run(SILENT, guess)
     with warnings.catch_warnings():
@@ -575,8 +660,8 @@ def test_a_search_owns_the_call_of_the_solver_and_nothing_before_it():
 def test_the_solvers_failures_are_marked_where_it_is_called():
     with pytest.raises(RuntimeError) as native:
         coincidence.coincident_threshold(SILENT, 0.0, ceiling=1e300)
-    with pytest.raises(RuntimeError) as single:
-        one_run(SILENT, 2.5e13)
+    with pytest.raises(RuntimeError) as single:  # this platform's own
+        one_run(SILENT, way_up_ends()[2])
     for e in (native.value, single.value):
         assert type(e) is RuntimeError
         assert str(e).startswith("integration failed on [5.0, 20.0]: diffsol:")
