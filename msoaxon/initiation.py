@@ -385,8 +385,19 @@ def site_fractions(
     morph = morph or multi.LUMPED
     group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
-    for s in spikes:
-        counts[group(s.compartment)] += 1
+    for i, s in enumerate(spikes):
+        # read once, checked, and counted as checked: a Spike holds what
+        # it was given
+        compartment = s.compartment
+        if type(compartment) is not int:
+            _checks.only_plain(
+                f"spikes[{i}].compartment",
+                compartment,
+                "site_fractions",
+                whole=True,
+                single=True,
+            )
+        counts[group(compartment)] += 1
     total = len(spikes)
     share = {g: c / total if total else float("nan") for g, c in counts.items()}
     return Fractions(

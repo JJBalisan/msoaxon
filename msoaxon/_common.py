@@ -274,6 +274,30 @@ def check_cell(
     return node, input_node
 
 
+def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
+    """Returns the syn that a run reads: msoaxon's own, read once.
+
+    None is the default. A SynParams of the class itself is kept; with
+    events that are not all Events of the class itself (an object of a
+    class derived from Event, events in a list) it is given again with
+    such events (synaptic._own_events). Anything else, an object of a
+    class derived from SynParams or one that is only like it, is read
+    once, field by field, into a SynParams (synaptic._own_syn). So what
+    the checks of a run read and what the run computes with are the same
+    values: fields of msoaxon's own classes, which no property of a class
+    of the caller's stands before.
+    """
+    if not syn:  # None
+        return synaptic.SynParams(t_end=t_end)
+    syn = synaptic._own_syn(syn)
+    if stim_type == "Events":
+        given = syn.events
+        events = synaptic._own_events(given, "syn.events")
+        if events is not given:
+            syn = dataclasses.replace(syn, events=events)
+    return syn
+
+
 def check_stimulus(
     stim_type: str,
     start: float,
@@ -1148,7 +1172,7 @@ def stimulus(
     if stim_type == "Events":
         if not syn.events:
             raise ValueError('"Events" needs at least one Event in syn.events')
-        events = synaptic.event_arrays(tuple(syn.events))
+        events = synaptic.event_arrays(syn.events)
         start, stop = float(events["t"].min()), float(events["t"].max())
     f = syn.f if stim_type == "sine" else None
     two_pi_f = 2 * np.pi * f if f is not None else None

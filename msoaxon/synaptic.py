@@ -277,11 +277,13 @@ class Fixed:
         out = []
         fields = ("t", "node", "g", "tau", "e_rev")
         for i, e in enumerate(events):
-            # the fields that the new event is made of, by name, whatever
-            # the event's class is: no method of a g is called for the
-            # product, and the error says which event it is
-            _checks.fields_read(e, fields, f"events[{i}]", "Fixed")
-            out.append(dataclasses.replace(e, g=e.g * amp))
+            # read once, checked, and the product is of what was checked
+            # (fields_read): by name, whatever the event's class is, and
+            # the error says which event it is
+            g = _checks.fields_read(e, fields, f"events[{i}]", "Fixed", Event)[
+                2
+            ]
+            out.append(dataclasses.replace(e, g=g * amp))
         return tuple(out)
 
 
@@ -331,27 +333,36 @@ class PairSource:
         _checks.finite(delay=delay, amp=amp)
         # every field that is read here, by name: one may have been
         # changed since the source was made
-        _checks.fields_read(
-            self, ("start", "node", "node2", "tau"), "PairSource", "PairSource"
+        # and each is read once: what is computed with below is what was
+        # checked here (a property of a derived class may say another
+        # value at each reading)
+        start, node, node2, tau, pre = _checks.fields_read(
+            self,
+            ("start", "node", "node2", "tau", "pre"),
+            "PairSource",
+            "PairSource",
+            PairSource,
         )
-        tau = _pair("tau", self.tau)
-        _checks.only_plain("pre", self.pre, "PairSource")
-        out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
-        if self.inh is not None:
-            i = self.inh
+        inh = self.inh
+        tau = _pair("tau", tau)
+        out = [Event(start + dt, node, g, tau) for dt, g in pre]
+        if inh is not None:
             # the fields read here, by name, whatever inh's class is: an
-            # Event in its place has no checked dt
-            _checks.fields_read(
-                i, ("dt", "node", "g", "e_rev"), "inh", "PairSource"
+            # Event in its place has no checked dt. As ipsg, without its
+            # refusal of what is not finite: a run refuses that in its own
+            # words (check_events)
+            dt, inh_node, g, e_rev, inh_tau = _checks.fields_read(
+                inh,
+                ("dt", "node", "g", "e_rev", "tau"),
+                "inh",
+                "PairSource",
+                Inhibition,
             )
-            # as ipsg, without its refusal of what is not finite: a run
-            # refuses that in its own words (check_events)
-            _checks.only_plain("inh.tau", i.tau, "PairSource")
-            inh_tau = tuple(i.tau)
-            out.append(Event(self.start + i.dt, i.node, i.g, inh_tau, i.e_rev))
-        out.append(Event(self.start, self.node, amp, tau))
-        node2 = self.node if self.node2 is None else self.node2
-        out.append(Event(self.start + delay, node2, amp, tau))
+            out.append(Event(start + dt, inh_node, g, tuple(inh_tau), e_rev))
+        out.append(Event(start, node, amp, tau))
+        out.append(
+            Event(start + delay, node if node2 is None else node2, amp, tau)
+        )
         return tuple(out)
 
 
@@ -377,11 +388,95 @@ def as_source(events: EventsLike) -> Source:
         ValueError: If events is an empty sequence.
     """
     if callable(events):
+        if type(events) is PairSource:
+            inh = events.inh
+            if inh is not None and type(inh) is not Inhibition:
+                # what is read of it from here on is an Inhibition's own
+                return dataclasses.replace(events, inh=_own_inhibition(inh))
+        elif type(events) is Fixed:
+            own = _own_events(events.events, "events", "Fixed")
+            if own is not events.events:
+                return Fixed(own)
         return events
-    events = tuple(events)
+    events = _own_events(events, "events", "Fixed")
     if not events:
         raise ValueError('"Events" needs at least one Event')
     return Fixed(events)
+
+
+def _own_events(events: Any, name: str, where: str = "") -> tuple[Event, ...]:
+    """Returns the events as a tuple of Events of the class Event itself.
+
+    The one reading of events that come from the caller (a list, a
+    source's result, syn.events): an Event itself is kept, and of
+    anything else (an object of a class derived from Event, an object
+    that is only like one) the five fields are read once, by name, and an
+    Event is made of what was read, which checks it. What a run, a search
+    or a probe then reads is an Event's own field, and no property of a
+    class of the caller's can say one value to the check and another to
+    the run. An Event changed after it was made is still as it was
+    changed: each reader checks the fields it reads (fields_read).
+
+    A tuple of nothing but Events is returned as it is.
+
+    Args:
+        events: The events, in any holder that can be read once.
+        name: What holds them, for the message: "events".
+        where: The function, if no wrapper names it.
+
+    Raises:
+        TypeError: For a field that is no plain number.
+        AttributeError: For what has not the fields of an Event.
+    """
+    if type(events) is tuple and all(map(_is_event, events)):
+        return events
+    if not (type(events) is tuple or type(events) is list):
+        events = tuple(events)  # a deque, an iterator: read once
+    fields = ("t", "node", "g", "tau", "e_rev")
+    return tuple(
+        [
+            e
+            if type(e) is Event
+            else Event(
+                *_checks.fields_read(e, fields, f"{name}[{i}]", where, Event)
+            )
+            for i, e in enumerate(events)
+        ]
+    )
+
+
+def _is_event(event: Any) -> bool:
+    """Whether it is an Event of the class Event itself."""
+    return type(event) is Event
+
+
+def _own_inhibition(inh: Any) -> Inhibition:
+    """_own_events for a PairSource's inh: an Inhibition itself."""
+    if type(inh) is Inhibition:
+        return inh
+    dt, g, tau, e_rev, node = _checks.fields_read(
+        inh, ("dt", "g", "tau", "e_rev", "node"), "inh", "", Inhibition
+    )
+    return Inhibition(dt, g, tau, e_rev, node)
+
+
+def _own_syn(syn: Any) -> "SynParams":
+    """_own_events for a run's syn: a SynParams of the class itself.
+
+    A SynParams itself is returned as it is (the run checks it). Of an
+    object of a class derived from it, or one that is only like it (a
+    SimpleNamespace with an epsg_tau), each field that it has is read
+    once and a SynParams is made of what was read, which checks it; a
+    field that it has not is the default.
+    """
+    if type(syn) is SynParams:
+        return syn
+    given = {}
+    for field in dataclasses.fields(SynParams):
+        value = getattr(syn, field.name, _checks._MISSING)
+        if value is not _checks._MISSING:
+            given[field.name] = value
+    return SynParams(**given)
 
 
 def fibre_events(
@@ -1016,7 +1111,9 @@ def event_syn(
     """
     _checks.finite(delay=delay, amp=amp)
     _checks.check_finite_or_inf(t_end=t_end)
-    return SynParams(t_end=t_end, events=tuple(source(delay, amp)))
+    # the one reading of what the source returns (_own_events)
+    events = _own_events(source(delay, amp), "events", "event_syn")
+    return SynParams(t_end=t_end, events=events)
 
 
 def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:

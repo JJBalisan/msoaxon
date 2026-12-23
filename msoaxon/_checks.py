@@ -278,6 +278,10 @@ def only_plain(
     list or tuple by tuple(...), keywords by dict(...). An error raised
     there comes out as it is.
 
+    For the objects that hold numbers the rule is: read once, check,
+    compute with what was checked (fields_read, synaptic._own_events,
+    _common.own_syn). tests/test_field_reads.py lists every read.
+
     A value that is nan or inf is no business of this
     gate: +inf and nan are markers for some arguments, and the checks of
     each argument refuse them where they are none.
@@ -529,21 +533,25 @@ def _text_converts(value: Any, whole: bool) -> bool:
     if whole or math.isnan(number):  # "nan" is a nan
         return True
     # not "1e500", which float(...) makes inf, nor "1e-999", which it
-    # makes 0.0: the text itself must say inf or 0
-    if math.isinf(number):
-        return _says(value, "inf")
-    return number != 0.0 or not _says(value, "123456789")
+    # makes 0.0: the text itself must say inf or 0. float() decides, not a
+    # reading of the digits here: it knows every digit that it takes
+    # ("\u0661e-999" is 1e-999 too)
+    return _keeps(value, number)
 
 
-def _says(text: Any, letters: str) -> bool:
-    """Whether text of a number has one of these letters before its e."""
+def _keeps(text: Any, number: float) -> bool:
+    """Whether float(text), which is `number`, is what the text says."""
     if type(text) is not str:
         text = bytes(text).decode("latin-1")
     lowered = text.lower()
-    if "inf" in letters:
+    if math.isinf(number):
         return "inf" in lowered
-    mantissa = lowered.partition("e")[0]
-    return any(letter in mantissa for letter in letters)
+    if number != 0.0:
+        return True
+    try:  # a zero is one whose digits before the e are a zero
+        return float(lowered.partition("e")[0]) == 0.0
+    except ValueError:
+        return False
 
 
 _TO_FLOAT, _TO_INT = ". Pass float(...) of it", ". Pass int(...) of it"
@@ -1343,28 +1351,58 @@ def column(
 
 
 def fields_read(
-    obj: Any, fields: tuple[str, ...], name: str, where: str = ""
-) -> None:
-    """Raises TypeError unless the fields that a function reads are plain.
+    obj: Any,
+    fields: tuple[str, ...],
+    name: str,
+    where: str = "",
+    like: type | None = None,
+) -> tuple[Any, ...]:
+    """Reads fields of an object once; returns them, checked as plain.
 
-    For a function that computes with fields of an object it was handed:
-    it checks exactly those, by name, whatever the object's class is and
-    whatever was checked before. That an object is of some input class
-    does not say that these fields were read: a class derived from Event
-    can add a dt, and what holds the events may be a deque, which no
-    check at the function's entry walks.
+    The rule for every function that computes with fields of an object it
+    was handed: read once, check, compute with what was checked. It reads
+    exactly the fields it uses, by name, whatever the object's class is
+    and whatever was checked before, and it computes with the values
+    returned here, not with a second reading: a class derived from Event
+    can add a dt, a property of such a class can give another value each
+    time, and what holds the events may be a deque, which no check at the
+    function's entry walks.
 
     Args:
         obj: The object.
         fields: The names of the fields that are read as numbers.
         name: What the object is, for the message: "events[0]", "inh".
         where: The function, if no wrapper names it.
+        like: The input class that declares these fields (Event for
+            something like an event): its annotations say which is a
+            whole number and which is one number, for the advice.
+
+    Returns:
+        The values, in the order of `fields`.
+
+    Raises:
+        TypeError: For a value that is no plain number (only_plain).
     """
-    for field in fields:
-        value = getattr(obj, field)
+    values = tuple([getattr(obj, field) for field in fields])
+    for field, value in zip(fields, values, strict=True):
         kind = type(value)
         if kind is not float and kind is not int:
-            only_plain(f"{name}.{field}", value, where)
+            whole, single = _field_kind(like, field)
+            only_plain(
+                f"{name}.{field}", value, where, whole=whole, single=single
+            )
+    return values
+
+
+def _field_kind(like: type | None, field: str) -> tuple[bool, bool]:
+    """Whether a field of an input class is whole, and is one number."""
+    if like is not None:
+        known = _NUMERIC_FIELDS.get(id(like))
+        numeric, _ = known[1] if known else _fields(like)
+        for name, _, whole, single in numeric:
+            if name == field:
+                return whole, single
+    return False, False
 
 
 def check_number(**values: Any) -> None:

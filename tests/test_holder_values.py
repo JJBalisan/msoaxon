@@ -39,6 +39,16 @@ def test_a_plain_call_that_worked_gives_what_it_gave(case):
         assert outcome(other) == got, other
 
 
+# A run reads its events once now (synaptic._own_events), so events given
+# as an iterator are the events. Before, the check used the iterator up
+# and the run failed on none: "zero-size array to reduction operation
+# minimum which has no identity".
+READ_ONCE = [
+    "form | SynParams events | generator",
+    "form | SynParams events | iterator",
+]
+
+
 def test_no_plain_call_works_that_did_not_work():
     # a plain call that was refused before #431 is still refused
     new = [
@@ -46,7 +56,7 @@ def test_no_plain_call_works_that_did_not_work():
         for case in holder_values.cases(plain=True)
         if case not in RECORD and holder_values.worked(outcome(case))
     ]
-    assert new == []
+    assert sorted(new) == READ_ONCE
 
 
 @pytest.mark.parametrize("case", holder_values.cases(plain=False))

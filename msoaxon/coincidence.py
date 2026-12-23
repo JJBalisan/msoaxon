@@ -310,7 +310,9 @@ def _source(
         return None if events is None else synaptic.as_source(events)
     if events is not None:
         raise ValueError("give events or dt_inh / inh, not both")
-    inh = inh or synaptic.Inhibition()
+    # read once, into an Inhibition itself: what is checked below is
+    # what the source is made of (synaptic._own_events)
+    inh = synaptic._own_inhibition(inh or synaptic.Inhibition())
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
@@ -1943,29 +1945,34 @@ def _probability_events(
         _check_delay(source, float(d))
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
-            events = source(float(d), amp)
-            for i, e in enumerate(events):
-                # a source of the caller's returns what it likes: the
-                # two fields read here, by name
-                _checks.fields_read(e, ("t", "e_rev"), f"events[{i}]")
+            # a source of the caller's returns what it likes: read once
+            # (_own_events), and the two fields that are computed with
+            # here read once, checked, and used as they were checked
+            events = synaptic._own_events(source(float(d), amp), "events")
+            read = [
+                _checks.fields_read(
+                    e, ("t", "e_rev"), f"events[{i}]", "", synaptic.Event
+                )
+                for i, e in enumerate(events)
+            ]
             # before the clip at 0, which makes an onset at -inf valid
-            _checks.check_all_finite("event onsets", [e.t for e in events])
+            _checks.check_all_finite("event onsets", [t for t, _ in read])
             trials.append(
                 tuple(
                     dataclasses.replace(
                         e,
                         t=max(
-                            e.t
+                            t
                             + rng.normal(
                                 0,
                                 jitter
-                                if e.e_rev >= 0 or inh_jitter is None
+                                if e_rev >= 0 or inh_jitter is None
                                 else inh_jitter,
                             ),
                             0.0,
                         ),
                     )
-                    for e in events
+                    for e, (t, e_rev) in zip(events, read, strict=True)
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -2170,15 +2177,18 @@ def _events_pair(
             continue
         # what is read here, by name: the events may be in a holder that
         # no check at the function's entry walks (a deque)
-        _checks.fields_read(e, ("e_rev", "g", "tau", "node"), f"events[{i}]")
-        if not (e.e_rev >= 0 and e.g > 0):
+        # read once, checked, and computed with as checked
+        e_rev, g, tau, at = _checks.fields_read(
+            e, ("e_rev", "g", "tau", "node"), f"events[{i}]", "", synaptic.Event
+        )
+        if not (e_rev >= 0 and g > 0):
             continue
-        tau = tuple(float(x) for x in e.tau)
-        at = _checks.whole("an event's node", e.node)
+        tau = tuple(float(x) for x in tau)
+        at = _checks.whole("an event's node", at)
         if model == "two" and at != 1:
             at = 2
-        by_tau.setdefault(tau, []).append(float(e.g))
-        by_node.setdefault(at, []).append(float(e.g))
+        by_tau.setdefault(tau, []).append(float(g))
+        by_node.setdefault(at, []).append(float(g))
     if not by_tau:
         return None
     of_tau = {k: math.fsum(v) for k, v in by_tau.items()}
@@ -2472,6 +2482,22 @@ def _source_height(
     return height
 
 
+def _fraction(criterion: Relative) -> float:
+    """A Relative's fraction, read once and checked as Relative() checks it."""
+    (fraction,) = _checks.fields_read(
+        criterion, ("fraction",), "criterion", "", Relative
+    )
+    if not 0 < fraction < 1:
+        raise _checks.fault(
+            ValueError,
+            f"Relative needs a fraction strictly between 0 and 1, got "
+            f"{fraction!r}",
+            "fraction",
+            "Relative",
+        )
+    return fraction
+
+
 def _resolve_criterion(
     criterion: Criterion,
     cell: models._Resolved,
@@ -2495,10 +2521,13 @@ def _resolve_criterion(
         _bisect.check_positive("criterion", criterion)
         return criterion
     cell = models._Resolved(model, v0, node, model_kw)
+    # read here, once, and checked here: a source that was called since
+    # the call was entered may have changed the Relative
+    fraction = _fraction(criterion)
     ref = _reference(model, source, epsg_tau, stim, input_node, input_node2)
     if ref.source is not None:
-        return criterion.fraction * _source_height(cell, ref.source, named)
-    return criterion.fraction * _spike_height(
+        return fraction * _source_height(cell, ref.source, named)
+    return fraction * _spike_height(
         cell,
         epsg_tau=ref.tau,
         stim=ref.stim,

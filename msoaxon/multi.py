@@ -2405,14 +2405,14 @@ def mso_axon(
         )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
-    syn = syn or synaptic.SynParams(t_end=t_end)
+    syn = _common.own_syn(syn, stim_type, t_end)
     _common.check_stimulus(
         stim_type, start, stop, I, v0, stop_on_spike, syn, "mso_axon"
     )
     if stim_type == "EPSG":  # it ends at stop here; two_cpt ignores stop
         _common.check_span(start, stop)
     if stim_type == "Events":
-        synaptic.check_events(tuple(syn.events), morph.n, t_end)
+        synaptic.check_events(syn.events, morph.n, t_end)
 
     _common.warn_short_input(stim_type, stop, t_end, syn)
     share = float(morph.sa[input_node - 1] / morph.sa[0])

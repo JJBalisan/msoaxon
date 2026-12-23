@@ -635,10 +635,16 @@ class Stretch:
             kept.inert = self.inert
             return kept
         try:  # synaptic.first_input, without the arrays
-            for e in events:
-                if type(e.t) is not float or type(e.g) is not float:
-                    return True  # the run reads, and refuses, such events
-            real = [e.t for e in events if e.g != 0]
+            # each onset and peak read once, checked as plain, and
+            # compared as it was checked: a Python or NumPy number of any
+            # plain kind (an int, a float32, a 0-d array), as a source
+            # may give. The run reads, and refuses, any other event
+            read = [(e.t, e.g) for e in events]
+            for pair in read:
+                for number in pair:
+                    if type(number) is not float:
+                        _checks.only_plain("an event's number", number)
+            real = [t for t, g in read if g != 0]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(

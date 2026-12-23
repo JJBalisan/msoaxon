@@ -275,11 +275,27 @@ written from the class where msoaxon can tell: it shows the value where Python
 or NumPy writes it (text, a complex number, a `Fraction`, a NumPy scalar) and
 the class otherwise: `got a mypackage.Volts object`.
 
-An input object (an `Event`, an `Inhibition`, a source) is checked where its
-numbers are used, field by field: every function checks the fields that it
-reads, by name, each time. So a number changed after the object was made, and
-a field that a class of your own adds to `Event`, are refused as an argument
-would be (`events[0].g must be a number, ...`).
+An object that holds numbers (an `Event`, an `Inhibition`, a source, a
+`SynParams`, a `Relative`, a `Spike`, a cell) is checked where its numbers are
+used, by one rule: **read once, check, compute with what was checked**. A
+function reads a field of yours once, checks what it read, and computes with
+that value, never with a second reading. Where an object is read in many
+places (the events of a run, a run's `syn`, the `Inhibition` of a `PairSource`,
+a cell), msoaxon first reads it once, field by field, into an object of its own
+class and uses that. So a number changed after the object was made, a field
+that a class of your own adds to `Event`, a property that gives another value
+each time, and a `Relative` that your event source changes during a search are
+refused as an argument would be (`events[0].g must be a number, ...`), or the
+value that was checked is the one used. A test reads msoaxon's source for every
+read of such a field and fails on one that is not listed with its reason
+(`tests/test_field_reads.py`).
+
+Three things follow that are new. Events that are not `Event` objects
+themselves (objects of a class derived from it, or objects with the same five
+fields) reach a run as `Event` objects made of their fields. A `syn` that is
+not a `SynParams` itself is read into one; a field that it does not have is the
+default. And events given as an iterator are read once, so they are the events
+(before, the check used the iterator up and the run failed).
 
 The known limits of this in 2.0, where code of your own can still run while an
 error is written or an input is read (nothing of it reaches a result):
@@ -294,6 +310,12 @@ error is written or an input is read (nothing of it reaches a result):
 - An array of bools, complex numbers or text is shown as NumPy writes it,
   unless NumPy's print options name a `formatter` or an `override_repr`: then
   only its dtype and shape are shown.
+- A `Morphology` or a `Membrane` of a class derived from msoaxon's is not read
+  once into msoaxon's own class: its arrays are checked by the run (they must
+  hold float64 values), as they are read.
+- A list or an array that your own function changes in place while a search
+  that was given it is running, and a change to msoaxon's own classes, are
+  outside all of this.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the
@@ -309,8 +331,11 @@ when it is entered.
 
 The error says what to pass instead only where that is then taken and loses
 nothing: `int(...)` for a seed or a count (`int(...)` of the real part for
-`7+0j`), no `float(...)` for a complex number with an imaginary part, and no
-`list(...)` for an argument that is one number.
+`7+0j`), no `float(...)` for a complex number with an imaginary part or for
+text that a float cannot hold (`"1e500"`), and no `list(...)` for an argument
+that is one number. This is tested for every numeric argument of the public
+functions: each advice is applied, and the call must then do what it does for
+the plain value. For the fields of input objects it is tested by cases.
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing

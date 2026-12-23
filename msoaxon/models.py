@@ -402,6 +402,15 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    if type(cell) is not Multi and type(cell) is not Two:
+        # an object of a class derived from one: read once, field by
+        # field, into the class itself, which checks what was read. What
+        # is read below is then a field of msoaxon's own class, the same
+        # at every reading (a property of the derived class is not)
+        base = Multi if isinstance(cell, Multi) else Two
+        cell = base(
+            **{f.name: getattr(cell, f.name) for f in dataclasses.fields(base)}
+        )
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:
