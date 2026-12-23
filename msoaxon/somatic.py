@@ -30,6 +30,7 @@ from msoaxon import (
     _removed,
     coincidence,
     models,
+    multi,
     synaptic,
 )
 
@@ -56,7 +57,9 @@ def _factor(criterion: coincidence.Criterion, cell: models._Resolved) -> float:
 
 
 def _run_args(
-    I: float, events: synaptic.EventsLike | None
+    I: float,
+    events: synaptic.EventsLike | None,
+    kept: tuple[Any, ...] = (),
 ) -> tuple[tuple[Any, ...], float, synaptic.SynParams | None]:
     """Returns the stimulus arguments of one run: the step, or the events.
 
@@ -64,7 +67,10 @@ def _run_args(
         (stim, start, stop), I and syn for _dispatch: the 100 ms step of
         amplitude I, or, with events, the "Events" stimulus of
         events scaled by I (events as in coincidence.coincident_threshold(),
-        with delay 0), run for T_END ms.
+        with delay 0), run for T_END ms. kept: events that the run
+        will have besides (a search's probe at zero: the protocol's, at
+        no conductance, _dispatch.Stretch), so a source that gives no
+        event at zero is no empty list there.
 
     Raises:
         ValueError: If I is not finite, or the models would refuse the
@@ -74,7 +80,7 @@ def _run_args(
     if events is None:
         return ("step", START, STOP), I, None
     syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
-    synaptic.check_events(syn.events, None, T_END)
+    synaptic.check_events((*syn.events, *kept), None, T_END)
     return ("Events", 0.0, 0.0), 1.0, syn
 
 
@@ -139,13 +145,21 @@ def _response(
     amp: float,
     criterion: coincidence.Criterion,
     events: synaptic.EventsLike | None,
-    check_quiet: bool,
+    check_quiet: bool | _dispatch.Stretch,
 ) -> tuple[bool, float]:
     """Runs step_response's run on a resolved cell.
 
-    check_quiet is for rheobase_current's probes: see _dispatch.response.
+    check_quiet is for rheobase_current's probes: see _dispatch.response;
+    a _dispatch.Stretch with events, whose probes all check the stretch
+    of the list as given, not of the list scaled by this probe's amp.
     """
-    (stim, start, stop), amp, syn = _run_args(amp, events)
+    scale, kept = amp, ()
+    protocol = type(check_quiet) is _dispatch.Stretch
+    if protocol and amp == 0 and models._kind(cell) == "multi":
+        kept = check_quiet.inert  # response() adds them to this run
+    (stim, start, stop), amp, syn = _run_args(amp, events, kept)
+    if type(check_quiet) is _dispatch.Stretch:
+        check_quiet = syn is None or check_quiet.of(syn.events, scale, T_END)
     return _dispatch.response(
         cell,
         stim,
@@ -268,14 +282,16 @@ def rheobase_current(
             )
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
+        # the stretch before the input, one for all probes (#430)
+        stretch = _dispatch.Stretch()
         return _bisect.smallest_crossing(
             lambda I: _response(
                 cell,
                 I,
                 factor,
                 events,
-                # a source's first onset may move with I; the step's does not
-                events is not None,
+                # a list's events are scaled by I; the step's onset is fixed
+                events is not None and stretch,
             ),
             guess,
             ceiling,
@@ -357,9 +373,45 @@ def _sharpest(
     return float(t[k] + at[0]), float(fit(at[0]))
 
 
+def _rest(cell: models._Resolved, t: np.ndarray, x: np.ndarray) -> float:
+    """The soma's potential that ap_amplitude's peak is measured from [mV].
+
+    v0 where the cell starts at rest, as every Two does (two.initial_state)
+    and a Multi at -68 mV or with rebalance_rest (multi.starts_at_rest).
+    Another Multi has drifted from v0 by the time the step starts, so the
+    soma's voltage just before the step, at START, is taken (#430).
+
+    Args:
+        cell: The cell.
+        t: The run's times [ms].
+        x: Its states; the soma's voltage is the first.
+    """
+    if cell.model != "multi" or multi.starts_at_rest(
+        cell.v0, cell.kw.get("mem")
+    ):
+        return cell.v0
+    return float(np.interp(START, t, x[:, 0]))
+
+
 @_checks.own
 class SpikeAmplitude(NamedTuple):
-    """ap_amplitude's result [mV, ms]."""
+    """ap_amplitude's result [mV, ms].
+
+    peak_above_rest is the soma's peak above v0, the potential the cell
+    rests at. A Multi that does not start at rest (another v0 than -68 mV
+    and no rebalance_rest, see msoaxon.NotAtRestWarning) has left v0 when
+    the step starts: its peak is measured from the soma's voltage just
+    before the step.
+
+    In a sweep over v0 the value jumps at -68 mV, where the reference
+    changes from v0 to the soma before the step: the default cell gives
+    33.766 mV at -68 mV and 33.894 mV just beside it (the soma of a cell
+    at rest settles 0.13 mV before the step). With membrane settings that
+    move the rest away from -68 mV without rebalance_rest the cell at
+    -68 mV counts as at rest though it is not, and the jump is larger:
+    2.24 mV with soma_klt_scale=2, 4.89 mV with 5. Use rebalance_rest
+    for such a sweep.
+    """
 
     amplitude: float | None
     distinct: bool
@@ -427,7 +479,14 @@ def ap_amplitude(
         None unless with_trace. `distinct` says whether the soma has an
         inflection; when it is False, amplitude, t_inflection and
         v_inflection are None, while peak_above_rest and t_spike are
-        still valid. None if the step doesn't fire.
+        still valid. None if the step doesn't fire. peak_above_rest is the
+        soma's peak above v0 where the cell starts at rest: every Two, and
+        a Multi at -68 mV or with rebalance_rest. A Multi that starts away
+        from its rest (msoaxon.NotAtRestWarning) drifts before the step,
+        so there it is the peak above the soma's voltage just before the
+        step, at 5 ms (#430). In a sweep over v0 it therefore jumps at
+        -68 mV (0.13 mV for the default cell; more with membrane settings
+        that move the rest, see SpikeAmplitude).
 
     Raises:
         ValueError: If amp is not finite.
@@ -481,7 +540,7 @@ def ap_amplitude(
     result = {
         "amplitude": None,
         "distinct": False,
-        "peak_above_rest": V[i_pk] - cell.v0,
+        "peak_above_rest": V[i_pk] - _rest(cell, t, x),
         "t_spike": ts,
         "t_inflection": None,
         "v_inflection": None,

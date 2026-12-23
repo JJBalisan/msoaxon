@@ -41,7 +41,9 @@ class NotAtRestWarning(UserWarning):
     from a v0 of about -62 mV up that start fires a spike in the far axon.
     With klt_to_leak the leak reversal is another one and the cell goes
     elsewhere; the text then names no voltage.
-    The results are those of that start, as in msoAxon.m. Every function
+    The results are those of that start, as in msoAxon.m; a search refuses
+    a cell whose start fires, in any compartment
+    (_bisect.FiresWithoutInputError, #430). Every function
     that takes a models.Multi issues this once a call (batch once a cell;
     with worker processes, once for equal cells), and multi.mso_axon, called
     directly, once a run.

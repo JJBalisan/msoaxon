@@ -697,28 +697,111 @@ class FiresWithoutInputError(ValueError):
     or the cell is spontaneously active. It is a ValueError, and
     msoaxon.FiresWithoutInputError, so that a scan over many cells can
     catch this case alone.
+
+    What counts before the input, in the stretch from t = 0 to the first
+    onset:
+
+    - At the cell's node, in both models: axon - soma reaches the
+      criterion (#280).
+    - In a Multi, at any compartment (#430): at one moment the compartment
+      stands more than the criterion above its own starting voltage, and
+      its voltage less the soma's has grown by more than the criterion
+      since the start. Both are needed. A Multi that rests with its far
+      axon above its soma (one rebalanced at -80 mV: 11.8 mV, and nothing
+      moves) is not refused by this, nor one whose soma only falls. (The
+      check at the node is the older one and has no such allowance: the
+      same cell with node=45 is refused by it.)
+
+    Both are criteria on voltages: "fires" in the message means that a
+    voltage crossed the criterion before the input, and the message gives
+    the numbers. The check at any compartment can so (i) refuse a cell in
+    which a compartment drifts up by more than the criterion with no
+    spike, and (ii) miss a spike where the soma rises with the axon, so
+    that the axon's voltage less the soma's grows by less than the
+    criterion.
+
+    Its scope: only the stretch before the input is read. In a Multi's
+    search over events that is the stretch up to the first event with a
+    conductance, as the events are given (events of zero conductance do
+    not shorten it, wherever they are listed; a list with no conductance
+    at all is read to the end of the run). Each probe at an amplitude
+    that is not zero is checked up to its own first event with a
+    conductance (#280); the probe at zero, which has none of its own,
+    up to that of the guess, where its run is cut as if the guess's
+    event were listed there: from there on it is watched at the cell's
+    node by the run's own spike event, also before the first event it
+    still lists. So for events at fixed times it is one stretch for every
+    amplitude the search tries, and a source, a list and a PairSource of
+    the same events are treated alike; a source that moves its onsets
+    with the amplitude has no one stretch. (The probe at zero is made
+    only when the guess fires, as it always was: a cell that crosses at
+    its node with no input, after the input's start, is refused from a
+    guess that fires and searched from one that does not.)
+    The stretch is read whenever there is one, and it may end before the
+    crossing: the default cell started at -60 mV has passed the
+    criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that
+    input is searched). A cell started higher
+    crosses sooner (from -55 mV an input at 0.15 ms is refused, from
+    -50 mV one at 0.1 ms). Single runs and trials (step_fires,
+    spiking_trials, spike_probability) are not searches and do not check.
     """
 
 
-def check_quiet_prefix(peak: float, criterion: float, onset: float) -> None:
-    """Raises FiresWithoutInputError if the cell fires before its input.
+def check_quiet_prefix(
+    peak: float,
+    criterion: float,
+    onset: float,
+    start_up: tuple[int, float, float, float] | None = None,
+    no_input: bool = False,
+) -> None:
+    """Raises FiresWithoutInputError if the cell crosses the criterion early.
 
     No run's spike test looks there (the stretch is solved once, with no
     input, and shared by every probe), so a search would answer for the
-    cell as that spike left it (#280).
+    cell as that spike left it (#280). A spike there need not reach the
+    cell's node: a 45-compartment cell started away from its rest fires in
+    the far axon only. So every compartment is looked at (#430), by the
+    rule of _solve.start_up_spike.
 
     Args:
-        peak: The largest axon - soma before the first onset [mV].
+        peak: The largest axon - soma before the first onset [mV], at
+            the cell's node.
         criterion: The spike criterion [mV].
         onset: The first onset [ms].
+        start_up: _solve.start_up_spike's StartUp, if a compartment
+            crossed the criterion before the input by its rule:
+            (compartment, t, rise,
+            over_soma). None: none did, or only the node is known.
+        no_input: Whether the run has no input at all (no event has a
+            conductance): `onset` is then the end of the run.
     """
+    before = f"before the input starts, at t = {onset:g} ms,"
+    if no_input:
+        before = (
+            "no event of the input has a conductance, and in the run "
+            f"without input, by t = {onset:g} ms,"
+        )
     if peak >= criterion:
         raise FiresWithoutInputError(
-            "the cell fires with no input: before the input starts, at "
-            f"t = {onset:g} ms, axon - soma has already reached {peak:.4g} "
+            f"the cell fires with no input: {before} "
+            f"axon - soma has already reached {peak:.4g} "
             f"mV (the criterion is {criterion:.4g} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
+        )
+    if start_up is not None:
+        where, when, rise, over_soma = start_up
+        raise FiresWithoutInputError(
+            f"the cell fires with no input: {before} "
+            f"compartment {where} has already crossed the criterion. At "
+            f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
+            f"starting voltage, and its voltage less the soma's had grown "
+            f"by {over_soma:.4g} mV since the start (the criterion is "
+            f"{criterion:.4g} mV, and both are above it; at the cell's "
+            f"node, where a spike is looked for, axon - soma reached only "
+            f"{peak:.4g} mV), so there is no smallest input that fires. v0 "
+            "is not a resting potential of this cell, or the cell is "
+            "spontaneously active. " + REST_HINT
         )
 
 

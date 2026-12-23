@@ -86,7 +86,7 @@ shows which.
 |---|---|
 | `"multi", node=3, v0=-68.0` | `Multi(v0=-68.0, node=3)`; these are the defaults, so `Multi()` |
 | `"two"` | `Two()` |
-| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
+| `"multi", v0=-60.0` (any v0 but −68 mV, without `rebalance_rest`) | `Multi(v0=-60.0)`: the same numbers, and a `msoaxon.NotAtRestWarning` once a call. Without `rebalance_rest` the cell only starts at v0. With the other settings at their defaults, the soma returns to about −68 mV within 5 ms, and from about −62 mV up the far axon fires at the start without input, in 1.x too. Other membrane settings can change both results: with `klt_to_leak="chord"` from −60 mV the soma is at −81.7 mV at 5 ms and no spike is fired, and for a membrane with `klt_to_leak` the warning names no resting voltage. A search refuses a cell that fires so (`FiresWithoutInputError`, #430), and `ap_amplitude` measures its `peak_above_rest` from the soma's voltage just before the step. `Multi(v0=-60.0, membrane={"rebalance_rest": True})` is a cell at rest at −60 mV, with other numbers. `multi.mso_axon` called directly warns once a run |
 | `mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(membrane={"ih_density_scale": 1.5})`. The membrane is built at the cell's own `v0` (one call this changes is under "Resonance and threshold") |
 | `model_kw={"gC": 56.4, "tol": 1e-5}` (two compartments) | `Two(params={"gC": 56.4}, tol=1e-5)`. `Two(params=model_kw)` refuses `tol` |
 | `model_kw={"model_type": "active-H"}` | `Two(model_type="active-H")` or `Multi(model_type=...)` |
@@ -437,8 +437,8 @@ number:
 | `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
-| `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.913 µs, 3.4096 nS |
-| the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 78.478 µs, 2.1001 nS |
+| `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.677 µs, 3.2838 nS |
+| the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 77.842 µs, 2.0434 nS |
 | `coincidence.spike_probability(Multi(), [0, 0.2], 40, events=PairSource(tau=(0.2, 0.6)), epsg_tau=(0.2, 0.6), criterion=Relative(0.5), n_trials=20, amp_cv=0.1, seed=1)` | 0.75, 0.8 | 0.8, 0.8 |
 | `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
 | the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
@@ -497,11 +497,12 @@ number:
   `random_in` must be a whole number.
 - The `Relative` rows: with `dt_inh=` or `inh=` and input sites other than the
   default, `coincidence_window` and `spike_probability` measure a `Relative`
-  criterion's spike with the pair at those sites, as `coincident_threshold`
-  does; 1.x measured it with the pair at node 1. `spike_probability` changes
-  with it: at 3.5 nS and one site, with `n_trials=10, amp_cv=0.1, seed=1`,
-  0.6 at delay 0 in place of 0. With the default sites, or another criterion,
-  nothing changes.
+  criterion's spike with the pair at those sites and under the IPSG, the
+  spike the cell fires in that call (#428); 1.x measured it with the plain
+  pair at node 1. `spike_probability` changes with it: at 3.5 nS and one
+  site, with `n_trials=10, amp_cv=0.1, seed=1`, 0.8 at delay 0 in place of 0.
+  With the default sites and no inhibition, or another criterion, nothing
+  changes.
 - The `spike_probability` row: with `events=`, `dt_inh=` or `inh=`,
   `spike_probability` measures a `Relative` criterion's spike with the call's
   `epsg_tau`, as `coincidence_window` does; 1.x measured it with the default

@@ -132,10 +132,12 @@ def way_up_ends():
 def solver_fails_at(monkeypatch, amps):
     """Makes the solver fail on every run at one of these amplitudes.
 
-    The run is a real one down to the call into Rust, which raises what
-    Rust raises for a failed run; _fast._solver, the real one, then marks
-    it and claims it for the search. A search made in Rust is left alone:
-    its runs do not come by here (the runs after its failure do).
+    The run is a real one down to the call into Rust that solves it with
+    its input (decide_segments: the stretch before the input, quiet_prefix,
+    has no amplitude and does not fail by it), which raises what Rust
+    raises for a failed run; _fast._solver, the real one, then marks it and
+    claims it for the search. A search made in Rust is left alone: its
+    runs do not come by here (the runs after its failure do).
     """
     now = []
     response, solver = _dispatch.response, _fast._solver
@@ -148,8 +150,10 @@ def solver_fails_at(monkeypatch, amps):
             now.pop()
 
     def wrapped(call, *a, **kw):
+        with_input = getattr(call, "__name__", "") == "decide_segments"
+
         def rust(*b, **more):
-            if now and now[-1] in amps:
+            if with_input and now and now[-1] in amps:
                 raise RuntimeError(FAILED)
             return call(*b, **more)
 
@@ -291,6 +295,29 @@ def test_a_failed_run_below_the_guess_counts_as_not_run(engine, monkeypatch):
             coincidence.coincident_threshold(
                 SILENT, 0.0, guess=start, ceiling=last
             )
+
+
+def test_a_search_in_rust_raises_at_a_failed_run_below_the_guess(monkeypatch):
+    """The finite search as Rust makes it, over runs that can be made to fail.
+
+    A search in Rust over the model's own runs cannot be given a failure,
+    and the real one below a guess is not on every platform (the test
+    above). msoaxon_core.smallest_crossing is that search over a
+    response of Python's: at its ceiling nothing spikes, it tries half
+    the guess, and the solver's failure there comes out as it is.
+    """
+    core = pytest.importorskip("msoaxon_core")
+    solver_fails_at(monkeypatch, {800.0})
+    seen = []
+
+    def respond(x):
+        seen.append(x)
+        return one_run(SILENT, x)
+
+    with pytest.raises(RuntimeError, match=r"integration failed on \[") as e:
+        core.smallest_crossing(respond, 1600.0, 1600.0, 1e-4, 10.0)
+    assert seen == [1600.0, 800.0]
+    assert _bisect.solver_failed(e.value)
 
 
 @pytest.mark.parametrize("guess", ["failed", 1e20, "made"])

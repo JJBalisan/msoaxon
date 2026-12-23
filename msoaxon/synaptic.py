@@ -613,6 +613,20 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     return out
 
 
+def first_input(ev: dict[str, np.ndarray], t_end: float) -> float:
+    """When the first event with a conductance starts [ms].
+
+    Events of no conductance are no input. A list in which none has one
+    is no input at all: t_end then, the whole run.
+
+    Args:
+        ev: event_arrays' dict.
+        t_end: End of the run [ms].
+    """
+    real = ev["t"][ev["g"] != 0]
+    return float(real.min()) if real.size else float(t_end)
+
+
 @_checks.numbers_first
 def event_currents(
     t: float, v: np.ndarray, ev: dict[str, np.ndarray], scale: float

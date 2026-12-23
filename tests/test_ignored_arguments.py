@@ -160,14 +160,20 @@ def test_a_relative_criterion_still_takes_the_bilateral_site(name, monkeypatch):
 def test_with_inhibition_a_relative_criterion_takes_the_sites(
     name, inh, monkeypatch
 ):
-    """Its reference spike is the pair's at the sites, as for the threshold."""
+    """Its reference spike is the pair's at the sites, as for the threshold.
+
+    Since #428 it is that pair's with the IPSG: the height is asked of the
+    pair as a source, which holds the sites.
+    """
     asked = []
 
-    def height(*_a, **kw):
-        asked.append((kw["stim"], kw["input_node"], kw["input_node2"]))
+    def height(_cell, source, _named=None):
+        assert source.inh is not None
+        stim = co._pair_stim(source.node2)
+        asked.append((stim, source.node, source.node2))
         raise ReachedError
 
-    monkeypatch.setattr(co, "_spike_height", height)
+    monkeypatch.setattr(co, "_source_height", height)
     for sites, want in (
         ({}, ("EPSGpair", 1, None)),
         ({"input_node": 2}, ("EPSGpair", 2, None)),
@@ -186,14 +192,23 @@ def test_with_inhibition_a_relative_criterion_takes_the_sites(
 def test_a_relative_criterion_takes_the_call_s_epsg_tau(
     name, source, monkeypatch
 ):
-    """Its reference spike is the pair's with the call's EPSG kinetics."""
+    """Its reference spike is the pair's with the call's EPSG kinetics.
+
+    Since #428 the inhibited pair's is asked of the pair as a source.
+    """
     asked = []
 
     def height(*_a, **kw):
         asked.append(tuple(kw["epsg_tau"]))
         raise ReachedError
 
+    def inhibited(_cell, source, _named=None):
+        assert source.inh is not None
+        asked.append(tuple(source.tau))
+        raise ReachedError
+
     monkeypatch.setattr(co, "_spike_height", height)
+    monkeypatch.setattr(co, "_source_height", inhibited)
     for tau in ({}, {"epsg_tau": (0.1, 0.3)}):
         asked.clear()
         with pytest.raises(ReachedError):

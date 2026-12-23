@@ -308,7 +308,10 @@ def test_the_rust_delay_search_counts_the_quiet_prefixs_peak(monkeypatch):
     # point. This cell starts away from its rest: axon - soma falls from
     # 5 mV during the prefix, above anything the runs after it reach, so a
     # probe that drops the prefix's peak moves the window in its 5th digit.
-    # off rest on purpose, which NotAtRestWarning says (deep review B2)
+    # off rest on purpose, which NotAtRestWarning says (deep review B2).
+    # Its far axon fires at the start, so a search refuses it since #430:
+    # that check is taken out here, as the test is about the node's peaks
+    monkeypatch.setattr(_solve, "start_up_spike", lambda *_: None)
     with pytest.warns(msoaxon.NotAtRestWarning):
         off = Multi(-58.0, membrane={"soma_na_vhalf": -62.5})
         cell = models._resolve(off)
