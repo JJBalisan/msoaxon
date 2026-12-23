@@ -486,14 +486,18 @@ _UNNAMED: Named = ("", {})
 
 
 def _fires_alone(
-    named: Named, cell: models._Resolved, error: object
-) -> _bisect.FiresWithoutInputError:
+    named: Named,
+    cell: models._Resolved,
+    error: object,
+    kind: type[ValueError] = _bisect.FiresWithoutInputError,
+) -> ValueError:
     """The error of a cell that fires with no input, with its call (#446).
 
     The call is code to paste. Its run options stand after the cell, not
     in it (a Two would show them among its params, which do not take
     them), and a Relative criterion is shown as its own call, not as the
     mV it came to: only with a Relative one may events come with sites.
+    `kind`: another error that names its call so (#460).
     """
     fn, settings = named
     settings = dict(settings)
@@ -508,7 +512,7 @@ def _fires_alone(
     text = _dispatch.named(
         f"coincidence.{fn}", cell, error, more=more, **settings
     )
-    return _bisect.FiresWithoutInputError(text)
+    return kind(text)
 
 
 def _threshold(
@@ -1908,14 +1912,17 @@ def _spike_height(
             f"coincidence.axon_spike_height: {e}"
         ) from e
     if not np.isfinite(th):
-        raise ValueError(
-            _dispatch.named(
-                "coincidence.axon_spike_height",
-                models._Resolved(model, v0, node, model_kw),
-                "no EPSG pair up to the ceiling spikes, so there is no "
-                "spike height",
-                **site,
-            )
+        raise _fires_alone(
+            _given(
+                "axon_spike_height",
+                epsg_tau=epsg_tau,
+                input_node=input_node,
+                input_node2=input_node2,
+            ),
+            models._Resolved(model, v0, node, model_kw),
+            "no EPSG pair up to the ceiling spikes, so there is no "
+            "spike height",
+            ValueError,
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     kw = model_kw
@@ -2262,17 +2269,21 @@ def _source_height(
         )
         raise _fires_alone(named, cell, f"{e} {_fired_by(source)}") from e
     if not np.isfinite(th):
-        raise ValueError(
-            _dispatch.named(
-                "coincidence.coincident_threshold",
-                cell,
-                "no EPSG pair up to the ceiling spikes with these "
-                "pre-pulses or this inhibition, so there is no spike "
-                "height for a Relative criterion to be a fraction of; "
-                "give the criterion in mV",
-                delay=0.0,
-                events=source,
-            )
+        named = named or _given(
+            "coincident_threshold",
+            ("delay",),
+            delay=0.0,
+            rel_tol=HEIGHT_REL_TOL,
+            events=source,
+        )
+        raise _fires_alone(
+            named,
+            cell,
+            "no EPSG pair up to the ceiling spikes with these "
+            "pre-pulses or this inhibition, so there is no spike "
+            "height for a Relative criterion to be a fraction of; "
+            "give the criterion in mV",
+            ValueError,
         )
     t, x = _dispatch._run(
         cell,

@@ -16,6 +16,7 @@ default, or coincidence.Relative(f), a fraction f of the model's spike height
 membrane).
 """
 
+import inspect
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -254,6 +255,7 @@ def rheobase_current(
         ValueError: If rel_tol or guess is not > 0 and finite.
     """
     given = cell
+    shown = _shown(criterion=criterion, rel_tol=rel_tol, guess=guess)
     cell = models._enter(
         cell, fn="rheobase_current", run={"max_step": max_step}
     )
@@ -305,9 +307,34 @@ def rheobase_current(
                 cell,
                 e,
                 given=given,
-                **({} if events is None else {"events": True}),
+                **shown[0],
+                **({} if events is None else {"events": events}),
+                more=shown[1],
             )
         ) from e
+
+
+def _shown(**values: object) -> tuple[dict[str, object], str]:
+    """rheobase_current's settings as its error's call shows them (#460).
+
+    The call is code to paste, which must be the call that was made: each
+    setting that is not the function's default, and a Relative criterion
+    as its own call (the second item, to end the call with), not as the
+    mV it comes to. The run option max_step is the cell's by then
+    (_dispatch.describe shows it).
+    """
+    defaults = inspect.signature(rheobase_current).parameters
+    shown = {
+        name: value
+        for name, value in values.items()
+        if not coincidence._is_default(value, defaults[name].default)
+    }
+    criterion, more = shown.get("criterion"), ""
+    if isinstance(criterion, coincidence.Relative):
+        del shown["criterion"]
+        fraction = models._code(criterion.fraction)
+        more = f", criterion=coincidence.Relative({fraction})"
+    return shown, more
 
 
 def _spline(

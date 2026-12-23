@@ -10,7 +10,18 @@ import functools
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _bisect, coincidence, constants, multi, synaptic
+from msoaxon import (
+    Multi,
+    Two,
+    _bisect,
+    _dispatch,
+    coincidence,
+    constants,
+    models,
+    multi,
+    somatic,
+    synaptic,
+)
 
 # axon - soma reaches 108.7 mV at 1 ms, the input is at 5 (#280)
 EARLY = Multi(v0=-63.0, node=10, model_type="active-sodium")
@@ -21,6 +32,7 @@ EARLY = Multi(v0=-63.0, node=10, model_type="active-sodium")
 BY_1_5_MV = Multi(v0=-63.0)
 NAMES = {
     "coincidence": coincidence,
+    "somatic": somatic,
     "Multi": Multi,
     "Two": Two,
     "multi": multi,
@@ -402,3 +414,299 @@ def test_a_narrow_relative_fraction_is_said_to_be_no_code():
     assert shown.endswith("criterion=coincidence.Relative(<a float32>))")
     filled = shown.replace("<a float32>", "np.float32(0.01)")
     assert raised(lambda: eval(filled, {**NAMES, "np": np})) == message  # noqa: S307
+
+
+# --- the rule, over every function that prints a call (#460) ------------------
+#
+# Two places print one: coincidence._fires_alone, for every function of
+# coincidence and for the spike height that a Relative criterion measures
+# first, and somatic.rheobase_current. The printed call, pasted, must be the
+# call that was made: the same function, cell and options, so the same error.
+
+# no pair of inputs up to the ceiling makes these spike
+SILENT = {"Two": Two(v0=-45.0), "Multi": Multi(model_type="active-H")}
+# these fire before their input. The Two is the cell of #460: it leaves an
+# unstable rest by rounding error, so whether it fires is the computer's (see
+# UnstableRestWarning), and a test of it is skipped where it stays at rest
+ALONE = {"Two": Two(v0=-55.0, params={"gNa2": 5000}), "Multi": EARLY}
+HALF = coincidence.Relative(0.5)
+INHIBITED = "synaptic.PairSource(inh=synaptic.Inhibition(dt=-0.2, g=40.0))"
+EVENT = "synaptic.Event(5.0, 1, 1.0)"
+# what stands for each part that a message shows in <angle brackets>
+PARTS = {"<a PairSource>": INHIBITED, "<a Event>": EVENT}
+
+
+def inhibited():
+    return eval(INHIBITED, dict(NAMES))  # noqa: S307
+
+
+def event():
+    return eval(EVENT, dict(NAMES))  # noqa: S307
+
+
+def pair(delay, amp=30.0):
+    return synaptic.PairSource()(delay, amp)
+
+
+# the function a message names when the search of the call itself fails, the
+# call, and whether it fails with a float for a criterion too (a function
+# that searches nothing fails only where a Relative criterion measures the
+# spike height first)
+RULE = {
+    "spike height": (
+        "coincidence.axon_spike_height",
+        lambda cell, **kw: coincidence.axon_spike_height(cell, max_step=0.01),
+        True,
+    ),
+    "spike height, kinetics": (
+        "coincidence.axon_spike_height",
+        lambda cell, **kw: coincidence.axon_spike_height(
+            cell, epsg_tau=(0.2, 0.6), max_step=0.01
+        ),
+        True,
+    ),
+    "criterion": (
+        "coincidence.axon_spike_height",
+        lambda cell, **kw: coincidence.spike_criterion(
+            cell, HALF, max_step=0.01
+        ),
+        True,
+    ),
+    "threshold": (
+        "coincidence.coincident_threshold",
+        lambda cell, **kw: coincidence.coincident_threshold(
+            cell, 0.0, max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "threshold, events": (
+        "coincidence.coincident_threshold",
+        lambda cell, **kw: coincidence.coincident_threshold(
+            cell, 0.0, events=inhibited(), max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "curve": (
+        "coincidence.coincident_threshold_curve",
+        lambda cell, **kw: coincidence.coincident_threshold_curve(
+            cell, [0.0], max_step=0.01, workers=1, **kw
+        ),
+        True,
+    ),
+    "window": (
+        "coincidence.coincidence_window",
+        lambda cell, **kw: coincidence.coincidence_window(
+            cell, 0.03, max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "window, dt_inh": (
+        "coincidence.coincidence_window",
+        lambda cell, **kw: coincidence.coincidence_window(
+            cell, 0.03, dt_inh=-0.2, max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "window edges": (
+        "coincidence.coincidence_window_edges",
+        lambda cell, **kw: coincidence.coincidence_window_edges(
+            cell, 0.03, events=inhibited(), max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "lowest": (
+        "coincidence.lowest_threshold",
+        lambda cell, **kw: coincidence.lowest_threshold(
+            cell, max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "pre-pulses": (
+        "coincidence.prepulse_coincident_thresholds",
+        lambda cell, **kw: coincidence.prepulse_coincident_thresholds(
+            cell, [-1.0], max_step=0.01, workers=1, **kw
+        ),
+        True,
+    ),
+    "probability": (
+        "coincidence.spike_probability",
+        lambda cell, **kw: coincidence.spike_probability(
+            cell, [0.0], 50.0, n_trials=2, max_step=0.01, workers=1, **kw
+        ),
+        False,
+    ),
+    "probability, dt_inh": (
+        "coincidence.spike_probability",
+        lambda cell, **kw: coincidence.spike_probability(
+            cell,
+            [0.0],
+            50.0,
+            n_trials=2,
+            dt_inh=-0.2,
+            max_step=0.01,
+            workers=1,
+            **kw,
+        ),
+        False,
+    ),
+    "trials": (
+        "coincidence.spiking_trials",
+        lambda cell, **kw: coincidence.spiking_trials(
+            cell, [pair(0.0)], max_step=0.01, workers=1, **kw
+        ),
+        False,
+    ),
+    "bilateral": (
+        "coincidence.bilateral_spike_probability",
+        lambda cell, **kw: coincidence.bilateral_spike_probability(
+            cell, [0.0], n_trials=2, max_step=0.01, workers=1, **kw
+        ),
+        False,
+    ),
+    "step fires": (
+        "somatic.step_fires",
+        lambda cell, **kw: somatic.step_fires(cell, 100.0, max_step=0.01, **kw),
+        False,
+    ),
+    "step response": (
+        "somatic.step_response",
+        lambda cell, **kw: somatic.step_response(
+            cell, 100.0, max_step=0.01, **kw
+        ),
+        False,
+    ),
+    "rheobase": (
+        "somatic.rheobase_current",
+        lambda cell, **kw: somatic.rheobase_current(cell, max_step=0.01, **kw),
+        True,
+    ),
+    "rheobase, every setting": (
+        "somatic.rheobase_current",
+        lambda cell, **kw: somatic.rheobase_current(
+            cell, rel_tol=1e-3, guess=100.0, max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "rheobase, events": (
+        "somatic.rheobase_current",
+        lambda cell, **kw: somatic.rheobase_current(
+            cell, events=(event(),), max_step=0.01, **kw
+        ),
+        True,
+    ),
+    "spike amplitude": (
+        "somatic.ap_amplitude",
+        lambda cell, **kw: somatic.ap_amplitude(
+            cell, 3000.0, max_step=0.01, **kw
+        ),
+        False,
+    ),
+}
+# a cell that fires alone is refused by every function, whatever the
+# criterion; a silent one only where a spike height is to be measured
+CASES = [
+    (state, model, name, relative)
+    for state in ("alone", "silent")
+    for model in ("Two", "Multi")
+    for name, (_, _, by_a_float) in RULE.items()
+    for relative in (False, True)
+    if relative or (state == "alone" and by_a_float)
+]
+
+
+def printed(error: ValueError) -> str:
+    """The call a message starts with, its parts in <angle brackets> filled."""
+    message = str(error)
+    if " (the cell is shown" in message:
+        shown = message.split(" (the cell is shown", maxsplit=1)[0]
+        for part, code in PARTS.items():
+            shown = shown.replace(part, code)
+    else:
+        shown = head(message)
+    assert "<" not in shown
+    return shown
+
+
+@pytest.mark.parametrize(
+    ("state", "model", "name", "relative"),
+    CASES,
+    ids=[
+        f"{state}-{model}-{name}{'-relative' if relative else ''}"
+        for state, model, name, relative in CASES
+    ],
+)
+def test_the_printed_call_is_the_call_that_was_made(
+    state, model, name, relative
+):
+    function, call, _ = RULE[name]
+    cell = (ALONE if state == "alone" else SILENT)[model]
+    kw = {"criterion": HALF} if relative else {}
+    try:
+        with pytest.raises(
+            ValueError, match="^(coincidence|somatic)[.]"
+        ) as err:
+            call(cell, **kw)
+    except pytest.fail.Exception:
+        if (state, model) != ("alone", "Two"):
+            raise
+        pytest.skip("this Two stays at its unstable rest on this computer")
+    message = str(err.value)
+    assert ("fires" in message) == (state == "alone")
+    shown = printed(err.value)
+    # the function: the one called or, with a Relative criterion, the spike
+    # height that its search measures first
+    named = shown.split("(", maxsplit=1)[0]
+    assert named in (function, "coincidence.axon_spike_height")
+    if not relative:
+        assert named == function
+    # the cell, with nothing of the run among a Two's params
+    arguments = shown.split("(", maxsplit=1)[1]
+    assert arguments.startswith(f"{model}(")
+    assert "max_step" not in arguments.split(")", maxsplit=1)[0]
+    # the options
+    assert "stim" not in shown
+    assert shown.count("max_step=0.01") == 1
+    if named != "coincidence.axon_spike_height" and relative:
+        assert "criterion=coincidence.Relative(0.5)" in shown
+    with pytest.raises(type(err.value)) as again:
+        eval(shown, dict(NAMES))  # noqa: S307  (our own message)
+    assert type(again.value) is type(err.value)
+    assert str(again.value) == message
+
+
+def test_no_pair_spiking_is_reported_with_the_call_that_was_made():
+    """It had max_step among the Two's params, and `stim` (#460)."""
+    with pytest.raises(ValueError, match="no EPSG pair") as err:
+        coincidence.axon_spike_height(Two(v0=-45), max_step=0.01)
+    assert not isinstance(err.value, _bisect.FiresWithoutInputError)
+    assert head(str(err.value)) == (
+        "coincidence.axon_spike_height(Two(v0=-45.0, node=3), max_step=0.01)"
+    )
+
+
+def test_a_rheobase_is_reported_with_its_run_option_and_settings():
+    """Without max_step the pasted call found a rheobase (#460)."""
+    cell = Two(v0=-55, params={"gNa2": 5000})
+    try:
+        somatic.rheobase_current(
+            cell, max_step=0.01, criterion=12.0, rel_tol=1e-3, guess=100.0
+        )
+    except _bisect.FiresWithoutInputError as e:
+        message = str(e)
+    else:
+        pytest.skip("this Two stays at its unstable rest on this computer")
+    assert head(message) == (
+        "somatic.rheobase_current(Two(v0=-55, node=3, params={'gNa2': 5000}),"
+        " max_step=0.01, criterion=12.0, rel_tol=0.001, guess=100.0)"
+    )
+
+
+def test_a_twos_run_option_is_shown_after_the_cell():
+    """Whatever the computer: the text alone, of a cell that is at rest."""
+    cell = models._enter(Two(), fn="rheobase_current", run={"max_step": 0.01})
+    shown = _dispatch.describe(cell, rel_tol=1e-3)
+    assert shown == "Two(v0=-68.0, node=3), max_step=0.01, rel_tol=0.001"
+    multi_cell = models._enter(
+        Multi(), fn="rheobase_current", run={"max_step": 0.01}
+    )
+    assert _dispatch.describe(multi_cell).endswith("), max_step=0.01")
