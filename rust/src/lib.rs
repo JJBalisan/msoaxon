@@ -71,8 +71,10 @@ struct Whole<'py, T: Element, D: Dimension>(numpy::PyReadonlyArray<'py, T, D>);
 type PyReadonlyArray1<'py, T> = Whole<'py, T, Ix1>;
 type PyReadonlyArray2<'py, T> = Whole<'py, T, Ix2>;
 
-impl<'py, T: Element, D: Dimension> FromPyObject<'py> for Whole<'py, T, D> {
-    fn extract_bound(ob: &Bound<'py, PyAny>) -> PyResult<Self> {
+impl<'a, 'py, T: Element + 'a, D: Dimension + 'a> FromPyObject<'a, 'py> for Whole<'py, T, D> {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         let a: numpy::PyReadonlyArray<'py, T, D> = ob.extract()?;
         let size = std::mem::size_of::<T>() as isize;
         let strides = numpy::PyUntypedArrayMethods::strides(&*a);
@@ -173,7 +175,7 @@ fn interrupted() -> bool {
         return false;
     }
     let nested = ASKING.replace(true);
-    let raised = Python::with_gil(|py| py.check_signals().err());
+    let raised = Python::attach(|py| py.check_signals().err());
     ASKING.set(nested);
     ASKED.set(Some(Instant::now()));
     let stop = raised.is_some();
@@ -909,7 +911,7 @@ impl Integrator {
     ) -> PyResult<f64> {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &edges, tols, Some(spike), settled)?;
-        let found = py.allow_threads(|| -> Result<_, Busy> {
+        let found = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let search = (guess, ceiling, rel_tol, descent);
             Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
@@ -943,7 +945,7 @@ impl Integrator {
         }
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &edges, tols, Some(spike), settled)?;
-        let found = py.allow_threads(|| -> Result<_, Busy> {
+        let found = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             Ok(it.halving(&y0, &edges, tols, &events, (max_i, zoom)))
         })?;
@@ -977,7 +979,7 @@ impl Integrator {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
         let spike = events.spike.expect("given");
-        let found = py.allow_threads(|| -> Result<_, Busy> {
+        let found = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let search = (max_delay, delay_tol);
             let (stops, pair) = ((spike, settled), (start, epsg_tau));
@@ -1014,7 +1016,7 @@ impl Integrator {
         let stops = (events.spike.expect("given"), settled);
         let quiet = quiet.get();
         self.check_quiet(quiet)?;
-        let found = py.allow_threads(|| -> Result<_, Busy> {
+        let found = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let mut q = quiet.held()?;
             let none = integrate::Events::default();
@@ -1049,7 +1051,7 @@ impl Integrator {
         let y0 = to_vec(&y0)?;
         let n = y0.len();
         let run = py
-            .allow_threads(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
+            .detach(|| self.cached_prefix(key, &y0, b, (rtol, atol, max_step)))
             .map_err(|(a, b, e)| segment_err(py, a, b, e))?;
         // the cache keeps its run, so the caller's arrays are copies
         let copy = |x: &[f64]| try_copy(x).map_err(|_| no_memory(x.len()));
@@ -1090,7 +1092,7 @@ impl Integrator {
         let stops = (events.spike.expect("given"), settled);
         let n = y0.len();
         self.check_quiet(quiet.get())?;
-        let hits = py.allow_threads(|| -> Result<_, Busy> {
+        let hits = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
@@ -1116,7 +1118,7 @@ impl Integrator {
     #[getter]
     fn nnz(&self, py: Python<'_>) -> PyResult<usize> {
         // without the GIL: a run holding the lock may need it (`interrupted`)
-        Ok(py.allow_threads(|| self.held().map(|it| it.nnz()))?)
+        Ok(py.detach(|| self.held().map(|it| it.nnz()))?)
     }
 
     /// Holds the run's first `n` events ("Events" only) at their peaks
@@ -1125,7 +1127,7 @@ impl Integrator {
     /// stimulus or more events than the run has.
     fn hold_events(&self, py: Python<'_>, n: usize) -> PyResult<()> {
         // without the GIL, as nnz
-        py.allow_threads(|| self.held().map(|mut it| it.hold_events(n)))?
+        py.detach(|| self.held().map(|mut it| it.hold_events(n)))?
             .map_err(py_err)
     }
 }
@@ -1192,7 +1194,7 @@ impl Integrator {
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events)> {
         let (y0, events) = self.checked(y0, edges, (rtol, atol, max_step), spike, settled)?;
-        let run = py.allow_threads(|| {
+        let run = py.detach(|| {
             self.held()
                 .map(|mut it| it.run_segments(&y0, edges, rtol, atol, max_step, &events))
         })?;
@@ -1308,7 +1310,7 @@ fn cubic_spline<'py>(
     }
     let sp = spline::Spline::not_a_knot(&to_vec(&x)?, &to_vec(&y)?).map_err(spikes_err)?;
     let at = to_vec(&at)?;
-    let out: Vec<Vec<f64>> = py.allow_threads(|| {
+    let out: Vec<Vec<f64>> = py.detach(|| {
         nus.iter()
             .map(|&nu| at.iter().map(|&a| sp.eval(a, nu)).collect())
             .collect()
@@ -1390,7 +1392,7 @@ fn find_spikes<'py>(
         soma,
     };
     let spikes = py
-        .allow_threads(|| initiation::find_spikes(&tk, &v, &sites, rise, lead))
+        .detach(|| initiation::find_spikes(&tk, &v, &sites, rise, lead))
         .map_err(spikes_err)?;
     let mut times = Vec::new();
     times
@@ -1567,7 +1569,10 @@ fn python_version(cargo: &str) -> String {
 }
 
 /// The Rust right-hand sides of msoaxon's 45- and two-compartment models.
-#[pymodule]
+// `gil_used = true`: what pyo3 0.25 declared for every module. From 0.28 a
+// module says by default that it is safe without the GIL; that was never
+// tested here, so a free-threaded Python turns its GIL on for this module.
+#[pymodule(gil_used = true)]
 fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;

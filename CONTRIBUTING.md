@@ -95,7 +95,10 @@ that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
 `dependencies.yml` runs the suite every Monday with the newest and with the
 oldest numpy, scipy and matplotlib that `pyproject.toml` allows; a red run
 opens an issue. If you raise a lowest version, a run of the `oldest` job must
-have passed with it.
+have passed with it. `audit.yml` checks both locks every Monday for security
+advisories, and the Rust crates also for versions that their authors
+withdrew (`uv audit` does not report a withdrawn Python package); a red
+scheduled run opens an issue too.
 
 ## Changing Rust
 
