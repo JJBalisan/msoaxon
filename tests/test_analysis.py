@@ -211,7 +211,10 @@ def test_bilateral_at_one_site_is_an_epsg_pair():
 
 
 def test_the_quiet_cache_is_bounded(fresh_quiet_cache):
-    """Rust's, by rests that differ; the oldest goes first (quiet.rs too)."""
+    """Rust's, by rests that differ; the oldest goes first (quiet.rs too).
+
+    None is used again here, so the oldest is the one used longest ago.
+    """
     size = _solve._QUIET_CACHE_SIZE  # Rust's too (consts.rs)
 
     def solved(i):
