@@ -2,7 +2,8 @@ name: compare matlab
 
 # Compares msoaxon with the original 2020 MATLAB code (issue #329): results,
 # speed and accuracy, on one GitHub machine, MATLAB and msoaxon taking turns
-# for several rounds. By hand only: it never runs on a pull request. The 2020
+# for several rounds; then a larger job, the start-up of each and the size of
+# both. By hand only: it never runs on a pull request. The 2020
 # files leave main with 2.0.0, so they come from the tag that keeps them. Every
 # part has its own step and file, and a failed part leaves the others; the last
 # step fails the run if any part did. The raw results are the artifact, the page
@@ -58,7 +59,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" results
           "$OUT/python_results.json"
@@ -74,7 +74,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" accuracy
           "$OUT/python_accuracy.json"
@@ -90,7 +89,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r1.json"
@@ -100,7 +98,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r2.json"
@@ -122,7 +119,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r3.json"
@@ -132,7 +128,6 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r4.json"
@@ -154,11 +149,70 @@ jobs:
         continue-on-error: true
         env:
           OPENBLAS_NUM_THREADS: 1
-          MSOAXON_MODE: native
         run: >-
           uv run --no-sync python "$TOOL/compare_python.py" speed
           "$OUT/python_speed_r5.json"
           --matlab-results "$OUT/matlab_results.json" --round 5
+      # the larger job: a sweep of more delays, on one core and on all
+      - name: MATLAB, job round 1
+        id: m_job_round_1
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('job', '${{ env.OUT }}/matlab_job_r1.json', '${{ env.ORIG }}', 1)
+      - name: msoaxon, job round 1
+        id: p_job_round_1
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" job
+          "$OUT/python_job_r1.json"
+          --matlab-results "$OUT/matlab_results.json" --round 1
+      - name: msoaxon, job round 2
+        id: p_job_round_2
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" job
+          "$OUT/python_job_r2.json"
+          --matlab-results "$OUT/matlab_results.json" --round 2
+      - name: MATLAB, job round 2
+        id: m_job_round_2
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('job', '${{ env.OUT }}/matlab_job_r2.json', '${{ env.ORIG }}', 2)
+      - name: MATLAB, job round 3
+        id: m_job_round_3
+        continue-on-error: true
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
+        with:
+          command: addpath('${{ env.TOOL }}'); compare_msoaxon('job', '${{ env.OUT }}/matlab_job_r3.json', '${{ env.ORIG }}', 3)
+      - name: msoaxon, job round 3
+        id: p_job_round_3
+        continue-on-error: true
+        env:
+          OPENBLAS_NUM_THREADS: 1
+        run: >-
+          uv run --no-sync python "$TOOL/compare_python.py" job
+          "$OUT/python_job_r3.json"
+          --matlab-results "$OUT/matlab_results.json" --round 3
+      # start-up of each in a fresh process, in turns; MATLAB may be missing
+      # from the path of a plain step, which the file then says
+      - name: Start-up, both
+        id: startup
+        continue-on-error: true
+        run: >-
+          uv run --no-sync python "$TOOL/startup.py" "$OUT/startup.json"
+          "$ORIG"
+      - name: Size of both
+        id: size
+        continue-on-error: true
+        run: >-
+          uv run --no-sync python "$TOOL/size.py" "$OUT/size.json" "$ORIG"
+          --matlab-results "$OUT/matlab_results.json"
       - name: Write the page
         if: ${{ !cancelled() }}
         run: |

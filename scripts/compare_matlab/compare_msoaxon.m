@@ -1,12 +1,14 @@
 function compare_msoaxon(part, outfile, codedir, round)
 % COMPARE_MSOAXON  One part of the msoaxon / MATLAB comparison (issue #329).
 %
-%   compare_msoaxon('results'|'accuracy'|'speed', 'out.json', '/path/to/2020/files', 1)
+%   compare_msoaxon('results'|'accuracy'|'speed'|'job', 'out.json', '/path/to/2020/files', 1)
 %
 % Calls the 2020 files in codedir UNCHANGED (msoAxon, TwoCpt, BinarySearch,
 % Synaptic) and writes what they return to one JSON file. Only the accuracy
 % part's tight-tolerance reference runs a scratch copy whose tolerance is
-% edited, and it says so in the file. Inputs come from cases.json, shared with
+% edited, and it says so in the file. The job part runs the files once on one
+% computational thread and once on all (maxNumCompThreads, MATLAB's own
+% setting; the files are the same). Inputs come from cases.json, shared with
 % compare_python.py. Each part is run alone, so a failure loses only that part.
 if nargin < 4, round = 1; end
 % Warnings stay on. A run that ode15s could not finish within its tolerances is
@@ -31,11 +33,13 @@ verify_files(codedir);
 tstart = tic;
 S = struct('part', part, 'round', round, 'matlab', version('-release'), ...
     'computer', computer(), 'cpu', shell('grep -m1 "model name" /proc/cpuinfo | cut -d: -f2'), ...
-    'cores', maxNumCompThreads, 'date', datestr(now, 'yyyy-mm-dd'));
+    'cores', maxNumCompThreads, 'date', datestr(now, 'yyyy-mm-dd'), ...
+    'matlabroot', matlabroot, 'toolboxes', toolboxes());
 switch part
     case 'results', S = part_results(S, C);
     case 'accuracy', S = part_accuracy(S, C, codedir, work);
     case 'speed', S = part_speed(S, C);
+    case 'job', S = part_job(S, C, round);
     otherwise, error('unknown part %s', part);
 end
 S.peak_rss_mb = rss_mb();
@@ -62,13 +66,12 @@ A = load('Area'); S.gkht_two = 0.1 / A.SA(1) * 1000;  % TwoCpt.m's own KHT [nS]
 S.rest = struct('multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, 3)), ...
     'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
 % rheobase: BinarySearch's step search, one point (a 10 ms step, rounded to 10 pA)
-[S.rheobase.multi, S.rheobase.two] = BinarySearch('step', 1, 3, C.factor, 15000);
 % model runs per threshold, from the profiler (the files cannot be edited to count)
-profile('on'); [T1, T2] = BinarySearch('EPSGpair', C.sweep_small, 3, C.factor, C.sweep_max); profile('off');
-ft = profile('info').FunctionTable;
-S.runs.points = C.sweep_small;
-S.runs.multi = sum([ft(strcmp({ft.FunctionName}, 'msoAxon')).NumCalls]);
-S.runs.two = sum([ft(strcmp({ft.FunctionName}, 'TwoCpt')).NumCalls]);
+[r1, r2, n] = counted('step', 1, 3, C.factor, 15000);
+S.rheobase = struct('multi', r1, 'two', r2);
+S.rheobase_runs = struct('multi', n(1), 'two', n(2));
+[T1, T2, n] = counted('EPSGpair', C.sweep_small, 3, C.factor, C.sweep_max);
+S.runs = struct('points', C.sweep_small, 'multi', n(1), 'two', n(2));
 % BinarySearch's own inner runs cannot be checked for reaching their end time
 % without changing the file. So the same inputs are run directly at each
 % threshold found and just beside it (1 nS; 10 pA for the rheobase).
@@ -90,12 +93,18 @@ end
 % Synaptic.m: its noise is MATLAB's own generator, so save it for the Python side
 Sy = struct('Exists', true, 'Diff', 1, 'tEnd', C.t_end, 'freq', C.synaptic.freq, ...
     'gE', C.synaptic.gE, 'VsynE', C.synaptic.VsynE, 'randomIn', C.synaptic.randomIn);
-[tS, gS] = Synaptic(Sy);
-[t, y] = go(@msoAxon, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
-[t2, x] = go(@TwoCpt, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
-S.synaptic = struct('noise_t', tS, 'noise_g', gS, ...
-    'multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, C.synaptic.node)), ...
-    'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
+% A failure here is kept as text, and loses nothing of the above.
+S.synaptic_error = '';
+try
+    [tS, gS] = Synaptic(Sy);
+    [t, y] = go(@msoAxon, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
+    [t2, x] = go(@TwoCpt, {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
+    S.synaptic = struct('noise_t', tS, 'noise_g', gS, ...
+        'multi', struct('t', t, 'soma', y(:, 1), 'axon', y(:, C.synaptic.node)), ...
+        'two', struct('t', t2, 'soma', x(:, 1), 'axon', x(:, 2)));
+catch e
+    S.synaptic_error = e.message;
+end
 end
 
 function S = part_accuracy(S, C, codedir, work)
@@ -141,6 +150,53 @@ for k = 1:numel(C.runs)
     end
     fprintf('accuracy case %d\n', k);
 end
+% Also from the scratch copy, at the tight tolerance: the rest run, the
+% rheobase, the Synaptic run and the sweep (the longest, so the last). A
+% failure of one is kept as text, and loses neither the others nor the cases.
+S.extra_error = '';
+here = cd(tmp);
+try
+    verify_files(tmp);
+    for model = {'multi', 'two'}
+        name = ternary(strcmp(model{1}, 'multi'), 'msoAxon', 'TwoCpt');
+        col = ternary(strcmp(model{1}, 'multi'), 3, 2);
+        [t, y] = go(scratch_handle(name, tmpleaf), ...
+            {'step', 5, 15, 0, 3, 'active-full', C.rest_t_end, C.v0, 1, Syn});
+        S.tight_rest.(model{1}) = struct('t', t, 'soma', y(:, 1), 'axon', y(:, col));
+    end
+    fprintf('tight rest\n');
+catch e
+    S.extra_error = [S.extra_error 'rest: ' e.message '; '];
+end
+try
+    [r1, r2] = BinarySearch('step', 1, 3, C.factor, 15000);
+    S.tight_rheobase = struct('multi', r1, 'two', r2);
+    fprintf('tight rheobase\n');
+catch e
+    S.extra_error = [S.extra_error 'rheobase: ' e.message '; '];
+end
+try
+    Sy = struct('Exists', true, 'Diff', 1, 'tEnd', C.t_end, 'freq', C.synaptic.freq, ...
+        'gE', C.synaptic.gE, 'VsynE', C.synaptic.VsynE, 'randomIn', C.synaptic.randomIn);
+    for model = {'multi', 'two'}
+        name = ternary(strcmp(model{1}, 'multi'), 'msoAxon', 'TwoCpt');
+        col = ternary(strcmp(model{1}, 'multi'), C.synaptic.node, 2);
+        [t, y] = go(scratch_handle(name, tmpleaf), ...
+            {'Synaptic', 5, 15, 0, C.synaptic.node, 'active-full', C.t_end, C.v0, 1, Sy});
+        S.tight_synaptic.(model{1}) = struct('t', t, 'soma', y(:, 1), 'axon', y(:, col));
+    end
+    fprintf('tight Synaptic\n');
+catch e
+    S.extra_error = [S.extra_error 'Synaptic: ' e.message '; '];
+end
+try
+    [T1, T2, ~, f] = counted('EPSGpair', C.sweep_big, 3, C.factor, C.sweep_max);
+    S.tight_sweep = struct('multi', T1, 'two', T2, 'file', f);
+    fprintf('tight sweep\n');
+catch e
+    S.extra_error = [S.extra_error 'sweep: ' e.message '; '];
+end
+cd(here);
 cd(work); rmdir(tmp, 's');
 end
 
@@ -166,6 +222,59 @@ for n = [C.sweep_small, C.sweep_big]
     S.(sprintf('sweep%d', n)) = struct('seconds', e, 'multi', T1, 'two', T2);
     fprintf('sweep of %d: %.1f s\n', n, e);
 end
+end
+
+function S = part_job(S, C, round)
+% A larger job: the sweep over more delays, on one computational thread and on
+% all of them, in an order that changes with the round.
+Syn.Exists = false; Syn.Diff = 1;
+c = C.runs(1); a = {c.stim, c.start, c.stop, c.amp, c.node, 'active-full', C.t_end, C.v0, 1, Syn};
+go(@msoAxon, a); go(@TwoCpt, a);  % untimed
+BinarySearch('EPSGpair', 1, 3, C.factor, C.sweep_max);  % untimed
+all_threads = maxNumCompThreads;
+back = onCleanup(@() maxNumCompThreads(all_threads));
+order = {'one', 'all'};
+if mod(round, 2) == 0, order = fliplr(order); end
+S.points = C.sweep_job; S.order = strjoin(order, ', ');
+for o = order
+    if strcmp(o{1}, 'one'), maxNumCompThreads(1); else, maxNumCompThreads(all_threads); end
+    used = maxNumCompThreads;
+    tic; [T1, T2] = BinarySearch('EPSGpair', C.sweep_job, 3, C.factor, C.sweep_max); e = toc;
+    S.(o{1}) = struct('seconds', e, 'threads', used, 'multi', T1, 'two', T2);
+    fprintf('job of %d on %d thread(s): %.1f s\n', C.sweep_job, used, e);
+end
+end
+
+function [T1, T2, n, f] = counted(varargin)
+% BinarySearch under the profiler: n = the calls of msoAxon and of TwoCpt, and
+% f = the msoAxon file that ran. NaN and '' where the profiler cannot say.
+n = [NaN NaN]; f = '';
+try, profile('on'); catch, end
+[T1, T2] = BinarySearch(varargin{:});
+try
+    profile('off'); p = profile('info'); ft = p.FunctionTable;
+    k1 = strcmp({ft.FunctionName}, 'msoAxon'); k2 = strcmp({ft.FunctionName}, 'TwoCpt');
+    if any(k1) && any(k2)
+        n = [sum([ft(k1).NumCalls]) sum([ft(k2).NumCalls])];
+        f = ft(find(k1, 1)).FileName;
+    end
+catch
+end
+end
+
+function fn = scratch_handle(name, leaf)
+% A handle made in the current folder, which must be the scratch copy's.
+fn = str2func(name);
+try, f = functions(fn).file; catch, f = which(name); end
+if isempty(strfind(f, leaf))
+    error('%s would call %s, not the scratch copy', name, f);
+end
+end
+
+function s = toolboxes()
+% The products this MATLAB has, as one line; '' if it cannot say.
+s = '';
+try, v = ver; s = strjoin({v.Name}, ', '); catch, end
 end
 
 function [t, y] = go(fn, a)

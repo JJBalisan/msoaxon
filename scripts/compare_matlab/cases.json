@@ -7,17 +7,20 @@
   "sweep_max": 150,
   "reps": 3,
   "rounds": 5,
+  "sweep_job": 100,
+  "job_rounds": 3,
+  "startup_rounds": 5,
   "rest_t_end": 100,
   "tight_tol": 1e-11,
   "runs": [
     {"stim": "EPSGpair", "start": 5, "stop": 5.1, "amp": 60, "node": 3, "accuracy": true},
-    {"stim": "EPSGpair", "start": 5, "stop": 5.1, "amp": 30, "node": 3, "accuracy": false},
-    {"stim": "EPSGpair", "start": 5, "stop": 5.5, "amp": 60, "node": 5, "accuracy": false},
+    {"stim": "EPSGpair", "start": 5, "stop": 5.1, "amp": 30, "node": 3, "accuracy": true},
+    {"stim": "EPSGpair", "start": 5, "stop": 5.5, "amp": 60, "node": 5, "accuracy": true},
     {"stim": "EPSG", "start": 5, "stop": 10, "amp": 60, "node": 3, "accuracy": true},
-    {"stim": "EPSG", "start": 5, "stop": 10, "amp": 120, "node": 3, "accuracy": false},
+    {"stim": "EPSG", "start": 5, "stop": 10, "amp": 120, "node": 3, "accuracy": true},
     {"stim": "step", "start": 5, "stop": 15, "amp": 2000, "node": 3, "accuracy": true},
-    {"stim": "step", "start": 5, "stop": 15, "amp": 6000, "node": 3, "accuracy": false},
-    {"stim": "ramp", "start": 5, "stop": 5.5, "amp": 6000, "node": 3, "accuracy": false}
+    {"stim": "step", "start": 5, "stop": 15, "amp": 6000, "node": 3, "accuracy": true},
+    {"stim": "ramp", "start": 5, "stop": 5.5, "amp": 6000, "node": 3, "accuracy": true}
   ],
   "synaptic": {"freq": 350, "gE": 1.3e7, "VsynE": 0, "randomIn": 13986, "node": 3, "accuracy": false}
 }
