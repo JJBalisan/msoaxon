@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _keywords,
@@ -840,6 +841,123 @@ def _differing(
     """Pops name from kw: ["name=value"] if it is not the class's default."""
     value = kw.pop(name, fields[name])
     return [] if value == fields[name] else [f"{name}={models._code(value)}"]
+
+
+def unbounded(
+    find: Callable[..., float],
+    probes: _bisect.Probes | None,
+    guess: float,
+    ceiling: float,
+    level: float,
+    unit: str,
+    width: float | None = None,
+) -> float:
+    """A threshold search that ends where the solver fails, if ceiling=inf.
+
+    find(ceiling) is the search. With an infinite ceiling, on a cell that
+    cannot fire, it steps up until the solver fails, at about 1e15 nS for an
+    EPSG pair (1e12 on some platforms: where the solver fails is their
+    arithmetic's; #429). If no run failed, the way up would end at
+    _bisect.MOST and the search return inf with no warning. What follows a
+    failure, in this order:
+
+    1. The way up is gone over again, amplitude by amplitude, to learn
+       the last one that ran and the one that failed (_bisect.last_run).
+       If a run spiked there, or the run at the guess is the one that
+       failed, the solver's error is raised as before: a cell that fires
+       has a threshold that the search could not reach, and with no run
+       at all there is nothing to report.
+    2. find(guess, run) makes the search's other runs in Python, as a
+       search with the guess for its ceiling does: those below the guess
+       and, for some, a further start above it. The solver does not fail
+       from one amplitude up only, so a run that fails there counts as
+       silent and is kept for the warning (_bisect.skipping). What the
+       search returns is returned, but a threshold found with failed runs
+       about raises the solver's error: none is returned that the search
+       could not close in on.
+
+    No run in Python is made twice (_bisect.Probes). Where the search
+    itself ran in Python, as every search over a source of the caller's
+    does, each of its runs was kept, and both steps take an amplitude it
+    tried from there: the source, which need not give the same events
+    twice, is called only for an amplitude that is new. Where the search
+    ran in Rust (the pair, a PairSource, a train, a sine), its runs do not
+    come back to Python, and none of them ran any code of a caller's:
+    step 1 makes its way up once more, in Python, and from then on those
+    runs are kept too. Both steps then compute with the tolerance and the
+    criterion as the doubles Rust was given (_bisect.Held), so they try
+    the amplitudes Rust tried, and the caller keeps for these runs the
+    inputs that built the search, not the objects they were read from
+    (coincidence._threshold).
+
+    Where the result is inf, SearchLimitWarning gives the amplitudes, each
+    as the float it is. A search that finds a spike on its way up never
+    comes here, and is the one run of find: its value does not change. A
+    finite ceiling that the solver cannot reach still raises.
+
+    Only the solver's failure on a run of this search is handled: one
+    claimed for it where the solver is called (_fast._solver), after every
+    input is made, converted and checked (_bisect.Own). Any other
+    error is raised as it is: an event source's, also where that source,
+    or anything else read to make a run, ran a model or a search of its
+    own whose solver failed, and one of a search that find makes besides.
+
+    Args:
+        find: (ceiling) -> the threshold, or inf; (ceiling, run) is the
+            same search in Python over `run` in place of its own runs.
+        probes: One run of the search, amplitude -> (spiked, peak), as
+            the _bisect.Probes that find's own runs in Python go through
+            too; its `own` is the search's. None with a finite ceiling,
+            which is find(ceiling) and no more.
+        guess: The first amplitude tried.
+        ceiling: The call's.
+        level: The spike criterion [mV].
+        unit: What the amplitudes are, for the warning: a unit, or words
+            in brackets where they have none.
+        width: For a search that returns the lowest firing range of at
+            least this relative width (_bisect.lowest_crossing), the
+            width, which the warning then names; None for the others.
+
+    Raises:
+        RuntimeError: The solver's failure, if the ceiling is finite, the
+            run at the guess fails, or something spikes: see above.
+    """
+    if probes is None or ceiling != np.inf:
+        return find(ceiling)
+    own = probes.own
+    try:
+        return find(ceiling)
+    except RuntimeError as e:
+        if not own.failed(e):
+            raise
+        error = e
+    probes.reuse = True  # from here on, no amplitude is run a second time
+    level = own.level(level)  # a search in Rust had it as a double
+    ends = _bisect.last_run(probes, guess, level, own)
+    if ends is None:
+        raise error
+    first, last, failed = ends
+    skipped: list[float] = []
+    ran: list[float] = []
+    found = find(first, _bisect.skipping(probes, level, skipped, own, ran))
+    if found != np.inf and skipped:
+        raise error
+    if found == np.inf:
+        # each amplitude once, in the order met, and not the way up's own
+        others = [x for x in dict.fromkeys(skipped) if x != failed]
+        _common.warn_deferred(
+            _common.search_limit(
+                last,
+                failed,
+                unit,
+                guess=first,
+                skipped=others,
+                largest=max([last, *ran]),
+                width=width,
+            ),
+            _common.SearchLimitWarning,
+        )
+    return found
 
 
 def named(

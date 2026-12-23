@@ -44,6 +44,7 @@ import numpy as np
 from scipy import optimize, sparse
 
 from msoaxon import (
+    _bisect,
     _checks,
     _common,
     _fast,
@@ -2159,6 +2160,7 @@ def mso_axon(
     *,
     tol: float | None = None,
     _decide: bool | str = False,
+    _own: Any = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """Runs the multi-compartment model.
 
@@ -2235,6 +2237,10 @@ def mso_axon(
             computed in Rust. Needs stop_on_spike. "search": a
             _solve.Search over this run's amplitude, for
             coincidence.coincident_threshold.
+        _own: Private, for a search that ends at its own solver failure
+            (_bisect.Own): handed to _solve.integrate, whose calls of
+            the solver are then that search's own. Nothing else is
+            taken: any other value is refused as an unknown keyword.
 
     Returns:
         (t, y) with y shaped (n_times, 7 * n), or with n more columns for
@@ -2264,6 +2270,7 @@ def mso_axon(
             other than -68 mV and a mem that is not rebalanced
             (starts_at_rest): the cell is then not at rest at v0.
     """
+    _own = _bisect.own_or_none("mso_axon", _own)  # nothing of a caller's
     morph = morph or (mem.morph if mem is not None else LUMPED)
     if mem is not None:
         check_built_now(mem)
@@ -2356,6 +2363,7 @@ def mso_axon(
             node - 1, stop_on_spike, stop_when_settled, stim_type, s
         ),
         decide=_decide,
+        own=_own,
     )
 
 

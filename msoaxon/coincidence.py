@@ -124,6 +124,7 @@ def _respond(
     source: synaptic.Source | None = None,
     search: bool | str = False,
     check_quiet: bool = False,
+    own: _bisect.Own | None = None,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -135,12 +136,16 @@ def _respond(
     its pre-pulses and IPSG held at their peaks; search may also be
     "pairs", _dispatch.search's `decide` for trials. check_quiet as in
     _dispatch.response: the probes of a search whose first onset may move
-    with the delay or the amplitude set it.
+    with the delay or the amplitude set it. own: the search this run is
+    a probe of, if it ends at its own solver failure (_dispatch.unbounded):
+    handed down to the call of the solver (_bisect.Own).
     """
     run, extra = _dispatch.response, {"check_quiet": check_quiet}
     if search:
         decide = "search" if search is True else search
         run, extra = _dispatch.search, {"decide": decide}
+    if own is not None:
+        extra["_own"] = own
     cell = models._Resolved(model, v0, node, model_kw)
     if source is not None:
         # a general source is a Python callable: no search. Nor for a
@@ -496,12 +501,43 @@ def _threshold(
         input_node=input_node,
         input_node2=input_node2,
     )
+
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    try:
+    # with no ceiling the search ends at its own solver failure (#429):
+    # its runs are marked as its own, and those in Python are kept
+    own = _bisect.Own() if ceiling == math.inf else None
+    if own is not None:
+        # what follows a failure runs the search's amplitudes again in
+        # Python. Those runs get the inputs that the search is built from
+        # here, read once, and not the caller's objects again: time
+        # constants that are an iterator, or that read differently a
+        # second time, would make them other runs (fourth review of #467).
+        # Only what the runs use: with a source, epsg_tau is not theirs
+        # (the source has its own kinetics) and is left as it was given
+        if source is None:
+            epsg_tau = tuple(epsg_tau)
+        source = _held(source)
+
+    def respond(I: float) -> tuple[bool, float]:
+        # one run in Python
+        return _respond(
+            model, I, delay, node, v0, epsg_tau, site, model_kw,
+            factor=factor, source=source, own=own,
+            # a source's first onset may move with I; a pair's does not,
+            # nor a PairSource's: the search in Rust has checked it
+            check_quiet=source is not None
+            and type(source) is not synaptic.PairSource,
+        )  # fmt: skip
+
+    probes = None if own is None else _bisect.Probes(respond, own)
+
+    def find(top: float, run: _bisect.Response | None = None) -> float:
+        # top is the ceiling, or the guess after a failed search with none;
+        # run: that search in Python over it (_dispatch.unbounded)
         found = _search_threshold(
-            model, guess, ceiling, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source,
+            model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
+            model_kw, factor, source, probes or respond, run, own,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -509,10 +545,18 @@ def _threshold(
             known = _known_firing(criterion, cell, delay, epsg_tau, site)
             if known is not None and known <= ceiling:
                 found = _search_threshold(
-                    model, known, ceiling, rel_tol, delay, node, v0, epsg_tau,
-                    site, model_kw, factor, source,
+                    model, known, max(top, known), rel_tol, delay, node, v0,
+                    epsg_tau, site, model_kw, factor, source,
+                    probes or respond, run, own,
                 )  # fmt: skip
         return found
+
+    try:
+        # with ceiling=inf, a cell that cannot fire is driven until the
+        # solver fails: inf then, with a warning (#429)
+        return _dispatch.unbounded(
+            find, probes, guess, ceiling, factor, _amplitude_unit(source)
+        )
     except _bisect.FiresWithoutInputError as e:
         # the call as 2.0 code, of the function the user called (#446)
         named = named or _given(
@@ -530,6 +574,41 @@ def _threshold(
         )
         cell = models._Resolved(model, v0, node, model_kw)
         raise _fires_alone(named, cell, e) from e
+
+
+def _held(source: synaptic.Source | None) -> synaptic.Source | None:
+    """A PairSource with its sequences read, once, into tuples.
+
+    For the runs of one search with no ceiling (_threshold). Only a
+    synaptic.PairSource itself: its search runs in Rust from one reading,
+    and the runs in Python after a failure must be of the same events.
+    Any other source runs in Python throughout and is called as it is.
+    """
+    if type(source) is not synaptic.PairSource:
+        return source
+    inh = source.inh
+    if type(inh) is synaptic.Inhibition:
+        inh = dataclasses.replace(inh, tau=tuple(inh.tau))
+    return dataclasses.replace(
+        source,
+        tau=tuple(source.tau),
+        pre=tuple(tuple(p) for p in source.pre),
+        inh=inh,
+    )
+
+
+def _amplitude_unit(source: synaptic.Source | None) -> str:
+    """What a search's amplitude is, for SearchLimitWarning's numbers.
+
+    The peak of each EPSG [nS] for the pair and a PairSource; for a tuple
+    of events the factor on their own peaks; for a source that is a
+    function of the caller's, whatever it makes of its amp.
+    """
+    if source is None or type(source) is synaptic.PairSource:
+        return "nS"
+    if type(source) is synaptic.Fixed:
+        return "(a factor on the events' own peaks)"
+    return "(the amp given to the event source)"
 
 
 def _known_firing(
@@ -578,8 +657,22 @@ def _search_threshold(
     model_kw: dict[str, Any],
     factor: float,
     source: synaptic.Source | None,
+    respond: _bisect.Response,
+    run: _bisect.Response | None = None,
+    own: _bisect.Own | None = None,
 ) -> float:
-    """_threshold's search from `guess`, whole in Rust where it can be."""
+    """_threshold's search from `guess`, whole in Rust where it can be.
+
+    `respond`: one run in Python, amplitude -> (spiked, peak), for a
+    search that cannot run in Rust. `run`: the search in Python over it
+    in any case, in place of the search's own runs (_dispatch.unbounded).
+    `own`: as for _respond; the search in Rust is that search's own too.
+    """
+    if run is not None:
+        if own is not None:
+            # after a failure: with what a search in Rust was given
+            rel_tol, factor = own.rel_tol(rel_tol), own.level(factor)
+        return _bisect.smallest_crossing(run, guess, ceiling, rel_tol, factor)
     search = None
     if not guess > ceiling:  # a ceiling below LEAST: no run
         search = _respond(
@@ -594,31 +687,11 @@ def _search_threshold(
             factor=factor,
             source=source,
             search=True,
+            own=own,
         )
     if callable(search):  # not a _respond stand-in's (spiked, peak)
         return search(guess, ceiling, rel_tol)
-    return _bisect.smallest_crossing(
-        lambda I: _respond(
-            model,
-            I,
-            delay,
-            node,
-            v0,
-            epsg_tau,
-            site,
-            model_kw,
-            factor=factor,
-            source=source,
-            # a source's first onset may move with I; a pair's does not,
-            # nor a PairSource's: the search above has checked it
-            check_quiet=source is not None
-            and type(source) is not synaptic.PairSource,
-        ),
-        guess,
-        ceiling,
-        rel_tol,
-        factor,
-    )
+    return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, factor)
 
 
 class GNa2Calibration(NamedTuple):
@@ -2051,7 +2124,16 @@ def coincident_threshold(
         guess: The first amplitude tried; one above `ceiling` starts the
             search there. Where nothing spikes from it up to `ceiling`,
             the search looks below it too (see Returns).
-        ceiling: The largest amplitude worth trying.
+        ceiling: The largest amplitude worth trying. With inf, a search that
+            finds no spike ends where the solver fails, far outside any
+            real input, and returns inf with msoaxon.SearchLimitWarning,
+            which gives the largest amplitude that ran and the one that
+            failed, as the floats they are: inf then means "no spike at
+            the amplitudes that ran" (#429). The solver does not fail
+            from one amplitude up only: a finite ceiling within the range
+            the warning gives mostly ends the search with inf and no
+            warning, but where the solver fails at an amplitude that
+            search tries inside the range, it raises (see Raises).
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
@@ -2088,6 +2170,11 @@ def coincident_threshold(
             the pair and the criterion is not Relative, or events is a
             plain tuple and delay is not 0.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run. With ceiling=inf that
+            is a warning instead (see ceiling), unless the run at the
+            guess itself fails (no amplitude ran: give a smaller guess)
+            or a run spiked. An error raised by an event source of your
+            own is raised as it is.
     """
     return _threshold(
         models._enter(
