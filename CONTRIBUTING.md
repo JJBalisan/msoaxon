@@ -93,8 +93,8 @@ commit, with its version in a comment after it
 (`uses: owner/name@<40 hex> # v1.2.3`); `tests/test_checkout_pins.py` checks
 that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
 `dependencies.yml` runs the suite every Monday with the newest and with the
-oldest numpy, scipy and matplotlib that `pyproject.toml` allows; a red run
-opens an issue. If you raise a lowest version, a run of the `oldest` job must
+oldest numpy, scipy and matplotlib that `pyproject.toml` allows, and with
+their newest pre-releases; a red run opens an issue. If you raise a lowest version, a run of the `oldest` job must
 have passed with it.
 
 ## Changing Rust
