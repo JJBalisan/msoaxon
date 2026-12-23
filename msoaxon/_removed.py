@@ -100,7 +100,8 @@ KEYWORDS.update(
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)
 CELL_KEYWORDS: dict[str, str] = {
-    "mem": "give its settings to the cell you pass: Multi(membrane={...})",
+    "mem": "a Multi holds its settings, as in Multi(membrane={...}); a Two "
+    "has no membrane, so leave it out there",
     "model_kw": "give its settings to the cell you pass: Two(params={...}) "
     "or Multi(membrane={...}), with tol and model_type as the cell's own "
     "arguments; max_step is a keyword of this function where it takes it, "
