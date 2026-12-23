@@ -4,6 +4,8 @@ Panel E stopped at 2.05, though its curves go on to the search's ceiling
 near 2.8. The legend of B and the label of F ran off the page.
 """
 
+import warnings
+
 import matplotlib.legend
 import matplotlib.pyplot as plt
 import numpy as np
@@ -55,8 +57,11 @@ def draw(load_script):
     plotting.agg()
     figs = []
 
-    def draw(top, **args):
-        figs.append(load_script("dendrites").draw(results(top), args))
+    def draw(top, first=None, **args):
+        res = results(top)
+        if first is not None:  # the coincident threshold of the first curve
+            res["E_curves"][KINETICS[0]][0] = first
+        figs.append(load_script("dendrites").draw(res, args))
         figs[-1].canvas.draw()
         return figs[-1]
 
@@ -131,3 +136,31 @@ def test_the_legends_keep_every_entry(draw):
         for k, w in zip(KINETICS, (166, 182), strict=True)
     ]
     assert entries[""] == ["lumped", "dendritic"]
+
+
+@pytest.mark.parametrize("first", [float("inf"), 0.0])
+def test_a_curve_without_a_ratio_keeps_its_label_on_the_page(draw, first):
+    # review of #480: the label grew by " (no coincident threshold)" and the
+    # legend of E ended at pixel 2,209 of a page of 2,100, with a warning of
+    # the layout
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = draw(2.8093, first=first)
+    renderer = fig.canvas.get_renderer()
+    drawn = fig.get_tightbbox(renderer)
+    width, height = fig.get_size_inches()
+    assert drawn.x0 >= 0 and drawn.x1 <= width
+    assert drawn.y0 >= 0 and drawn.y1 <= height
+    (key,) = (
+        leg
+        for leg in fig.findobj(matplotlib.legend.Legend)
+        if leg.get_title().get_text() == "E"
+    )
+    box = key.get_window_extent(renderer)
+    assert box.x0 >= 0 and box.x1 <= fig.bbox.x1
+    assert box.y0 >= 0 and box.y1 <= fig.bbox.y1
+    labels = [t.get_text() for t in key.get_texts()]
+    assert labels[0].endswith("166 \N{MICRO SIGN}s\n(no coincident threshold)")
+    assert labels[1] == "no value (nan)"
+    # the other curve is drawn to its end as before
+    assert panel(fig, "E").get_ylim()[1] > 2.7

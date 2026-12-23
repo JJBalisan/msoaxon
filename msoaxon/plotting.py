@@ -31,6 +31,7 @@ import matplotlib.colors
 import matplotlib.figure
 import matplotlib.pyplot as plt
 import matplotlib.ticker
+import matplotlib.transforms
 import numpy as np
 
 from msoaxon import _common, _version, two
@@ -366,8 +367,10 @@ def _mark_missing(
     been asked there. Here a nan gets a cross on the panel's lower edge,
     an inf a triangle on its upper edge and a -inf one on its lower edge,
     at the point's x. Each kind gets one entry in the panel's legend. The
-    marks do not change the y limits. A curve of finite values gets
-    nothing.
+    marks do not change the y limits. A mark straddles the edge it sits on,
+    above or below the panel; to the left and right it is cut at the
+    panel, so a point outside the x limits shows no mark (its kind keeps
+    its entry in the legend). A curve of finite values gets nothing.
 
     Args:
         ax: The panel.
@@ -380,21 +383,31 @@ def _mark_missing(
     """
     x, v = np.asarray(x, dtype=float), np.asarray(values, dtype=float)
     named = set(ax.get_legend_handles_labels()[1])
+    # the panel's width, and its height three times: room above and below
+    # for a mark on an edge, none beside the panel
+    box = matplotlib.transforms.TransformedBbox(
+        matplotlib.transforms.Bbox([[0.0, -1.0], [1.0, 2.0]]), ax.transAxes
+    )
     for test, marker, edge, label in _NO_VALUE:
         at = test(v)
         if at.any():
-            ax.plot(
+            (marks,) = ax.plot(
                 x[at],
                 np.full(at.sum(), edge),
                 transform=ax.get_xaxis_transform(),  # x in data, y in panel
                 ls="none",
                 marker=marker,
                 ms=5,
-                clip_on=False,
                 label="_nolegend_" if label in named else label,
                 **kw,
             )
+            marks.set_clip_path(None)  # the panel's own would cut the mark
+            marks.set_clip_box(box)
     return ~np.isfinite(v)
+
+
+# said of a curve that threshold_ratio_panel cannot divide
+_NO_RATIO = "no coincident threshold"
 
 
 def threshold_ratio_panel(
@@ -411,7 +424,8 @@ def threshold_ratio_panel(
 
     A curve whose zero-delay threshold is not a finite number above 0 has
     no ratio: none of it is drawn, every delay gets the mark of a missing
-    value and its label says so. Elsewhere a point without a finite
+    value and its label says so on a second line (a curve without a label
+    gets that line as its label). Elsewhere a point without a finite
     threshold gets its mark (see _mark_missing).
 
     Args:
@@ -430,8 +444,10 @@ def threshold_ratio_panel(
             ratio = th / th[0]
         else:  # inf / inf and x / 0 are no ratios
             ratio = np.full(th.shape, np.nan)
-            if "label" in style:
-                style["label"] += " (no coincident threshold)"
+            given = style.get("label")
+            style["label"] = (
+                _NO_RATIO if given is None else f"{given}\n({_NO_RATIO})"
+            )
         (line,) = ax.plot(x, ratio, **style)
         _mark_missing(ax, x, ratio, color=line.get_color())
     for m in margins:

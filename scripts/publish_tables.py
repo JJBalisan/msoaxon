@@ -36,7 +36,10 @@ status. --out-dir resolves against the caller's working directory.
 It needs git and msoaxon's own checkout, for the commit it records. Without
 either it stops before any table runs and says which is missing. A source
 package unpacked inside another repository is not a checkout: that
-repository's commit would say nothing of these files.
+repository's commit would say nothing of these files. git is asked without
+the environment variables that point it at a repository (GIT_DIR,
+GIT_WORK_TREE and the like), and the checkout it finds must be this
+folder.
 """
 
 import argparse
@@ -80,12 +83,43 @@ def is_checkout(folder: pathlib.Path) -> bool:
     return 'name = "msoaxon"' in text.splitlines()
 
 
+# what points git at a repository other than the one around the working
+# directory, or stops its search for one
+GIT_SELECTORS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+)
+
+
+def git_env() -> dict[str, str]:
+    """Returns the environment for git, without GIT_SELECTORS."""
+    return {k: v for k, v in os.environ.items() if k not in GIT_SELECTORS}
+
+
+def git_top() -> pathlib.Path | None:
+    """Returns the top of the checkout git finds from REPO, or None."""
+    try:
+        top = git("rev-parse", "--show-toplevel")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return pathlib.Path(top) if top else None
+
+
 def need_git() -> None:
     """Stops with a clear message if no commit can be recorded.
 
     Raises:
-        SystemExit: git is not on the PATH, or REPO is not msoaxon's own
-            checkout.
+        SystemExit: git is not on the PATH, REPO is not msoaxon's own
+            checkout, or the checkout git finds from REPO is another
+            folder (a .git here that git does not take, inside another
+            repository).
     """
     if shutil.which("git") is None:
         sys.exit(
@@ -100,6 +134,15 @@ def need_git() -> None:
             f"source package has no commit of its own). Clone the "
             f"repository, or run the table scripts one by one."
         )
+    top = git_top()
+    if top is None or not top.exists() or not os.path.samefile(top, REPO):
+        sys.exit(
+            f"publish_tables.py needs a git checkout of msoaxon, to record "
+            f"the commit of each table. From {REPO} git finds "
+            f"{'no checkout' if top is None else f'the checkout {top}'}: "
+            f"its commit would say nothing of these files. Clone the "
+            f"repository, or run the table scripts one by one."
+        )
 
 
 def git(*args: str) -> str:
@@ -109,6 +152,7 @@ def git(*args: str) -> str:
     return subprocess.run(  # noqa: S603
         cmd,  # noqa: S607
         cwd=REPO,
+        env=git_env(),
         capture_output=True,
         text=True,
         check=True,

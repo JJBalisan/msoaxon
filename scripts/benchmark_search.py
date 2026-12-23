@@ -2,7 +2,7 @@
 
     uv run scripts/benchmark_search.py                    # with the settled stop
     uv run scripts/benchmark_search.py --no-settled-stop  # every non-spiking run to t_end
-    uv run scripts/benchmark_search.py --check            # also run each yes/no both ways
+    uv run scripts/benchmark_search.py --check            # also run each yes/no without the stop
 
 Runs a fixed set of searches serially in this process, each of them twice.
 The first pass is the search as msoaxon makes it, whole in Rust
@@ -16,9 +16,12 @@ Each value is compared with a reference computed at rel_tol 1e-7 without the
 settled stop (cached in figures/benchmark/reference.json; --reference
 recomputes it), so methods that change results can be compared with methods
 that don't. --check makes every spikes() call of the second pass run with and
-without the settled stop, which is off by default (#363), and counts the
-decisions that differ (0 for these searches); response() calls, which the
-EPSG-pair searches use, are compared on the spiked flag only.
+without the settled stop, and counts the decisions that differ (0 for these
+searches); response() calls, which the EPSG-pair searches use, are compared on
+the spiked flag only. This script runs with the settled stop unless
+--no-settled-stop is given (msoaxon itself has it off by default, #363).
+--check with --no-settled-stop is refused: both runs of a decision would be
+without the stop, and nothing would be compared.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)
@@ -220,7 +223,10 @@ def main() -> None:
         help="run non-spiking runs to t_end",
     )
     ap.add_argument(
-        "--check", action="store_true", help="run every yes/no both ways"
+        "--check",
+        action="store_true",
+        help="run every yes/no with and without the settled stop "
+        "(not with --no-settled-stop)",
     )
     ap.add_argument("--rel-tol", type=float, default=1e-4)
     ap.add_argument(
@@ -230,6 +236,12 @@ def main() -> None:
     )
     ap.add_argument("--out", default="figures/benchmark")
     a = ap.parse_args()
+    if a.check and a.no_settled_stop:
+        ap.error(
+            "--check compares each decision with and without the settled "
+            "stop. With --no-settled-stop both runs would be without it "
+            "and nothing would be compared: give one of the two."
+        )
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     ref_path = out / "reference.json"

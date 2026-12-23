@@ -6,6 +6,7 @@ directory, for the logs and the children's outputs alike.
 
 import importlib.util
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -207,3 +208,102 @@ def test_what_counts_as_the_checkout(pt, tmp_path):
 def test_the_repository_itself_is_a_checkout(pt):
     assert pt.is_checkout(pt.REPO)
     pt.need_git()
+
+
+def _another_repository(folder):
+    """Makes a repository with one commit; returns the commit."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "file.txt").write_text("another project\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for cmd in (
+        ["git", "init", "-q"],
+        ["git", "add", "-A"],
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "another project",
+        ],
+        ["git", "rev-parse", "HEAD"],
+    ):
+        done = subprocess.run(  # noqa: S603
+            cmd, cwd=folder, env=env, capture_output=True, text=True, check=True
+        )
+    return done.stdout.strip()
+
+
+@pytest.mark.repository("its git history")
+def test_git_dir_of_another_checkout_is_not_recorded(pt, tmp_path, monkeypatch):
+    # review of #480: with GIT_DIR and GIT_WORK_TREE at another checkout its
+    # commit was recorded, with tree_clean true
+    other = tmp_path / "other"
+    theirs = _another_repository(other)
+    ours = pt.git("rev-parse", "HEAD")
+    tree = pt.git("rev-parse", "HEAD^{tree}")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+    monkeypatch.setenv("GIT_COMMON_DIR", str(other / ".git"))
+    # git itself, asked plainly, answers for the other checkout
+    plain = subprocess.run(
+        ["git", "rev-parse", "HEAD"],  # noqa: S607
+        cwd=pt.REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert plain.stdout.strip() == theirs != ours
+    assert pt.git("rev-parse", "HEAD") == ours
+    assert os.path.samefile(pt.git_top(), pt.REPO)
+    child = _child(tmp_path, "")
+    monkeypatch.setattr(pt, "TABLES", {"t": str(child)})
+    out = tmp_path / "out"
+    pt.main(["--out-dir", str(out)])
+    rec = json.loads((out / "provenance.json").read_text())["t"]
+    assert rec["commit"] == ours and rec["tree"] == tree
+    assert set(pt.GIT_SELECTORS) >= {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_CEILING_DIRECTORIES",
+    }
+    assert not set(pt.GIT_SELECTORS) & set(pt.git_env())
+
+
+@pytest.mark.parametrize("dot_git", ["an empty folder", "a file of no use"])
+def test_a_git_folder_that_git_does_not_take_is_refused(
+    pt, tmp_path, monkeypatch, dot_git
+):
+    # review of #480: an unpacked copy with an empty .git folder, inside
+    # another repository, passed the check of the folder and recorded the
+    # commit of the repository around it
+    if pt.shutil.which("git") is None:
+        pytest.skip("needs git")
+    outer = tmp_path / "other"
+    unpacked = outer / "vendor" / "msoaxon-2.0.0"
+    unpacked.mkdir(parents=True)
+    (unpacked / "pyproject.toml").write_text('[project]\nname = "msoaxon"\n')
+    _another_repository(outer)
+    if dot_git == "an empty folder":
+        (unpacked / ".git").mkdir()
+    else:
+        (unpacked / ".git").write_text("not a gitdir line\n")
+    monkeypatch.setattr(pt, "REPO", unpacked)
+    assert pt.is_checkout(unpacked)  # the look of one
+    monkeypatch.setattr(pt, "run_one", lambda *a, **kw: pytest.fail("ran"))
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        pt.main(["--out-dir", str(out)])
+    assert "would say nothing of these files" in e.value.code
+    assert str(unpacked) in e.value.code
+    assert not out.exists()
+    top = pt.git_top()  # the repository around it, or none
+    assert top is None or os.path.samefile(top, outer)

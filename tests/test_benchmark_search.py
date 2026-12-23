@@ -221,3 +221,55 @@ def test_the_help_says_which_pass_is_timed_and_which_is_counted(bench):
     text = " ".join(bench.__doc__.split())
     assert "whole in Rust" in text and "second pass" in text
     assert "are not counted" not in text
+
+
+def test_check_without_the_settled_stop_is_refused(
+    bench, monkeypatch, tmp_path, capsys
+):
+    # review of #480: both runs of each decision were then without the stop,
+    # and "0 mismatches of 301 decisions" had compared nothing
+    monkeypatch.setattr(bench, "cases", lambda: pytest.fail("ran a search"))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "benchmark_search.py",
+            "--check",
+            "--no-settled-stop",
+            "--out",
+            str(tmp_path / "out"),
+        ],
+    )
+    with pytest.raises(SystemExit) as e:
+        bench.main()
+    assert e.value.code == 2
+    err = " ".join(capsys.readouterr().err.split())
+    assert "With --no-settled-stop both runs would be without it" in err
+    assert not (tmp_path / "out").exists()
+    assert "--check with --no-settled-stop is refused" in " ".join(
+        bench.__doc__.split()
+    )
+
+
+def test_check_compares_a_run_with_the_stop_and_one_without(
+    bench, monkeypatch, tmp_path
+):
+    seen = []
+    real = bench._dispatch._run
+
+    def run(*a, **kw):
+        seen.append(bench._dispatch.STOP_WHEN_SETTLED)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(bench._dispatch, "_run", run)
+    two = [c for c in bench.cases() if c[0] == "EPSG pair two, delay 0.1"]
+    monkeypatch.setattr(bench, "cases", lambda: two)
+    monkeypatch.setattr(
+        "sys.argv", ["benchmark_search.py", "--check", "--out", str(tmp_path)]
+    )
+    bench.main()
+    saved = json.loads((tmp_path / "settled-stop_tol0.0001.json").read_text())
+    (row,) = saved["rows"]
+    assert row["decisions"] > 1 and row["mismatches"] == 0
+    # the counted pass: every decision once with the stop and once without
+    assert seen.count(True) >= row["decisions"]
+    assert seen.count(False) >= row["decisions"]
