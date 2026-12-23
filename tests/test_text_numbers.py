@@ -744,10 +744,13 @@ def _with(page, slot, text):
 # a window moves by up to 0.3 us between platforms ("The BDF integrator in
 # Rust"), which is 0.2 points of the 0.5% windows' change against another
 PLATFORM = {"% us": 0.3}
-# (section, number) of the numbers that are a solver's own error: the largest
-# of 400 runs' differences between two solvers. Another computer's rounding
-# moves the steps, and the error with them: the 0.0846 of "below 0.1" is
-# 0.0851 on GitHub's Linux machines. The page's bound is still checked.
+# (section, number) of the numbers that are a solver's own error, each the
+# largest difference between two solvers over a set of runs. Number 4 is the
+# largest over the 364 of the 400 runs that start from a stable rest; number
+# 6 is the largest over the 4 of them that went past the tolerance and were
+# run again at a tighter one. Another computer's rounding moves the steps,
+# and the error with them: the 0.0846 of "below 0.1" is 0.0851 on GitHub's
+# Linux machines. The page's bound is still checked.
 SOLVER_ERRORS = {("random_sweep", 4), ("random_sweep", 6)}
 
 
