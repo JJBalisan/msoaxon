@@ -54,6 +54,11 @@ type C = FaerContext;
 pub trait Model: Clone + Send + 'static {
     /// The solver of the Newton matrix I - cJ.
     type Ls: LaLinearSolver<M>;
+    /// A copy, or `no_memory`'s error where `clone` would end the process
+    /// (#435): a search keeps one to put the stimulus back.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(self.clone())
+    }
     /// The number of states.
     fn nstates(&self) -> usize;
     /// The number of voltages, the leading states: every one must fall
@@ -105,6 +110,9 @@ impl Model for MultiRhs {
         let (parent, child) = self.edges();
         tree_jac_sparsity(self.n(), parent, child, self.gates())
     }
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        MultiRhs::try_clone(self)
+    }
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         MultiRhs::set_amp(self, amp)
     }
@@ -144,6 +152,9 @@ impl Model for TwoCptRhs {
     fn pattern(&self) -> (Vec<usize>, Vec<usize>) {
         let (rows, cols) = TwoCptRhs::pattern(self);
         (rows.to_vec(), cols.to_vec())
+    }
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        TwoCptRhs::try_clone(self)
     }
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         TwoCptRhs::set_amp(self, amp)
@@ -978,9 +989,15 @@ impl<R: Model> Integrator<R> {
     /// `f`, which may change the stimulus between runs: if it fails, is
     /// stopped or panics, the stimulus is what it was before (#349). Every
     /// method that sets an amplitude, onsets or events for its runs is one
-    /// such call; all else a run sets, the next run sets anew.
-    fn or_undo<T, E>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
-        let before = Some(self.problem.eqn.rhs.clone());
+    /// such call; all else a run sets, the next run sets anew. The copy kept
+    /// for that is an error over `span` if it does not fit.
+    fn or_undo<T, E: From<RunError>>(
+        &mut self,
+        span: (f64, f64),
+        f: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let before = self.problem.eqn.rhs.try_clone();
+        let before = Some(before.map_err(|e| (span.0, span.1, e))?);
         let mut undo = Undo { it: self, before };
         let out = f(undo.it)?;
         undo.before = None;
@@ -1275,7 +1292,9 @@ impl<R: Model> Integrator<R> {
             y: Vec::new(),
             stopped: false,
         };
-        let mut y = y0.to_vec();
+        // before `run` checks its length: it is the caller's, of any size
+        let whole = |e: String| (edges[0], edges[edges.len() - 1], CoreError(e));
+        let mut y = gather(y0.len(), y0.iter().copied()).map_err(whole)?;
         for (i, w) in edges.windows(2).enumerate() {
             let fail = |e| (w[0], w[1], e);
             let seg = self
@@ -1338,7 +1357,7 @@ impl<R: Model> Integrator<R> {
     ) -> Result<f64, SearchError<RunError>> {
         let factor = events.spike.expect("a search stops on spikes").factor;
         let whole = (edges[0], edges[edges.len() - 1]);
-        self.or_undo(|it| {
+        self.or_undo(whole, |it| {
             let respond = |x: f64| {
                 let rhs = &mut it.problem.eqn.rhs;
                 rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
@@ -1366,7 +1385,7 @@ impl<R: Model> Integrator<R> {
         (max_i, zoom): (f64, f64),
     ) -> Result<f64, SearchError<RunError>> {
         let whole = (edges[0], edges[edges.len() - 1]);
-        self.or_undo(|it| {
+        self.or_undo(whole, |it| {
             let fires = |x: f64| {
                 let rhs = &mut it.problem.eqn.rhs;
                 rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
@@ -1397,7 +1416,8 @@ impl<R: Model> Integrator<R> {
         let whole = |e: CoreError| (t0, t_end, e);
         self.problem.eqn.rhs.set_pair(start, stop).map_err(whole)?;
         // "EPSGbilateral" has the pair's segment rules
-        let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+        let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[])
+            .map_err(|e| whole(CoreError(e)))?;
         let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
         if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
             return Err(whole(CoreError("the onsets move the quiet prefix".into())));
@@ -1443,7 +1463,7 @@ impl<R: Model> Integrator<R> {
         prefix_peak: f64,
         (max_delay, delay_tol): (f64, f64),
     ) -> Result<Option<(f64, f64)>, SearchError<RunError>> {
-        self.or_undo(|it| {
+        self.or_undo((t0, t_end), |it| {
             let mut respond = |d: f64| {
                 let (span, pair) = ((t0, t_end), (start, start + d, epsg_tau));
                 let found = it.pair_respond(y0, span, tols, (spike, settled), pair, prefix_peak);
@@ -1483,12 +1503,18 @@ impl<R: Model> Integrator<R> {
         // the onsets are checked finite, so min and max need no NaN rule
         let start = table.t.iter().copied().fold(f64::INFINITY, f64::min);
         let stop = table.t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let cuts = segments::breakpoints("Events", start, stop, t_end, &table.t);
-        let (mut edges, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
-            (cuts.clone(), prefix(cuts[0])?)
+        let short = |e: String| whole(CoreError(e));
+        let cuts = segments::breakpoints("Events", start, stop, t_end, &table.t).map_err(short)?;
+        // the edges: 0 without a quiet prefix, the cuts, t_end
+        let quiet = segments::pre_stimulus_is_quiet(&cuts, start, stop);
+        let mut edges = room(cuts.len() + 2).map_err(short)?;
+        let y = if quiet {
+            prefix(cuts[0])?
         } else {
-            ([&[0.0], &cuts[..]].concat(), y0.to_vec())
+            edges.push(0.0);
+            gather(y0.len(), y0.iter().copied()).map_err(short)?
         };
+        edges.extend_from_slice(&cuts);
         edges.push(t_end);
         let t_off =
             segments::input_end("Events", start, stop, t_end, (0.0, 0.0), Some(&table.decay))
@@ -1519,11 +1545,15 @@ impl<R: Model> Integrator<R> {
         stops: (Spike, bool),
         mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
-        self.or_undo(|it| {
-            tables
-                .into_iter()
-                .map(|table| it.event_trial(&table, y0, t_end, tols, stops, &mut prefix))
-                .collect()
+        self.or_undo((0.0, t_end), |it| {
+            let tables = tables.into_iter();
+            // the room for every answer first, when their number is known
+            let mut out = room(tables.size_hint().0).map_err(|e| (0.0, t_end, CoreError(e)))?;
+            for table in tables {
+                let hit = it.event_trial(&table, y0, t_end, tols, stops, &mut prefix)?;
+                put(&mut out, hit).map_err(|e| (0.0, t_end, CoreError(e)))?;
+            }
+            Ok(out)
         })
     }
 
@@ -1547,8 +1577,9 @@ impl<R: Model> Integrator<R> {
         trials: &[(f64, f64, f64)],
         mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
-        self.or_undo(|it| {
-            let mut out = Vec::with_capacity(trials.len());
+        self.or_undo((0.0, t_end), |it| {
+            let short = |e: String| (0.0, t_end, CoreError(e));
+            let mut out = room(trials.len()).map_err(short)?;
             for &(amp, t1, t2) in trials {
                 // Python's min and max: t1 unless t2 is strictly beyond it
                 let first = if t2 < t1 { t2 } else { t1 };
@@ -1556,11 +1587,12 @@ impl<R: Model> Integrator<R> {
                 let (start, stop) = (first, first + (second - first));
                 let rhs = &mut it.problem.eqn.rhs;
                 rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
-                let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[]);
+                let cuts =
+                    segments::breakpoints("EPSGpair", start, stop, t_end, &[]).map_err(short)?;
                 let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
                     (cuts[0], prefix(cuts[0])?)
                 } else {
-                    (0.0, y0.to_vec())
+                    (0.0, gather(y0.len(), y0.iter().copied()).map_err(short)?)
                 };
                 let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
                 let (spiked, _, t_last) =
@@ -1579,6 +1611,33 @@ mod tests {
         events_model, events_table, model, pair_model, state, step_model, synaptic_model,
     };
     use crate::core::tree_jac_sparsity;
+
+    #[test]
+    fn a_fallible_copy_of_a_model_is_its_clone() {
+        // `or_undo` keeps one for every search: field for field the clone
+        for rhs in [
+            model(),
+            pair_model(0.5),
+            events_model(1.0),
+            synaptic_model(0),
+        ] {
+            let copy = Model::try_clone(&rhs).unwrap();
+            assert_eq!(format!("{copy:?}"), format!("{:?}", rhs.clone()));
+        }
+    }
+
+    #[test]
+    fn a_search_that_fails_still_puts_the_stimulus_back() {
+        // the copy `or_undo` keeps is now `try_clone`'s
+        let mut it = Integrator::new(pair_model(0.5)).unwrap();
+        let before = format!("{:?}", it.problem.eqn.rhs);
+        let failed: Result<(), RunError> = it.or_undo((0.0, 1.0), |it| {
+            it.problem.eqn.rhs.set_amp(7.0).unwrap();
+            Err((0.0, 1.0, CoreError("no".into())))
+        });
+        assert!(failed.is_err());
+        assert_eq!(format!("{:?}", it.problem.eqn.rhs), before);
+    }
 
     const N: usize = 7 * 45;
     const TOL: f64 = 1e-8;

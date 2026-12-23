@@ -30,9 +30,11 @@
 use crate::consts::{
     EPSG_NEAR, EPSG_T_FLOOR, ONSET_DECAY, ONSET_LEAST, ONSET_STEP, RAMP_RISE, SINE_STEPS,
 };
+use crate::integrate;
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Declares `Gating`, one `f64` per name, and its constructor from the dict
 /// that `_fast._gating()` passes. Each field is named for the
@@ -428,9 +430,11 @@ impl Table {
         if x[0].is_nan() {
             return Err(CoreError::new("t_syn must not start with nan"));
         }
+        // each copy asks for its room first: a table that does not fit is
+        // an error, not the end of the process (#435)
         Ok(Table {
-            x: x.clone(),
-            y: y.clone(),
+            x: copied(x)?,
+            y: copied(y)?,
         })
     }
 
@@ -520,9 +524,10 @@ pub(crate) struct EventInputs {
 
 impl EventInputs {
     /// Validates `table` (every column one entry per event, at least one
-    /// event) and maps each event's `k` through `compartment`.
+    /// event) and maps each event's `k` through `compartment`. Each column
+    /// asks for its room first (`copied`).
     pub(crate) fn new(
-        table: &Option<EventTable>,
+        table: Option<&EventTable>,
         amp: f64,
         compartment: impl Fn(i64) -> Result<usize, CoreError>,
     ) -> Result<Self, CoreError> {
@@ -547,21 +552,34 @@ impl EventInputs {
                 )));
             }
         }
+        let mut k = room(count)?;
+        for &i in &ev.k {
+            k.push(compartment(i)?);
+        }
+        let w = (0..count).map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])));
         Ok(EventInputs {
             amp,
-            onset: ev.t.clone(),
-            k: ev
-                .k
-                .iter()
-                .map(|&k| compartment(k))
-                .collect::<Result<_, _>>()?,
-            g: ev.g.clone(),
-            scale_g: ev.g.iter().map(|g| amp * g).collect(),
-            e_rev: ev.e_rev.clone(),
-            w: (0..count)
-                .map(|e| Epsg::from((ev.inv_peak[e], ev.decay[e], ev.rise[e])))
-                .collect(),
+            onset: copied(&ev.t)?,
+            k,
+            g: copied(&ev.g)?,
+            scale_g: gathered(count, ev.g.iter().map(|g| amp * g))?,
+            e_rev: copied(&ev.e_rev)?,
+            w: gathered(count, w)?,
             held: 0,
+        })
+    }
+
+    /// A copy, or `no_memory`'s error where `clone` would end the process.
+    pub(crate) fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(EventInputs {
+            amp: self.amp,
+            onset: copied(&self.onset)?,
+            k: copied(&self.k)?,
+            g: copied(&self.g)?,
+            scale_g: copied(&self.scale_g)?,
+            e_rev: copied(&self.e_rev)?,
+            w: copied(&self.w)?,
+            held: self.held,
         })
     }
 
@@ -581,7 +599,7 @@ impl EventInputs {
         table: &EventTable,
         compartment: impl Fn(i64) -> Result<usize, CoreError>,
     ) -> Result<(), CoreError> {
-        *self = EventInputs::new(&Some(table.clone()), self.amp, compartment)?;
+        *self = EventInputs::new(Some(table), self.amp, compartment)?;
         Ok(())
     }
 
@@ -599,7 +617,26 @@ impl EventInputs {
     }
 }
 
-/// One stimulus, with what `_common.stimulus` stores for it.
+/// An empty `Vec` with room for `n` entries, or `no_memory`'s error.
+pub(crate) fn room<T>(n: usize) -> Result<Vec<T>, CoreError> {
+    integrate::room(n).map_err(CoreError)
+}
+
+/// `items.collect()` with the room for `n` asked for first, or
+/// `no_memory`'s error where `collect` would end the process (#435).
+pub(crate) fn gathered<T>(n: usize, items: impl Iterator<Item = T>) -> Result<Vec<T>, CoreError> {
+    integrate::gather(n, items).map_err(CoreError)
+}
+
+/// `v.to_vec()`, or `no_memory`'s error where it would end the process.
+pub(crate) fn copied<T: Copy>(v: &[T]) -> Result<Vec<T>, CoreError> {
+    let mut out = room(v.len())?;
+    out.extend_from_slice(v);
+    Ok(out)
+}
+
+/// One stimulus, with what `_common.stimulus` stores for it. A copy shares
+/// a Synaptic table (`Arc`): the table never changes after it is built.
 #[derive(Clone, Debug)]
 enum Stim {
     None,
@@ -633,7 +670,7 @@ enum Stim {
         start: f64,
         stop: f64,
         k: usize,
-        table: Table,
+        table: Arc<Table>,
         vsyn: f64,
         diff: Option<f64>,
     },
@@ -1103,7 +1140,44 @@ pub struct MultiRhs {
     stim: Stim,
 }
 
+impl Stim {
+    /// A copy, or `no_memory`'s error where `clone` would end the process:
+    /// only the events are vectors of the caller's size.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(match self {
+            Stim::Events(e) => Stim::Events(e.try_clone()?),
+            other => other.clone(),
+        })
+    }
+}
+
 impl MultiRhs {
+    /// A copy, or `no_memory`'s error where `clone` would end the process
+    /// (`integrate::Model::try_clone`).
+    pub fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(MultiRhs {
+            n: self.n,
+            g_na: copied(&self.g_na)?,
+            g_kht: copied(&self.g_kht)?,
+            g_klt: copied(&self.g_klt)?,
+            g_h: copied(&self.g_h)?,
+            g_lk: copied(&self.g_lk)?,
+            vlk: copied(&self.vlk)?,
+            na_vhalf: copied(&self.na_vhalf)?,
+            cap: copied(&self.cap)?,
+            sa: copied(&self.sa)?,
+            g_ax: copied(&self.g_ax)?,
+            parent: copied(&self.parent)?,
+            child: copied(&self.child)?,
+            active: self.active,
+            gating: self.gating.clone(),
+            g_m: self.g_m.as_deref().map(copied).transpose()?,
+            two_gate_h: self.two_gate_h,
+            axon_h: self.axon_h.clone(),
+            stim: self.stim.try_clone()?,
+        })
+    }
+
     /// Builds the right-hand side of one run; the checks (and their texts)
     /// are those of the Python constructor.
     pub fn new(params: Params, spec: &StimSpec) -> Result<Self, CoreError> {
@@ -1150,14 +1224,14 @@ impl MultiRhs {
                 "g_ax, parent and child must have one entry per edge",
             ));
         }
-        let parent = parent
-            .into_iter()
-            .map(|i| index("parent", i, n))
-            .collect::<Result<Vec<_>, _>>()?;
-        let child = child
-            .into_iter()
-            .map(|i| index("child", i, n))
-            .collect::<Result<Vec<_>, _>>()?;
+        let edge = |name, ends: Vec<i64>| {
+            let mut out = room(ends.len())?;
+            for i in ends {
+                out.push(index(name, i, n)?);
+            }
+            Ok::<_, CoreError>(out)
+        };
+        let (parent, child) = (edge("parent", parent)?, edge("child", child)?);
 
         let StimSpec {
             ref stim_type,
@@ -1201,7 +1275,7 @@ impl MultiRhs {
                 two_pi_f: 2.0 * std::f64::consts::PI * f,
             },
             "Synaptic" | "SynapticPair" => {
-                let table = Table::from_columns(stim_type, t_syn, g_syn)?;
+                let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let diff = if stim_type == "SynapticPair" {
                     Some(diff.ok_or_else(|| CoreError::new("SynapticPair needs diff"))?)
                 } else {
@@ -1238,7 +1312,9 @@ impl MultiRhs {
                 b: index("k2", k2, n)?,
                 w,
             },
-            "Events" => Stim::Events(EventInputs::new(events, amp, |i| index("events k", i, n))?),
+            "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, |i| {
+                index("events k", i, n)
+            })?),
             other => return Err(CoreError::new(format!("unknown stim_type {other:?}"))),
         };
         Ok(MultiRhs {
@@ -1967,7 +2043,7 @@ pub(crate) mod tests {
                 start: 0.0,
                 stop: 50.0,
                 k,
-                table: table(&[0.0, 1.0, 50.0], &[0.0, 5.0, 0.0]),
+                table: table(&[0.0, 1.0, 50.0], &[0.0, 5.0, 0.0]).into(),
                 vsyn: 0.0,
                 diff: None,
             },

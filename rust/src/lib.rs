@@ -8,6 +8,19 @@
 //! `f(t, x)`; msoaxon builds one per `mso_axon` or `two_cpt` call. Their
 //! `integrator()` wraps [`integrate`]'s BDF integrator,
 //! which runs the whole integration.
+//!
+//! Memory (#435). What a caller sets the size of is asked for before it is
+//! filled, and raises `MemoryError` if it does not fit: every array and
+//! sequence argument and their copies (`to_vec`, `Seq`, `Named`), a table of
+//! a stimulus, the key of a quiet prefix, a trajectory, the answers, and the
+//! copy of the model that `integrator()` and every search take.
+//!
+//! Not covered: the solver's own structures. diffsol and faer build the
+//! Jacobian, its factors and their state vectors with no way to fail, in
+//! `integrator()` and at the start of a run, and their size is the model's
+//! (its compartments, not its tables or events). A model with more
+//! compartments than memory holds can still end the process. Nor are the
+//! few small objects of fixed size that every call makes for Python.
 
 pub use msoaxon_engine::{
     consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
@@ -15,10 +28,15 @@ pub use msoaxon_engine::{
 };
 
 use numpy::{ndarray::Dimension, Element, Ix1, Ix2, PyArray1, PyArray2, PyArrayMethods};
-use pyo3::exceptions::{PyIndexError, PyMemoryError, PyRuntimeError, PyValueError};
+use pyo3::conversion::FromPyObjectOwned;
+use pyo3::exceptions::{
+    PyIndexError, PyMemoryError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
-use pyo3::types::{IntoPyDict, PyFloat};
+use pyo3::types::{IntoPyDict, PyDict, PyFloat, PyList, PySequence, PyString};
+use pyo3::{CastError, PyTypeInfo};
 use std::cell::{Cell, RefCell};
+use std::cmp::Ordering::Greater;
 use std::collections::{HashMap, TryReserveError};
 use std::ffi::c_ulong;
 use std::ops::{Deref, DerefMut};
@@ -26,10 +44,10 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-/// A model error as Python's `ValueError` (a function, not `From`: both
-/// types live in other crates).
+/// A model error as Python's `ValueError`, or `MemoryError` for what does
+/// not fit (a function, not `From`: both types live in other crates).
 fn py_err(e: core::CoreError) -> PyErr {
-    PyValueError::new_err(e.0)
+    spikes_err(e.0)
 }
 
 /// ValueError("{name} must be {must}, got {v}"), `v` as Python writes it.
@@ -97,6 +115,108 @@ impl<'py, T: Element, D: Dimension> Deref for Whole<'py, T, D> {
     fn deref(&self) -> &Self::Target {
         &self.0
     }
+}
+
+/// A Python sequence argument as a `Vec`, or MemoryError where pyo3's own
+/// `Vec<T>` panics or ends the process (#435): it asks for `len(ob)` entries
+/// at once, so `range(2**61)` overflowed and a long list under a memory
+/// limit aborted. Every sequence argument of this module is one of these,
+/// the sequences inside a sequence too. The rules are pyo3's otherwise: any
+/// object with the sequence protocol but `str`, read by iterating it.
+#[derive(Default)]
+struct Seq<T>(Vec<T>);
+
+impl<'a, 'py, T: FromPyObjectOwned<'py>> FromPyObject<'a, 'py> for Seq<T> {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if ob.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err("Can't extract `str` to `Vec`"));
+        }
+        // SAFETY: `ob` is a valid object, and the GIL is held.
+        if unsafe { pyo3::ffi::PySequence_Check(ob.as_ptr()) } == 0 {
+            return Err(CastError::new(ob, PySequence::type_object(ob.py()).into_any()).into());
+        }
+        // the length the object reports first, then entry by entry: it may
+        // hold more than it said
+        let n = ob.len().unwrap_or(0);
+        let mut v: Vec<T> = Vec::new();
+        v.try_reserve_exact(n).map_err(|_| no_room::<T>(n))?;
+        for item in ob.try_iter()? {
+            let x = item?.extract::<T>().map_err(Into::into)?;
+            if v.len() == v.capacity() {
+                v.try_reserve(1).map_err(|_| no_room::<T>(v.len() + 1))?;
+            }
+            v.push(x);
+        }
+        Ok(Seq(v))
+    }
+}
+
+impl<T> Deref for Seq<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        &self.0
+    }
+}
+
+/// Python's `MemoryError` for a sequence of `n` entries of `T`.
+fn no_room<T>(n: usize) -> PyErr {
+    let mib = n as f64 * std::mem::size_of::<T>() as f64 / f64::from(1 << 20);
+    PyMemoryError::new_err(format!(
+        "{} {mib:.3} MiB for a sequence of {n} entries",
+        integrate::NO_MEMORY
+    ))
+}
+
+/// The longest name a `Named` dict or a stimulus may have, in bytes: the
+/// longest that the models know is far shorter.
+const NAME_BYTES: usize = 64;
+
+/// A dict of numbers by name (`gating`, `params`), with the room for its
+/// entries asked for first and no name longer than `NAME_BYTES` copied:
+/// MemoryError or ValueError where pyo3's `HashMap` would end the process.
+struct Named(HashMap<String, f64>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Named {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        let dict = ob.cast::<PyDict>()?;
+        let mut map = HashMap::new();
+        map.try_reserve(dict.len())
+            .map_err(|_| no_room::<(String, f64)>(dict.len()))?;
+        for (name, value) in dict.iter() {
+            let name = name.cast::<PyString>()?.to_str()?;
+            map.insert(short_name("a name", name)?.to_string(), value.extract()?);
+        }
+        Ok(Named(map))
+    }
+}
+
+/// `name`, or ValueError if it is longer than any name the models know:
+/// it is copied, and an error text would hold all of it.
+fn short_name<'s>(what: &str, name: &'s str) -> PyResult<&'s str> {
+    if name.len() > NAME_BYTES {
+        return Err(PyValueError::new_err(format!(
+            "{what} must be at most {NAME_BYTES} bytes, got {}",
+            name.len()
+        )));
+    }
+    Ok(name)
+}
+
+/// A new list of `items`, grown entry by entry: MemoryError where pyo3's
+/// conversion of a `Vec` panics when the list does not fit.
+fn list<'py, T: IntoPyObject<'py>>(
+    py: Python<'py>,
+    items: impl IntoIterator<Item = T>,
+) -> PyResult<Bound<'py, PyList>> {
+    let out = PyList::empty(py);
+    for item in items {
+        out.append(item)?;
+    }
+    Ok(out)
 }
 
 /// A copy of a 1-d array, or MemoryError where `to_vec` would end the
@@ -285,7 +405,8 @@ fn call<'py, R: integrate::Model>(
             rhs.nstates()
         )));
     }
-    let mut out = vec![0.0f64; len];
+    let mut out: Vec<f64> = integrate::room(len).map_err(spikes_err)?;
+    out.resize(len, 0.0);
     match x.as_slice() {
         Ok(xs) => rhs.eval(t, xs, &mut out),
         Err(_) => rhs.eval(t, &to_vec(&x)?, &mut out),
@@ -383,7 +504,7 @@ impl MultiRhs {
         parent: PyReadonlyArray1<'_, i64>,
         child: PyReadonlyArray1<'_, i64>,
         active: [bool; 6],
-        gating: HashMap<String, f64>,
+        gating: Named,
         stim_type: &str,
         g_m: Option<PyReadonlyArray1<'_, f64>>,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
@@ -422,11 +543,11 @@ impl MultiRhs {
             parent: to_vec(&parent)?,
             child: to_vec(&child)?,
             active,
-            gating: core::Gating::from_map(&gating).map_err(py_err)?,
+            gating: core::Gating::from_map(&gating.0).map_err(py_err)?,
             g_m: g_m.as_ref().map(to_vec).transpose()?,
         };
         let spec = core::StimSpec {
-            stim_type: stim_type.to_string(),
+            stim_type: short_name("stim_type", stim_type)?.to_string(),
             start,
             stop,
             amp,
@@ -471,12 +592,16 @@ impl MultiRhs {
     /// The Jacobian pattern and the diffsol problem are built here, once;
     /// msoaxon builds one per right-hand side and reuses it for every
     /// segment.
+    ///
+    /// Raises MemoryError if its copy of the model does not fit. The
+    /// solver's own matrices are not covered: a model with more
+    /// compartments than memory holds can end the process here.
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
             nv: integrate::Model::nv(&self.inner),
             quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Multi(
-                integrate::Integrator::new(self.inner.clone())
+                integrate::Integrator::new(self.inner.try_clone().map_err(py_err)?)
                     .map_err(py_err)?
                     .with_stop(interrupted),
             )),
@@ -512,8 +637,8 @@ impl TwoCptRhs {
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        params: HashMap<String, f64>,
-        gating: HashMap<String, f64>,
+        params: Named,
+        gating: Named,
         stim_type: &str,
         two_gate_h: Option<(f64, [f64; 7], [f64; 7])>,
         start: f64,
@@ -538,7 +663,7 @@ impl TwoCptRhs {
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
         let spec = two::TwoStimSpec {
-            stim_type: stim_type.to_string(),
+            stim_type: short_name("stim_type", stim_type)?.to_string(),
             start,
             stop,
             amp,
@@ -556,8 +681,8 @@ impl TwoCptRhs {
         Ok(TwoCptRhs {
             quiet: stim_type == "none",
             inner: two::TwoCptRhs::new(
-                two::TwoParams::from_map(&params).map_err(py_err)?,
-                core::Gating::from_map(&gating).map_err(py_err)?,
+                two::TwoParams::from_map(&params.0).map_err(py_err)?,
+                core::Gating::from_map(&gating.0).map_err(py_err)?,
                 &spec,
             )
             .map_err(py_err)?
@@ -582,7 +707,7 @@ impl TwoCptRhs {
             nv: integrate::Model::nv(&self.inner),
             quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::Two(
-                integrate::Integrator::new(self.inner.clone())
+                integrate::Integrator::new(self.inner.try_clone().map_err(py_err)?)
                     .map_err(py_err)?
                     .with_stop(interrupted),
             )),
@@ -806,13 +931,13 @@ fn run_arrays(py: Python<'_>, run: integrate::Run, n: usize) -> PyResult<RunArra
 
 /// An "Events" table's columns: t, k, g, rise, decay, inv_peak, e_rev.
 type Columns = (
-    Vec<f64>,
-    Vec<i64>,
-    Vec<f64>,
-    Vec<f64>,
-    Vec<f64>,
-    Vec<f64>,
-    Vec<f64>,
+    Seq<f64>,
+    Seq<i64>,
+    Seq<f64>,
+    Seq<f64>,
+    Seq<f64>,
+    Seq<f64>,
+    Seq<f64>,
 );
 
 /// diffsol's BDF over one `MultiRhs` or `TwoCptRhs`.
@@ -844,16 +969,18 @@ impl Integrator {
     /// step to edges[-1] or the event, each later segment's duplicated start
     /// dropped; y shaped (len(t), n_states); stopped whether an event fired.
     ///
+    /// `max_step` is the largest step; 0 and inf both mean no limit.
+    ///
     /// Raises RuntimeError("integration failed on [a, b]: diffsol: ...")
-    /// for diffsol's failures;
-    /// ValueError for bad arguments.
+    /// for diffsol's failures; ValueError for bad arguments; MemoryError
+    /// for arguments or a trajectory that do not fit.
     #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike=None, settled=None))]
     #[allow(clippy::too_many_arguments)]
     fn run_segments<'py>(
         &self,
         py: Python<'py>,
         y0: PyReadonlyArray1<'py, f64>,
-        edges: Vec<f64>,
+        edges: Seq<f64>,
         rtol: f64,
         atol: f64,
         max_step: f64,
@@ -875,7 +1002,7 @@ impl Integrator {
         &self,
         py: Python<'py>,
         y0: PyReadonlyArray1<'py, f64>,
-        edges: Vec<f64>,
+        edges: Seq<f64>,
         rtol: f64,
         atol: f64,
         max_step: f64,
@@ -903,7 +1030,7 @@ impl Integrator {
         &self,
         py: Python<'py>,
         y0: PyReadonlyArray1<'py, f64>,
-        edges: Vec<f64>,
+        edges: Seq<f64>,
         rtol: f64,
         atol: f64,
         max_step: f64,
@@ -937,7 +1064,7 @@ impl Integrator {
         &self,
         py: Python<'py>,
         y0: PyReadonlyArray1<'py, f64>,
-        edges: Vec<f64>,
+        edges: Seq<f64>,
         rtol: f64,
         atol: f64,
         max_step: f64,
@@ -964,7 +1091,9 @@ impl Integrator {
     /// t_end), t0 the end of the quiet prefix y0 comes from (0 without
     /// one); settled whether the runs stop when settled; start and epsg_tau
     /// the pair's. Returns None if the run at max_delay spiked, else the
-    /// final (x_no, x_yes) delay bracket; raises as run_segments does.
+    /// final (x_no, x_yes) delay bracket; raises as run_segments does, and
+    /// ValueError unless max_delay is finite and >= 0 and delay_tol finite
+    /// and > 0.
     #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, start, epsg_tau, prefix_peak, max_delay, delay_tol))]
     #[allow(clippy::too_many_arguments)]
     fn delay_crossing<'py>(
@@ -983,6 +1112,15 @@ impl Integrator {
         max_delay: f64,
         delay_tol: f64,
     ) -> PyResult<Option<(f64, f64)>> {
+        // `coincidence`'s rules for its own arguments (`_check_max_delay`,
+        // `check_positive`): from an infinite delay the search never
+        // halves, and a tolerance that is not > 0 is never reached
+        if !max_delay.is_finite() || max_delay < 0.0 {
+            return Err(refused(py, "max_delay", ">= 0 and finite", max_delay));
+        }
+        if !delay_tol.is_finite() || delay_tol.partial_cmp(&0.0) != Some(Greater) {
+            return Err(refused(py, "delay_tol", "> 0 and finite", delay_tol));
+        }
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
         let spike = events.spike.expect("given");
@@ -1015,9 +1153,9 @@ impl Integrator {
         spike: (usize, f64),
         settled: bool,
         epsg_tau: (f64, f64),
-        trials: Vec<(f64, f64, f64)>,
+        trials: Seq<(f64, f64, f64)>,
         quiet: Bound<'py, Integrator>,
-    ) -> PyResult<Vec<(bool, f64)>> {
+    ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
@@ -1029,11 +1167,11 @@ impl Integrator {
             let none = integrate::Events::default();
             let prefix = |b: f64| {
                 let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
-                Ok(run.y[run.y.len() - y0.len()..].to_vec())
+                last_state(&run, y0.len(), b)
             };
             Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
         })?;
-        found.map_err(|(a, b, e)| segment_err(py, a, b, e))
+        list(py, found.map_err(|(a, b, e)| segment_err(py, a, b, e))?)
     }
 
     /// The stimulus-free start of a run: run_segments(y0, [0, b],
@@ -1092,8 +1230,8 @@ impl Integrator {
         max_step: f64,
         spike: (usize, f64),
         settled: bool,
-        tables: Vec<Columns>,
-    ) -> PyResult<Vec<(bool, f64)>> {
+        tables: Seq<Columns>,
+    ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
@@ -1103,22 +1241,23 @@ impl Integrator {
             let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
-                Ok(run.y[run.y.len() - n..].to_vec())
+                last_state(&run, n, b)
             };
             let tables = tables
+                .0
                 .into_iter()
                 .map(|(t, k, g, rise, decay, inv_peak, e_rev)| core::EventTable {
-                    t,
-                    k,
-                    g,
-                    rise,
-                    decay,
-                    inv_peak,
-                    e_rev,
+                    t: t.0,
+                    k: k.0,
+                    g: g.0,
+                    rise: rise.0,
+                    decay: decay.0,
+                    inv_peak: inv_peak.0,
+                    e_rev: e_rev.0,
                 });
             Ok(it.event_trials(tables, &y0, t_end, tols, stops, prefix))
         })?;
-        hits.map_err(|(a, b, e)| segment_err(py, a, b, e))
+        list(py, hits.map_err(|(a, b, e)| segment_err(py, a, b, e))?)
     }
 
     /// The number of entries in the Jacobian pattern.
@@ -1171,8 +1310,19 @@ impl Integrator {
         b: f64,
         (rtol, atol, max_step): (f64, f64, f64),
     ) -> Result<Arc<integrate::Run>, integrate::RunError> {
-        // of its final size: the cache counts the room that it holds
-        let mut full = Vec::with_capacity(8 + key.len() + 8 * (y0.len() + 4));
+        // of its final size: the cache counts the room that it holds. The
+        // size is the caller's (key and y0), so it is summed with checks and
+        // asked for: MemoryError where `with_capacity` panics or aborts
+        let size = y0
+            .len()
+            .checked_add(4)
+            .and_then(|floats| floats.checked_mul(8))
+            .and_then(|bytes| bytes.checked_add(key.len()))
+            .and_then(|bytes| bytes.checked_add(8));
+        let short = || (0.0, b, integrate::no_memory(size.unwrap_or(usize::MAX) / 8));
+        let mut full = Vec::new();
+        full.try_reserve_exact(size.ok_or_else(short)?)
+            .map_err(|_| short())?;
         full.extend_from_slice(&(key.len() as u64).to_le_bytes());
         full.extend_from_slice(key);
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
@@ -1312,8 +1462,8 @@ fn cubic_spline<'py>(
     x: PyReadonlyArray1<'py, f64>,
     y: PyReadonlyArray1<'py, f64>,
     at: PyReadonlyArray1<'py, f64>,
-    nus: Vec<usize>,
-) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
+    nus: Seq<usize>,
+) -> PyResult<Bound<'py, PyList>> {
     if let Some(nu) = nus.iter().find(|&&nu| nu > 3) {
         return Err(PyValueError::new_err(format!(
             "a cubic has derivatives 0 to 3, not {nu}"
@@ -1321,12 +1471,25 @@ fn cubic_spline<'py>(
     }
     let sp = spline::Spline::not_a_knot(&to_vec(&x)?, &to_vec(&y)?).map_err(spikes_err)?;
     let at = to_vec(&at)?;
-    let out: Vec<Vec<f64>> = py.detach(|| {
-        nus.iter()
-            .map(|&nu| at.iter().map(|&a| sp.eval(a, nu)).collect())
-            .collect()
+    // each array's room asked for first, and the room for them all (#435)
+    let out = py.detach(|| -> Result<Vec<Vec<f64>>, String> {
+        let mut out = integrate::room(nus.len())?;
+        for &nu in nus.iter() {
+            out.push(integrate::gather(
+                at.len(),
+                at.iter().map(|&a| sp.eval(a, nu)),
+            )?);
+        }
+        Ok(out)
     });
-    Ok(out.into_iter().map(|v| PyArray1::from_vec(py, v)).collect())
+    let out = out.map_err(spikes_err)?;
+    list(py, out.into_iter().map(|v| PyArray1::from_vec(py, v)))
+}
+
+/// The last `n` numbers of `run.y`, its last state, as a search's prefix;
+/// an error over [0, b] if the copy does not fit.
+fn last_state(run: &integrate::Run, n: usize, b: f64) -> Result<Vec<f64>, integrate::RunError> {
+    try_copy(&run.y[run.y.len() - n..]).map_err(|_| (0.0, b, integrate::no_memory(n)))
 }
 
 /// `initiation::find_spikes`'s error, or a spline's: MemoryError for what
@@ -1340,7 +1503,11 @@ fn spikes_err(e: String) -> PyErr {
 }
 
 /// `find_spikes`'s (sites, times, every compartment's times).
-type Spikes<'py> = (Vec<usize>, Vec<f64>, Bound<'py, PyArray2<f64>>);
+type Spikes<'py> = (
+    Bound<'py, PyList>,
+    Bound<'py, PyList>,
+    Bound<'py, PyArray2<f64>>,
+);
 
 /// One spike per row: `initiation.find_spikes`'s (0-indexed site, time,
 /// every compartment's time), from a run's t and its first `n` columns of
@@ -1354,7 +1521,7 @@ fn find_spikes<'py>(
     t: PyReadonlyArray1<'py, f64>,
     x: PyReadonlyArray2<'py, f64>,
     n: usize,
-    eligible: Vec<usize>,
+    eligible: Seq<usize>,
     reference: usize,
     soma: Option<usize>,
     rise: f64,
@@ -1386,9 +1553,22 @@ fn find_spikes<'py>(
     // The copies, each with its room asked for first: a trace that only
     // just fits must raise MemoryError, as a run does, not end the process
     // (#435). The rows kept grow as `collect` grew them; the other copies
-    // have their number of entries.
-    let rows = (0..t.len()).filter(|&i| i == 0 || t[i] > t[i - 1]);
-    let keep: Vec<usize> = integrate::gather(0, rows).map_err(spikes_err)?;
+    // have their number of entries. In the same pass, the times are
+    // refused that `initiation.find_spikes` refuses (`_checks.check_run`):
+    // one that is not finite, or one before the time before it. The filter
+    // below dropped such rows in silence, and no spike was found.
+    let mut keep: Vec<usize> = Vec::new();
+    for i in 0..t.len() {
+        if !t[i].is_finite() {
+            return Err(refused(py, "every time", "finite", t[i]));
+        }
+        if i > 0 && t[i] < t[i - 1] {
+            return Err(refused(py, "t", "increasing: after another", t[i]));
+        }
+        if i == 0 || t[i] > t[i - 1] {
+            integrate::put(&mut keep, i).map_err(spikes_err)?;
+        }
+    }
     let tk: Vec<f64> =
         integrate::gather(keep.len(), keep.iter().map(|&i| t[i])).map_err(spikes_err)?;
     let mut v: Vec<Vec<f64>> = integrate::room(n).map_err(spikes_err)?;
@@ -1413,10 +1593,9 @@ fn find_spikes<'py>(
         times.extend_from_slice(&s.times);
     }
     let times = PyArray1::from_vec(py, times).reshape([spikes.len(), n])?;
-    let count = spikes.len();
     Ok((
-        integrate::gather(count, spikes.iter().map(|s| s.compartment)).map_err(spikes_err)?,
-        integrate::gather(count, spikes.iter().map(|s| s.time)).map_err(spikes_err)?,
+        list(py, spikes.iter().map(|s| s.compartment))?,
+        list(py, spikes.iter().map(|s| s.time))?,
         times,
     ))
 }
@@ -1430,9 +1609,17 @@ fn shared_consts() -> HashMap<&'static str, f64> {
 
 /// `segments::breakpoints`, for the P5 test against `_solve.breakpoints`.
 #[pyfunction]
-#[pyo3(signature = (stim, start, stop, t_end, onsets=Vec::new()))]
-fn breakpoints(stim: &str, start: f64, stop: f64, t_end: f64, onsets: Vec<f64>) -> Vec<f64> {
-    segments::breakpoints(stim, start, stop, t_end, &onsets)
+#[pyo3(signature = (stim, start, stop, t_end, onsets=Seq::default()))]
+fn breakpoints<'py>(
+    py: Python<'py>,
+    stim: &str,
+    start: f64,
+    stop: f64,
+    t_end: f64,
+    onsets: Seq<f64>,
+) -> PyResult<Bound<'py, PyList>> {
+    let cuts = segments::breakpoints(stim, start, stop, t_end, &onsets).map_err(spikes_err)?;
+    list(py, cuts)
 }
 
 /// `segments::input_end`, for the P5 test against `_solve.input_end`.
@@ -1444,7 +1631,7 @@ fn input_end(
     stop: f64,
     t_end: f64,
     epsg_tau: (f64, f64),
-    ev_decay: Option<Vec<f64>>,
+    ev_decay: Option<Seq<f64>>,
 ) -> PyResult<f64> {
     segments::input_end(stim, start, stop, t_end, epsg_tau, ev_decay.as_deref())
         .map_err(PyValueError::new_err)
@@ -1452,7 +1639,7 @@ fn input_end(
 
 /// `segments::pre_stimulus_is_quiet`, for the P5 test.
 #[pyfunction]
-fn pre_stimulus_is_quiet(cuts: Vec<f64>, start: f64, stop: f64) -> bool {
+fn pre_stimulus_is_quiet(cuts: Seq<f64>, start: f64, stop: f64) -> bool {
     segments::pre_stimulus_is_quiet(&cuts, start, stop)
 }
 
@@ -1511,9 +1698,12 @@ fn smallest_firing(
     searches::smallest_firing(fires, guess, ceiling, rel_tol).map_err(|e| search_err(py, e))
 }
 
+/// The most points `crossing` takes to start from.
+const MAX_POINTS: usize = 1024;
+
 /// `searches::crossing` over Python respond(x) and tol(x_no, x_yes), for P7.
 #[pyfunction]
-#[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Vec::new(), log=false))]
+#[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Seq::default(), log=false))]
 #[allow(clippy::too_many_arguments)]
 fn crossing(
     py: Python<'_>,
@@ -1522,18 +1712,34 @@ fn crossing(
     x_yes: f64,
     tol: &Bound<'_, PyAny>,
     level: f64,
-    points: Vec<(f64, f64)>,
+    points: Seq<(f64, f64)>,
     log: bool,
 ) -> PyResult<(f64, f64)> {
+    // the search copies them and looks through them all at every probe:
+    // the searches of msoaxon pass a few
+    if points.len() > MAX_POINTS {
+        return Err(PyValueError::new_err(format!(
+            "points must be at most {MAX_POINTS}, got {}",
+            points.len()
+        )));
+    }
     let tol = |a: f64, b: f64| tol.call1((a, b))?.extract::<f64>();
     searches::crossing(py_respond(respond), x_no, x_yes, tol, level, &points, log)
         .map_err(|e| search_err(py, e))
 }
 
 /// `searches::matlab_round`, held to `spiking.matlab_round` by the tests.
+/// OverflowError, as there, where a power of ten is not a float (more than
+/// `searches::MATLAB_DIGITS` digits either way).
 #[pyfunction]
-fn matlab_round(x: f64, digits: i32) -> f64 {
-    searches::matlab_round(x, digits)
+fn matlab_round(x: f64, digits: i32) -> PyResult<f64> {
+    if digits.unsigned_abs() > searches::MATLAB_DIGITS {
+        return Err(PyOverflowError::new_err(format!(
+            "10.0 ** {} is too large for a float",
+            digits.unsigned_abs()
+        )));
+    }
+    Ok(searches::matlab_round(x, digits))
 }
 
 /// `searches::smallest_crossing` over a Python respond(x), for P7.
