@@ -17,8 +17,9 @@ needs its line here; tests/test_docs.py fails when one is missing.
 
 ## msoaxon
 
-The names `import msoaxon` provides: the cells, `run` and `batch`, the input
-and the warnings.
+The names `import msoaxon` provides: the cells, `run` and `batch`, the input,
+the warnings, and `FiresWithoutInputError`, the error of a search on a cell
+that fires before its input starts.
 
 ```{public-api} msoaxon
 ```

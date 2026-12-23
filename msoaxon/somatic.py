@@ -207,8 +207,9 @@ def rheobase_current(
 
     By the predictive search (_bisect.smallest_crossing), as for the EPSG
     thresholds: in the multi and two models the step's peak axon - soma
-    rises smoothly through the criterion (9.96 mV at 0.9999 rheobase,
-    10.02 at 1.00005), so a few runs below it predict where it lies,
+    rises smoothly through the criterion (9.97 mV at 0.9999 rheobase and
+    10.00 at 1.00005, where the run stops at the criterion), so a few runs
+    below it predict where it lies,
     10-11 runs instead of bisection's 15 (issue #19). With KLT blocked the
     response is all or none (0.3 mV just below rheobase, a 15 mV spike
     just above): no prediction lands inside the bracket and the search,
@@ -467,6 +468,7 @@ def ap_amplitude(
     cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
     _checks.check_finite(I=amp)
+    _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
     t0, _ = _dispatch._run(
         models._Resolved(

@@ -88,8 +88,8 @@ def dip_beside_0(delay):
     return 100.0 - 51.0 * math.exp(-(((delay - 0.005) / 0.03) ** 2))
 
 
-def test_the_result_is_never_above_the_threshold_at_delay_0(monkeypatch):
-    """That one is kept, and the minimum looked for again around it."""
+def test_a_dip_at_delay_0_that_the_minimisation_missed_is_found(monkeypatch):
+    """By the grid, or by the value at delay 0: then searched again."""
     calls = []
 
     def threshold(_cell, delay, *_args, **_kw):
@@ -106,6 +106,30 @@ def test_the_result_is_never_above_the_threshold_at_delay_0(monkeypatch):
     assert got.threshold < dip_beside_0(0.0) < 50.5
     assert got.threshold == pytest.approx(49.0, abs=0.2)
     assert got.delay == pytest.approx(0.005, abs=4e-3)
+
+
+def test_the_result_is_never_above_the_threshold_at_delay_0(monkeypatch):
+    """Also by less than the grid's runs can tell: 2 * rel_tol."""
+
+    def threshold(_cell, delay, *_args, **_kw):
+        # the search's own value at delay 0 is a little lower than all others
+        return 50.0 if delay == 0.0 else 50.004
+
+    def respond(_model, amp, delay, *_args, **_kw):
+        return amp >= threshold(None, delay), 0.0
+
+    monkeypatch.setattr(coincidence, "_threshold", threshold)
+    monkeypatch.setattr(coincidence, "_respond", respond)
+    got = coincidence.lowest_threshold(Two())
+    assert got == (0.0, 50.0)  # was 50.004: no run at 49.994 fires
+
+
+def test_a_real_search_is_not_above_its_own_value_at_delay_0():
+    """Multi() over 1 ms gave 48.007851 nS; at delay 0 it is 48.007840."""
+    cell = Multi()
+    got = coincidence.lowest_threshold(cell, span=1.0)
+    assert got.threshold <= coincidence.coincident_threshold(cell, 0.0)
+    assert got.threshold == pytest.approx(48.00783, rel=1e-6)
 
 
 REFUSED = {
