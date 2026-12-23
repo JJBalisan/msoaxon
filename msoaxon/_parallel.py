@@ -459,6 +459,9 @@ def map_tasks(
         # inf was a worker for every task, -inf and nan none
         _checks.finite("map_tasks", workers=workers)
     _checks.refuse_bool("chunksize", chunksize, "map_tasks")
+    if type(chunksize) is not int:
+        # nan was ignored with one worker and an unnamed error in a pool
+        _checks.finite("map_tasks", chunksize=chunksize)
     if executor is not None:
         return _map(executor, fn, tasks, chunksize)
     if not workers:

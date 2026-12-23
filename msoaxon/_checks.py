@@ -1,5 +1,6 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
+import cmath
 import collections
 import dataclasses
 import functools
@@ -7,6 +8,7 @@ import inspect
 import math
 import numbers
 import os
+import sys
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -90,7 +92,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
-            name_caller(error, found, by_text=False)
+            name_caller(error, found)
             raise
 
     checked.msoaxon_numbers = found  # type: ignore[attr-defined]
@@ -189,6 +191,9 @@ def refuse_bool(
         for item in value:
             if type(item) not in PLAIN:
                 refuse_bool(name, item, where, inner)
+    elif kind is np.void and value.dtype.names:  # one row of a record array
+        for field in value.dtype.names:
+            refuse_bool(name, value[field], where, _path)
 
 
 def _inside(
@@ -398,9 +403,35 @@ def refuse_bools(
             refuse_bool(name, value, where)
 
 
-def name_caller(
-    error: Exception, numbers: Numbers, by_text: bool = True
-) -> None:
+# What a model or a builder says to the letter, because stored tests hold
+# the whole text: these few stay without the caller's name there. Any
+# function above (msoaxon.run, the searches) still names them.
+_PINNED = {
+    "mso_axon": ("t_end must be finite, got inf", "node must be 1.."),
+    "two_cpt": (
+        "t_end must be finite, got inf",
+        "node must be 2..",
+        "input_node must be 1..",
+    ),
+    "get_params": ("node must be 2..", "input_node must be 1.."),
+}
+
+
+# The name a function gives to what a function below it calls otherwise:
+# itd_tuning's itds are the delays of the sweep that it runs.
+_OWN_NAMES = {
+    "itd_tuning": {"delays": "itds", "n": "n_syn"},
+    "fibre_window": {"n": "n_fibres"},
+    "prepulse_coincident_thresholds": {"tau": "epsg_tau"},
+    "initiation_fractions": {
+        "syn.freq": "freq",
+        "syn.gE": "g_e",
+        "syn.random_in": "random_in",
+    },
+}
+
+
+def name_caller(error: Exception, numbers: Numbers) -> None:
     """Puts the function the caller used into an error about an argument.
 
     For an error as it passes a public function: its end becomes
@@ -416,25 +447,22 @@ def name_caller(
     Args:
         error: The error.
         numbers: The function it passes (numeric_arguments).
-        by_text: False for the two models: only an error of fault() is
-            named there. Their own messages stay as they are, to the
-            letter ("t_end must be finite, got inf"); msoaxon.run and the
-            functions above it name theirs.
     """
     found = getattr(error, "msoaxon_fault", None)
     if found is None:
         text = error.args[0] if len(error.args) == 1 else None
         if (
-            not by_text
-            or type(text) is not str
+            type(text) is not str
             or getattr(error, "msoaxon_settled", False)
+            or text.startswith(_PINNED.get(numbers.where, ()))
         ):
             return
         name, _, rest = text.partition(" ")
-        if not rest.startswith("must "):
+        if not rest.startswith(("must ", "needs ")):
             return
         found = (text, name)
     text, name = found
+    name = _OWN_NAMES.get(numbers.where, {}).get(name, name)
     base = name.partition(".")[0].partition("[")[0]
     takes = numbers.takes
     if base == "I" and "I" not in takes and "amp" in takes:
@@ -610,10 +638,21 @@ def check_seed(name: str, value: Any, where: str = "") -> None:
     a SeedSequence, a sequence of integers) is left to it.
 
     Raises:
-        TypeError: For True or False (refuse_bool).
+        TypeError: For True or False (refuse_bool), and for a float, which
+            NumPy takes as no seed, whole or not.
     """
     refuse_bool(name, value, where)
     held = scalar(value)
+    if isinstance(held, float | np.floating):
+        # NumPy's own words name no argument: "SeedSequence expects int or
+        # sequence of ints for entropy not nan"
+        raise fault(
+            TypeError,
+            f"{name} must be a whole number >= 0, a sequence of them, a "
+            f"Generator, a SeedSequence or None, got {value!r}",
+            name,
+            where,
+        )
     if isinstance(held, int | np.integer) and held < 0:
         raise fault(
             ValueError, f"{name} must be >= 0, got {value!r}", name, where
@@ -631,6 +670,11 @@ def finite(_where: str = "", /, **values: Any) -> None:
     here, and the error can be given the function that the caller used
     (fault). A float costs one look.
 
+    It only looks, as all_finite does: a number of the caller's own class
+    (one with __float__ or __index__) is not converted here, because a
+    conversion is a reading of it and the function makes its own. Such a
+    number is checked where the function has converted it.
+
     Raises:
         ValueError: For nan and both infinities.
         TypeError: For True or False (refuse_bool), and for what is no
@@ -645,18 +689,15 @@ def finite(_where: str = "", /, **values: Any) -> None:
             continue
         else:
             refuse_bool(name, value, _where)
-            try:
-                if math.isfinite(scalar(value)):
-                    continue
-            except OverflowError:  # an int past any float: a number
-                continue
-            except TypeError:
+            if not _one_number(value):
                 raise fault(
                     TypeError,
                     f"{name} must be a number, got {value!r}",
                     name,
                     _where,
-                ) from None
+                )
+            if _not_finite(value, 0) is _FINE:
+                continue
         raise fault(
             ValueError, f"{name} must be finite, got {value!r}", name, _where
         )
@@ -685,6 +726,60 @@ def all_finite(name: str, value: Any, where: str = "") -> None:
 _FINE = object()
 
 
+def _one_number(value: Any) -> bool:
+    """Whether value is one number, without converting it."""
+    if isinstance(value, numbers.Number | np.generic):
+        return not isinstance(value, np.void | np.character)
+    if isinstance(value, np.ndarray):
+        return value.size == 1 and value.dtype.kind in "fiucO"
+    kind = type(value)
+    return _is_decimal(value) or (
+        not isinstance(value, str | bytes)
+        and (hasattr(kind, "__float__") or hasattr(kind, "__index__"))
+    )
+
+
+def own(value: Any) -> bool:
+    """Whether value is a number of a class of the caller's own.
+
+    One with __float__ or __index__ that is none of Python's, NumPy's or
+    decimal's numbers. Converting it runs the caller's code, and it may
+    be read only so often: a check added by #431 does not convert it, so
+    that it is read no more often than before.
+    """
+    if isinstance(
+        value, numbers.Number | np.generic | np.ndarray | str | bytes
+    ):
+        return False
+    kind = type(value)
+    return not _is_decimal(value) and (
+        hasattr(kind, "__float__") or hasattr(kind, "__index__")
+    )
+
+
+def _is_decimal(value: Any) -> bool:
+    """Whether value is a decimal.Decimal (a module this one never loads)."""
+    module = sys.modules.get("decimal")
+    return module is not None and isinstance(value, module.Decimal)
+
+
+def _finite_number(value: Any) -> bool:
+    """Whether one number is finite; True for what is none of Python's.
+
+    A number of the caller's own class is not converted: see finite.
+    """
+    try:
+        if isinstance(value, numbers.Real):
+            return math.isfinite(value)
+        if isinstance(value, numbers.Complex):
+            return cmath.isfinite(value)
+        if _is_decimal(value):
+            return value.is_finite()
+    except (TypeError, OverflowError):  # an int past any float
+        pass
+    return True
+
+
 def _not_finite(value: Any, depth: int) -> Any:
     """Returns the first nan or inf that value holds, or _FINE."""
     kind = type(value)
@@ -695,18 +790,17 @@ def _not_finite(value: Any, depth: int) -> Any:
         if data.dtype.kind in "fc":
             bad = ~np.isfinite(data)
             return data[bad].flat[0] if bad.any() else _FINE
-        items: Any = data.flat if data.dtype.kind == "O" else ()
+        if data.dtype.names:  # a record array: each of its fields
+            items: Any = [data[field] for field in data.dtype.names]
+        else:
+            items = data.flat if data.dtype.kind == "O" else ()
     elif getattr(kind, "__iter__", None) in _WALKED:
         # refuse_bool names what contains itself
         items = value if depth < _DEEPEST else ()
+    elif kind is np.void and value.dtype.names:  # one row of a record array
+        items = [value[field] for field in value.dtype.names]
     else:
-        try:
-            fine = not isinstance(
-                value, numbers.Real | np.floating
-            ) or math.isfinite(value)
-        except (TypeError, OverflowError):  # an int past any float
-            fine = True
-        return _FINE if fine else value
+        return _FINE if _finite_number(value) else value
     for item in items:
         bad = _not_finite(item, depth + 1)
         if bad is not _FINE:
@@ -877,8 +971,11 @@ def check_curve(x_name: str, x: Any, y_name: str, y: Any) -> None:
         )
 
 
-def check_run(t: Any, x: Any, n: int = 1) -> None:
+def check_run(t: Any, x: Any, n: int = 1) -> tuple[int, ...]:
     """Raises ValueError unless x is a run's state at the times t.
+
+    Returns x's shape, which was read once here: a caller that needs it
+    does not read it again.
 
     Args:
         t: The times.
@@ -897,3 +994,4 @@ def check_run(t: Any, x: Any, n: int = 1) -> None:
             f"x must be a run's state, {len(t)} times by at least {n} "
             f"columns, got shape {shape}"
         )
+    return shape

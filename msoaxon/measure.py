@@ -63,11 +63,11 @@ def soma_voltage(
     _checks.refuse_bools(
         _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
     )
-    _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
-    _bisect.check_positive("dt", dt)
-    if t1 < t0:
-        raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
     try:
+        _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
+        _bisect.check_positive("dt", dt)
+        if t1 < t0:
+            raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
         _checks.check_run(t, x)
     except (TypeError, ValueError) as error:
         _checks.name_caller(error, _SOMA_VOLTAGE)
@@ -89,9 +89,10 @@ def soma_voltage(
             f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
             f"has {t[0]!r} to {t[-1]!r} ms"
         )
-    soma = x[:, 0]
-    # np.interp hands a nan on, one under a mask too
-    if not np.isfinite(np.ma.getdata(soma)).all():
+    # the array that np.interp would make of the column, made here once;
+    # it hands a nan on, one under a mask too
+    soma = np.asarray(x[:, 0])
+    if soma.dtype.kind in "fc" and not np.isfinite(soma).all():
         raise _checks.fault(
             ValueError,
             "x must be finite in column 0, the soma's voltage: no run gives "
@@ -192,7 +193,7 @@ def passive_response(
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
     try:  # a float of any kind, or a 0-d array of one
-        finite = math.isfinite(_checks.scalar(amp))
+        finite = _checks.own(amp) or math.isfinite(_checks.scalar(amp))
     except (TypeError, ValueError):
         finite = True  # no number: the model says so
     if not finite:

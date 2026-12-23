@@ -222,9 +222,11 @@ class Multi:
         object.__setattr__(self, "membrane", mem)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
-        object.__setattr__(self, "node", _checks.whole("node", self.node))
+        object.__setattr__(
+            self, "node", _checks.whole("node", self.node, "Multi")
+        )
         if not usual:
-            _common.check_v0(self.v0, "Multi")
+            _common.check_v0(self.v0, "Multi", read=False)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -277,9 +279,11 @@ class Two:
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
-        object.__setattr__(self, "node", _checks.whole("node", self.node))
+        object.__setattr__(
+            self, "node", _checks.whole("node", self.node, "Two")
+        )
         if not usual:
-            _common.check_v0(self.v0, "Two")
+            _common.check_v0(self.v0, "Two", read=False)
 
 
 def _names_keywords(cls: type) -> None:

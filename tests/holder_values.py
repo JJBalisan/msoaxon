@@ -108,6 +108,75 @@ class OwnFloat(float):
     """A float of the caller's own kind."""
 
 
+class Counted:
+    """Counts how often it is read, each way of reading apart."""
+
+    def __init__(self, value):
+        self.value = value
+        self.reads = collections.Counter()
+
+
+class CountedFloat(Counted):
+    """One number with only __float__, which counts its readings."""
+
+    def __float__(self):
+        self.reads["float"] += 1
+        return float(self.value)
+
+
+class CountedNumber(Counted):
+    """One number that can be compared, made a float or made an array."""
+
+    def __float__(self):
+        self.reads["float"] += 1
+        return float(self.value)
+
+    def __array__(self, dtype=None, copy=None):
+        self.reads["array"] += 1
+        return np.asarray(self.value, dtype=dtype)
+
+    def __lt__(self, other):
+        return self.value < other
+
+    def __le__(self, other):
+        return self.value <= other
+
+    def __gt__(self, other):
+        return self.value > other
+
+    def __ge__(self, other):
+        return self.value >= other
+
+
+class CountedArray(Counted):
+    """Something NumPy makes an array of, with a shape; it counts both."""
+
+    def __array__(self, dtype=None, copy=None):
+        self.reads["array"] += 1
+        return np.asarray(self.value, dtype=dtype)
+
+    @property
+    def shape(self):
+        self.reads["shape"] += 1
+        return np.shape(self.value)
+
+
+class CountedSequence(Counted, collections.abc.Sequence):
+    """A sequence that counts each way it is read."""
+
+    def __len__(self):
+        self.reads["len"] += 1
+        return len(self.value)
+
+    def __getitem__(self, at):
+        self.reads["item"] += 1
+        return self.value[at]
+
+    def __iter__(self):
+        self.reads["iter"] += 1
+        return iter(list(self.value))
+
+
 def _whole(make):
     """A holder of whole numbers only: it would change the others."""
 
@@ -152,6 +221,8 @@ HOLDERS = {
     "generator": lambda v: (item for item in v),
     "iterator": iter,
     "array giver": Given,
+    "counted array": CountedArray,
+    "counted sequence": CountedSequence,
 }
 # What the holders are compared with: the plain ones, and the same numbers
 # in the order or the precision that a holder gives them in
@@ -180,6 +251,8 @@ KINDS = {
     "Decimal": lambda v: decimal.Decimal(repr(v)),
     "only __float__": FloatOnly,
     "__float__ and __array__": NamedArray,
+    "counted __float__": CountedFloat,
+    "counted number": CountedNumber,
 }
 PLAIN_KINDS = {
     "float": float,
@@ -784,7 +857,9 @@ def outcome(case):
 
     {"exact": ..., "values": ..., "kinds": ...} for a call that works,
     ["error", type, text] for one that is refused, and "unfit" where the
-    holder cannot hold the call's numbers.
+    holder cannot hold the call's numbers. With a holder or a number that
+    counts its readings, a call that works also has "reads": how often it
+    was read, each way apart.
     """
     table, call, how = case.split(" | ")
     if table == "holder":
@@ -794,8 +869,20 @@ def outcome(case):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            result = calls[call](makers[how])
-            return {view: encode(result, view) for view in VIEWS}
+            made = []
+
+            def make(value):
+                made.append(makers[how](value))
+                return made[-1]
+
+            result = calls[call](make)
+            reads = collections.Counter()  # before the result is read
+            for held in made:
+                reads.update(getattr(held, "reads", {}))
+            got = {view: encode(result, view) for view in VIEWS}
+            if any(isinstance(held, Counted) for held in made):
+                got["reads"] = dict(sorted(reads.items()))
+            return got
         except UnfitError:
             return "unfit"
         except Exception as error:  # noqa: BLE001  (any refusal is an outcome)
@@ -824,6 +911,7 @@ def record():
     the result.
     "plain": it is a plain case itself, which the others are compared with.
     "value": the result itself, where no plain case gives it.
+    With a holder or number that counts its readings, also "reads".
     """
     found = {case: outcome(case) for case in cases()}
     plain = {}
@@ -849,6 +937,8 @@ def record():
             out[case] = {"plain": True}
         else:
             out[case] = {"value": got["exact"]}
+        if "reads" in got:
+            out[case]["reads"] = got["reads"]
     return out, found
 
 

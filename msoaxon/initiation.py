@@ -153,8 +153,12 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
 _BLOCKS = (7, 8, 9)
 
 
-def _check_columns(x: object, morph: multi.Morphology) -> None:
+def _check_columns(
+    x: object, shape: tuple[int, ...], morph: multi.Morphology
+) -> None:
     """Raises ValueError unless x's width is that of a run on morph.
+
+    `shape` is x's, as check_run read it.
 
     At least morph.n columns passed before, so the state of a run on
     another morphology was read as this one's: its gates as the voltages of
@@ -182,7 +186,7 @@ def _check_columns(x: object, morph: multi.Morphology) -> None:
             f"morph has {len(morph.labels)} labels for its {n} "
             "compartments: each compartment has one"
         )
-    columns = np.shape(x)[1]
+    columns = shape[1]
     if columns in (n, *(blocks * n for blocks in _BLOCKS)):
         return
     if isinstance(x, np.ndarray) and columns > 1 and x.strides[1] == 0:
@@ -243,8 +247,7 @@ def spike_sites(
     _checks.check_environment()
     morph = morph or multi.LUMPED
     n = morph.n
-    _checks.check_run(t, x, n)
-    _check_columns(x, morph)
+    _check_columns(x, _checks.check_run(t, x, n), morph)
     _checks.check_finite_or_inf(rise=rise, lead=lead)
     _checks.check_not_negative(lead=lead)  # else a window may be backwards
     if reference is not None:

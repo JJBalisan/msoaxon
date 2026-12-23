@@ -64,6 +64,54 @@
 }
 ]
 },
+"holder | Event tau | counted array": {
+"reads": {},
+"value": [
+"Event",
+{
+"e_rev": [
+"float",
+"0x0.0p+0"
+],
+"g": [
+"float",
+"0x1.0000000000000p+0"
+],
+"node": [
+"int",
+"0x1.0000000000000p+0"
+],
+"t": [
+"float",
+"0x1.4000000000000p+2"
+],
+"tau": [
+"object",
+"CountedArray"
+]
+}
+]
+},
+"holder | Event tau | counted sequence": {
+"alike": "holder | Event tau | tuple",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "float",
+"tau": [
+"CountedSequence",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "holder | Event tau | deque": {
 "alike": "holder | Event tau | tuple",
 "kinds": [
@@ -321,6 +369,13 @@
 "holder | Inhibition tau | array.array": {
 "same": "holder | Inhibition tau | tuple"
 },
+"holder | Inhibition tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | Inhibition tau | tuple"
+},
 "holder | Inhibition tau | deque": {
 "same": "holder | Inhibition tau | tuple"
 },
@@ -422,6 +477,18 @@
 "holder | Multi ih_tau_fit | array.array": {
 "same": "holder | Multi ih_tau_fit | tuple"
 },
+"holder | Multi ih_tau_fit | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | Multi ih_tau_fit | tuple"
+},
+"holder | Multi ih_tau_fit | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | Multi ih_tau_fit | tuple"
+},
 "holder | Multi ih_tau_fit | deque": {
 "same": "holder | Multi ih_tau_fit | tuple"
 },
@@ -462,6 +529,12 @@
 "same": "holder | Multi ih_tau_fit | list"
 },
 "holder | PairSource pre pairs | UserList": {
+"same": "holder | PairSource pre pairs | tuple"
+},
+"holder | PairSource pre pairs | counted sequence": {
+"reads": {
+"iter": 3
+},
 "same": "holder | PairSource pre pairs | tuple"
 },
 "holder | PairSource pre pairs | deque": {
@@ -641,6 +714,12 @@
 "holder | PairSource pre | UserList": {
 "same": "holder | PairSource pre | tuple"
 },
+"holder | PairSource pre | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | PairSource pre | tuple"
+},
 "holder | PairSource pre | deque": {
 "same": "holder | PairSource pre | tuple"
 },
@@ -786,6 +865,12 @@
 "holder | PairSource run | UserList": {
 "same": "holder | PairSource run | tuple"
 },
+"holder | PairSource run | counted sequence": {
+"reads": {
+"iter": 2
+},
+"same": "holder | PairSource run | tuple"
+},
 "holder | PairSource run | deque": {
 "same": "holder | PairSource run | tuple"
 },
@@ -829,6 +914,13 @@
 "same": "holder | PairSource tau default | tuple"
 },
 "holder | PairSource tau default | array.array": {
+"same": "holder | PairSource tau default | tuple"
+},
+"holder | PairSource tau default | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | PairSource tau default | tuple"
 },
 "holder | PairSource tau default | deque": {
@@ -913,6 +1005,13 @@
 "holder | PairSource tau | array.array": {
 "same": "holder | PairSource tau | tuple"
 },
+"holder | PairSource tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | PairSource tau | tuple"
+},
 "holder | PairSource tau | deque": {
 "same": "holder | PairSource tau | tuple"
 },
@@ -995,6 +1094,13 @@
 "holder | SynParams epsg_tau default | array.array": {
 "same": "holder | SynParams epsg_tau default | tuple"
 },
+"holder | SynParams epsg_tau default | counted sequence": {
+"reads": {
+"iter": 4,
+"len": 2
+},
+"same": "holder | SynParams epsg_tau default | tuple"
+},
 "holder | SynParams epsg_tau default | deque": {
 "same": "holder | SynParams epsg_tau default | tuple"
 },
@@ -1029,6 +1135,13 @@
 "same": "holder | SynParams epsg_tau | tuple"
 },
 "holder | SynParams epsg_tau | array.array": {
+"same": "holder | SynParams epsg_tau | tuple"
+},
+"holder | SynParams epsg_tau | counted sequence": {
+"reads": {
+"iter": 4,
+"len": 2
+},
 "same": "holder | SynParams epsg_tau | tuple"
 },
 "holder | SynParams epsg_tau | deque": {
@@ -1068,6 +1181,18 @@
 "same": "holder | Two ih_tau_fit | tuple"
 },
 "holder | Two ih_tau_fit | array.array": {
+"same": "holder | Two ih_tau_fit | tuple"
+},
+"holder | Two ih_tau_fit | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | Two ih_tau_fit | tuple"
+},
+"holder | Two ih_tau_fit | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | Two ih_tau_fit | tuple"
 },
 "holder | Two ih_tau_fit | deque": {
@@ -1113,6 +1238,12 @@
 "same": "holder | axon_spike_height epsg_tau | tuple"
 },
 "holder | axon_spike_height epsg_tau | array.array": {
+"same": "holder | axon_spike_height epsg_tau | tuple"
+},
+"holder | axon_spike_height epsg_tau | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | axon_spike_height epsg_tau | tuple"
 },
 "holder | axon_spike_height epsg_tau | deque": {
@@ -1163,6 +1294,19 @@
 "holder | best_frequency freqs | array.array": {
 "same": "holder | best_frequency freqs | tuple"
 },
+"holder | best_frequency freqs | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | best_frequency freqs | tuple"
+},
+"holder | best_frequency freqs | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | best_frequency freqs | tuple"
+},
 "holder | best_frequency freqs | deque": {
 "same": "holder | best_frequency freqs | tuple"
 },
@@ -1200,6 +1344,13 @@
 "same": "holder | bilateral_events nodes | tuple"
 },
 "holder | bilateral_events nodes | array.array": {
+"same": "holder | bilateral_events nodes | tuple"
+},
+"holder | bilateral_events nodes | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 1
+},
 "same": "holder | bilateral_events nodes | tuple"
 },
 "holder | bilateral_events nodes | deque": {
@@ -1241,6 +1392,13 @@
 "holder | bilateral_spike_probability delays | array.array": {
 "same": "holder | bilateral_spike_probability delays | tuple"
 },
+"holder | bilateral_spike_probability delays | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
+"same": "holder | bilateral_spike_probability delays | tuple"
+},
 "holder | bilateral_spike_probability delays | deque": {
 "same": "holder | bilateral_spike_probability delays | tuple"
 },
@@ -1278,6 +1436,12 @@
 "same": "holder | calibrated_gna2 bracket | tuple"
 },
 "holder | calibrated_gna2 bracket | array.array": {
+"same": "holder | calibrated_gna2 bracket | tuple"
+},
+"holder | calibrated_gna2 bracket | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | calibrated_gna2 bracket | tuple"
 },
 "holder | calibrated_gna2 bracket | deque": {
@@ -1325,6 +1489,12 @@
 "holder | check_epsg_tau | array.array": {
 "same": "holder | check_epsg_tau | tuple"
 },
+"holder | check_epsg_tau | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | check_epsg_tau | tuple"
+},
 "holder | check_epsg_tau | deque": {
 "same": "holder | check_epsg_tau | tuple"
 },
@@ -1370,6 +1540,14 @@
 "holder | coincidence_window epsg_tau | array.array": {
 "same": "holder | coincidence_window epsg_tau | tuple"
 },
+"holder | coincidence_window epsg_tau | counted sequence": {
+"reads": {
+"item": 2,
+"iter": 3,
+"len": 3
+},
+"same": "holder | coincidence_window epsg_tau | tuple"
+},
 "holder | coincidence_window epsg_tau | deque": {
 "same": "holder | coincidence_window epsg_tau | tuple"
 },
@@ -1406,6 +1584,14 @@
 "holder | coincidence_window_edges reference | array.array": {
 "same": "holder | coincidence_window_edges reference | tuple"
 },
+"holder | coincidence_window_edges reference | counted sequence": {
+"reads": {
+"item": 3,
+"iter": 1,
+"len": 1
+},
+"same": "holder | coincidence_window_edges reference | tuple"
+},
 "holder | coincidence_window_edges reference | deque": {
 "same": "holder | coincidence_window_edges reference | tuple"
 },
@@ -1428,6 +1614,13 @@
 "same": "holder | coincident_threshold epsg_tau default | tuple"
 },
 "holder | coincident_threshold epsg_tau default | array.array": {
+"same": "holder | coincident_threshold epsg_tau default | tuple"
+},
+"holder | coincident_threshold epsg_tau default | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | coincident_threshold epsg_tau default | tuple"
 },
 "holder | coincident_threshold epsg_tau default | deque": {
@@ -1475,6 +1668,13 @@
 "holder | coincident_threshold epsg_tau | array.array": {
 "same": "holder | coincident_threshold epsg_tau | tuple"
 },
+"holder | coincident_threshold epsg_tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | coincident_threshold epsg_tau | tuple"
+},
 "holder | coincident_threshold epsg_tau | deque": {
 "same": "holder | coincident_threshold epsg_tau | tuple"
 },
@@ -1517,6 +1717,13 @@
 "holder | coincident_threshold events | UserList": {
 "same": "holder | coincident_threshold events | tuple"
 },
+"holder | coincident_threshold events | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | coincident_threshold events | tuple"
+},
 "holder | coincident_threshold events | deque": {
 "same": "holder | coincident_threshold events | tuple"
 },
@@ -1548,6 +1755,13 @@
 "same": "holder | coincident_threshold_curve delays | tuple"
 },
 "holder | coincident_threshold_curve delays | array.array": {
+"same": "holder | coincident_threshold_curve delays | tuple"
+},
+"holder | coincident_threshold_curve delays | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 1
+},
 "same": "holder | coincident_threshold_curve delays | tuple"
 },
 "holder | coincident_threshold_curve delays | deque": {
@@ -1592,6 +1806,13 @@
 "holder | coincident_threshold_curve epsg_tau | array.array": {
 "same": "holder | coincident_threshold_curve epsg_tau | tuple"
 },
+"holder | coincident_threshold_curve epsg_tau | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 3
+},
+"same": "holder | coincident_threshold_curve epsg_tau | tuple"
+},
 "holder | coincident_threshold_curve epsg_tau | deque": {
 "same": "holder | coincident_threshold_curve epsg_tau | tuple"
 },
@@ -1629,6 +1850,19 @@
 "same": "holder | count_rising_edges | tuple"
 },
 "holder | count_rising_edges | array.array": {
+"same": "holder | count_rising_edges | tuple"
+},
+"holder | count_rising_edges | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | count_rising_edges | tuple"
+},
+"holder | count_rising_edges | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | count_rising_edges | tuple"
 },
 "holder | count_rising_edges | deque": {
@@ -1676,6 +1910,19 @@
 "holder | count_spikes | array.array": {
 "same": "holder | count_spikes | tuple"
 },
+"holder | count_spikes | counted array": {
+"reads": {
+"array": 2
+},
+"same": "holder | count_spikes | tuple"
+},
+"holder | count_spikes | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
+"same": "holder | count_spikes | tuple"
+},
 "holder | count_spikes | deque": {
 "same": "holder | count_spikes | tuple"
 },
@@ -1716,6 +1963,13 @@
 "same": "holder | current_event tau | tuple"
 },
 "holder | current_event tau | array.array": {
+"same": "holder | current_event tau | tuple"
+},
+"holder | current_event tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | current_event tau | tuple"
 },
 "holder | current_event tau | deque": {
@@ -1777,6 +2031,13 @@
 "same": "holder | epsc_train tau | tuple"
 },
 "holder | epsc_train tau | array.array": {
+"same": "holder | epsc_train tau | tuple"
+},
+"holder | epsc_train tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | epsc_train tau | tuple"
 },
 "holder | epsc_train tau | deque": {
@@ -1893,6 +2154,19 @@
 "holder | epsg_floor | array.array": {
 "same": "holder | epsg_floor | tuple"
 },
+"holder | epsg_floor | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | epsg_floor | tuple"
+},
+"holder | epsg_floor | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | epsg_floor | tuple"
+},
 "holder | epsg_floor | deque": {
 "same": "holder | epsg_floor | tuple"
 },
@@ -1950,6 +2224,12 @@
 "holder | epsg_inv_peak default | array.array": {
 "same": "holder | epsg_inv_peak default | list"
 },
+"holder | epsg_inv_peak default | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | epsg_inv_peak default | list"
+},
 "holder | epsg_inv_peak default | deque": {
 "same": "holder | epsg_inv_peak default | list"
 },
@@ -1981,6 +2261,12 @@
 "same": "holder | epsg_inv_peak near | tuple"
 },
 "holder | epsg_inv_peak near | array.array": {
+"same": "holder | epsg_inv_peak near | tuple"
+},
+"holder | epsg_inv_peak near | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | epsg_inv_peak near | tuple"
 },
 "holder | epsg_inv_peak near | deque": {
@@ -2016,6 +2302,12 @@
 "holder | epsg_inv_peak whole | array.array": {
 "same": "holder | epsg_inv_peak whole | tuple"
 },
+"holder | epsg_inv_peak whole | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | epsg_inv_peak whole | tuple"
+},
 "holder | epsg_inv_peak whole | deque": {
 "same": "holder | epsg_inv_peak whole | tuple"
 },
@@ -2047,6 +2339,12 @@
 "same": "holder | epsg_inv_peak | tuple"
 },
 "holder | epsg_inv_peak | array.array": {
+"same": "holder | epsg_inv_peak | tuple"
+},
+"holder | epsg_inv_peak | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | epsg_inv_peak | tuple"
 },
 "holder | epsg_inv_peak | deque": {
@@ -2083,6 +2381,19 @@
 "same": "holder | epsg_near | tuple"
 },
 "holder | epsg_near | array.array": {
+"same": "holder | epsg_near | tuple"
+},
+"holder | epsg_near | counted array": {
+"reads": {
+"array": 2
+},
+"same": "holder | epsg_near | tuple"
+},
+"holder | epsg_near | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
 "same": "holder | epsg_near | tuple"
 },
 "holder | epsg_near | deque": {
@@ -2129,6 +2440,19 @@
 "same": "holder | epsg_resonance_scan freqs | tuple"
 },
 "holder | epsg_resonance_scan freqs | array.array": {
+"same": "holder | epsg_resonance_scan freqs | tuple"
+},
+"holder | epsg_resonance_scan freqs | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | epsg_resonance_scan freqs | tuple"
+},
+"holder | epsg_resonance_scan freqs | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | epsg_resonance_scan freqs | tuple"
 },
 "holder | epsg_resonance_scan freqs | deque": {
@@ -2205,6 +2529,12 @@
 "holder | epsg_unitary tau and peak | array.array": {
 "same": "holder | epsg_unitary tau and peak | tuple"
 },
+"holder | epsg_unitary tau and peak | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | epsg_unitary tau and peak | tuple"
+},
 "holder | epsg_unitary tau and peak | deque": {
 "same": "holder | epsg_unitary tau and peak | tuple"
 },
@@ -2250,6 +2580,12 @@
 "holder | epsg_unitary tau by name | array.array": {
 "same": "holder | epsg_unitary tau by name | tuple"
 },
+"holder | epsg_unitary tau by name | counted sequence": {
+"reads": {
+"iter": 2
+},
+"same": "holder | epsg_unitary tau by name | tuple"
+},
 "holder | epsg_unitary tau by name | deque": {
 "same": "holder | epsg_unitary tau by name | tuple"
 },
@@ -2274,6 +2610,12 @@
 "holder | epsg_unitary tau default | array.array": {
 "same": "holder | epsg_unitary tau default | list"
 },
+"holder | epsg_unitary tau default | counted sequence": {
+"reads": {
+"iter": 2
+},
+"same": "holder | epsg_unitary tau default | list"
+},
 "holder | epsg_unitary tau default | deque": {
 "same": "holder | epsg_unitary tau default | list"
 },
@@ -2296,6 +2638,12 @@
 "same": "holder | epsg_unitary tau | tuple"
 },
 "holder | epsg_unitary tau | array.array": {
+"same": "holder | epsg_unitary tau | tuple"
+},
+"holder | epsg_unitary tau | counted sequence": {
+"reads": {
+"iter": 2
+},
 "same": "holder | epsg_unitary tau | tuple"
 },
 "holder | epsg_unitary tau | deque": {
@@ -2339,6 +2687,20 @@
 "same": "holder | event_currents v | tuple"
 },
 "holder | event_currents v | array.array": {
+"same": "holder | event_currents v | tuple"
+},
+"holder | event_currents v | counted array": {
+"reads": {
+"array": 1,
+"shape": 1
+},
+"same": "holder | event_currents v | tuple"
+},
+"holder | event_currents v | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
 "same": "holder | event_currents v | tuple"
 },
 "holder | event_currents v | deque": {
@@ -2398,6 +2760,14 @@
 "holder | events run default | array.array": {
 "same": "holder | events run default | tuple"
 },
+"holder | events run default | counted sequence": {
+"reads": {
+"item": 2,
+"iter": 2,
+"len": 1
+},
+"same": "holder | events run default | tuple"
+},
 "holder | events run default | deque": {
 "same": "holder | events run default | tuple"
 },
@@ -2429,6 +2799,14 @@
 "same": "holder | events run whole | tuple"
 },
 "holder | events run whole | array.array": {
+"same": "holder | events run whole | tuple"
+},
+"holder | events run whole | counted sequence": {
+"reads": {
+"item": 2,
+"iter": 2,
+"len": 1
+},
 "same": "holder | events run whole | tuple"
 },
 "holder | events run whole | deque": {
@@ -2467,6 +2845,14 @@
 "holder | events run | array.array": {
 "same": "holder | events run | tuple"
 },
+"holder | events run | counted sequence": {
+"reads": {
+"item": 2,
+"iter": 2,
+"len": 1
+},
+"same": "holder | events run | tuple"
+},
 "holder | events run | deque": {
 "same": "holder | events run | tuple"
 },
@@ -2498,6 +2884,13 @@
 "same": "holder | fibre_events tau | tuple"
 },
 "holder | fibre_events tau | array.array": {
+"same": "holder | fibre_events tau | tuple"
+},
+"holder | fibre_events tau | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 2
+},
 "same": "holder | fibre_events tau | tuple"
 },
 "holder | fibre_events tau | deque": {
@@ -2586,6 +2979,13 @@
 "holder | fibre_window delays | array.array": {
 "same": "holder | fibre_window delays | tuple"
 },
+"holder | fibre_window delays | counted sequence": {
+"reads": {
+"iter": 6,
+"len": 6
+},
+"same": "holder | fibre_window delays | tuple"
+},
 "holder | fibre_window delays | deque": {
 "same": "holder | fibre_window delays | tuple"
 },
@@ -2620,6 +3020,12 @@
 "same": "holder | get_params ih_axon_curve | tuple"
 },
 "holder | get_params ih_axon_curve | array.array": {
+"same": "holder | get_params ih_axon_curve | tuple"
+},
+"holder | get_params ih_axon_curve | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | get_params ih_axon_curve | tuple"
 },
 "holder | get_params ih_axon_curve | deque": {
@@ -2667,6 +3073,12 @@
 "holder | get_params ih_tau_fit | array.array": {
 "same": "holder | get_params ih_tau_fit | tuple"
 },
+"holder | get_params ih_tau_fit | counted sequence": {
+"reads": {
+"iter": 1
+},
+"same": "holder | get_params ih_tau_fit | tuple"
+},
 "holder | get_params ih_tau_fit | deque": {
 "same": "holder | get_params ih_tau_fit | tuple"
 },
@@ -2710,6 +3122,12 @@
 "same": "holder | get_params ih_two_gate | tuple"
 },
 "holder | get_params ih_two_gate | array.array": {
+"same": "holder | get_params ih_two_gate | tuple"
+},
+"holder | get_params ih_two_gate | counted sequence": {
+"reads": {
+"iter": 2
+},
 "same": "holder | get_params ih_two_gate | tuple"
 },
 "holder | get_params ih_two_gate | deque": {
@@ -2757,6 +3175,20 @@
 "holder | interp_g g_syn | array.array": {
 "same": "holder | interp_g g_syn | tuple"
 },
+"holder | interp_g g_syn | counted array": {
+"reads": {
+"array": 1,
+"shape": 1
+},
+"same": "holder | interp_g g_syn | tuple"
+},
+"holder | interp_g g_syn | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
+"same": "holder | interp_g g_syn | tuple"
+},
 "holder | interp_g g_syn | deque": {
 "same": "holder | interp_g g_syn | tuple"
 },
@@ -2796,6 +3228,20 @@
 "holder | interp_g t_syn | array.array": {
 "same": "holder | interp_g t_syn | tuple"
 },
+"holder | interp_g t_syn | counted array": {
+"reads": {
+"array": 2,
+"shape": 1
+},
+"same": "holder | interp_g t_syn | tuple"
+},
+"holder | interp_g t_syn | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 3
+},
+"same": "holder | interp_g t_syn | tuple"
+},
 "holder | interp_g t_syn | deque": {
 "same": "holder | interp_g t_syn | tuple"
 },
@@ -2827,6 +3273,13 @@
 "same": "holder | ipsg tau by position | tuple"
 },
 "holder | ipsg tau by position | array.array": {
+"same": "holder | ipsg tau by position | tuple"
+},
+"holder | ipsg tau by position | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | ipsg tau by position | tuple"
 },
 "holder | ipsg tau by position | deque": {
@@ -2925,6 +3378,13 @@
 "holder | ipsg tau | array.array": {
 "same": "holder | ipsg tau | tuple"
 },
+"holder | ipsg tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | ipsg tau | tuple"
+},
 "holder | ipsg tau | deque": {
 "same": "holder | ipsg tau | tuple"
 },
@@ -2986,6 +3446,13 @@
 "holder | itd_tuning itds | array.array": {
 "same": "holder | itd_tuning itds | tuple"
 },
+"holder | itd_tuning itds | counted sequence": {
+"reads": {
+"iter": 6,
+"len": 6
+},
+"same": "holder | itd_tuning itds | tuple"
+},
 "holder | itd_tuning itds | deque": {
 "same": "holder | itd_tuning itds | tuple"
 },
@@ -3020,6 +3487,13 @@
 "same": "holder | lowest_threshold epsg_tau | tuple"
 },
 "holder | lowest_threshold epsg_tau | array.array": {
+"same": "holder | lowest_threshold epsg_tau | tuple"
+},
+"holder | lowest_threshold epsg_tau | counted sequence": {
+"reads": {
+"iter": 29,
+"len": 29
+},
 "same": "holder | lowest_threshold epsg_tau | tuple"
 },
 "holder | lowest_threshold epsg_tau | deque": {
@@ -3579,6 +4053,273 @@ null,
 "y0_gates": null
 }
 ]
+},
+"holder | membrane ih_axon_curve | counted sequence": {
+"alike": "holder | membrane ih_axon_curve | tuple",
+"kinds": [
+"Membrane",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"fits": [
+"GateFits",
+[
+"float",
+[
+"tuple",
+[
+"float",
+"float",
+"float",
+"float"
+]
+],
+"float",
+"float",
+"float",
+"float",
+null,
+null,
+[
+"tuple",
+[
+"float",
+"float"
+]
+]
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_m": null,
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"ih_rate": "float",
+"ih_vhalf": "float",
+"morph": [
+"Morphology",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"chain": "bool",
+"child": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"g_ax": [
+"ndarray",
+"float64",
+[
+44
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"jac": [
+"object",
+"csc_array"
+],
+"key": "lumped",
+"labels": [
+"tuple",
+[
+"soma",
+"AIS",
+"AIS",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node"
+]
+],
+"lateral": null,
+"medial": null,
+"n": "int",
+"parent": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"sa": [
+"ndarray",
+"float64",
+[
+45
+]
+]
+}
+],
+"na_act_k": "float",
+"na_act_vhalf": "float",
+"na_vhalf": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"rate": "float",
+"reversals": [
+"tuple",
+[]
+],
+"settings": [
+"tuple",
+[
+[
+"tuple",
+[
+"v0",
+"float"
+]
+],
+[
+"tuple",
+[
+"ih_axon_curve",
+[
+"CountedSequence",
+[
+"float",
+"float"
+]
+]
+]
+]
+]
+],
+"v0": "float",
+"v_rest": null,
+"vlk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"y0_gates": null
+}
+],
+"reads": {
+"iter": 1
+}
 },
 "holder | membrane ih_axon_curve | deque": {
 "alike": "holder | membrane ih_axon_curve | tuple",
@@ -5965,6 +6706,269 @@ null
 "y0_gates": null
 }
 ]
+},
+"holder | membrane ih_tau_fit | counted sequence": {
+"alike": "holder | membrane ih_tau_fit | tuple",
+"kinds": [
+"Membrane",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"fits": [
+"GateFits",
+[
+"float",
+[
+"tuple",
+[
+"float",
+"float",
+"float",
+"float"
+]
+],
+"float",
+"float",
+"float",
+"float",
+null,
+null,
+null
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_m": null,
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"ih_rate": "float",
+"ih_vhalf": "float",
+"morph": [
+"Morphology",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"chain": "bool",
+"child": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"g_ax": [
+"ndarray",
+"float64",
+[
+44
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"jac": [
+"object",
+"csc_array"
+],
+"key": "lumped",
+"labels": [
+"tuple",
+[
+"soma",
+"AIS",
+"AIS",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node"
+]
+],
+"lateral": null,
+"medial": null,
+"n": "int",
+"parent": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"sa": [
+"ndarray",
+"float64",
+[
+45
+]
+]
+}
+],
+"na_act_k": "float",
+"na_act_vhalf": "float",
+"na_vhalf": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"rate": "float",
+"reversals": [
+"tuple",
+[]
+],
+"settings": [
+"tuple",
+[
+[
+"tuple",
+[
+"v0",
+"float"
+]
+],
+[
+"tuple",
+[
+"ih_tau_fit",
+[
+"CountedSequence",
+[
+"float",
+"float",
+"float",
+"float"
+]
+]
+]
+]
+]
+],
+"v0": "float",
+"v_rest": null,
+"vlk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"y0_gates": null
+}
+],
+"reads": {
+"iter": 1
+}
 },
 "holder | membrane ih_tau_fit | deque": {
 "alike": "holder | membrane ih_tau_fit | tuple",
@@ -8418,6 +9422,319 @@ null
 }
 ]
 },
+"holder | membrane ih_two_gate | counted sequence": {
+"alike": "holder | membrane ih_two_gate | tuple",
+"kinds": [
+"Membrane",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"fits": [
+"GateFits",
+[
+"float",
+[
+"tuple",
+[
+"float",
+"float",
+"float",
+"float"
+]
+],
+"float",
+"float",
+"float",
+"float",
+[
+"TwoGateH",
+[
+"float",
+[
+"HTau",
+[
+"float",
+"float",
+"float",
+"float",
+"float",
+"float",
+"float"
+]
+],
+[
+"HTau",
+[
+"float",
+"float",
+"float",
+"float",
+"float",
+"float",
+"float"
+]
+]
+]
+],
+null,
+null
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_m": null,
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"ih_rate": "float",
+"ih_vhalf": "float",
+"morph": [
+"Morphology",
+{
+"cap": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"chain": "bool",
+"child": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"g_ax": [
+"ndarray",
+"float64",
+[
+44
+]
+],
+"g_h": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_kht": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_klt": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_lk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"g_na": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"jac": [
+"object",
+"csc_array"
+],
+"key": "lumped",
+"labels": [
+"tuple",
+[
+"soma",
+"AIS",
+"AIS",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node",
+"internode",
+"node"
+]
+],
+"lateral": null,
+"medial": null,
+"n": "int",
+"parent": [
+"ndarray",
+"int64",
+[
+44
+]
+],
+"sa": [
+"ndarray",
+"float64",
+[
+45
+]
+]
+}
+],
+"na_act_k": "float",
+"na_act_vhalf": "float",
+"na_vhalf": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"rate": "float",
+"reversals": [
+"tuple",
+[]
+],
+"settings": [
+"tuple",
+[
+[
+"tuple",
+[
+"v0",
+"float"
+]
+],
+[
+"tuple",
+[
+"ih_two_gate",
+[
+"tuple",
+[
+"float",
+[
+"CountedSequence",
+[
+"float",
+"float",
+"float",
+"float",
+"float",
+"float",
+"float"
+]
+],
+[
+"CountedSequence",
+[
+"float",
+"float",
+"float",
+"float",
+"float",
+"float",
+"float"
+]
+]
+]
+]
+]
+]
+]
+],
+"v0": "float",
+"v_rest": null,
+"vlk": [
+"ndarray",
+"float64",
+[
+45
+]
+],
+"y0_gates": null
+}
+],
+"reads": {
+"iter": 2
+}
+},
 "holder | membrane ih_two_gate | deque": {
 "alike": "holder | membrane ih_two_gate | tuple",
 "kinds": [
@@ -9985,6 +11302,13 @@ null
 "holder | prepulse_coincident_thresholds epsg_tau | array.array": {
 "same": "holder | prepulse_coincident_thresholds epsg_tau | tuple"
 },
+"holder | prepulse_coincident_thresholds epsg_tau | counted sequence": {
+"reads": {
+"iter": 5,
+"len": 5
+},
+"same": "holder | prepulse_coincident_thresholds epsg_tau | tuple"
+},
 "holder | prepulse_coincident_thresholds epsg_tau | deque": {
 "same": "holder | prepulse_coincident_thresholds epsg_tau | tuple"
 },
@@ -10016,6 +11340,13 @@ null
 "same": "holder | prepulse_coincident_thresholds pre_dts | tuple"
 },
 "holder | prepulse_coincident_thresholds pre_dts | array.array": {
+"same": "holder | prepulse_coincident_thresholds pre_dts | tuple"
+},
+"holder | prepulse_coincident_thresholds pre_dts | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 1
+},
 "same": "holder | prepulse_coincident_thresholds pre_dts | tuple"
 },
 "holder | prepulse_coincident_thresholds pre_dts | deque": {
@@ -10058,6 +11389,14 @@ null
 "same": "holder | soma_voltage t | tuple"
 },
 "holder | soma_voltage t | array.array": {
+"same": "holder | soma_voltage t | tuple"
+},
+"holder | soma_voltage t | counted sequence": {
+"reads": {
+"item": 4,
+"iter": 2,
+"len": 3
+},
 "same": "holder | soma_voltage t | tuple"
 },
 "holder | soma_voltage t | deque": {
@@ -10103,6 +11442,12 @@ null
 "same": "holder | spike_criterion epsg_tau | tuple"
 },
 "holder | spike_criterion epsg_tau | array.array": {
+"same": "holder | spike_criterion epsg_tau | tuple"
+},
+"holder | spike_criterion epsg_tau | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | spike_criterion epsg_tau | tuple"
 },
 "holder | spike_criterion epsg_tau | deque": {
@@ -10153,6 +11498,19 @@ null
 "holder | spike_indices axon | array.array": {
 "same": "holder | spike_indices axon | tuple"
 },
+"holder | spike_indices axon | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | spike_indices axon | tuple"
+},
+"holder | spike_indices axon | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | spike_indices axon | tuple"
+},
 "holder | spike_indices axon | deque": {
 "same": "holder | spike_indices axon | tuple"
 },
@@ -10196,6 +11554,19 @@ null
 "same": "holder | spike_indices both | tuple"
 },
 "holder | spike_indices both | array.array": {
+"same": "holder | spike_indices both | tuple"
+},
+"holder | spike_indices both | counted array": {
+"reads": {
+"array": 2
+},
+"same": "holder | spike_indices both | tuple"
+},
+"holder | spike_indices both | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
 "same": "holder | spike_indices both | tuple"
 },
 "holder | spike_indices both | deque": {
@@ -10243,6 +11614,19 @@ null
 "holder | spike_indices soma | array.array": {
 "same": "holder | spike_indices soma | tuple"
 },
+"holder | spike_indices soma | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | spike_indices soma | tuple"
+},
+"holder | spike_indices soma | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | spike_indices soma | tuple"
+},
 "holder | spike_indices soma | deque": {
 "same": "holder | spike_indices soma | tuple"
 },
@@ -10285,6 +11669,13 @@ null
 "holder | spike_probability delays | array.array": {
 "same": "holder | spike_probability delays | tuple"
 },
+"holder | spike_probability delays | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 2
+},
+"same": "holder | spike_probability delays | tuple"
+},
 "holder | spike_probability delays | deque": {
 "same": "holder | spike_probability delays | tuple"
 },
@@ -10322,6 +11713,13 @@ null
 "same": "holder | spike_probability epsg_tau | tuple"
 },
 "holder | spike_probability epsg_tau | array.array": {
+"same": "holder | spike_probability epsg_tau | tuple"
+},
+"holder | spike_probability epsg_tau | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | spike_probability epsg_tau | tuple"
 },
 "holder | spike_probability epsg_tau | deque": {
@@ -10372,6 +11770,19 @@ null
 "holder | spike_resonance_scan freqs | array.array": {
 "same": "holder | spike_resonance_scan freqs | tuple"
 },
+"holder | spike_resonance_scan freqs | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | spike_resonance_scan freqs | tuple"
+},
+"holder | spike_resonance_scan freqs | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | spike_resonance_scan freqs | tuple"
+},
 "holder | spike_resonance_scan freqs | deque": {
 "same": "holder | spike_resonance_scan freqs | tuple"
 },
@@ -10411,6 +11822,13 @@ null
 "holder | spike_sites t | array.array": {
 "same": "holder | spike_sites t | tuple"
 },
+"holder | spike_sites t | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 3
+},
+"same": "holder | spike_sites t | tuple"
+},
 "holder | spike_sites t | deque": {
 "same": "holder | spike_sites t | tuple"
 },
@@ -10445,6 +11863,20 @@ null
 "same": "holder | spike_sites x | tuple"
 },
 "holder | spike_sites x | array giver": {
+"same": "holder | spike_sites x | tuple"
+},
+"holder | spike_sites x | counted array": {
+"reads": {
+"array": 7,
+"shape": 1
+},
+"same": "holder | spike_sites x | tuple"
+},
+"holder | spike_sites x | counted sequence": {
+"reads": {
+"iter": 8,
+"len": 8
+},
 "same": "holder | spike_sites x | tuple"
 },
 "holder | spike_sites x | deque": {
@@ -10484,6 +11916,19 @@ null
 "same": "holder | spiking x | tuple"
 },
 "holder | spiking x | array giver": {
+"same": "holder | spiking x | tuple"
+},
+"holder | spiking x | counted array": {
+"reads": {
+"array": 3
+},
+"same": "holder | spiking x | tuple"
+},
+"holder | spiking x | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 3
+},
 "same": "holder | spiking x | tuple"
 },
 "holder | spiking x | deque": {
@@ -10539,6 +11984,19 @@ null
 "holder | subthreshold_resonance_scan freqs | array.array": {
 "same": "holder | subthreshold_resonance_scan freqs | tuple"
 },
+"holder | subthreshold_resonance_scan freqs | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | subthreshold_resonance_scan freqs | tuple"
+},
+"holder | subthreshold_resonance_scan freqs | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | subthreshold_resonance_scan freqs | tuple"
+},
 "holder | subthreshold_resonance_scan freqs | deque": {
 "same": "holder | subthreshold_resonance_scan freqs | tuple"
 },
@@ -10581,6 +12039,20 @@ null
 "holder | threshold_curve_width delays | array.array": {
 "same": "holder | threshold_curve_width delays | tuple"
 },
+"holder | threshold_curve_width delays | counted array": {
+"reads": {
+"array": 3,
+"shape": 1
+},
+"same": "holder | threshold_curve_width delays | tuple"
+},
+"holder | threshold_curve_width delays | counted sequence": {
+"reads": {
+"iter": 4,
+"len": 4
+},
+"same": "holder | threshold_curve_width delays | tuple"
+},
 "holder | threshold_curve_width delays | deque": {
 "same": "holder | threshold_curve_width delays | tuple"
 },
@@ -10618,6 +12090,20 @@ null
 "same": "holder | threshold_curve_width thresholds | tuple"
 },
 "holder | threshold_curve_width thresholds | array.array": {
+"same": "holder | threshold_curve_width thresholds | tuple"
+},
+"holder | threshold_curve_width thresholds | counted array": {
+"reads": {
+"array": 1,
+"shape": 1
+},
+"same": "holder | threshold_curve_width thresholds | tuple"
+},
+"holder | threshold_curve_width thresholds | counted sequence": {
+"reads": {
+"iter": 2,
+"len": 2
+},
 "same": "holder | threshold_curve_width thresholds | tuple"
 },
 "holder | threshold_curve_width thresholds | deque": {
@@ -10659,6 +12145,13 @@ null
 "holder | train_resistance probe_tau | array.array": {
 "same": "holder | train_resistance probe_tau | tuple"
 },
+"holder | train_resistance probe_tau | counted sequence": {
+"reads": {
+"iter": 6,
+"len": 2
+},
+"same": "holder | train_resistance probe_tau | tuple"
+},
 "holder | train_resistance probe_tau | deque": {
 "same": "holder | train_resistance probe_tau | tuple"
 },
@@ -10681,6 +12174,20 @@ null
 "same": "holder | tuning_summary p | tuple"
 },
 "holder | tuning_summary p | array.array": {
+"same": "holder | tuning_summary p | tuple"
+},
+"holder | tuning_summary p | counted array": {
+"reads": {
+"array": 4,
+"shape": 1
+},
+"same": "holder | tuning_summary p | tuple"
+},
+"holder | tuning_summary p | counted sequence": {
+"reads": {
+"iter": 5,
+"len": 5
+},
 "same": "holder | tuning_summary p | tuple"
 },
 "holder | tuning_summary p | deque": {
@@ -10725,6 +12232,20 @@ null
 "holder | tuning_summary x | array.array": {
 "same": "holder | tuning_summary x | tuple"
 },
+"holder | tuning_summary x | counted array": {
+"reads": {
+"array": 2,
+"shape": 1
+},
+"same": "holder | tuning_summary x | tuple"
+},
+"holder | tuning_summary x | counted sequence": {
+"reads": {
+"iter": 3,
+"len": 3
+},
+"same": "holder | tuning_summary x | tuple"
+},
 "holder | tuning_summary x | deque": {
 "same": "holder | tuning_summary x | tuple"
 },
@@ -10756,6 +12277,12 @@ null
 "same": "holder | two_cpt ih_axon_curve | tuple"
 },
 "holder | two_cpt ih_axon_curve | array.array": {
+"same": "holder | two_cpt ih_axon_curve | tuple"
+},
+"holder | two_cpt ih_axon_curve | counted sequence": {
+"reads": {
+"iter": 1
+},
 "same": "holder | two_cpt ih_axon_curve | tuple"
 },
 "holder | two_cpt ih_axon_curve | deque": {
@@ -10804,6 +12331,19 @@ null
 "same": "holder | with_axon internode_scale | tuple"
 },
 "holder | with_axon internode_scale | array.array": {
+"same": "holder | with_axon internode_scale | tuple"
+},
+"holder | with_axon internode_scale | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | with_axon internode_scale | tuple"
+},
+"holder | with_axon internode_scale | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
 "same": "holder | with_axon internode_scale | tuple"
 },
 "holder | with_axon internode_scale | deque": {
@@ -10857,6 +12397,19 @@ null
 "holder | with_axon node_scale | array.array": {
 "same": "holder | with_axon node_scale | tuple"
 },
+"holder | with_axon node_scale | counted array": {
+"reads": {
+"array": 1
+},
+"same": "holder | with_axon node_scale | tuple"
+},
+"holder | with_axon node_scale | counted sequence": {
+"reads": {
+"iter": 1,
+"len": 1
+},
+"same": "holder | with_axon node_scale | tuple"
+},
 "holder | with_axon node_scale | deque": {
 "same": "holder | with_axon node_scale | tuple"
 },
@@ -10908,6 +12461,13 @@ null
 "number | Event g by position | __float__ and __array__": {
 "same": "number | Event g by position | float"
 },
+"number | Event g by position | counted number": {
+"reads": {
+"array": 2,
+"float": 1
+},
+"same": "number | Event g by position | float"
+},
 "number | Event g by position | float": {
 "same": "number | Event g by position | np.float64"
 },
@@ -10933,6 +12493,13 @@ null
 "same": "number | Event g | float"
 },
 "number | Event g | __float__ and __array__": {
+"same": "number | Event g | float"
+},
+"number | Event g | counted number": {
+"reads": {
+"array": 2,
+"float": 1
+},
 "same": "number | Event g | float"
 },
 "number | Event g | float": {
@@ -10996,6 +12563,13 @@ null
 "same": "number | Event t | float"
 },
 "number | Event t | Fraction": {
+"same": "number | Event t | float"
+},
+"number | Event t | counted number": {
+"reads": {
+"array": 1,
+"float": 1
+},
 "same": "number | Event t | float"
 },
 "number | Event t | float": {
@@ -11651,6 +13225,18 @@ null
 "number | Multi v0 | __float__ and __array__": {
 "same": "number | Multi v0 | float"
 },
+"number | Multi v0 | counted __float__": {
+"reads": {
+"float": 10
+},
+"same": "number | Multi v0 | float"
+},
+"number | Multi v0 | counted number": {
+"reads": {
+"float": 10
+},
+"same": "number | Multi v0 | float"
+},
 "number | Multi v0 | float": {
 "same": "number | Multi v0 | np.float64"
 },
@@ -11890,6 +13476,88 @@ null
 ]
 ]
 ]
+},
+"number | PairSource amp by name | counted __float__": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFloat",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFloat",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp by name | counted number": {
+"alike": "number | PairSource amp by name | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
 },
 "number | PairSource amp by name | float": {
 "alike": "number | PairSource amp by name | np.float64",
@@ -12389,6 +14057,88 @@ null
 ]
 ]
 ]
+},
+"number | PairSource amp | counted __float__": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFloat",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFloat",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
+},
+"number | PairSource amp | counted number": {
+"alike": "number | PairSource amp | float",
+"kinds": [
+"tuple",
+[
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+[
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+]
+]
+],
+"reads": {}
 },
 "number | PairSource amp | float": {
 "alike": "number | PairSource amp | np.float64",
@@ -13678,6 +15428,18 @@ null
 "number | SynParams gE | __float__ and __array__": {
 "same": "number | SynParams gE | float"
 },
+"number | SynParams gE | counted __float__": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
+"number | SynParams gE | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | SynParams gE | float"
+},
 "number | SynParams gE | float": {
 "same": "number | SynParams gE | np.float64"
 },
@@ -13744,6 +15506,12 @@ null
 "number | Two r1 | __float__ and __array__": {
 "same": "number | Two r1 | float"
 },
+"number | Two r1 | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | Two r1 | float"
+},
 "number | Two r1 | float": {
 "same": "number | Two r1 | np.float64"
 },
@@ -13775,6 +15543,12 @@ null
 "same": "number | Two tol | float"
 },
 "number | Two tol | Fraction": {
+"same": "number | Two tol | float"
+},
+"number | Two tol | counted number": {
+"reads": {
+"float": 3
+},
 "same": "number | Two tol | float"
 },
 "number | Two tol | float": {
@@ -13952,6 +15726,12 @@ null
 "same": "number | coincident_threshold rel_tol | float"
 },
 "number | coincident_threshold rel_tol | Fraction": {
+"same": "number | coincident_threshold rel_tol | float"
+},
+"number | coincident_threshold rel_tol | counted number": {
+"reads": {
+"float": 2
+},
 "same": "number | coincident_threshold rel_tol | float"
 },
 "number | coincident_threshold rel_tol | float": {
@@ -14163,6 +15943,46 @@ null
 ]
 }
 ]
+},
+"number | current_event t | counted __float__": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedFloat",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | current_event t | counted number": {
+"alike": "number | current_event t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedNumber",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
 },
 "number | current_event t | float": {
 "alike": "number | current_event t | np.float64",
@@ -14627,6 +16447,12 @@ null
 "number | epsg_floor | __float__ and __array__": {
 "same": "number | epsg_floor | float"
 },
+"number | epsg_floor | counted number": {
+"reads": {
+"array": 2
+},
+"same": "number | epsg_floor | float"
+},
 "number | epsg_floor | float": {
 "same": "number | epsg_floor | np.float64"
 },
@@ -14662,6 +16488,18 @@ null
 "same": "number | epsg_inv_peak tau | float"
 },
 "number | epsg_inv_peak tau | __float__ and __array__": {
+"same": "number | epsg_inv_peak tau | float"
+},
+"number | epsg_inv_peak tau | counted __float__": {
+"reads": {
+"float": 2
+},
+"same": "number | epsg_inv_peak tau | float"
+},
+"number | epsg_inv_peak tau | counted number": {
+"reads": {
+"float": 2
+},
 "same": "number | epsg_inv_peak tau | float"
 },
 "number | epsg_inv_peak tau | float": {
@@ -14757,6 +16595,12 @@ null
 "number | epsg_unitary t by name | Fraction": {
 "same": "number | epsg_unitary t by name | float"
 },
+"number | epsg_unitary t by name | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | epsg_unitary t by name | float"
+},
 "number | epsg_unitary t by name | float": {
 "same": "number | epsg_unitary t by name | np.float64"
 },
@@ -14785,6 +16629,12 @@ null
 "same": "number | epsg_unitary t | float"
 },
 "number | epsg_unitary t | Fraction": {
+"same": "number | epsg_unitary t | float"
+},
+"number | epsg_unitary t | counted number": {
+"reads": {
+"array": 1
+},
 "same": "number | epsg_unitary t | float"
 },
 "number | epsg_unitary t | float": {
@@ -14818,6 +16668,13 @@ null
 "same": "number | epsg_unitary tau | float"
 },
 "number | epsg_unitary tau | __float__ and __array__": {
+"same": "number | epsg_unitary tau | float"
+},
+"number | epsg_unitary tau | counted number": {
+"reads": {
+"array": 2,
+"float": 4
+},
 "same": "number | epsg_unitary tau | float"
 },
 "number | epsg_unitary tau | float": {
@@ -14882,6 +16739,12 @@ null
 "number | event_currents scale | __float__ and __array__": {
 "same": "number | event_currents scale | float"
 },
+"number | event_currents scale | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | event_currents scale | float"
+},
 "number | event_currents scale | float": {
 "same": "number | event_currents scale | np.float64"
 },
@@ -14914,6 +16777,12 @@ null
 ]
 },
 "number | event_currents t | __float__ and __array__": {
+"same": "number | event_currents t | float"
+},
+"number | event_currents t | counted number": {
+"reads": {
+"array": 1
+},
 "same": "number | event_currents t | float"
 },
 "number | event_currents t | float": {
@@ -15504,6 +17373,13 @@ null
 "number | fibre_events g | Fraction": {
 "same": "number | fibre_events g | float"
 },
+"number | fibre_events g | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | fibre_events g | float"
+},
 "number | fibre_events g | float": {
 "same": "number | fibre_events g | np.float64"
 },
@@ -15568,6 +17444,13 @@ null
 "same": "number | fibre_events t0 by position | float"
 },
 "number | fibre_events t0 by position | __float__ and __array__": {
+"same": "number | fibre_events t0 by position | float"
+},
+"number | fibre_events t0 by position | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
 "same": "number | fibre_events t0 by position | float"
 },
 "number | fibre_events t0 by position | float": {
@@ -16041,6 +17924,18 @@ null
 "number | interp_g t | __float__ and __array__": {
 "same": "number | interp_g t | float"
 },
+"number | interp_g t | counted __float__": {
+"reads": {
+"float": 1
+},
+"same": "number | interp_g t | float"
+},
+"number | interp_g t | counted number": {
+"reads": {
+"array": 1
+},
+"same": "number | interp_g t | float"
+},
 "number | interp_g t | float": {
 "same": "number | interp_g t | np.float64"
 },
@@ -16167,6 +18062,46 @@ null
 ]
 }
 ]
+},
+"number | ipsg g by name | counted __float__": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedFloat",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg g by name | counted number": {
+"alike": "number | ipsg g by name | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "object CountedNumber",
+"node": "int",
+"t": "float",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
 },
 "number | ipsg g by name | float": {
 "alike": "number | ipsg g by name | np.float64",
@@ -16407,6 +18342,46 @@ null
 }
 ]
 },
+"number | ipsg t | counted __float__": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedFloat",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
+"number | ipsg t | counted number": {
+"alike": "number | ipsg t | float",
+"kinds": [
+"Event",
+{
+"e_rev": "float",
+"g": "float",
+"node": "int",
+"t": "object CountedNumber",
+"tau": [
+"tuple",
+[
+"float",
+"float"
+]
+]
+}
+],
+"reads": {}
+},
 "number | ipsg t | float": {
 "alike": "number | ipsg t | np.float64",
 "kinds": [
@@ -16619,6 +18594,18 @@ null
 "number | membrane v0 by name | __float__ and __array__": {
 "same": "number | membrane v0 by name | float"
 },
+"number | membrane v0 by name | counted __float__": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 by name | float"
+},
+"number | membrane v0 by name | counted number": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 by name | float"
+},
 "number | membrane v0 by name | float": {
 "same": "number | membrane v0 by name | np.float64"
 },
@@ -16656,6 +18643,18 @@ null
 "same": "number | membrane v0 | float"
 },
 "number | membrane v0 | __float__ and __array__": {
+"same": "number | membrane v0 | float"
+},
+"number | membrane v0 | counted __float__": {
+"reads": {
+"float": 5
+},
+"same": "number | membrane v0 | float"
+},
+"number | membrane v0 | counted number": {
+"reads": {
+"float": 5
+},
 "same": "number | membrane v0 | float"
 },
 "number | membrane v0 | float": {
@@ -16708,6 +18707,13 @@ null
 ]
 },
 "number | passive_response amp | __float__ and __array__": {
+"same": "number | passive_response amp | float"
+},
+"number | passive_response amp | counted number": {
+"reads": {
+"array": 3,
+"float": 4
+},
 "same": "number | passive_response amp | float"
 },
 "number | passive_response amp | float": {
@@ -16776,6 +18782,18 @@ null
 "number | run amp by name | __float__ and __array__": {
 "same": "number | run amp by name | float"
 },
+"number | run amp by name | counted __float__": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp by name | float"
+},
+"number | run amp by name | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp by name | float"
+},
 "number | run amp by name | float": {
 "same": "number | run amp by name | np.float64"
 },
@@ -16815,6 +18833,18 @@ null
 "number | run amp multi | __float__ and __array__": {
 "same": "number | run amp multi | float"
 },
+"number | run amp multi | counted __float__": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp multi | float"
+},
+"number | run amp multi | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp multi | float"
+},
 "number | run amp multi | float": {
 "same": "number | run amp multi | np.float64"
 },
@@ -16852,6 +18882,18 @@ null
 "same": "number | run amp | float"
 },
 "number | run amp | __float__ and __array__": {
+"same": "number | run amp | float"
+},
+"number | run amp | counted __float__": {
+"reads": {
+"float": 4
+},
+"same": "number | run amp | float"
+},
+"number | run amp | counted number": {
+"reads": {
+"float": 4
+},
 "same": "number | run amp | float"
 },
 "number | run amp | float": {
@@ -16920,6 +18962,12 @@ null
 "number | run max_step | Fraction": {
 "same": "number | run max_step | float"
 },
+"number | run max_step | counted number": {
+"reads": {
+"float": 1
+},
+"same": "number | run max_step | float"
+},
 "number | run max_step | float": {
 "same": "number | run max_step | np.float64"
 },
@@ -16936,6 +18984,12 @@ null
 "same": "number | run start | float"
 },
 "number | run start | Fraction": {
+"same": "number | run start | float"
+},
+"number | run start | counted number": {
+"reads": {
+"float": 5
+},
 "same": "number | run start | float"
 },
 "number | run start | float": {
@@ -16960,6 +19014,12 @@ null
 "same": "number | run stop | float"
 },
 "number | run stop | Fraction": {
+"same": "number | run stop | float"
+},
+"number | run stop | counted number": {
+"reads": {
+"float": 4
+},
 "same": "number | run stop | float"
 },
 "number | run stop | float": {
@@ -16995,6 +19055,12 @@ null
 "number | run stop_on_spike | Fraction": {
 "same": "number | run stop_on_spike | float"
 },
+"number | run stop_on_spike | counted number": {
+"reads": {
+"float": 2
+},
+"same": "number | run stop_on_spike | float"
+},
 "number | run stop_on_spike | float": {
 "same": "number | run stop_on_spike | np.float64"
 },
@@ -17026,6 +19092,12 @@ null
 "same": "number | run t_end by name | float"
 },
 "number | run t_end by name | Fraction": {
+"same": "number | run t_end by name | float"
+},
+"number | run t_end by name | counted number": {
+"reads": {
+"float": 4
+},
 "same": "number | run t_end by name | float"
 },
 "number | run t_end by name | float": {
@@ -17061,6 +19133,12 @@ null
 "number | run t_end | Fraction": {
 "same": "number | run t_end | float"
 },
+"number | run t_end | counted number": {
+"reads": {
+"float": 4
+},
+"same": "number | run t_end | float"
+},
 "number | run t_end | float": {
 "same": "number | run t_end | np.float64"
 },
@@ -17083,6 +19161,13 @@ null
 "same": "number | soma_impedance amp | float"
 },
 "number | soma_impedance amp | 0-d masked": {
+"same": "number | soma_impedance amp | float"
+},
+"number | soma_impedance amp | counted number": {
+"reads": {
+"array": 1,
+"float": 5
+},
 "same": "number | soma_impedance amp | float"
 },
 "number | soma_impedance amp | float": {
@@ -17148,6 +19233,13 @@ null
 "number | soma_voltage dt by name | Fraction": {
 "same": "number | soma_voltage dt by name | float"
 },
+"number | soma_voltage dt by name | counted number": {
+"reads": {
+"array": 1,
+"float": 3
+},
+"same": "number | soma_voltage dt by name | float"
+},
 "number | soma_voltage dt by name | float": {
 "same": "number | soma_voltage dt by name | np.float64"
 },
@@ -17181,6 +19273,13 @@ null
 "number | soma_voltage t0 | Fraction": {
 "same": "number | soma_voltage t0 | float"
 },
+"number | soma_voltage t0 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | soma_voltage t0 | float"
+},
 "number | soma_voltage t0 | float": {
 "same": "number | soma_voltage t0 | np.float64"
 },
@@ -17212,6 +19311,13 @@ null
 "same": "number | soma_voltage t1 | float"
 },
 "number | soma_voltage t1 | Fraction": {
+"same": "number | soma_voltage t1 | float"
+},
+"number | soma_voltage t1 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
 "same": "number | soma_voltage t1 | float"
 },
 "number | soma_voltage t1 | float": {
@@ -17312,6 +19418,13 @@ null
 "number | soma_voltage v0 | __float__ and __array__": {
 "same": "number | soma_voltage v0 | float"
 },
+"number | soma_voltage v0 | counted number": {
+"reads": {
+"array": 1,
+"float": 2
+},
+"same": "number | soma_voltage v0 | float"
+},
 "number | soma_voltage v0 | float": {
 "same": "number | soma_voltage v0 | np.float64"
 },
@@ -17348,6 +19461,13 @@ null
 "number | spike_indices factor | __float__ and __array__": {
 "same": "number | spike_indices factor | float"
 },
+"number | spike_indices factor | counted number": {
+"reads": {
+"array": 2,
+"float": 2
+},
+"same": "number | spike_indices factor | float"
+},
 "number | spike_indices factor | float": {
 "same": "number | spike_indices factor | np.float64"
 },
@@ -17379,6 +19499,12 @@ null
 "same": "number | spike_sites lead | float"
 },
 "number | spike_sites lead | Fraction": {
+"same": "number | spike_sites lead | float"
+},
+"number | spike_sites lead | counted number": {
+"reads": {
+"float": 2
+},
 "same": "number | spike_sites lead | float"
 },
 "number | spike_sites lead | float": {
@@ -17417,6 +19543,13 @@ null
 "number | spiking factor | __float__ and __array__": {
 "same": "number | spiking factor | float"
 },
+"number | spiking factor | counted number": {
+"reads": {
+"array": 4,
+"float": 2
+},
+"same": "number | spiking factor | float"
+},
 "number | spiking factor | float": {
 "same": "number | spiking factor | np.float64"
 },
@@ -17451,6 +19584,18 @@ null
 "same": "number | step_fires amp by name | float"
 },
 "number | step_fires amp by name | __float__ and __array__": {
+"same": "number | step_fires amp by name | float"
+},
+"number | step_fires amp by name | counted __float__": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp by name | float"
+},
+"number | step_fires amp by name | counted number": {
+"reads": {
+"float": 6
+},
 "same": "number | step_fires amp by name | float"
 },
 "number | step_fires amp by name | float": {
@@ -17490,6 +19635,18 @@ null
 "same": "number | step_fires amp | float"
 },
 "number | step_fires amp | __float__ and __array__": {
+"same": "number | step_fires amp | float"
+},
+"number | step_fires amp | counted __float__": {
+"reads": {
+"float": 6
+},
+"same": "number | step_fires amp | float"
+},
+"number | step_fires amp | counted number": {
+"reads": {
+"float": 6
+},
 "same": "number | step_fires amp | float"
 },
 "number | step_fires amp | float": {
@@ -17685,6 +19842,18 @@ null
 "same": "number | two_cpt I | float"
 },
 "number | two_cpt I | __float__ and __array__": {
+"same": "number | two_cpt I | float"
+},
+"number | two_cpt I | counted __float__": {
+"reads": {
+"float": 4
+},
+"same": "number | two_cpt I | float"
+},
+"number | two_cpt I | counted number": {
+"reads": {
+"float": 4
+},
 "same": "number | two_cpt I | float"
 },
 "number | two_cpt I | float": {

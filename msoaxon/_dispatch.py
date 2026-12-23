@@ -242,8 +242,10 @@ def _simulate(
         if v is not None
     ]
     if given:
-        raise ValueError(
-            f"{', '.join(given)} only apply to the multi-compartment model"
+        raise _checks.fault(
+            ValueError,
+            f"{', '.join(given)} only apply to the multi-compartment model",
+            given[0],
         )
     try:
         return two.two_cpt(

@@ -10,6 +10,7 @@ calls run as before.
 import collections
 import collections.abc
 import dataclasses
+import decimal
 import enum
 import inspect
 import pathlib
@@ -146,7 +147,7 @@ def test_a_negative_pre_pulse_is_refused_as_a_negative_fibre_is(cell, no_run):
     )
     with pytest.raises(ValueError) as fibre:
         synaptic.fibre_events(2, np.random.default_rng(0), g=-37.0)
-    assert str(fibre.value) == "g must be >= 0, got -37.0"
+    assert str(fibre.value) == "g must be >= 0, got -37.0 (g of fibre_events())"
 
 
 @pytest.mark.parametrize("g_pre", [0.0, 37.0])
@@ -266,6 +267,7 @@ OUTSIDE = {
     "applied_current": "the model's own input term, at the solver's t and V",
     "warn_rest": "the model's own warning, after its checks",
     "check_events": "a run's own check of its events, after its t_end",
+    "event_arrays": "a run's layout of its events, after check_events",
     "count_rising_edges": "takes markers, and a marker may be a bool",
     "DefaultTEnd": "a float that marks SynParams' default t_end",
     "map_tasks": "tried below: it needs a pool",
@@ -1829,7 +1831,10 @@ def test_an_error_about_another_name_keeps_its_function():
     assert str(plain) == "b must be >= 0 (b of outer())"
     _checks.name_caller(plain, _checks.numeric_arguments(lambda b: b, "top"))
     assert str(plain) == "b must be >= 0 (b of top())"
-    for text in ("c must be >= 0", "b needs a number", "b"):
+    needs = ValueError("b needs a number")
+    _checks.name_caller(needs, numbers)
+    assert str(needs) == "b needs a number (b of outer())"
+    for text in ("c must be >= 0", "b has no number", "b"):
         other = ValueError(text)
         _checks.name_caller(other, numbers)
         assert str(other) == text
@@ -1946,8 +1951,10 @@ def test_a_number_of_the_callers_own_kind_is_taken_as_before():
     # float() is all that these give; a comparison with one raised
     assert Two(v0=Untouchable.of(-60.0)).v0 is not None
     assert Multi(v0=Untouchable.of(-60.0)).v0 is not None
+    # nothing read such a number when a cell was made: the run reads it
+    assert Two(v0=Untouchable.of(60.0)).node == 3
     with pytest.raises(ValueError, match="v0 must be from -150 to 50 mV"):
-        Two(v0=Untouchable.of(60.0))
+        msoaxon.run(Two(v0=Untouchable.of(60.0)), *RUN)
     masked = np.ma.array([0.5], mask=False)  # one masked number ran, too
     assert msoaxon.run(Two(), "step", 0.0, 1.0, 100.0, masked)[0][-1] == 0.5
 
@@ -2122,11 +2129,10 @@ def kept(case_id, fn, arg, label):
 
 # What a refusal may say where it does not begin with the argument's name.
 # Each is the text of the check that refuses, which names what it read.
-SEED = "^SeedSequence expects int or sequence of ints for entropy not "
 CURRENT = r"^I must be finite, got .* \(amp of "
 WHOLE = "^n must be a whole number, got "
 RELEASE = "^fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
-T_END = "^t_end must be finite, got inf$"
+T_END = r"^t_end must be finite, got inf \((settle|dur) of "
 SAYS = {
     **{
         f"{name}-amp": CURRENT
@@ -2138,18 +2144,6 @@ SAYS = {
             "passive_response",
         )
     },
-    **{
-        f"{name}-seed": SEED
-        for name in (
-            "batch",
-            "spike_probability",
-            "bilateral_spike_probability",
-            "fibre_window",
-            "itd_tuning",
-        )
-    },
-    "fibre_events-rng": SEED,
-    "bilateral_events-rng": SEED,
     "Relative-fraction": "^Relative needs a fraction strictly between 0 and 1",
     "fibre_window-n_fibres": WHOLE,
     "itd_tuning-n_syn": WHOLE,
@@ -2726,3 +2720,256 @@ def test_a_negative_seed_names_batch():
     with pytest.raises(ValueError, match=r"seed must be >= 0, got -1") as info:
         msoaxon.batch(measure.passive_response, [Two()], seed=-1)
     assert str(info.value).endswith("(seed of batch())")
+
+
+# The fifth review: a check adds no reading of an argument, and it looks at
+# every number that Python and NumPy have.
+
+
+class ReadSoOften:
+    """A number of the caller's own class, with a float for each reading."""
+
+    def __init__(self, *values):
+        self.values = iter(values)
+
+    def __float__(self):
+        return next(self.values)
+
+
+class NoArray:
+    """A number that compares and has a float, and that is no array."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __float__(self):
+        return self.value
+
+    def __lt__(self, other):
+        return self.value < other
+
+    def __le__(self, other):
+        return self.value <= other
+
+    def __gt__(self, other):
+        return self.value > other
+
+    def __ge__(self, other):
+        return self.value >= other
+
+    def __array__(self, dtype=None, copy=None):
+        raise AssertionError("made an array of one number")
+
+
+def test_a_cell_does_not_read_a_number_of_the_callers_own_class():
+    # nothing read v0 when a cell was made, so nothing does now: the run
+    # converts it, and checks what it converted
+    assert Two(v0=ReadSoOften()).node == 3
+    assert Multi(v0=ReadSoOften()).node == 3
+    with pytest.raises(ValueError, match=r"^v0 must be finite, got nan"):
+        msoaxon.run(Two(v0=ReadSoOften(NAN, NAN, NAN)), *RUN)
+    with pytest.raises(ValueError, match=r"^v0 must be from -150 to 50 mV"):
+        msoaxon.run(Two(v0=ReadSoOften(60.0, 60.0, 60.0)), *RUN)
+
+
+def test_a_number_read_once_is_read_once():
+    mem = multi.membrane(-68.0)
+    assert synaptic.interp_g(
+        [-70.0, -64.0], [1.0, 2.0], ReadSoOften(-68.0)
+    ) == (pytest.approx(4 / 3))
+    assert multi.starts_at_rest(ReadSoOften(-68.0, -68.0), mem) is True
+    assert (
+        multi.initial_state(multi.LUMPED, mem, ReadSoOften(-68.0))[0] == -68.0
+    )
+    held = ReadSoOften()  # an event keeps the number and reads nothing
+    assert synaptic.current_event(held, 1.0).t is held
+    assert synaptic.ipsg(held).t is held
+
+
+@pytest.mark.parametrize("name", ["t_end", "max_step"])
+def test_no_array_is_made_of_one_number(name, no_run):
+    kw = {"t_end": 0.1, name: NoArray(0.1)}
+    with pytest.raises(RunReachedError):
+        msoaxon.run(Two(), "step", 0.0, 1.0, 10.0, **kw)
+
+
+def test_soma_voltage_makes_one_array_of_the_column():
+    class Column:
+        def __init__(self):
+            self.left = 1
+
+        def __array__(self, dtype=None, copy=None):
+            self.left -= 1
+            assert self.left >= 0, "the column was read again"
+            return np.asarray([-68.0, -68.0], dtype=dtype)
+
+    class State:
+        shape = (2, 1)
+
+        def __getitem__(self, key):
+            return Column()
+
+    got = measure.soma_voltage(np.arange(2.0), State(), 0.0, 0.0, 1.0, 0.5)
+    assert np.array_equal(got.v, [-68.0, -68.0])
+
+
+def test_spike_sites_reads_the_shape_of_a_run_once():
+    class Run:
+        def __init__(self):
+            self.left = 1
+
+        @property
+        def shape(self):
+            self.left -= 1
+            assert self.left >= 0, "the shape was read again"
+            return (2, 45)
+
+        def __array__(self, dtype=None, copy=None):
+            return np.zeros((2, 45), dtype=dtype)
+
+    assert initiation.spike_sites([0.0, 1.0], Run()) == []
+
+
+ODD_NUMBERS = [
+    decimal.Decimal("NaN"),
+    decimal.Decimal("Infinity"),
+    np.array(decimal.Decimal("NaN")),
+    complex(INF),
+    np.complex128(NAN),
+    np.array([(0.1,), (INF,)], dtype=[("field", "f8")])[1],
+]
+
+
+@pytest.mark.parametrize("bad", ODD_NUMBERS, ids=repr)
+def test_every_kind_of_number_that_is_not_finite_is_refused(bad):
+    for holder in (tuple, list):
+        tau = holder((0.1, bad))
+        with pytest.raises(ValueError, match=r"^tau must be finite, got "):
+            synaptic.ipsg(1.0, tau=tau)
+        with pytest.raises(ValueError, match=r"^tau must be finite, got "):
+            synaptic.epsg_unitary(0.3, tau=tau)
+
+
+def test_what_is_not_finite_is_refused_in_a_record_and_as_a_complex_time():
+    record = np.array([(0.1,), (INF,)], dtype=[("field", "f8")])
+    with pytest.raises(ValueError, match=r"^tau must be finite, got inf"):
+        synaptic.ipsg(1.0, tau=record)
+    flags = np.array([(True,), (False,)], dtype=[("field", "?")])
+    with pytest.raises(TypeError, match=r"^tau must be a number, not a bool"):
+        synaptic.ipsg(1.0, tau=tuple(flags))
+    with pytest.raises(ValueError, match=r"^t must be finite, got "):
+        synaptic.epsg_unitary(np.complex128(NAN))
+    with pytest.raises(ValueError, match=r"^g_syn must be finite, got "):
+        synaptic.interp_g([0.0, 1.0], [1, decimal.Decimal("NaN")], 0.5)
+    # a time under a mask is the number that it was, as before
+    masked = np.ma.array(0.5, mask=True)
+    assert synaptic.interp_g([0.0, 1.0], [1.0, 2.0], masked) == 1.5
+    # and a finite complex time gives what it gave
+    assert synaptic.epsg_unitary(np.complex128(0.3)) == pytest.approx(
+        synaptic.epsg_unitary(0.3)
+    )
+
+
+def test_a_seed_that_is_a_float_is_named(no_run):
+    said = r"^{} must be a whole number >= 0, a sequence of them, .*got nan"
+    with pytest.raises(TypeError, match=said.format("seed")) as info:
+        msoaxon.batch(measure.passive_response, [Two()], seed=NAN, workers=1)
+    assert str(info.value).endswith("(seed of batch())")
+    with pytest.raises(TypeError, match=said.format("rng")) as info:
+        synaptic.fibre_events(1, NAN)
+    assert str(info.value).endswith("(rng of fibre_events())")
+    with pytest.raises(TypeError, match=said.format("seed")) as info:
+        coincidence.itd_tuning(Two(), [0.0, 0.1], seed=NAN, workers=1)
+    assert str(info.value).endswith("(seed of itd_tuning())")
+
+
+def test_a_chunksize_that_is_not_finite_is_named():
+    said = r"^chunksize must be finite, got nan \(chunksize of map_tasks\(\)\)$"
+    with pytest.raises(ValueError, match=said):
+        msoaxon.map_tasks(abs, [-1], workers=1, chunksize=NAN)
+    assert msoaxon.map_tasks(abs, [-1], workers=1, chunksize=5) == [1]
+
+
+NAMED = [
+    (
+        lambda: Two(node=NAN),
+        "node must be a whole number, got nan (node of Two())",
+    ),
+    (
+        lambda: Multi(node=INF),
+        "node must be a whole number, got inf (node of Multi())",
+    ),
+    (
+        lambda: two.two_cpt(
+            "step", NAN, 1.0, 1.0, 3, "active-full", 0.1, -68.0, 1
+        ),
+        "start must be finite, got nan (start of two_cpt())",
+    ),
+    (
+        lambda: coincidence.itd_tuning(Two(), [0.0, NAN], workers=1),
+        "delays must be finite, got nan (itds of itd_tuning())",
+    ),
+    (
+        lambda: coincidence.itd_tuning(Two(), [0.0, 0.1], n_syn=NAN, workers=1),
+        "n must be a whole number, got nan (n_syn of itd_tuning())",
+    ),
+    (
+        lambda: resonance.soma_impedance(Two(), 200.0, settle=INF),
+        "t_end must be finite, got inf (settle of soma_impedance())",
+    ),
+    (
+        lambda: resonance.sine_threshold_current(Two(), 200.0, dur=INF),
+        "t_end must be finite, got inf (dur of sine_threshold_current())",
+    ),
+    (
+        lambda: synaptic.fibre_events(1, 1, g=NAN),
+        "g must be finite, got nan (g of fibre_events())",
+    ),
+    (
+        lambda: synaptic.bilateral_events(NAN, 1),
+        "delay must be finite, got nan (delay of bilateral_events())",
+    ),
+    (
+        lambda: multi.membrane(NAN),
+        "v0 must be finite, got nan (v0 of membrane())",
+    ),
+    (
+        lambda: multi.with_dendrites(length=NAN),
+        "length must be > 0, got nan (length of with_dendrites())",
+    ),
+    (
+        lambda: two.get_params(-68.0, 3, 1, "active-full", gC=NAN),
+        "gC must be > 0, got nan (gC of get_params())",
+    ),
+    (
+        lambda: measure.soma_voltage(T, np.zeros((10, 1)), NAN, 0.0, 1.0, 0.5),
+        "v0 must be finite, got nan (v0 of soma_voltage())",
+    ),
+    (
+        lambda: coincidence.Relative(NAN),
+        "Relative needs a fraction strictly between 0 and 1, got nan "
+        "(fraction of Relative())",
+    ),
+]
+
+
+@pytest.mark.parametrize(("call", "says"), NAMED, ids=[n[1] for n in NAMED])
+def test_a_refusal_names_the_argument_and_the_function(call, says, no_run):
+    with pytest.raises(ValueError) as info:  # noqa: PT011  (the text is below)
+        call()
+    assert str(info.value) == says
+
+
+def test_the_texts_that_stored_tests_hold_whole_stay_whole(no_run):
+    # tests/test_input_validation.py, test_get_params_checks.py and
+    # test_batch.py compare these to their last letter, so the models and
+    # get_params add no name to them; msoaxon.run, above them, does
+    for model in (msoaxon.mso_axon, msoaxon.two_cpt):
+        with pytest.raises(
+            ValueError, match=r"^t_end must be finite, got inf$"
+        ):
+            model("step", 5.0, 10.0, 100.0, 3, "active-full", INF, -68.0, 1)
+    with pytest.raises(ValueError, match=r"got 1$"):
+        two.get_params(-68.0, 1, 1, "active-full")
+    with pytest.raises(ValueError, match=r"\(t_end of msoaxon.run\(\)\)$"):
+        msoaxon.run(Two(), "step", 5.0, 10.0, 100.0, INF)

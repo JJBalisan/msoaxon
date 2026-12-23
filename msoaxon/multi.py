@@ -832,7 +832,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
             # stored tests pin a builder's own text, so only tagged errors
-            _checks.name_caller(error, numbers, by_text=False)
+            _checks.name_caller(error, numbers)
             raise
 
     wrapper.msoaxon_numbers = numbers  # type: ignore[attr-defined]

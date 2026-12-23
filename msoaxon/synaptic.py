@@ -412,46 +412,56 @@ def fibre_events(
             tau is not 0 < rise < decay, or n or node is not a whole
             number (also when nothing is released).
     """
-    _checks.refuse_bools(
-        fibre_events.numbers,  # type: ignore[attr-defined]
-        (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
-        _checks.NO_KEYWORDS,
-    )
-    node = _checks.whole("node", node)
-    n = _checks.whole("n", n)
-    # before the onsets are clipped at 0, which makes one at -inf valid
-    _checks.check_finite(
-        t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
-    )
-    _checks.check_not_negative(g=g, g_sd=g_sd, jitter=jitter, rate=rate)
-    _checks.check_tau("tau", tau)
-    if n < 0 or not 0 <= release_p <= 1:
-        raise ValueError(
-            f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
-            f"{n}, {release_p}"
+    try:  # in the body: the function has no wrapper (see below)
+        _checks.refuse_bools(
+            fibre_events.numbers,  # type: ignore[attr-defined]
+            (n, rng, t0, g, g_sd, jitter, node, tau, release_p, rate, duration),
+            _checks.NO_KEYWORDS,
         )
-    _checks.check_seed("rng", rng)
-    rng = np.random.default_rng(rng)
-    if rate is None:
-        times = (
-            t0 + jitter * rng.standard_normal(n) if jitter else np.full(n, t0)
+        node = _checks.whole("node", node)
+        n = _checks.whole("n", n)
+        # before the onsets are clipped at 0, which makes one at -inf valid
+        _checks.check_finite(
+            t0=t0, g=g, g_sd=g_sd, jitter=jitter, rate=rate, duration=duration
         )
-    else:
-        if duration <= 0:
-            raise ValueError(
-                f"a Poisson drive needs duration > 0, got {duration}"
+        _checks.check_not_negative(g=g, g_sd=g_sd, jitter=jitter, rate=rate)
+        _checks.check_tau("tau", tau)
+        if n < 0 or not 0 <= release_p <= 1:
+            raise _checks.fault(
+                ValueError,
+                f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
+                f"{n}, {release_p}",
+                "n" if n < 0 else "release_p",
             )
-        counts = rng.poisson(rate * duration / 1000.0, n)
-        times = t0 + duration * rng.random(counts.sum())
-    released = rng.random(len(times)) < release_p
-    times = times[released]
-    peaks = g + g_sd * rng.standard_normal(len(times))
-    order = np.argsort(times, kind="stable")
-    tau = tuple(tau)
-    return tuple(
-        Event(float(max(times[i], 0.0)), node, float(max(peaks[i], 0.0)), tau)
-        for i in order
-    )
+        _checks.check_seed("rng", rng)
+        rng = np.random.default_rng(rng)
+        if rate is None:
+            times = (
+                t0 + jitter * rng.standard_normal(n)
+                if jitter
+                else np.full(n, t0)
+            )
+        else:
+            if duration <= 0:
+                raise ValueError(
+                    f"a Poisson drive needs duration > 0, got {duration}"
+                )
+            counts = rng.poisson(rate * duration / 1000.0, n)
+            times = t0 + duration * rng.random(counts.sum())
+        released = rng.random(len(times)) < release_p
+        times = times[released]
+        peaks = g + g_sd * rng.standard_normal(len(times))
+        order = np.argsort(times, kind="stable")
+        tau = tuple(tau)
+        return tuple(
+            Event(
+                float(max(times[i], 0.0)), node, float(max(peaks[i], 0.0)), tau
+            )
+            for i in order
+        )
+    except (TypeError, ValueError) as error:
+        _checks.name_caller(error, fibre_events.numbers)  # type: ignore[attr-defined]
+        raise
 
 
 def bilateral_events(
@@ -486,20 +496,24 @@ def bilateral_events(
         ValueError: If delay is not finite or nodes is not two whole
             numbers, or see fibre_events.
     """
-    _checks.refuse_bools(
-        bilateral_events.numbers,  # type: ignore[attr-defined]
-        (delay, rng, n, nodes, t0),
-        _checks.NO_KEYWORDS,
-    )
-    _checks.check_finite(delay=delay)
-    if np.shape(nodes) != (2,):
-        raise ValueError(f"nodes must be two compartments, got {nodes!r}")
-    nodes = [_checks.whole("nodes", node) for node in nodes]
-    _checks.check_seed("rng", rng)
-    rng = np.random.default_rng(rng)
-    first = fibre_events(n, rng, t0, node=nodes[0], **kw)
-    second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
-    return tuple(sorted(first + second, key=lambda e: e.t))
+    try:  # in the body: the function has no wrapper (see below)
+        _checks.refuse_bools(
+            bilateral_events.numbers,  # type: ignore[attr-defined]
+            (delay, rng, n, nodes, t0),
+            _checks.NO_KEYWORDS,
+        )
+        _checks.check_finite(delay=delay)
+        if np.shape(nodes) != (2,):
+            raise ValueError(f"nodes must be two compartments, got {nodes!r}")
+        nodes = [_checks.whole("nodes", node) for node in nodes]
+        _checks.check_seed("rng", rng)
+        rng = np.random.default_rng(rng)
+        first = fibre_events(n, rng, t0, node=nodes[0], **kw)
+        second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
+        return tuple(sorted(first + second, key=lambda e: e.t))
+    except (TypeError, ValueError) as error:
+        _checks.name_caller(error, bilateral_events.numbers)  # type: ignore[attr-defined]
+        raise
 
 
 # The numbers of the two drives. They check them in their own bodies and
@@ -568,6 +582,10 @@ def check_events(
 
 def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     """Lays the events out as read-only arrays for the right-hand sides.
+
+    It checks nothing: check_events refuses a bool, or a value that is
+    not finite, in an event, and a run calls that first. An event that
+    was changed after it was made comes out as its numbers are.
 
     Args:
         events: The SynParams.events tuple (see check_events).
@@ -953,19 +971,18 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
         raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
-    try:
-        _checks.check_finite(**given)  # a nan gE gave a table of nan
-    except ValueError as error:
-        text = str(error)
-        raise _checks.fault(
-            ValueError, text, text.partition(" ")[0], "synaptic"
-        ) from None
     # Python's floats: a float32 equals its double, so it finds the same entry,
     # but the table computed from it differs
-    return _table(
-        *map(float, given.values()),
-        _checks.count("syn.random_in", syn.random_in, 0),
-    )
+    values = tuple(map(float, given.values()))
+    for name, value in zip(given, values, strict=True):
+        if value - value != 0.0:  # nan or inf: a nan gE gave a table of nan
+            raise _checks.fault(
+                ValueError,
+                f"{name} must be finite, got {given[name]!r}",
+                name,
+                "synaptic",
+            )
+    return _table(*values, _checks.count("syn.random_in", syn.random_in, 0))
 
 
 @functools.lru_cache(maxsize=16)

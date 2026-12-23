@@ -11,6 +11,12 @@ holder_values_main.json is the record of the code before #431 (main at
 worked there, the plain call (a tuple, a list, an array, a float) that gave
 the same. The test makes both calls and compares them, so no number in the
 record depends on the machine.
+
+The record also holds how often a call read its argument there, for the
+holders and numbers that count their readings (a number's __float__ and
+__array__, an array giver's __array__ and shape, a sequence's __iter__,
+__len__ and items). A check of #431 adds no reading: something that can be
+read only so often, and worked, still works.
 """
 
 import json
@@ -38,6 +44,29 @@ def test_a_call_that_worked_gives_what_it_gave(case):
         assert got["kinds"] == want["kinds"]
     elif "value" in want:  # no plain call gave it: the caller's numbers only
         assert got["exact"] == want["value"]
+    for way, times in got.get("reads", {}).items():
+        # read no more often, in no new way, than before the checks
+        assert times <= want["reads"].get(way, 0), (way, got["reads"])
+
+
+def test_the_record_counts_the_readings_of_what_counts_them():
+    counted = {
+        case: want["reads"] for case, want in RECORD.items() if "reads" in want
+    }
+    assert len(counted) > 150
+    kinds = {case.split(" | ")[2] for case in counted}
+    assert kinds == {
+        "counted array",
+        "counted sequence",
+        "counted __float__",
+        "counted number",
+    }
+    # a cell holds its v0 and reads it at the run only: nothing reads a
+    # number of the caller's own class when the cell is made
+    assert RECORD["number | PairSource amp | counted __float__"]["reads"] == {}
+    assert RECORD["number | interp_g t | counted __float__"]["reads"] == {
+        "float": 1
+    }
 
 
 def test_every_kind_of_holder_and_number_has_calls_that_worked():

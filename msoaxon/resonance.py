@@ -243,8 +243,17 @@ def soma_impedance(
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
-    if not settle > 0:  # an infinite one is an infinite t_end to the model
+    if not settle > 0:
         raise ValueError(f"settle must be > 0, got {settle!r}")
+    if settle == math.inf:
+        # an infinite one is an infinite t_end to the model: its words
+        # (stored tests hold their start), and then whose it is
+        raise _checks.fault(
+            ValueError,
+            f"t_end must be finite, got {settle!r}",
+            "settle",
+            "soma_impedance",
+        )
     period = 1000.0 / f
     t0 = START + settle
     t_end = t0 + cycles * period
@@ -334,8 +343,17 @@ def sine_threshold_current(
         cell, fn="sine_threshold_current", run={"max_step": max_step}
     )
     _bisect.check_positive("f", f)
-    if not dur > 0:  # an infinite one is an infinite t_end to the model
+    if not dur > 0:
         raise ValueError(f"dur must be > 0, got {dur!r}")
+    if dur == math.inf:
+        # an infinite one is an infinite t_end to the model: its words
+        # (stored tests hold their start), and then whose it is
+        raise _checks.fault(
+            ValueError,
+            f"t_end must be finite, got {dur!r}",
+            "dur",
+            "sine_threshold_current",
+        )
     stop = START + dur
     t_end = stop + TAIL
     syn = synaptic.SynParams(t_end=t_end, f=f)

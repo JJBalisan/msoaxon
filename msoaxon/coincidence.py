@@ -101,9 +101,12 @@ class Relative:
         """
         _checks.refuse_bool_fields(self)
         if not 0 < self.fraction < 1:
-            raise ValueError(
+            raise _checks.fault(
+                ValueError,
                 f"Relative needs a fraction strictly between 0 and 1, got "
-                f"{self.fraction!r}"
+                f"{self.fraction!r}",
+                "fraction",
+                "Relative",
             )
 
 
@@ -656,7 +659,11 @@ def _calibrate_gna2(
     ceiling = 4.0 * target if ceiling is None else ceiling
     _checks.check_number(ceiling=ceiling)
     if not ceiling > target:
-        raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
+        raise _checks.fault(
+            ValueError,
+            f"ceiling {ceiling!r} must be above target {target!r}",
+            "ceiling",
+        )
     lo, hi = bracket
     _checks.refuse_bool("bracket", (lo, hi))
     if not 0 < lo < hi:
@@ -1705,7 +1712,9 @@ def _spike_height(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     # whole, or Python's floats, before they enter the key: a float32 has the
     # key of its double, and in float32 the runs give another height
-    v0, taus = float(v0), tuple(epsg_tau)  # read once, as it always was
+    # read once, as it always was, and by iteration alone: tuple() of the
+    # holder itself would ask for its length too
+    v0, taus = float(v0), tuple(x for x in epsg_tau)  # noqa: C400
     _checks.refuse_bool("epsg_tau", taus)
     epsg_tau = tuple(float(x) for x in taus)
     node = _checks.whole("node", node)
