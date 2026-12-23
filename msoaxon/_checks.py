@@ -88,6 +88,8 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
 # What most arguments of most calls are: a value of one of these types is no
 # bool and holds none, so the checks below pass it without a look
 PLAIN = frozenset({float, int, str, type(None)})
+# for refuse_bools, where a call has no keywords to look at
+NO_KEYWORDS: dict[str, Any] = {}
 
 
 def _is_number(hint: Any) -> bool:

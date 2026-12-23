@@ -796,6 +796,7 @@ def test_the_docstring_says_what_a_run_costs(fn):
     assert "grows about as t_end / max_step" in " ".join(fn.__doc__.split())
 
 
+@pytest.mark.repository("docs/")
 def test_the_usage_docs_say_what_a_run_costs():
     docs = pathlib.Path(__file__).parents[1] / "docs"
     port = " ".join((docs / "port.md").read_text(encoding="utf-8").split())

@@ -744,9 +744,6 @@ def _warns(build: Callable[..., "Membrane"]) -> Callable[..., "Membrane"]:
     return wrapper
 
 
-_NO_KEYWORDS: dict[str, Any] = {}
-
-
 def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     """Makes a cell builder compute in double precision, whatever it is given.
 
@@ -774,7 +771,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
             if kind not in _as_they_are:
                 kw[k] = _plain(v)
         if args:
-            _checks.refuse_bools(numbers, args, _NO_KEYWORDS)
+            _checks.refuse_bools(numbers, args, _checks.NO_KEYWORDS)
         args = (a if type(a) in _as_they_are else _plain(a) for a in args)
         return build(*args, **kw)
 

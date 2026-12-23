@@ -360,7 +360,6 @@ _RUN_NUMBERS = _checks.Numbers(
     ("start", "stop", "amp", "t_end", "input_node", "input_node2"),
     frozenset(("start", "stop", "amp", "t_end", "input_node", "input_node2")),
 )
-_NO_KEYWORDS: dict[str, Any] = {}
 
 
 def _cells_own(cell: object, kw: dict[str, Any]) -> None:
@@ -470,7 +469,7 @@ def run(
     _checks.refuse_bools(
         _RUN_NUMBERS,
         (start, stop, amp, t_end, input_node, input_node2),
-        _NO_KEYWORDS,
+        _checks.NO_KEYWORDS,
     )
     return _run(
         cell,
