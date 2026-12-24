@@ -179,7 +179,8 @@ def _backwards(a):
 @pytest.mark.parametrize("view", [_from_the_second, _every_second, _backwards])
 def test_the_copy_of_an_array_on_bytes_holds_its_values(view):
     # a read-only array on a bytes object may start anywhere in it and
-    # step as it likes: the copy's array has the same start and step
+    # step as it likes: the copy's array holds its values, in memory of
+    # its own (the third review: every array by value)
     base = multi.membrane(-68.0)
     other = view(np.arange(45.0))
     assert multi._is_fixed(other)
@@ -189,7 +190,7 @@ def test_the_copy_of_an_array_on_bytes_holds_its_values(view):
     own = multi._read_once(mem)
     assert own.g_klt is not other
     assert np.array_equal(own.g_klt, other)
-    assert own.g_klt.strides == other.strides
+    assert not np.shares_memory(own.g_klt, other)
 
 
 # --- 3: a class of the caller's is read, kept and copied as on main -----------
@@ -335,7 +336,14 @@ def test_n_must_be_one_whole_number(value):
 
 @pytest.mark.parametrize("value", [45, 45.0, np.int64(45), np.array(45)])
 def test_n_as_a_whole_number_of_any_plain_kind_is_kept(value):
-    assert dataclasses.replace(multi.LUMPED, n=value).n is value
+    made = dataclasses.replace(multi.LUMPED, n=value).n
+    if type(value) is np.ndarray:  # its own copy, of the same kind
+        assert type(made) is np.ndarray
+        assert made.ndim == 0
+        assert made.dtype == value.dtype
+        assert made == value
+    else:
+        assert made is value
 
 
 @pytest.mark.parametrize(
@@ -741,7 +749,7 @@ def test_the_copy_shares_no_memory_with_the_object_in_any_field():
         for field in dataclasses.fields(bundle):
             value = getattr(bundle, field.name)
             assert (
-                field.name in numeric or value is None or arrays_of(value, [])
+                field.name in others or value is None or arrays_of(value, [])
             ), field.name
     own = multi._read_once(mem)
     for mine, theirs in ((own, mem), (own.morph, mem.morph)):

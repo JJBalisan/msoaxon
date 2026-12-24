@@ -112,10 +112,18 @@ def test_a_number_in_the_fits_and_the_reversals_is_refused():
 
 def test_a_plain_number_of_another_kind_is_kept_as_it_was_given():
     base = multi.membrane(-68.0)
-    for value in (2, np.float32(2), np.int64(2), np.array(2.0)):
+    for value in (2, np.float32(2), np.int64(2)):
         made = dataclasses.replace(base, rate=value)
         assert made.rate is value
         assert same(run(made), run(dataclasses.replace(base, rate=2.0)))
+    # a 0-d array stays one, as a copy of the membrane's own (the third
+    # review: its value cannot be changed while the object is made)
+    value = np.array(2.0)
+    made = dataclasses.replace(base, rate=value)
+    assert type(made.rate) is np.ndarray
+    assert made.rate.ndim == 0
+    assert made.rate == value
+    assert same(run(made), run(dataclasses.replace(base, rate=2.0)))
 
 
 def test_a_list_of_plain_numbers_is_taken_as_before():

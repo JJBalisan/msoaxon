@@ -1498,24 +1498,27 @@ def own_tuple(kind: type) -> bool:
 def one_reading(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Makes fn a run in which a Membrane or a Morphology is read once.
 
-    While fn runs, multi._read_once keeps its checked copy of each object
-    that it is asked for (copies) and hands that one out again: the run
-    computes with one reading of the object, and it is checked and copied
-    once and not by every function on the way. Nothing is kept when fn
-    is over, and the caller's object gets no mark: the next run reads it
-    again, as it is then. A run inside a run shares the outer one's
-    copies; each thread has its own.
+    While fn runs, multi._read_shared keeps its checked copy of each
+    object that it is asked for (copies) and hands that one out again:
+    the run computes with one reading of the object, and it is checked
+    and copied once and not by every function on the way. Each run has
+    its own copies: one that the caller's code starts in the middle of
+    another (a source of events that calls msoaxon.run) reads its
+    arguments anew, and the enclosing run gets its own copies back when
+    the inner one is over, also when it raised. Nothing is kept after
+    the outermost run, and the caller's object gets no mark. The copies
+    are held per thread (threading.local); a worker process of a pool
+    has its own.
     """
 
     @functools.wraps(fn)
     def reading(*args: Any, **kw: Any) -> Any:
-        if copies() is not None:
-            return fn(*args, **kw)
+        outer = copies()
         _READING.copies = {}
         try:
             return fn(*args, **kw)
         finally:
-            _READING.copies = None
+            _READING.copies = outer
 
     return reading
 

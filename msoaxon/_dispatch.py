@@ -215,8 +215,8 @@ def _simulate(
     # What is no membrane is refused by name where a Multi runs; what is
     # no morphology fails below as in 1.x, and in mso_axon by name
     if model == "multi":
-        mem = multi._given("mem", mem)
-    mem, morph = multi._read_once(mem), multi._read_once(morph)
+        mem = multi._given("mem", mem, True)
+        morph = multi._read_shared(morph)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -313,8 +313,10 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
-    if "mem" in kw:  # a Membrane itself: read once, checked (#487)
-        kw["mem"] = multi._read_once(kw["mem"])
+    if "mem" in kw and not isinstance(cell, models.Two):
+        # a Membrane itself: read once, checked (#487). A Two takes none
+        # and says so below, whatever the membrane holds
+        kw["mem"] = multi._read_shared(kw["mem"])
     if isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
     ):

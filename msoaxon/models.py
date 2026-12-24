@@ -413,7 +413,7 @@ def _own_cell(cell: Any) -> Any:
     # settings, and takes 1 for True and for whatever says it equals 1
     type(cell).__post_init__(cell)
     if type(cell) is Multi:  # its morphology: read once, checked (#487)
-        cell.__dict__["morph"] = multi._read_once(cell.__dict__["morph"])
+        cell.__dict__["morph"] = multi._read_shared(cell.__dict__["morph"])
     return cell
 
 
@@ -454,7 +454,7 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
             )
             contents = multi._contents(
-                multi._read_once(cell.morph or multi.LUMPED)
+                multi._read_shared(cell.morph or multi.LUMPED)
             )
             try:
                 kw["mem"] = _membrane(*given, contents, _watch.key())
@@ -465,7 +465,7 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             # the run's channels: the others' gates stay at rest (A23)
             gates = multi.ACTIVE_GATES.get(cell.model_type, multi.ALL_GATES)
             unstable = multi._unstable_rest(
-                kw["mem"], tuple(bool(g) for g in gates)
+                multi._read_shared(kw["mem"]), tuple(bool(g) for g in gates)
             )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
@@ -475,12 +475,14 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             # the run's own membrane decides, and is the one to rebuild
             if not multi.starts_at_rest(cell.v0, mem):
                 multi._warn_not_at_rest(cell.v0, mem, mem.morph)
-        elif not multi.starts_at_rest(cell.v0, kw.get("mem")):
+        elif not multi.starts_at_rest(
+            cell.v0, multi._read_shared(kw.get("mem"))
+        ):
             _common.warn_deferred(
                 _common.not_at_rest(
                     float(cell.v0),
                     _rebalanced(cell),
-                    multi.moves_klt(kw.get("mem")),
+                    multi.moves_klt(multi._read_shared(kw.get("mem"))),
                 ),
                 _common.NotAtRestWarning,
             )

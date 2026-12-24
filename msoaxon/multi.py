@@ -30,7 +30,6 @@ Balisanyuka-Smith and Madison Shoraka during a summer research internship
 supervised by Joshua H. Goldwyn.
 """
 
-import copy
 import dataclasses
 import functools
 import inspect
@@ -600,17 +599,9 @@ _INDICES = ("parent", "child", "lateral", "medial")
 
 
 def _is_fixed(a: np.ndarray) -> bool:
-    """Whether nobody can make a writable: its memory is a bytes object.
-
-    Or that of an array on a bytes object, of which a is a view
-    (_own_leaf): numpy keeps the array as the view's base, and lets
-    neither be made writable.
-    """
-    base = a.base
-    if type(base) is np.ndarray:
-        base = base.base
+    """Whether nobody can make a writable: its memory is a bytes object."""
     # an unpickled array may be writable all the same
-    return type(base) is bytes and not a.flags.writeable
+    return type(a.base) is bytes and not a.flags.writeable
 
 
 def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
@@ -622,19 +613,22 @@ def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
     return np.ndarray(a.shape, a.dtype, a.tobytes())
 
 
-def _fixed_pattern(jac: Any) -> sparse.csc_array:
+def _fixed_pattern(jac: Any, keep: bool = True) -> sparse.csc_array:
     """Returns a sparsity pattern in one form, CSC, with _fixed arrays.
 
     That form is a csc_array without duplicates, its rows sorted in each
     column, its index arrays of _index_type. A pattern that is all of this
-    already is returned as it is; any other is copied. One of scipy's
-    older sparse matrices is taken too. It first becomes the sparse array
-    of its own format: scipy 2.0 makes a deprecated matrix on the way from
-    a matrix straight to another format.
+    already is returned as it is, unless `keep` is False (for msoaxon's
+    copy, whose pattern is never an object of the caller's); any other
+    is copied. One of scipy's older sparse matrices is taken too. It
+    first becomes the sparse array of its own format: scipy 2.0 makes a
+    deprecated matrix on the way from a matrix straight to another
+    format.
     """
     names = ("data", "indices", "indptr")
     if (
-        isinstance(jac, sparse.csc_array)
+        keep
+        and isinstance(jac, sparse.csc_array)
         and all(_is_fixed(getattr(jac, name)) for name in names)
         and jac.indices.dtype == jac.indptr.dtype == _index_type(jac)
         and _in_order(jac)
@@ -791,10 +785,33 @@ def _check_numbers(field: dataclasses.Field, value: Any, where: str) -> None:
                 where,
             )
     elif name == "jac":
-        if not issubclass(kind, sparse.sparray | sparse.spmatrix):
-            _checks.only_plain(name, value, where, bools=True)
+        _check_jac(value, where)
     elif kind is not np.ndarray and "ndarray" in str(field.type):
         _checks.only_plain(name, value, where)
+
+
+def _check_jac(jac: Any, where: str) -> None:
+    """_check_numbers, for a jac that is not None.
+
+    A scipy csc_array itself holds three plain arrays (a masked array
+    in it would lose its mask). Another scipy sparse array or matrix, by
+    its class, is scipy's to convert, as in 1.x; anything else is a
+    plain array of numbers or bools.
+    """
+    kind = type(jac)
+    if kind is sparse.csc_array:
+        for part in ("data", "indices", "indptr"):
+            held = jac.__dict__.get(part)
+            if type(held) is not np.ndarray or held.dtype.hasobject:
+                raise _checks.fault(
+                    _checks.NotPlainError,
+                    f"jac must hold a plain array as its {part}, got "
+                    f"{_checks.shown(held)}",
+                    "jac",
+                    where,
+                )
+    elif not issubclass(kind, sparse.sparray | sparse.spmatrix):
+        _checks.only_plain("jac", jac, where, bools=True)
 
 
 def _check_fits(fits: C.GateFits, where: str) -> None:
@@ -882,7 +899,13 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
     }
     # a morphology of its own is checked with it, its numbers and their
     # dtypes, and then left: its labels and its jac are not read
-    return _checked(bundle, own, values, _nested(values, False), False)
+    _checked(bundle, own, values, _nested(values, False), False)
+    for name in _checks.BUNDLE_NUMBERS:
+        # a number in a 0-d array: the copy that was checked, which the
+        # caller's code cannot change (labels that are a generator)
+        if name in values and values[name] is not held[name]:
+            held[name] = values[name]
+    return None
 
 
 def _nested(values: dict[str, Any], arrays: bool) -> "Morphology | None":
@@ -940,8 +963,8 @@ def _checked(
                 if field.name in fields:
                     _check_numbers(field, fields[field.name], kind.__name__)
         if inner is not None:
-            _freeze_fields(inner, Morphology, inner.__dict__, whole)
-        _freeze_fields(bundle, own, values)
+            _freeze_fields(inner, Morphology, inner.__dict__, whole, whole)
+        _freeze_fields(bundle, own, values, True, whole)
     except TypeError as error:
         # "rate of Membrane()": not of the function that was given it
         _checks.settle(error)
@@ -953,12 +976,15 @@ def _freeze_fields(
     own: type,
     values: dict[str, Any] | None = None,
     whole: bool = True,
+    reading: bool = False,
 ) -> None:
     """_freeze, for the fields: 1.x's, statement for statement.
 
     With `values` (of a Morphology or a Membrane itself, _checked) each
     field is taken from there and not from bundle, and the labels are
     converted last; without `whole`, the labels and the jac are left.
+    With `reading` (_read_once) the pattern is never the object that
+    was given.
     """
     fields = dataclasses.fields(bundle) if values is None else _fields_of(own)
     for field in fields:
@@ -969,7 +995,11 @@ def _freeze_fields(
             value, was = values[name], bundle.__dict__.get(name)
         else:
             continue
-        fixed = _fixed_field(field, value, own)
+        if reading and name == "jac" and value is not None:
+            # (a csc_array itself was made again by _own_leaf)
+            fixed = _fixed_pattern(value, type(value) is sparse.csc_array)
+        else:
+            fixed = _fixed_field(field, value, own)
         # (a field that is not converted stays the object that it is)
         if fixed is not value and fixed is not was:
             object.__setattr__(bundle, name, fixed)
@@ -1030,31 +1060,29 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     """Returns what a field holds as an object that the caller cannot reach.
 
     For msoaxon's own reading of a Membrane or a Morphology, before its
-    check: nothing of the caller's code runs here. A list, a tuple and
-    one of msoaxon's own named tuples (every class of _checks.own, at
-    any depth: a GateFits, its TwoGateH, the HTau in that) are made
-    again of their own leaves; a tuple whose leaves are all kept is kept
-    itself. With `arrays`, for msoaxon's copy (_read_once): an array is a
-    view of its own on the same read-only bytes (numpy lets the shape,
-    strides and dtype of a read-only array be set), or a _fixed copy if
-    it is not _fixed, in its own dtype; a sparse pattern is a new object
-    with its own three arrays. A number, text and None cannot be changed
-    and are kept; so is an object of any other class, which the check
-    refuses where numbers are expected, and an array of objects, which
-    only `settings` can hold. What is nested deeper than an array can be
-    is kept too: the check refuses it.
+    check: nothing of the caller's code runs here, and every number is
+    taken by value. A list, a tuple and one of msoaxon's own named
+    tuples (every class of _checks.own, at any depth: a GateFits, its
+    TwoGateH, the HTau in that) are made again of their own leaves; a
+    tuple whose leaves are all kept is kept itself. An array is a new
+    array on a bytes object of its values, in its own dtype, whatever
+    memory it was on: with `arrays`, for msoaxon's copy (_read_once),
+    every array; without, when an object is made, one without a
+    dimension, whose value is checked (the others become _fixed copies
+    in _own_array, as in 1.x). With `arrays` a scipy csc_array itself is
+    a new one of its three arrays by value (_own_pattern). A number,
+    text and None cannot be changed and are kept; so is an object of any
+    other class, which the check refuses where numbers are expected, and
+    an array of objects, which only `settings` can hold. What is nested
+    deeper than an array can be is kept too: the check refuses it.
     """
     kind = type(value)
     own = value
     if kind is float or kind is str or kind is int or value is None:
         pass
     elif kind is np.ndarray:
-        if not arrays:
-            pass
-        elif _is_fixed(value):
-            own = value.view()
-        elif not value.dtype.hasobject:
-            own = _fixed(value)
+        if (arrays or value.ndim == 0) and not value.dtype.hasobject:
+            own = np.ndarray(value.shape, value.dtype, value.tobytes())
     elif kind is list or kind is tuple or _checks.own_tuple(kind):
         if deep < _checks._DEEPEST:
             parts = [_own_leaf(part, arrays, deep + 1) for part in value]
@@ -1063,13 +1091,45 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
             elif any(map(operator.is_not, parts, value)):
                 own = kind(parts) if kind is tuple else kind(*parts)
     elif kind is sparse.csc_array and arrays:
-        own = copy.copy(value)
-        for name in ("data", "indices", "indptr"):
-            setattr(own, name, _own_leaf(getattr(value, name)))
+        own = _own_pattern(value)
     return own
 
 
-def _read_once(bundle: Any) -> Any:
+def _own_pattern(jac: sparse.csc_array) -> sparse.csc_array:
+    """Returns a scipy csc_array itself as a new one of its arrays by value.
+
+    Its three arrays and its shape are read from the object as plain
+    attributes and nothing of it is called (no copy.copy, which asks the
+    object how to copy it). One whose parts are not three plain arrays,
+    or that scipy does not take, is returned as it is: its field's check
+    refuses it, or its conversion raises what 1.x raised.
+    """
+    held = jac.__dict__
+    parts = [held.get(name) for name in ("data", "indices", "indptr")]
+    for part in parts:
+        if type(part) is not np.ndarray or part.dtype.hasobject:
+            return jac
+    try:
+        return sparse.csc_array(
+            tuple(np.ndarray(a.shape, a.dtype, a.tobytes()) for a in parts),
+            shape=held.get("_shape"),
+        )
+    except (TypeError, ValueError, IndexError):
+        return jac
+
+
+def _read_shared(bundle: Any) -> Any:
+    """_read_once, for a function on the way of a run (_checks.one_reading).
+
+    The run's copy of the object, if the run has read it already. For
+    _dispatch and models, which hand the copy on; a public function that
+    is given an object reads it anew, so one that the caller's code
+    calls in the middle of a run sees the object as it is then.
+    """
+    return _read_once(bundle, True)
+
+
+def _read_once(bundle: Any, shared: bool = False) -> Any:
     """Returns the Membrane or Morphology that a function computes with (#487).
 
     An object of Membrane or Morphology itself is read once, into a copy
@@ -1084,9 +1144,9 @@ def _read_once(bundle: Any) -> Any:
     contents (_contents) are worked out of its own values, not taken
     from the caller's object, which may remember those of an earlier
     state. The copy is marked, and comes back as it is when a function
-    hands it on to another. In a run (_checks.one_reading) an object is
-    read the first time it is asked for, and that copy is used until the
-    run is over; the caller's object gets no mark.
+    hands it on to another. With `shared` (_read_shared), in a run, an
+    object is read the first time it is asked for and that copy is used
+    until the run is over; the caller's object gets no mark.
 
     Anything else is returned as it is: None, and an object of a class of
     the caller's (derived from one of the two), which is used as in 1.x.
@@ -1099,7 +1159,7 @@ def _read_once(bundle: Any) -> Any:
         return bundle
     if bundle.__dict__.get("_read") is _checks.BUNDLE_READ:
         return bundle
-    seen = _checks.copies()
+    seen = _checks.copies() if shared else None
     if seen is not None:
         known = seen.get(id(bundle))
         if known is not None and known[0] is bundle:
@@ -1125,7 +1185,7 @@ def _read_once(bundle: Any) -> Any:
     return own
 
 
-def _given(name: str, value: Any) -> Any:
+def _given(name: str, value: Any, shared: bool = False) -> Any:
     """Returns what was given as a `mem` or a `morph`, for the function.
 
     A Membrane or a Morphology itself as msoaxon's own checked copy
@@ -1140,7 +1200,7 @@ def _given(name: str, value: Any) -> Any:
             1.x took one that is false to Python ("", 0) as not given.
     """
     if value is None or _checks.callers_own(value):
-        return _read_once(value)
+        return _read_once(value, shared)
     kind = "Membrane" if name == "mem" else "Morphology"
     made = "multi.membrane(...)" if name == "mem" else "multi.LUMPED"
     raise _checks.fault(
@@ -2754,7 +2814,14 @@ def _membrane_for(mem: Any, shape: Any, morph: Any) -> Any:
             _contents(mem.morph) != _contents(morph)
         )
     else:  # 1.x's statement, reading for reading, with what 1.x read
-        other = mem.morph is not shape and (
+        theirs = mem.morph
+        seen = _checks.copies()
+        if seen is not None and theirs is not shape:
+            # the cell's morphology, of which `shape` is the run's copy
+            known = seen.get(id(theirs))
+            if known is not None and known[0] is theirs:
+                theirs = known[1]
+        other = theirs is not shape and (
             _contents(mem.morph) != _contents(morph)
         )
     if other:
