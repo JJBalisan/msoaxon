@@ -10,7 +10,9 @@ msoaxon's bookkeeping is on an object of a class of the caller's.
 import collections
 import copy
 import dataclasses
+import inspect
 import pickle
+from concurrent import futures
 
 import numpy as np
 import pytest
@@ -1657,3 +1659,247 @@ def test_a_morphology_made_of_a_good_pattern_keeps_it_as_before():
         multi.LUMPED, jac=sparse.csc_array(multi.LUMPED.jac.toarray())
     )
     assert (again.jac != multi.LUMPED.jac).nnz == 0
+
+
+# === the sixth review of #498 =================================================
+
+# --- P1a: the cell is captured with its membrane and morphology ---------------
+
+
+def together(cell, mem):
+    return shown(msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, mem=mem))
+
+
+CELL_FIELDS = {
+    "morph": dataclasses.replace(multi.LUMPED, g_klt=multi.LUMPED.g_klt * 0.25),
+    "v0": -62.0,
+    "model_type": "passive",
+    "tol": 1e-3,
+    "node": 5,
+}
+
+
+@pytest.mark.parametrize("field", CELL_FIELDS)
+def test_labels_cannot_change_the_cell_of_the_same_run(field):
+    mem, morph = a_pair()
+    want = together(Multi(morph=morph), mem)
+    mem, morph = a_pair()
+    cell = Multi(morph=morph)
+
+    def labels():
+        object.__setattr__(cell, field, CELL_FIELDS[field])
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    assert together(cell, mem) == want
+    # (the change is one that shows: the next run is of the changed cell)
+    if field != "morph":  # (that one no longer fits the membrane)
+        assert together(cell, multi.membrane(-68.0, morph=cell.morph)) != want
+
+
+def test_the_sixth_review_s_samples_of_a_cell_changed_by_labels():
+    for field, value in (("v0", -62.0), ("model_type", "passive")):
+        mem, morph = a_pair()
+        cell = Multi(morph=morph)
+
+        def labels(cell=cell, field=field, value=value):
+            object.__setattr__(cell, field, value)
+            yield from multi.LUMPED.labels
+
+        object.__setattr__(morph, "labels", labels())
+        t, x = msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, mem=mem)
+        assert len(t) == 119
+        assert x[0, 0] == -68.0
+
+
+# --- P1b: a caller's executor is given nothing that a cache keeps -------------
+
+
+class Keeping(futures.ThreadPoolExecutor):
+    """An executor of the caller's that keeps what its tasks are given."""
+
+    def submit(self, fn, *args, **kwargs):
+        self.kept.append(args)
+        return super().submit(fn, *args, **kwargs)
+
+
+def bundles_in(value, found, seen):
+    # every Membrane and Morphology that a task's data holds
+    if id(value) in seen:
+        return found
+    seen.add(id(value))
+    if isinstance(value, multi.Membrane | multi.Morphology):
+        found.append(value)
+        if isinstance(value, multi.Membrane):
+            bundles_in(value.morph, found, seen)
+    elif isinstance(value, dict):
+        for part in value.values():
+            bundles_in(part, found, seen)
+    elif isinstance(value, tuple | list):
+        for part in value:
+            bundles_in(part, found, seen)
+    return found
+
+
+# every public function that takes a cell and an executor, quick
+EXECUTORS = {
+    "coincident_threshold_curve": lambda c, pool: (
+        coincidence.coincident_threshold_curve(c, [0.0, 0.1], executor=pool)
+    ),
+    "spike_probability": lambda c, pool: coincidence.spike_probability(
+        c, [0.0], 40.0, n_trials=3, executor=pool
+    ),
+    "spiking_trials": lambda c, pool: coincidence.spiking_trials(
+        c, [PAIR, PAIR], executor=pool
+    ),
+    "bilateral_spike_probability": lambda c, pool: (
+        coincidence.bilateral_spike_probability(
+            c, [0.0], n_trials=6, executor=pool, g=12.0
+        )
+    ),
+    "prepulse_coincident_thresholds": lambda c, pool: (
+        coincidence.prepulse_coincident_thresholds(c, (-1.0,), executor=pool)
+    ),
+    "best_frequency": lambda c, pool: resonance.best_frequency(
+        resonance.soma_impedance,
+        c,
+        (100.0, 200.0, 400.0),
+        maximum=True,
+        executor=pool,
+        key=abs,
+    ),
+    "subthreshold_resonance_scan": lambda c, pool: (
+        resonance.subthreshold_resonance_scan(c, freqs=(200.0,), executor=pool)
+    ),
+    "spike_resonance_scan": lambda c, pool: resonance.spike_resonance_scan(
+        c, freqs=(200.0,), executor=pool, dur=10.0, rel_tol=0.05
+    ),
+    "epsg_resonance_scan": lambda c, pool: resonance.epsg_resonance_scan(
+        c, freqs=(300.0,), executor=pool, dur=10.0, rel_tol=0.05
+    ),
+}
+
+
+def test_every_function_with_a_cell_and_an_executor_is_in_the_list():
+    found = set()
+    for module in (coincidence, initiation, measure, resonance, somatic):
+        for name, fn in vars(module).items():
+            if name.startswith("_") or not inspect.isfunction(fn):
+                continue
+            if fn.__module__ != module.__name__:
+                continue
+            if {"cell", "executor"} <= set(inspect.signature(fn).parameters):
+                found.add(name)
+    assert found == set(EXECUTORS)
+
+
+@pytest.mark.parametrize(
+    "settings", [None, SETTINGS], ids=["plain", "settings"]
+)
+@pytest.mark.parametrize("name", EXECUTORS)
+def test_a_caller_s_executor_is_given_no_copy_that_is_kept(name, settings):
+    morph = dataclasses.replace(multi.LUMPED)
+    cell = Multi(morph=morph, membrane=settings)
+    want = shown(OPERATIONS[name](cell))
+    first = shown(run_cell(cell))
+    with Keeping(2) as pool:
+        pool.kept = []
+        assert shown(EXECUTORS[name](cell, pool)) == want
+    held = bundles_in(pool.kept, [], set())
+    assert pool.kept and held
+    for bundle in held:
+        assert "_read" not in vars(bundle)
+        if isinstance(bundle, multi.Morphology):  # what a change would show
+            object.__setattr__(bundle, "g_ax", bundle.g_ax * 0.5)
+            object.__setattr__(bundle, "g_klt", bundle.g_klt * 0.25)
+    assert shown(run_cell(cell)) == first
+    assert shown(OPERATIONS[name](cell)) == want
+
+
+def test_the_sixth_review_s_sample_of_an_executor():
+    morph = dataclasses.replace(multi.LUMPED)
+    cell = Multi(morph=morph, membrane={"ais_cap_scale": 1.0})
+    before = run_cell(cell)
+    with Keeping(2) as pool:
+        pool.kept = []
+        resonance.subthreshold_resonance_scan(
+            cell, freqs=(200.0,), executor=pool
+        )
+    stored = pool.kept[0][0][1].kw["morph"]
+    assert stored is not morph
+    object.__setattr__(stored, "g_ax", stored.g_ax * 0.5)
+    after = run_cell(cell)
+    assert len(before[0]) == len(after[0]) == 274
+    assert shown(after) == shown(before)
+
+
+# --- P1c: a cell of a class of the caller's and the kept membranes ------------
+
+
+class Custom(Multi):
+    pass
+
+
+@pytest.mark.parametrize("name", KEPT)
+def test_a_derived_cell_s_morphology_is_not_what_an_exact_cell_is_given(name):
+    models._membrane.cache_clear()
+    morph = dataclasses.replace(multi.LUMPED)
+    other = dataclasses.replace(morph)
+    want = shown(KEPT[name](Multi(morph=other, membrane=SETTINGS)))
+    models._membrane.cache_clear()
+    KEPT[name](Custom(morph=morph, membrane=SETTINGS))
+    object.__setattr__(morph, "g_ax", morph.g_ax * 0.5)
+    object.__setattr__(morph, "g_klt", morph.g_klt * 0.25)
+    assert shown(KEPT[name](Multi(morph=other, membrane=SETTINGS))) == want
+    # and the derived cell is read as it is now
+    changed = shown(KEPT[name](Custom(morph=morph, membrane=SETTINGS)))
+    assert changed != want
+    assert changed == shown(
+        KEPT[name](Multi(morph=dataclasses.replace(morph), membrane=SETTINGS))
+    )
+
+
+@pytest.mark.parametrize(
+    "settings", [None, SETTINGS], ids=["plain", "settings"]
+)
+@pytest.mark.parametrize("kind", [Multi, Custom])
+def test_a_cell_s_morphology_is_read_once_in_a_run(kind, settings):
+    want = shown(run_cell(Multi(membrane=settings)))
+    morph = dataclasses.replace(multi.LUMPED)
+    object.__setattr__(morph, "labels", Once(morph.labels))
+    assert shown(run_cell(kind(morph=morph, membrane=settings))) == want
+
+
+# --- P2: every object is checked before any is converted ----------------------
+
+
+@pytest.mark.parametrize("name", [*TOGETHER, *ALONE])
+def test_every_number_is_checked_before_labels_are_read(name):
+    mem, morph = a_pair()
+
+    def labels():
+        raise LookupError("labels first")
+        yield
+
+    object.__setattr__(mem, "rate", True)
+    object.__setattr__(morph, "labels", labels())
+    with pytest.raises(TypeError, match=r"rate of Membrane\(\)"):
+        if name in TOGETHER:
+            TOGETHER[name](mem, morph)
+        else:
+            ALONE[name](mem)
+
+
+@pytest.mark.parametrize("name", TOGETHER)
+def test_a_morphology_s_numbers_are_checked_before_a_membrane_s_labels(name):
+    mem, morph = a_pair()
+    apart = dataclasses.replace(multi.LUMPED)
+
+    def labels():
+        raise LookupError("labels first")
+        yield
+
+    object.__setattr__(morph, "labels", labels())
+    object.__setattr__(apart, "n", 45.5)
+    with pytest.raises((TypeError, ValueError), match=r"n of Morphology\(\)"):
+        TOGETHER[name](mem, apart)
