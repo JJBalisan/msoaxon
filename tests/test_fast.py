@@ -645,21 +645,47 @@ def test_rust_half_width_margin_check(margin):
 RUST = pathlib.Path(__file__).resolve().parents[1] / "rust"
 
 
+SHARED = {
+    "_common": _common,
+    "_solve": _solve,
+    "_bisect": _bisect,
+    "initiation": initiation,
+    "synaptic": synaptic,
+}
+
+
 def test_rust_consts_equal_python():
-    modules = {
-        "_common": _common,
-        "_solve": _solve,
-        "_bisect": _bisect,
-        "initiation": initiation,
-        "synaptic": synaptic,
-    }
+    modules = SHARED
     got = _fast._ext.consts()
     want = {
         name: float(getattr(modules[name.split(".")[0]], name.split(".")[1]))
         for name in got
     }
     assert got == want
-    assert len(got) == 34
+    assert len(got) == 35
+    assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
+
+
+@pytest.mark.repository("rust/")
+def test_every_constant_python_has_too_is_in_the_list():
+    """consts.rs's ALL is what the test above reads (#449: BELOW_STEPS was
+    in the file and not in the list, so nothing held it against Python's).
+
+    The constants outside the list are those that only Rust has.
+    """
+    text = (RUST / "msoaxon-engine" / "src" / "consts.rs").read_text()
+    above, listed = text.split("pub const ALL", 1)
+    names = set(re.findall(r"^pub const (\w+):", above, re.M))
+    in_list = set(re.findall(r", (\w+)(?: as f64)?\),", listed))
+    assert len(in_list) == 35
+    assert names - in_list == {
+        "ONSET_STEP",
+        "ONSET_DECAY",
+        "ONSET_LEAST",
+        "SINE_STEPS",
+    }
+    for name in names - in_list:  # none of them is Python's under any module
+        assert not any(hasattr(m, name) for m in SHARED.values()), name
 
 
 @pytest.mark.repository("rust/")

@@ -122,7 +122,9 @@ runs_scripts = pytest.mark.skipif(
 )
 # `gh`, from files: runs.json for a workflow's runs, run.json for one run,
 # jobs.json, ref.json, and messages-ID.json for a job's messages. Every call
-# goes to calls.txt. jq on Windows ends its lines with \r\n.
+# goes to calls.txt. jq on Windows ends its lines with \r\n. A POST is
+# refused if refused.json is there; after one, run-after.json and
+# ref-after.json answer for run.json and ref.json where they are there.
 STAND_IN = r"""
 jq() { command jq "$@" | tr -d '\r'; }
 gh() {
@@ -140,7 +142,11 @@ gh() {
     esac
     shift
   done
-  [ "$method" = POST ] && return 0
+  if [ "$method" = POST ]; then
+    : > posted
+    [ ! -f refused.json ]
+    return
+  fi
   case "$path" in
     */jobs\?*) file=jobs.json ;;
     */annotations) file=${path%/annotations}; file=messages-${file##*/}.json ;;
@@ -148,6 +154,9 @@ gh() {
     */actions/workflows/*/runs) file=runs.json ;;
     */actions/runs/*) file=run.json ;;
   esac
+  if [ -f posted ] && [ -f "${file%.json}-after.json" ]; then
+    file=${file%.json}-after.json
+  fi
   [ -f "$file" ] || return 1
   jq -r "$filter" "$file"
 }
@@ -179,8 +188,11 @@ def _folded(name, key):
     return " ".join(out)
 
 
-def _bash(tmp_path, script, files, **env):
+def _bash(tmp_path, script, files, code=0, **env):
     """Runs script after the stand-in; returns (its output, gh's calls)."""
+    for old in tmp_path.glob("*.json"):
+        old.unlink()
+    (tmp_path / "posted").unlink(missing_ok=True)
     for name, content in files.items():
         (tmp_path / name).write_text(json.dumps(content), encoding="utf-8")
     (tmp_path / "calls.txt").write_text("")
@@ -195,7 +207,7 @@ def _bash(tmp_path, script, files, **env):
         text=True,
         check=False,
     )
-    assert done.returncode == 0, done.stderr
+    assert done.returncode == code, done.stderr
     return done.stdout, (tmp_path / "calls.txt").read_text().splitlines()
 
 
@@ -356,8 +368,14 @@ REAL = {
 DROPPED = [{"message": "The job was not acquired by Runner of type hosted"}]
 
 
-def _restart(tmp_path, jobs, now, attempt="1"):
-    """Runs rerun-dropped.yml's script; returns (its summary, the POSTs)."""
+def _restart(
+    tmp_path, jobs, now, attempt="1", code=0, event="pull_request", **more
+):
+    """Runs rerun-dropped.yml's script; returns (its summary, the POSTs).
+
+    `more`: further files of the stand-in, as name=content (refused,
+    run_after, ref_after).
+    """
     out, calls = _bash(
         tmp_path,
         _script("rerun-dropped.yml"),
@@ -366,13 +384,15 @@ def _restart(tmp_path, jobs, now, attempt="1"):
             "messages-11.json": DROPPED,
             "ref.json": {"object": {"sha": "abc"}},
             "run.json": {"run_attempt": now[0], "status": now[1]},
+            **{f"{k.replace('_', '-')}.json": v for k, v in more.items()},
         },
+        code=code,
         GITHUB_REPOSITORY="o/r",
         GITHUB_STEP_SUMMARY="summary.txt",
         WORKFLOW="tests",
         RUN="5",
         ATTEMPT=attempt,
-        EVENT="pull_request",
+        EVENT=event,
         SHA="abc",
         BRANCH="a-branch",
         HEAD_REPO="o/r",
@@ -416,3 +436,94 @@ def test_a_run_that_has_moved_on_is_not_restarted(tmp_path, now):
         f"(attempt and status now: {now[0]} {now[1]})"
     )
     assert posts == []
+
+
+# --- the moment between the last reading and the restart (#341) ---------------
+
+STARTED = "Run 5: 1 dropped job(s) started again, as attempt 2"
+POST = (
+    "gh api --method POST repos/o/r/actions/runs/5/rerun-failed-jobs --silent"
+)
+
+
+@runs_scripts
+@pytest.mark.parametrize("after", [(2, "in_progress"), (2, "completed")])
+def test_a_restart_that_github_refuses_because_the_run_moved_is_no_failure(
+    tmp_path, after
+):
+    """Someone started the run in the moment after it was read."""
+    out, posts = _restart(
+        tmp_path,
+        [MAC, GATE],
+        (1, "completed"),
+        refused={},
+        run_after={"run_attempt": after[0], "status": after[1]},
+    )
+    assert out == (
+        "Run 5, attempt 1, left alone: the run moved on while it was "
+        f"restarted (attempt and status now: {after[0]} {after[1]})"
+    )
+    assert posts == [POST]  # asked once, and not again
+
+
+@runs_scripts
+def test_any_other_refusal_of_the_restart_stays_red(tmp_path):
+    """The run is as it was: a permission, or GitHub itself."""
+    out, posts = _restart(
+        tmp_path, [MAC, GATE], (1, "completed"), code=1, refused={}
+    )
+    assert out == "Run 5, attempt 1: GitHub refused the restart"
+    assert posts == [POST]
+
+
+@runs_scripts
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_a_push_during_the_restart_is_said(tmp_path, event):
+    out, posts = _restart(
+        tmp_path,
+        [MAC, GATE],
+        (1, "completed"),
+        event=event,
+        ref_after={"object": {"sha": "newer"}},
+    )
+    lines = out.splitlines()
+    assert lines[0] == STARTED and posts == [POST]
+    assert lines[1].startswith(
+        "::warning title=A push came during the restart::"
+    )
+    assert lines[2].startswith("Run 5: its branch got a newer commit")
+    assert len(lines) == 3
+    # the branch's name is the run's text: in no workflow command
+    assert "a-branch" not in lines[1]
+    summary = (tmp_path / "summary.txt").read_text().splitlines()
+    assert summary == [lines[0], lines[2]]
+
+
+@runs_scripts
+def test_a_restart_with_no_push_says_no_more(tmp_path):
+    out, posts = _restart(tmp_path, [MAC, GATE], (1, "completed"))
+    assert out == STARTED and posts == [POST]
+    # a nightly run has no newer commit to look for, and none is asked for
+    out, posts = _restart(
+        tmp_path,
+        [MAC, GATE],
+        (1, "completed"),
+        event="schedule",
+        ref_after={"object": {"sha": "newer"}},
+    )
+    assert out == STARTED and posts == [POST]
+    calls = (tmp_path / "calls.txt").read_text().splitlines()
+    assert sum("/git/ref/heads/" in c for c in calls) == 1
+
+
+def test_the_restart_is_asked_for_once_and_looked_at_after():
+    text = _text("rerun-dropped.yml")
+    restart = text.index("rerun-failed-jobs")
+    # the run is read through one function, before and after the request
+    assert text.count("now=$(state)") == 2
+    assert text.index("now=$(state)") < restart < text.rindex("now=$(state)")
+    # and the branch after it, without a write: nothing is cancelled here
+    assert text.count("git/ref/heads/$BRANCH") == 2
+    assert restart < text.rindex("git/ref/heads/$BRANCH")
+    assert text.count("--method") == 1
+    assert "/cancel" not in text

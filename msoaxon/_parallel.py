@@ -6,6 +6,7 @@ import dataclasses
 import multiprocessing
 import os
 import pickle
+import secrets
 import signal
 import sys
 import threading
@@ -254,9 +255,34 @@ def process_pool(
     return pool
 
 
+# This process, to tell where a task runs: its process id and a mark of its
+# own. An id alone can be the same in two processes, in two containers or on
+# two machines of a cluster, and a task there would take itself for one of
+# the sender's own and leave the constants as it found them (#449). A mark
+# alone would be the same in a forked child.
+_Process = tuple[int, str]
+_NOWHERE: _Process = (-1, "")
+_mark = secrets.token_hex(16)
+
+
+def _new_mark() -> None:
+    """Gives a forked child a mark of its own."""
+    global _mark  # noqa: PLW0603
+    _mark = secrets.token_hex(16)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_new_mark)
+
+
+def _here() -> _Process:
+    """Returns what names this process: its id and its mark."""
+    return os.getpid(), _mark
+
+
 @contextlib.contextmanager
 def _under(
-    constants: tuple[tuple[str, str, Any], ...], sender: int
+    constants: tuple[tuple[str, str, Any], ...], sender: _Process
 ) -> Iterator[None]:
     """Runs a task under its sender's constants, in a process of its own.
 
@@ -266,7 +292,7 @@ def _under(
     it touches nothing, neither sets nor puts back, so that a thread or a
     nested call cannot undo what its caller set.
     """
-    if os.getpid() == sender:
+    if _here() == sender:
         yield
         return
     _watch.adopt(constants)
@@ -290,7 +316,7 @@ class _Carry:
 
     fn: Callable[..., Any]
     constants: tuple[tuple[str, str, Any], ...] = ()
-    sender: int = -1
+    sender: _Process = _NOWHERE
 
     def __call__(self, *args: Any, **kw: Any) -> Any:
         """Returns fn(*args, **kw) under the sender's constants."""
@@ -313,7 +339,7 @@ class _Pool(futures.ProcessPoolExecutor):
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
     ) -> futures.Future[Any]:
         """Returns the future of fn(*args, **kw), run under the constants."""
-        return super().submit(_Carry(fn, _sendable(), os.getpid()), *args, **kw)
+        return super().submit(_Carry(fn, _sendable(), _here()), *args, **kw)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -336,8 +362,8 @@ class _Deferred:
             without running: a console's Ctrl-C reaches every worker, so
             the tasks queued for them end at once too (#349).
         constants: _watch.delta() of the process that sent the task.
-        sender: The sender's process id: a task that runs there changes
-            no constant.
+        sender: The sender's process (_here): a task that runs there
+            changes no constant.
     """
 
     fn: Callable[[Any], Any]
@@ -346,7 +372,7 @@ class _Deferred:
     lineno: int = 0
     own: bool = False
     constants: tuple[tuple[str, str, Any], ...] = ()
-    sender: int = -1
+    sender: _Process = _NOWHERE
     # the CPUs for a pool that the task makes by default, when it runs in a
     # thread of the sender's process (_thread_share); 0: no such limit
     share: int = 0
@@ -363,7 +389,7 @@ class _Deferred:
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
         with _under(self.constants, self.sender):
-            if not self.share or os.getpid() != self.sender:
+            if not self.share or _here() != self.sender:
                 return self._run(task, noted, outer)
             token = _share.set(self.share)  # this thread's own context
             try:
@@ -551,7 +577,7 @@ def _map(
         frame.f_lineno,
         own,
         _sendable(),
-        os.getpid(),
+        _here(),
         _thread_share(pool),
     )
     try:

@@ -15,6 +15,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import multiprocessing
 import os
 import pathlib
 import pickle  # noqa: S403
@@ -559,7 +560,7 @@ def test_threads_and_nested_calls_do_not_touch_the_constants(monkeypatch):
     with _watch.unlocked():
         monkeypatch.setattr(multi, "V_NA", 74.0)
     wanted = _watch.delta()
-    here = os.getpid()
+    here = _parallel._here()
     levels = []
 
     def inner():
@@ -576,6 +577,64 @@ def test_threads_and_nested_calls_do_not_touch_the_constants(monkeypatch):
             f.result()
     assert set(levels) == {74.0}
     assert multi.V_NA == 74.0
+
+
+def test_a_process_is_known_by_more_than_its_id(monkeypatch):
+    """Two processes can have one id, in containers or on a cluster (#449).
+
+    Old code: a task sent from a process with this one's id took itself for
+    a task of the sender's own and left the constants as it found them, so
+    it ran on the worker's and not the sender's.
+    """
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_NA", 74.0)
+    sent = _watch.delta()  # what the other process has and sends
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_NA", 71.0)  # this "worker" has another
+    pid, mark = _parallel._here()
+    assert pid == os.getpid() and len(mark) == 32
+    seen = []
+    with _parallel._under(sent, (pid, "another process's mark")):
+        seen.append(multi.V_NA)
+    assert seen == [74.0]  # old: 71.0
+    assert multi.V_NA == 69.0  # and the import's after, as in any worker
+    with _watch.unlocked():
+        monkeypatch.setattr(multi, "V_NA", 71.0)
+    with _parallel._under(sent, (pid, mark)):  # this very process: untouched
+        seen.append(multi.V_NA)
+    assert seen == [74.0, 71.0]
+    assert multi.V_NA == 71.0
+    # a call carries its sender's whole name, not the id alone
+    carry = _parallel._Carry(len, sent, _parallel._here())
+    assert pickle.loads(pickle.dumps(carry)).sender == (pid, mark)  # noqa: S301
+    assert _parallel._Carry(len).sender == (-1, "")
+
+
+def _marks(queue):
+    queue.put(_parallel._here())
+
+
+@pytest.mark.skipif(
+    "fork" not in multiprocessing.get_all_start_methods(),
+    reason="this platform has no fork",
+)
+def test_a_forked_child_has_a_mark_of_its_own():
+    # a fork copies the module, and with it the parent's mark
+    context = multiprocessing.get_context("fork")
+    queue = context.Queue()
+    child = context.Process(target=_marks, args=(queue,))
+    child.start()
+    pid, mark = queue.get(timeout=60)
+    child.join(timeout=60)
+    assert pid != os.getpid()
+    assert mark != _parallel._here()[1]
+
+
+def test_a_spawned_worker_has_a_mark_of_its_own():
+    with _parallel.process_pool(1) as pool:
+        pid, mark = pool.submit(_parallel._here).result()
+    assert (pid, mark) != _parallel._here()
+    assert mark != _parallel._here()[1]
 
 
 def test_a_copy_of_a_membrane_keeps_what_it_was_built_for(monkeypatch):

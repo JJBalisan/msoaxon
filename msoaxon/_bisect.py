@@ -19,7 +19,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 
 import math
 from collections.abc import Callable, Iterable
-from typing import NamedTuple
+from typing import NamedTuple, SupportsFloat
 
 from msoaxon import _checks
 
@@ -775,17 +775,24 @@ def check_quiet_prefix(
         no_input: Whether the run has no input at all (no event has a
             conductance): `onset` is then the end of the run.
     """
-    before = f"before the input starts, at t = {onset:g} ms,"
+    # the comparison uses the numbers as given: as a float, a criterion
+    # just above the peak can equal it. Only a message needs floats (#449)
+    fires = peak >= criterion
+    if not fires and start_up is None:
+        return
+    at = _shown(onset, "g")
+    top, level = _shown(peak, ".4g"), _shown(criterion, ".4g")
+    before = f"before the input starts, at t = {at} ms,"
     if no_input:
         before = (
             "no event of the input has a conductance, and in the run "
-            f"without input, by t = {onset:g} ms,"
+            f"without input, by t = {at} ms,"
         )
-    if peak >= criterion:
+    if fires:
         raise FiresWithoutInputError(
             f"the cell fires with no input: {before} "
-            f"axon - soma has already reached {peak:.4g} "
-            f"mV (the criterion is {criterion:.4g} mV), so there is no "
+            f"axon - soma has already reached {top} "
+            f"mV (the criterion is {level} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
         )
@@ -797,12 +804,24 @@ def check_quiet_prefix(
             f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
             f"starting voltage, and its voltage less the soma's had grown "
             f"by {over_soma:.4g} mV since the start (the criterion is "
-            f"{criterion:.4g} mV, and both are above it; at the cell's "
+            f"{level} mV, and both are above it; at the cell's "
             f"node, where a spike is looked for, axon - soma reached only "
-            f"{peak:.4g} mV), so there is no smallest input that fires. v0 "
+            f"{top} mV), so there is no smallest input that fires. v0 "
             "is not a resting potential of this cell, or the cell is "
             "spontaneously active. " + REST_HINT
         )
+
+
+def _shown(number: SupportsFloat, spec: str) -> str:
+    """A number of a message, as a float in the format `spec`.
+
+    A Fraction takes no format such as ".4g" before Python 3.12 (#449).
+    A number too large for a float is written as it is.
+    """
+    try:
+        return format(float(number), spec)
+    except OverflowError:
+        return str(number)
 
 
 def _check_quiet(spiked_at_zero: bool) -> None:
