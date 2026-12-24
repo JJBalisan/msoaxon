@@ -1,0 +1,158 @@
+"""A frequency is `freq` and a pair's size is `amp` (#438, group B).
+
+2.0.0 renames the argument `f` of resonance.impedance_times, soma_impedance
+and sine_threshold_current to `freq`, and `amplitude` of
+coincidence.spike_probability to `amp`. The old keyword is a TypeError that
+gives the new one. A call that gives the argument by position is as it was:
+the numbers below are those of the commit before the rename.
+"""
+
+import inspect
+import pathlib
+import re
+
+import numpy as np
+import pytest
+
+from msoaxon import Multi, Two, _removed, coincidence, resonance
+
+GUIDE = pathlib.Path(__file__).parent.parent / "docs" / "migration-2.0.md"
+DELAYS = [-0.2, 0.0, 0.1, 0.3]
+NOISE = {"n_trials": 30, "amp_cv": 0.2, "jitter": 0.05, "seed": 3}
+PROBABILITY = [0.5666666666666667, 0.9666666666666667, 0.7666666666666667, 0.3]
+SINE = {"dur": 20.0, "rel_tol": 1e-3}
+# the impedance at 350 Hz, as the bits of its two parts
+Z_TWO = ("0x1.a3e2419640375p+2", "-0x1.0e0b4c7fb022fp+1")
+Z_MULTI = ("0x1.9e52a6f8f63d6p+2", "-0x1.c738feb9eb3afp+0")
+
+# function, the arguments before the renamed one, old name, new name, value
+RENAMED = [
+    (resonance.impedance_times, (), "f", "freq", 350.0),
+    (resonance.soma_impedance, (Two(),), "f", "freq", 350.0),
+    (resonance.sine_threshold_current, (Two(),), "f", "freq", 400.0),
+    (coincidence.spike_probability, (Two(), [0.0]), "amplitude", "amp", 60.0),
+]
+IDS = [row[0].__name__ for row in RENAMED]
+# keywords that keep each call short; none changes which argument is tested
+SHORT = {
+    "sine_threshold_current": SINE,
+    "spike_probability": {"n_trials": 4, "workers": 1},
+}
+
+
+def same(a, b):
+    return np.array_equal(np.asarray(a), np.asarray(b))
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED, ids=IDS
+)
+def test_the_argument_has_its_new_name(fn, before, old, new, value):
+    names = list(inspect.signature(fn).parameters)
+    assert names[len(before)] == new
+    assert old not in names
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED, ids=IDS
+)
+def test_the_new_keyword_is_the_positional_call(fn, before, old, new, value):
+    kw = SHORT.get(fn.__name__, {})
+    by_keyword = fn(*before, **{new: value}, **kw)
+    assert same(by_keyword, fn(*before, value, **kw))
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED, ids=IDS
+)
+def test_the_old_keyword_gives_the_new_one(fn, before, old, new, value):
+    text = (
+        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
+        f"{old}= was removed in msoaxon 2.0; use {new}= "
+        f"(see {_removed.GUIDE}). The keywords are: "
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}") as caught:
+        fn(*before, **{old: value})
+    listed = str(caught.value).removeprefix(text).rstrip(".").split(", ")
+    assert new in listed
+    assert old not in listed
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED, ids=IDS
+)
+def test_an_error_about_the_argument_gives_its_new_name(
+    fn, before, old, new, value
+):
+    text = f"{new} must be finite, got inf ({new} of {fn.__name__}())"
+    with pytest.raises(ValueError, match=f"^{re.escape(text)}$"):
+        fn(*before, float("inf"))
+    with pytest.raises(TypeError, match=f"^{new} must be a number, not a bool"):
+        fn(*before, True)
+
+
+def test_a_positional_frequency_gives_the_times_it_gave():
+    t = resonance.impedance_times(350.0, cycles=2)
+    assert t[[0, 1, -1]].tolist() == [
+        35.0,
+        35.044642857142854,
+        40.66964285714286,
+    ]
+
+
+def test_a_positional_frequency_gives_the_impedance_it_gave():
+    z = resonance.soma_impedance(Two(), 350.0)
+    assert (z.real.hex(), z.imag.hex()) == Z_TWO
+    z = resonance.soma_impedance(Multi(), 350.0)
+    assert (z.real.hex(), z.imag.hex()) == Z_MULTI
+
+
+def test_a_positional_frequency_gives_the_sine_threshold_it_gave():
+    got = resonance.sine_threshold_current(Two(), 400.0, **SINE)
+    assert got == 3512.077942489253
+    assert resonance.sine_threshold_current(Two(), freq=400.0, **SINE) == got
+
+
+def test_a_positional_amplitude_gives_the_probabilities_it_gave():
+    got = coincidence.spike_probability(Two(), DELAYS, 60.0, workers=1, **NOISE)
+    assert got.tolist() == PROBABILITY
+    named = coincidence.spike_probability(
+        Two(), DELAYS, amp=60.0, workers=1, **NOISE
+    )
+    assert named.tolist() == PROBABILITY
+
+
+def test_a_scan_still_sets_the_frequency_itself():
+    # the scan gives each run its frequency: a kw may not give one too
+    with pytest.raises(TypeError, match="multiple values for argument 'freq'"):
+        resonance.best_frequency(
+            resonance.soma_impedance,
+            Two(),
+            (100.0, 200.0, 300.0),
+            maximum=True,
+            kw={"freq": 3.0},
+            workers=1,
+        )
+    with pytest.raises(TypeError, match="unexpected keyword argument 'f'"):
+        resonance.subthreshold_resonance_scan(Two(), f=3.0, workers=1)
+
+
+def test_the_names_this_leaves_are_as_they_were():
+    # JJ's decision of 24 Dec 2026 leaves these (#438)
+    assert "f_res" in resonance.SubthresholdResonance._fields
+    assert "f" in inspect.signature(coincidence.synaptic.SynParams).parameters
+    assert coincidence.synaptic.SynParams(f=300.0).f == 300.0
+    assert "amp" in inspect.signature(resonance.soma_impedance).parameters
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "`resonance.impedance_times(f=x)`",
+        "`resonance.soma_impedance(cell, f=x)`",
+        "`resonance.sine_threshold_current(cell, f=x)`",
+        "`coincidence.spike_probability(cell, delays, amplitude=x)`",
+    ],
+)
+def test_the_migration_guide_has_a_row_for_each_old_keyword(row):
+    assert row in GUIDE.read_text(encoding="utf-8")
