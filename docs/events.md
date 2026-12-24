@@ -2,12 +2,12 @@
 
 ## Event-list input
 
-`stim_type="Events"` drives either model with any number of synaptic
+`stim="Events"` drives either model with any number of synaptic
 conductance events, each an `msoaxon.Event(t, node, g, tau, e_rev)`: an
 EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
 entering compartment `node` with reversal `e_rev` and its own `(rise, decay)`.
-Events add, never end, and may share a compartment or an onset. The run's `I`
-scales every peak, so `I=1.0` uses them as given; `start`, `stop` and
+Events add, never end, and may share a compartment or an onset. The run's `amp`
+scales every peak, so `amp=1.0` uses them as given; `start`, `stop` and
 `input_node` are ignored. Pass them in `SynParams(events=(...))`, and run them
 with `msoaxon.run`:
 
@@ -59,7 +59,7 @@ cell with the `"Events"` stimulus instead of a pair or a step. `events` is
 either
 
 - a tuple of `Event`s, whose peaks the search scales. The searched amplitude
-  plays the role of `I`: it is a multiplier, not a conductance, and `I=1` uses
+  plays the role of `amp`: it is a multiplier, not a conductance, and `amp=1` uses
   the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
   two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
   `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`

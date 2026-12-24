@@ -285,7 +285,7 @@ width against a resonance, a mismatch of measure.
 `msoaxon/resonance.py` measures all three the way the paper does:
 
 - **Subthreshold:** the soma's impedance from a 20 pA rectified `sine` at one
-  frequency per run (no chirp: a new `stim_type` would need the Rust side). The
+  frequency per run (no chirp: a new stimulus would need the Rust side). The
   half-wave sine is I/π + (I/2) sin ωt plus even harmonics, so over whole cycles
   the response at the fundamental, divided by the stimulus's own, is the
   impedance. It changes by at most 2% when one setting is changed at a time (5 to
