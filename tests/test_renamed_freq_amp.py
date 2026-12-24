@@ -10,6 +10,7 @@ the numbers below are those of the commit before the rename.
 import inspect
 import pathlib
 import re
+from concurrent import futures
 
 import numpy as np
 import pytest
@@ -135,6 +136,44 @@ def test_a_scan_still_sets_the_frequency_itself():
         )
     with pytest.raises(TypeError, match="unexpected keyword argument 'f'"):
         resonance.subthreshold_resonance_scan(Two(), f=3.0, workers=1)
+
+
+class Pool(futures.Executor):
+    """A pool of one's own that must get no work."""
+
+    def map(self, *args, **kw):
+        raise AssertionError("the pool got work")
+
+
+@pytest.mark.parametrize(
+    "fn", [resonance.soma_impedance, resonance.sine_threshold_current]
+)
+def test_an_old_f_in_a_scans_kw_is_refused_before_any_run(fn):
+    # as "multiple values for argument 'f'" was, before the rename
+    text = (
+        f"{fn.__name__}() got an unexpected keyword argument 'f'. "
+        f"f= was removed in msoaxon 2.0; use freq= (see {_removed.GUIDE}). "
+        "The keywords are: "
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
+        resonance.best_frequency(
+            fn,
+            Two(),
+            (280.0, 350.0),
+            maximum=False,
+            kw={"f": 1.0},
+            executor=Pool(),
+        )
+
+
+@pytest.mark.parametrize(
+    "scan",
+    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
+)
+def test_an_old_f_given_to_a_scan_is_refused_before_any_run(scan):
+    text = f"{scan.__name__}() got an unexpected keyword argument 'f'. "
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
+        scan(Two(), f=1.0, executor=Pool())
 
 
 def test_the_names_this_leaves_are_as_they_were():
