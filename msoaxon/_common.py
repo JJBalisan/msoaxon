@@ -291,7 +291,7 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     if syn is None:  # None alone: "", {}, 0 and False are no syn
         return synaptic.SynParams(t_end=t_end)
     if type(syn) is not synaptic.SynParams:
-        if _checks.callers_own(syn, synaptic.SynParams):
+        if _checks.callers_own(syn):
             return syn or synaptic.SynParams(t_end=t_end)
         raise _checks.fault(
             TypeError,

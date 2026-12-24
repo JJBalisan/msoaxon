@@ -1050,70 +1050,48 @@ def is_input(value: Any) -> bool:
     return id(type(value)) in _HELD_IDS
 
 
-# What is recognisably no object with fields, by the class itself (not by
-# a class derived from it: that is a class of the caller's, and may have
-# the fields)
+# What is refused by name as a syn or an inh: an object whose class is,
+# itself, one of these kinds of Python's and NumPy's own. An object of
+# such a class can hold no attribute (tests/test_unusual_inputs_fifteenth
+# sets one on each), so it never ran in 1.x but as a false value. A class
+# derived from one of them is a class of the caller's, and so is every
+# other class: a function, a partial, a module and a class can be given
+# the fields, and a __getattr__ can supply them
 _NO_OBJECT = (
     *(bool, int, float, complex, decimal.Decimal, fractions.Fraction),
     *(str, bytes, bytearray, memoryview),
     *(list, tuple, dict, set, frozenset, collections.deque, array.array),
     *(range, slice, type({}.keys()), type({}.values()), type({}.items())),
-    *(types.FunctionType, types.BuiltinFunctionType, types.MethodType),
-    *(functools.partial, object),  # object(): it can have no field
-    *(np.ndarray, np.ufunc, types.ModuleType, type),
-    *set(np.sctypeDict.values()),  # NumPy's own scalars
+    *(types.BuiltinFunctionType, types.MethodType, object),
+    *(np.ndarray, types.GeneratorType),
+    *(type(iter([])), type(iter(())), type(iter("")), type(iter(b""))),
+    *(type(iter(set())), type(iter({})), type(iter({}.values()))),
+    *(type(iter({}.items())), type(iter(range(0))), type(reversed([]))),
+    *(map, filter, zip, enumerate),
+    # NumPy's own scalars (object_ is no class of any object)
+    *(set(np.sctypeDict.values()) - {np.object_}),
 )
 _NO_OBJECT_IDS = frozenset(id(kind) for kind in _NO_OBJECT)
-# A class derived from these, and any iterator, is no object with fields
-# either, unless it has one of the fields that are asked for
-_NO_OBJECT_BASES = (np.generic, np.ndarray, np.ufunc, types.ModuleType, type)
-_instance_dict = object.__getattribute__
 
 
-def _has_field(value: Any, like: type) -> bool:
-    """Whether value has one of the fields of the input class `like`.
-
-    Told from its class and from what the object holds, without reading
-    a field: no property and no __getattr__ of the caller's is run.
-    """
-    names = [field.name for field in dataclasses.fields(like)]
-    try:
-        held = _instance_dict(value, "__dict__")
-    except AttributeError:  # a class with __slots__ only
-        held = ()
-    return any(name in held for name in names) or _defines(type(value), *names)
-
-
-def callers_own(value: Any, like: type) -> bool:
+def callers_own(value: Any) -> bool:
     """Whether value is used as an object of a class of the caller's own.
 
-    `like` is the input class that is expected (SynParams for a syn).
     Everything is such an object, but: None; an object of an input class
-    itself; and what is recognisably no object with fields, by a list of
-    kinds that is written out above and in docs/port.md: a number of any
-    kind (a bool, a Decimal, a Fraction, a NumPy scalar), text and bytes,
-    a list, a tuple, a dict, a set, a deque, an array, a range, a
-    function or a partial, a module, a class, a bare object(), each by
-    the class itself; and a class derived from a NumPy scalar or array,
-    a module or a class, and any iterator or generator, if it has none of
-    `like`'s fields.
+    itself; and an object whose class is itself one of _NO_OBJECT, the
+    kinds of Python's and NumPy's own whose objects can hold no
+    attribute (docs/port.md has the list): a number of any kind, text
+    and bytes, a list, a tuple, a dict, a set, a deque, an array, a
+    range, a built-in function, a bound method, a bare object(), a
+    generator and the iterators of Python's own.
 
-    An object of a class derived from an input class, and one that has
-    one of the fields, is the caller's whatever else it is (an iterator,
-    an array class): it ran in 1.x. Told by the class and by what the
-    object holds; no field is read. What a class says of itself (its
-    name, its module) is not asked, and nothing of the interpreter's but
-    the class's bases.
+    Told by type(value) alone: nothing of the object is asked, so no
+    code of the caller's runs before 1.x's own first read (no property,
+    no __getattr__, no __dict__ of its own). What a class says of itself
+    (its name, its module) is not asked either.
     """
-    kind = type(value)
-    if value is None or id(kind) in _HELD_IDS or id(kind) in _NO_OBJECT_IDS:
-        return False
-    for base in _mro(kind):
-        if id(base) in _HELD_IDS:
-            return True  # derived from an input class
-    if is_a(value, *_NO_OBJECT_BASES) or _defines(kind, "__next__"):
-        return _has_field(value, like)
-    return True
+    key = id(type(value))
+    return not (value is None or key in _HELD_IDS or key in _NO_OBJECT_IDS)
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:

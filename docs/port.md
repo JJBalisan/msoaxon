@@ -359,8 +359,9 @@ refuses what it finds. Where 1.x went through what holds the events twice
 (`spike_probability`: once for the onsets, once for the trial), 2.0 does
 too, so that a holder of yours that gives something else each time gives
 the numbers of 1.x; an `Event` is then read and checked at each of the two
-by itself, and nothing of one is paired with the other. The settings of a
-`Multi` (`membrane=`) and of a `Two` (`params=`) are checked again by every
+by itself, and nothing of one is paired with the other. Every field of a `Multi` and of a
+`Two` (the `v0`, the `tol`, the `node`, the `morph`, the `membrane=` and
+`params=` settings) is checked again, as when the cell was made, by every
 function that is given the cell, before a stored membrane is looked up.
 Your object is never changed, and the events inside a
 `SynParams` or a `Fixed` stay your objects. What a `Fixed` or a search hands
@@ -445,10 +446,11 @@ the call ends earlier. In 482 more calls only the text of the error differs:
 it ends with the function that you called, `... (events[0] of step_fires())`.
 Its class is the same.
 
-Of the 817 calls with what is no object, 509 end as in 1.x (175 of them with
-another text), among them all in which it is the cell or one of the events.
-308 are refused by name here: as the `criterion` (96; the rule for plain
-arguments above), as the `syn` (120) and as the `inh` (92), see below.
+Of the 817 calls with what is no object, 534 end as in 1.x (170 of them with
+another text), among them all in which it is the cell or one of the events,
+and all with a function, a `functools.partial`, a module or a class.
+283 are refused by name here: as the `criterion` (96; the rule for plain
+arguments above), as the `syn` (105) and as the `inh` (82), see below.
 
 `tests/test_field_read_counts.py` holds each of these calls against a record
 of that comparison; for a run it also holds where the trace spikes, exactly.
@@ -467,22 +469,27 @@ is the default `syn` and the default `inh`: `""`, `0`, `{}` and `False` are
 refused (1.x ran the default for them). What is refused as the `syn` of a
 run (`msoaxon.run`, `mso_axon`, `two_cpt`) with "syn must be a SynParams",
 and as the `inh` of `coincidence_window` and `spike_probability` with
-"inh must be an Inhibition", is what is
-recognisably no object with fields, by this list of classes (the class
-itself, not what a class says of itself): a number of any kind (a bool, an
-int, a float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar),
-text, bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
-views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
-range, a slice, a function, a method or a `functools.partial`, a module, a
-class, and a bare `object()`; and a generator, any other iterator, and an
-object of a class derived from a NumPy array or scalar, a module or a
-class, if it has none of the fields of a `SynParams` (of an `Inhibition`).
+"inh must be an Inhibition", is an object whose class is itself (not a
+class derived from it, and not what a class says of itself) one of a
+written list of kinds of Python's and NumPy's own, whose objects can hold
+no attribute, so that none could ever have had the fields: a number of any
+kind (a bool, an int, a float, a complex number, a `Decimal`, a `Fraction`,
+a NumPy scalar), text, bytes, a bytearray and a memoryview, a list, a
+tuple, a dict and its views, a set, a frozenset, a `deque`, an
+`array.array`, a NumPy array, a range, a slice, a built-in function, a
+bound method, a bare `object()`, a generator, and the iterators of
+Python's own (of a list, a tuple, text, bytes, a set, a dict, a range;
+`map`, `filter`, `zip`, `enumerate`, `reversed`).
 Everything else is an object of a class of your own and is used as in 1.x:
-`syn or SynParams(...)`, then its fields are read. That includes every
-class derived from `SynParams` or `Inhibition` and every object with one of
-their fields, whatever else it is (an iterator, an array class), a class of
-yours derived from `list` or `tuple` (a named tuple) and what pandas hands
-out. The refusal by name is for these arguments only: `synaptic.synaptic(0)`
+`syn or SynParams(...)`, then its fields are read. msoaxon asks nothing of
+such an object before that, so none of your code runs earlier than in 1.x.
+That includes every class derived from `SynParams` or `Inhibition`, a
+function, a `functools.partial`, a module and a class (each can be given
+the fields), a NumPy ufunc, an iterator or an array class of your own, an
+object whose `__getattr__` supplies the fields, a class of yours derived
+from `list` or `tuple` (a named tuple) and what pandas hands out; without
+the fields these fail as in 1.x, with Python's `AttributeError`. The
+refusal by name is for these arguments only: `synaptic.synaptic(0)`
 and a `PairSource(inh=0)` that is called fail as in 1.x, with Python's
 `AttributeError` for the field that is missing.
 Events given

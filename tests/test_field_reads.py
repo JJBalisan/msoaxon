@@ -481,6 +481,13 @@ def test_the_scan_finds_a_read():
 # with what it had read and checked in the first). This scan finds every
 # function that goes through something with the name of a holder more than
 # once; each must be listed here with why that is safe.
+#
+# It is an inventory of the code that a reviewer has to read, and no
+# guarantee (the fifteenth review): it goes by the names of the holders
+# and by the call `zip`, so it does not see a function that keeps one
+# pass (saved = tuple(events)) and pairs it with another by index. That
+# the numbers and the checks are right is held by the tests that run such
+# holders: tests/test_unusual_inputs_fourteenth.py.
 
 HOLDERS = {
     *("events", "spikes", "pre", "trials", "tau", "times", "epsg_tau"),

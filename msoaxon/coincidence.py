@@ -326,7 +326,7 @@ def _source(
         # read once, checked, and kept as read in msoaxon's own
         dt, g, inh_tau, e_rev, inh_node = synaptic._inhibition_read(inh, "")
         inh = synaptic.Inhibition(dt, g, inh_tau, e_rev, inh_node)
-    elif _checks.callers_own(inh, synaptic.Inhibition):
+    elif _checks.callers_own(inh):
         inh = inh or synaptic.Inhibition()  # as in 1.x
     else:  # a number, text, a list, a dict: no object with fields
         raise _checks.fault(

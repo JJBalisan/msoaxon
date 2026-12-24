@@ -400,30 +400,18 @@ def _own_cell(cell: Any) -> Any:
 
     A Multi or a Two itself is frozen and was checked when it was made.
     It is read here once, into msoaxon's own copy (_checks.own_copy),
-    and _resolve reads the copy; a node that was changed all the same is
-    refused, as it is now. A cell of a class of the caller's is returned
-    as it is, and read as in 1.x.
+    the copy is checked as a new cell is, and _resolve reads the copy: a
+    field that was changed all the same is refused as it is now, before
+    anything is done with it. A cell of a class of the caller's is
+    returned as it is, and read as in 1.x.
     """
     if type(cell) is not Multi and type(cell) is not Two:
         return cell
     cell = _checks.own_copy(cell)
-    held = cell.__dict__
-    if type(held["node"]) is not int:
-        _checks.whole("node", held["node"], type(cell).__name__)
-    # Its settings, as they are now: before the cache of membranes is
-    # asked, whose key takes 1 for True and for whatever says it equals 1
-    if type(cell) is Multi and held["membrane"] is not None:
-        held["membrane"] = _frozen(
-            held["membrane"],
-            _MEMBRANE_KW,
-            "multi.membrane",
-            _MEMBRANE_NUMBERS,
-            "Multi",
-        )
-    elif type(cell) is Two and held["params"] is not None:
-        held["params"] = _frozen(
-            held["params"], _PARAMS_KW, "two.get_params", _PARAMS_NUMBERS, "Two"
-        )
+    # every field as it is now, by the checks of a new cell: before the
+    # cache of membranes is asked, whose key hashes v0, morph and the
+    # settings, and takes 1 for True and for whatever says it equals 1
+    type(cell).__post_init__(cell)
     return cell
 
 
