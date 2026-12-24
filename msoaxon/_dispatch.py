@@ -122,6 +122,26 @@ def warn_again(cell: models.AnyCell, input_node: int) -> None:
         two.warn_rest(v0, node, input_node, model_kw)
 
 
+def plain_tol(model: str, model_kw: dict[str, Any]) -> None:
+    """Refuses a resolved cell's tol that is no plain number.
+
+    The model's own check of its tol argument, with its message, for a
+    result that is looked up by the cell's keywords and so makes no run:
+    a Fraction or a Decimal that equals a float has the float's hash, and
+    would find what was kept for a plain cell (#522).
+
+    Raises:
+        TypeError: As the model's first run raises it (only_plain).
+    """
+    if "tol" in model_kw:
+        fn = two.two_cpt if model == "two" else multi.mso_axon
+        _checks.plain_arguments(
+            fn.msoaxon_numbers,  # type: ignore[attr-defined]
+            (),
+            {"tol": model_kw["tol"]},
+        )
+
+
 # what a run's caller cannot give as a keyword: _run's own arguments, and what
 # the cell holds
 _NOT_KEYWORDS = (

@@ -2129,6 +2129,9 @@ def _spike_height(
     # (a cell's: checked when a Multi or a Two itself was made, and as
     # in 1.x for a cell of a class of the caller's)
     node = _checks.whole_1x("node", node)
+    # and the cell's tol, as the model checks it: one that only equals a
+    # float has the float's key, and found a plain cell's height (#522)
+    _dispatch.plain_tol(model, model_kw)
     site |= {
         name: _checks.whole(name, value)
         for name, value in site.items()
