@@ -116,7 +116,9 @@ def test_subthreshold_resonance_is_the_impedance_scan():
         (Two(), "spike"),
         (Two(), "epsg"),
         (Two(node=5), "epsg"),
-        (Multi(v0=-58.0, membrane=SCOTT), "epsg"),
+        pytest.param(
+            Multi(v0=-58.0, membrane=SCOTT), "epsg", marks=pytest.mark.slow
+        ),
     ],
     ids=["two-spike", "two-epsg", "two-node5-epsg", "multi-scott-epsg"],
 )
