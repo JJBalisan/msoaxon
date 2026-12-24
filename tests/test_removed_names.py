@@ -22,6 +22,7 @@ import msoaxon
 from msoaxon import (
     Multi,
     Two,
+    _common,
     _dispatch,
     _removed,
     coincidence as co,
@@ -135,11 +136,13 @@ REPLACED = {
 STAR = (
     "_dispatch",
     "coincidence",
+    "constants",
     "initiation",
     "measure",
     "multi",
     "resonance",
     "somatic",
+    "synaptic",
     "threshold",
     "two",
 )
@@ -235,9 +238,13 @@ def test_a_removed_helper_says_what_became_of_it(old_name):
 @pytest.mark.parametrize("old_name", _removed.FIELDS)
 def test_a_removed_field_says_what_replaces_it(old_name):
     owner, name = old_name.split(".")
-    thing = {"Membrane": multi.membrane(-68.0), "Morphology": multi.LUMPED}[
-        owner
-    ]
+    thing = {
+        "Membrane": multi.membrane(-68.0),
+        "Morphology": multi.LUMPED,
+        "Stimulus": _common.stimulus(
+            "ramp", 5.0, 8.0, 60.0, 20.0, synaptic.SynParams()
+        ),
+    }[owner]
     text = f"{old_name} {_removed.FIELDS[old_name]} (see {_removed.GUIDE})"
     with pytest.raises(AttributeError, match=f"^{re.escape(text)}$"):
         getattr(thing, name)

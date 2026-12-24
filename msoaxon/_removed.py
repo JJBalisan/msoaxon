@@ -133,12 +133,24 @@ PACKAGE = {
 # ("msoaxon.name" for msoaxon's own) -> the error's text after the name
 _HELPER = "was removed in msoaxon 2.0"
 _NO_CALL = f"{_HELPER}; nothing replaces it: msoaxon-core computes it"
+_NO_VALUE = (
+    f"{_HELPER}; nothing replaces it: it set nothing, the detector in "
+    "msoaxon-core has its own value"
+)
 GONE: dict[str, str] = {
     "multi.axial_current": _NO_CALL,
     "multi.external_current": _NO_CALL,
     "multi.bilateral_current": _NO_CALL,
     "multi.events_current": _NO_CALL,
     "two.event_currents": _NO_CALL,
+    # public names that no run read (#438)
+    "synaptic.event_currents": _NO_CALL,
+    "constants.h_open": _NO_CALL,
+    "initiation.LAG": _NO_VALUE,
+    "initiation.PEAK_FRAC": _NO_VALUE,
+    "initiation.PAD": _NO_VALUE,
+    "initiation.STAND_OUT": _NO_VALUE,
+    "initiation.SPACING": _NO_VALUE,
     "multi.Applied": f"{_HELPER}; use Membrane.settings",
     "multi.warn_if_unknown": f"{_HELPER}; delete the call",
     # 1.x told users to add a filter that names it
@@ -146,12 +158,14 @@ GONE: dict[str, str] = {
     "Remove the warnings filter that names it",
 }
 
-# The same for the fields that 1.x's cells had: "Class.field"
+# The same for the fields that 1.x's cells had, and one of a run's
+# stimulus: "Class.field"
 FIELDS: dict[str, str] = {
     "Membrane.key": f"{_HELPER}; use Membrane.settings, or Membrane.v0 for "
     "the voltage",
     "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
     "Morphology.applied": f"{_HELPER}; use Membrane.settings",
+    "Stimulus.t_end_local": _NO_CALL,
 }
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
