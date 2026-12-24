@@ -285,8 +285,14 @@ def test_the_reviews_case(workers):
 def test_a_partial_of_the_wrapping_function_is_refused_as_before(case):
     fn, old = HINTED[case]
     held = functools.partial(wrapped(fn), **{old: 1})
-    with pytest.raises(ValueError, match="has incorrect arguments$"):
+    # ValueError "has incorrect arguments", or the TypeError of a missing
+    # argument where the function takes any keyword: as the binding says
+    with pytest.raises((TypeError, ValueError)) as expected:
+        inspect.signature(held).bind(None)
+    with pytest.raises(type(expected.value)) as caught:
         msoaxon.batch(held, [Two()], workers=1)
+    assert str(caught.value) == str(expected.value)
+    assert "msoaxon 2.0" not in str(caught.value)
     given = functools.partial(wrapped(fn))
     with pytest.raises(TypeError) as caught:
         msoaxon.batch(given, [Two()], workers=1, **{old: 1})

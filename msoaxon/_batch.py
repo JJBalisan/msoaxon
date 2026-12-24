@@ -8,6 +8,7 @@ one task per cell through _parallel.map_tasks.
 import dataclasses
 import functools
 import inspect
+import sys
 from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any
@@ -41,6 +42,26 @@ def _row(
     return {**row, **fields, "error": None}
 
 
+def _own(quantity: object) -> bool:
+    """Whether quantity is the very function that msoaxon holds by its name.
+
+    By identity: the object that the msoaxon module named by its
+    __module__ holds under its __name__. A function of the caller's that
+    carries those of one of msoaxon's (functools.wraps copies them, and
+    they can be set by hand) or is a copy of it is not that object, and
+    __wrapped__ is not followed. msoaxon's decorated functions are the
+    wrapper that their module holds, and a name given twice
+    (msoaxon.run and msoaxon._dispatch.run) is one object.
+    """
+    name = getattr(quantity, "__module__", None)
+    if not (isinstance(name, str) and _checks.internal(name)):
+        return False
+    module = sys.modules.get(name)
+    if module is None:  # a name set by hand that no module has
+        return False
+    return vars(module).get(getattr(quantity, "__name__", None)) is quantity
+
+
 def _hint(quantity: Callable[..., Any], kw: dict[str, Any]) -> TypeError | None:
     """The error for a keyword that 2.0.0 removed or renamed, or None.
 
@@ -49,7 +70,7 @@ def _hint(quantity: Callable[..., Any], kw: dict[str, Any]) -> TypeError | None:
     (functools.partial, nested too), whose own keywords count as given.
     Any other callable (the caller's function, method, lambda or object
     with __call__, or a partial of one) may have such a keyword of its
-    own, and has no name to ask for: None.
+    own, and has no name to ask for: None (_own).
 
     Args:
         quantity: batch's.
@@ -59,8 +80,7 @@ def _hint(quantity: Callable[..., Any], kw: dict[str, Any]) -> TypeError | None:
     while isinstance(quantity, functools.partial):
         given.update(quantity.keywords)
         quantity = quantity.func
-    module = getattr(quantity, "__module__", None)
-    if not (inspect.isfunction(quantity) and _checks.internal(module or "")):
+    if not _own(quantity):
         return None
     taken = inspect.signature(quantity).parameters
     for name in given:
