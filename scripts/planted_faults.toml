@@ -1,0 +1,701 @@
+# The planted faults of scripts/planted_faults.py: small wrong changes to the
+# code, each of which some test should notice. See that script's docstring.
+#
+# [fault.ID]: `text` says what goes wrong. `switch` (Rust faults) is the number
+# MSOAXON_MUTANT takes to turn the fault on in an extension built with the
+# switches below. [[fault.ID.edit]] (Python faults) replaces `old`, which must
+# be in `file` exactly once, with `new`. P: Python only (22). R: Rust only
+# (23). B: the same wrong idea in both (B14, B24, B25, B26, B30); B27, B28 and
+# B31 keep their names but are Rust only now, since Python's half of each was
+# deleted with the code it was in. C00: no fault, the control.
+#
+# [[switch]]: the edits that put every Rust fault into the source, off until
+# MSOAXON_MUTANT names its number. `old` must be in `file` `count` times.
+#
+# When code changes under an `old`, `planted_faults.py check` (and
+# tests/test_planted_faults_script.py) says which entry no longer fits: move the
+# entry to the new text, keeping the fault the same.
+
+[fault.C00]
+text = "control: no fault"
+
+[fault.B14]
+text = "amplitude searches stop at 10x rel_tol, both languages"
+switch = 14
+
+[[fault.B14.edit]]
+file = "msoaxon/_bisect.py"
+old = 'respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True'
+new = 'respond, lo, hi, lambda _, y: 10 * rel_tol * y, level, pts, log=True'
+
+[fault.B24]
+text = "a run that stops on 'settled' above 0.45 of the criterion counts as a spike, both"
+switch = 24
+
+[[fault.B24.edit]]
+file = "msoaxon/_solve.py"
+old = 'margin[-1] > SPIKE_TEST_FRACTION * factor'
+new = 'margin[-1] > 0.45 * factor'
+
+[fault.B25]
+text = "settled stop allowed 3 decay constants after the last EPSG, not 20, both"
+switch = 25
+
+[[fault.B25.edit]]
+file = "msoaxon/_solve.py"
+old = 'return max(start, stop) + EPSG_TAIL * float(np.max(ev_decay))'
+new = 'return max(start, stop) + 3.0 * float(np.max(ev_decay))'
+
+[[fault.B25.edit]]
+file = "msoaxon/_solve.py"
+old = 'return last + EPSG_TAIL * max(epsg_tau)'
+new = 'return last + 3.0 * max(epsg_tau)'
+
+[fault.B26]
+text = "the integrator no longer restarts at each event's onset, both"
+switch = 26
+
+[[fault.B26.edit]]
+file = "msoaxon/_solve.py"
+old = 'pts = {start, stop, *(float(o) for o in onsets)}'
+new = 'pts = {start, stop}'
+
+[fault.B27]
+text = "initiation times at the sample, not the vertex (Rust only: Python's half is deleted code)"
+switch = 27
+
+[fault.B28]
+text = "an upstroke counts from 5% of the steepest, not 50% (Rust only: Python's half is deleted code)"
+switch = 28
+
+[fault.B30]
+text = "a search climbs by 4x, not 2x, both"
+switch = 30
+
+[[fault.B30.edit]]
+file = "msoaxon/_bisect.py"
+old = '''
+_predict(pts, level, math.log, _exp) or 2 * lo,
+                    MIN_STEP_UP * lo,
+                ),
+                2 * lo,'''
+new = '''
+_predict(pts, level, math.log, _exp) or 4 * lo,
+                    MIN_STEP_UP * lo,
+                ),
+                4 * lo,'''
+
+[fault.B31]
+text = "the -50 mV cutoff of the settled stop gone (Rust only: Python's half is deleted code)"
+switch = 31
+
+[fault.P01]
+text = "the AIS factor of klt_scales reaches one compartment, not the AIS"
+
+[[fault.P01.edit]]
+file = "msoaxon/multi.py"
+old = 'g_klt[ais] *= klt_scales[1]'
+new = 'g_klt[1] *= klt_scales[1]'
+
+[fault.P02]
+text = "the dendrites' factor of klt_scales skips their first compartment"
+
+[[fault.P02.edit]]
+file = "msoaxon/multi.py"
+old = 'g_klt[N:] *= klt_scales[2]'
+new = 'g_klt[N + 1:] *= klt_scales[2]'
+
+[fault.P03]
+text = "conductance Q10 not applied to dendritic KHT / KHT as a whole"
+
+[[fault.P03.edit]]
+file = "msoaxon/multi.py"
+old = 'g_kht=g_kht * conductance,'
+new = 'g_kht=g_kht,'
+
+[fault.P04]
+text = "dendrite KLT/h length constant counted from the compartment's far end"
+
+[[fault.P04.edit]]
+file = "msoaxon/multi.py"
+old = '''
+np.arange(n_seg) + 0.5
+'''
+new = '''
+np.arange(n_seg) + 1.0
+'''
+
+[fault.P05]
+text = "unstable rest tolerated up to +0.5 /ms"
+
+[[fault.P05.edit]]
+file = "msoaxon/multi.py"
+old = 'if np.linalg.eigvals(J).real.max() <= 0:'
+new = 'if np.linalg.eigvals(J).real.max() <= 0.5:'
+
+[fault.P06]
+text = "two_cpt: slope leak built with the soma's KLT in the axon"
+
+[[fault.P06.edit]]
+file = "msoaxon/two.py"
+old = 'glk2 += _klt_to_leak(klt_to_leak, gKLT2, Vr, z, EK)'
+new = 'glk2 += _klt_to_leak(klt_to_leak, gKLT1, Vr, z, EK)'
+
+[fault.P07]
+text = "h reversal 1 mV off (-35 -> -34) in the 45-compartment cell, all modes"
+
+[[fault.P07.edit]]
+file = "msoaxon/multi.py"
+old = '''
+V_NA, V_K, V_H = 69.0, -90.0, C.E_H
+'''
+new = '''
+V_NA, V_K, V_H = 69.0, -90.0, C.E_H + 1.0
+'''
+
+[fault.P08]
+text = "h time constant 1% slow (79 -> 79.79, 417 -> 421.17), all modes"
+
+[[fault.P08.edit]]
+file = "msoaxon/constants.py"
+old = 'ih_tau: tuple[float, ...] = (79.0, 417.0, 61.5, 800.0)'
+new = 'ih_tau: tuple[float, ...] = (79.79, 421.17, 61.5, 800.0)'
+
+[[fault.P08.edit]]
+file = "msoaxon/constants.py"
+old = '(79.0, 417.0, -61.5, 800.0)'
+new = '(79.79, 421.17, -61.5, 800.0)'
+
+[fault.P09]
+text = "two_cpt: 1% too much axonal capacitance"
+
+[[fault.P09.edit]]
+file = "msoaxon/two.py"
+old = 'cap2 = tau2 * (gTot2 + gC) * axon_cap_scale'
+new = 'cap2 = tau2 * (gTot2 + gC) * axon_cap_scale * 1.01'
+
+[fault.P10]
+text = "with_axon: the hillock gets myelin's capacitance (0.01), not the soma's (0.8)"
+
+[[fault.P10.edit]]
+file = "msoaxon/multi.py"
+old = 'cap = np.insert(cap, 1, _SOMA_CM * 1e6 * 1e-8)'
+new = 'cap = np.insert(cap, 1, _MYELIN_CM * 1e6 * 1e-8)'
+
+[fault.P11]
+text = "window edges are returned without the best delay added"
+
+[[fault.P11.edit]]
+file = "msoaxon/coincidence.py"
+old = 'return best + sign * (far + near) / 2'
+new = 'return sign * (far + near) / 2'
+
+[fault.P12]
+text = "best_delay ignores delay_tol (scipy's default 1e-5 replaced by 0.02 ms)"
+
+[[fault.P12.edit]]
+file = "msoaxon/coincidence.py"
+old = 'options={"xatol": delay_tol}'
+new = 'options={"xatol": 0.02}'
+
+[fault.P13]
+text = "train_rin: the probe peaks half a period late"
+
+[[fault.P13.edit]]
+file = "msoaxon/measure.py"
+old = 't_probe = t0 + (n - 1) * dt / 2 - t_peak'
+new = 't_probe = t0 + n * dt / 2 - t_peak'
+
+[fault.P14]
+text = "impedance: the caller's max_step is lost"
+
+[[fault.P14.edit]]
+file = "msoaxon/resonance.py"
+old = '{"max_step": period / STEPS_PER_CYCLE, **kw}'
+new = '{**kw, "max_step": period / STEPS_PER_CYCLE}'
+
+[fault.P15]
+text = "EPSG train threshold: run ends 1 ms after the last EPSG, not TAIL"
+
+[[fault.P15.edit]]
+file = "msoaxon/resonance.py"
+old = 't_end = events[-1].t + TAIL'
+new = 't_end = events[-1].t + 1.0'
+
+[fault.P16]
+text = "bilateral_events: both sides drawn with the same random numbers"
+
+[[fault.P16.edit]]
+file = "msoaxon/synaptic.py"
+old = 'second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)'
+new = 'second = tuple(dataclasses.replace(e, t=max(e.t + delay, 0.0), node=nodes[1]) for e in first)'
+
+[fault.P17]
+text = "fibre_events: an onset before 0 is dropped, not clipped"
+
+[[fault.P17.edit]]
+file = "msoaxon/synaptic.py"
+old = '''
+for i in order
+    )'''
+new = '''
+for i in order
+        if times[i] >= 0
+    )'''
+
+[fault.P18]
+text = "a failed task in a pool gives None instead of its error"
+
+[[fault.P18.edit]]
+file = "msoaxon/_parallel.py"
+old = '''
+return self.fn(task), noted.due
+        except KeyboardInterrupt:'''
+new = '''
+return self.fn(task), noted.due
+        except RuntimeError:
+            return None, []
+        except KeyboardInterrupt:'''
+
+[fault.P20]
+text = "spike amplitude: peak_above_rest measured from -68 mV, not the rest"
+
+[[fault.P20.edit]]
+file = "msoaxon/somatic.py"
+old = '"peak_above_rest": V[i_pk] - _rest(cell, t, x),'
+new = '"peak_above_rest": V[i_pk] + 68.0,'
+
+[fault.P21]
+text = "parabola vertex through three points, not five"
+
+[[fault.P21.edit]]
+file = "msoaxon/resonance.py"
+old = 'lo, hi = max(i - 2, 0), min(i + 3, len(f))'
+new = 'lo, hi = max(i - 1, 0), min(i + 2, len(f))'
+
+[fault.P22]
+text = "impedance: the phase counts from time 0, not the sine's start"
+
+[[fault.P22.edit]]
+file = "msoaxon/resonance.py"
+old = 'return g, 2 * np.pi * f * (g - START) / 1000.0'
+new = 'return g, 2 * np.pi * f * g / 1000.0'
+
+[fault.P23]
+text = "criterion resolved with the default EPSG kinetics, not the caller's (threshold_curve)"
+
+[[fault.P23.edit]]
+file = "msoaxon/coincidence.py"
+old = '''
+criterion,
+        cell,
+        epsg_tau,
+'''
+new = '''
+criterion,
+        cell,
+        synaptic.EPSG_TAU,
+'''
+
+[fault.R01]
+text = "Jacobian: Na activation column 3 m^3 instead of 4 m^3"
+switch = 1
+
+[fault.R02]
+text = "Jacobian: second bilateral EPSG over the first site's area"
+switch = 2
+
+[fault.R03]
+text = "structured solver accepts any pivot (floor 1e-3 -> 1e-12)"
+switch = 3
+
+[fault.R04]
+text = "absolute tolerance never below 1e-6"
+switch = 4
+
+[fault.R05]
+text = "relative tolerance 10x looser than asked"
+switch = 5
+
+[fault.R06]
+text = "max_step ignored in a native search's runs"
+switch = 6
+
+[fault.R07]
+text = "settled stop at the whole criterion, not half, in pair and trial runs"
+switch = 7
+
+[fault.R08]
+text = "first step 1e-2 ms, not 1e-6, in pair runs"
+switch = 8
+
+[fault.R09]
+text = "quiet prefix's peak dropped in pair runs"
+switch = 9
+
+[fault.R10]
+text = "trials settle after the last event's decay, not the slowest"
+switch = 10
+
+[fault.R11]
+text = "native quiet-prefix key lacks max_step"
+switch = 11
+
+[fault.R12]
+text = "native quiet-prefix key lacks rtol"
+switch = 12
+
+[fault.R13]
+text = "native delay search stops at 5x delay_tol"
+switch = 13
+
+[fault.R14]
+text = "native amplitude search stops at 10x rel_tol"
+switch = 14
+
+[fault.R15]
+text = "initiation window opens one sample late"
+switch = 15
+
+[fault.R16]
+text = "spike time found to 1e-3 ms after a hidden root"
+switch = 16
+
+[fault.R17]
+text = "held events (IPSG, pre-pulse) scale with the searched amplitude"
+switch = 17
+
+[fault.R19]
+text = "settled stop although axon - soma still grows"
+switch = 19
+
+[fault.R20]
+text = "settled stop looks at the soma's fall only"
+switch = 20
+
+[fault.R21]
+text = "Jacobian: h gate's voltage entry 0"
+switch = 21
+
+[fault.R22]
+text = "largest step 1.5x what was asked"
+switch = 22
+
+[fault.R23]
+text = "trials with the second input first are run in the wrong order"
+switch = 23
+
+[fault.R29]
+text = "two_cpt Jacobian: axonal KLT column 3 w^3, not 4"
+switch = 29
+
+# the reader of MSOAXON_MUTANT
+[[switch]]
+file = "rust/msoaxon-engine/src/consts.rs"
+old = '''
+];
+'''
+new = '''
+];
+
+/// Fault injection: is fault `k` switched on (MSOAXON_MUTANT)? Test tool only.
+pub fn mutant(k: u32) -> bool {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| {
+        std::env::var("MSOAXON_MUTANT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    }) == k
+}
+'''
+
+# fault 17
+[[switch]]
+file = "rust/msoaxon-engine/src/core.rs"
+old = '''
+        for (s, g) in self.scale_g.iter_mut().zip(&self.g).skip(self.held) {
+'''
+new = '''
+        for (s, g) in self.scale_g.iter_mut().zip(&self.g).skip(if crate::consts::mutant(17) { 0 } else { self.held }) {
+'''
+
+# fault 2
+[[switch]]
+file = "rust/msoaxon-engine/src/core.rs"
+old = '''
+                f(b, amp * on(te >= td) * w.unitary(te - td) / sa[b]);
+'''
+new = '''
+                f(b, amp * on(te >= td) * w.unitary(te - td) / sa[if crate::consts::mutant(2) { a } else { b }]);
+'''
+
+# fault 1
+[[switch]]
+file = "rust/msoaxon-engine/src/core.rs"
+old = '''
+                self.g_na[i] * 4.0 * m3 * na_h * e_na,
+'''
+new = '''
+                self.g_na[i] * (if crate::consts::mutant(1) { 3.0 } else { 4.0 }) * m3 * na_h * e_na,
+'''
+
+# fault 21
+[[switch]]
+file = "rust/msoaxon-engine/src/core.rs"
+old = '''
+                    out[gate_rows + g] = dv;
+'''
+new = '''
+                    out[gate_rows + g] = if crate::consts::mutant(21) && g == 5 { 0.0 } else { dv };
+'''
+
+# fault 15
+[[switch]]
+file = "rust/msoaxon-engine/src/initiation.rs"
+old = '''
+    let a = t.partition_point(|&s| s < lo);
+'''
+new = '''
+    let a = t.partition_point(|&s| s < lo) + usize::from(crate::consts::mutant(15));
+'''
+
+# fault 27
+[[switch]]
+file = "rust/msoaxon-engine/src/initiation.rs"
+old = '''
+            let s = t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k]);
+'''
+new = '''
+            let s = if crate::consts::mutant(27) { t[k] } else { t[k] + bend[k] / (bend[k] - bend[k + 1]) * (t[k + 1] - t[k]) };
+'''
+
+# fault 28
+[[switch]]
+file = "rust/msoaxon-engine/src/initiation.rs"
+old = '''
+            .find(|p| p.1 >= PEAK_FRAC * top.1)
+'''
+new = '''
+            .find(|p| p.1 >= (if crate::consts::mutant(28) { 0.05 } else { PEAK_FRAC }) * top.1)
+'''
+
+# fault 24
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        let spiked = t_last < t_end && last > SPIKE_TEST_FRACTION * spike.factor;
+'''
+new = '''
+        let spiked = t_last < t_end && last > (if crate::consts::mutant(24) { 0.45 } else { SPIKE_TEST_FRACTION }) * spike.factor;
+'''
+
+# fault 16
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+    while hi - lo > 4.0 * f64::EPSILON * (1.0 + hi.abs()) {
+'''
+new = '''
+    while hi - lo > (if crate::consts::mutant(16) { 1e-3 } else { 4.0 * f64::EPSILON * (1.0 + hi.abs()) }) {
+'''
+
+# fault 31
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+            let low = || x[..nv].iter().all(|v| *v < s.below);
+'''
+new = '''
+            let low = || crate::consts::mutant(31) || x[..nv].iter().all(|v| *v < s.below);
+'''
+
+# fault 19 and 20
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+                if dv[s.axon_col] <= dv[0] && dv.iter().all(|d| *d < 0.0) {
+'''
+new = '''
+                if (dv[s.axon_col] <= dv[0] || crate::consts::mutant(19)) && (dv.iter().all(|d| *d < 0.0) || (crate::consts::mutant(20) && dv[0] < 0.0)) {
+'''
+
+# fault 3
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+            if !(s[i].abs() >= PIVOT_FLOOR * diag[i].abs() && s[i].is_finite()) {
+'''
+new = '''
+            if !(s[i].abs() >= (if crate::consts::mutant(3) { 1e-12 } else { PIVOT_FLOOR }) * diag[i].abs() && s[i].is_finite()) {
+'''
+
+# fault 4 and 5
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        self.problem.rtol = rtol;
+        self.problem.atol = V::from_element(n, atol, ctx);
+'''
+new = '''
+        self.problem.rtol = if crate::consts::mutant(5) { 10.0 * rtol } else { rtol };
+        self.problem.atol = V::from_element(n, if crate::consts::mutant(4) { atol.max(1e-6) } else { atol }, ctx);
+'''
+
+# fault 22
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        let bound = problem.eqn.rhs.step_bound(t0, t1);
+'''
+new = '''
+        let bound = problem.eqn.rhs.step_bound(t0, t1);
+        let max_step = if crate::consts::mutant(22) { 1.5 * max_step } else { max_step };
+'''
+
+# fault 6
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        let t_end = edges[edges.len() - 1];
+'''
+new = '''
+        let t_end = edges[edges.len() - 1];
+        let max_step = if crate::consts::mutant(6) { f64::INFINITY } else { max_step };
+'''
+
+# fault 7
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+count = 2
+old = '''
+            let threshold = spike.factor * SETTLED_FRACTION;
+'''
+new = '''
+            let threshold = spike.factor * if crate::consts::mutant(7) { 1.0 } else { SETTLED_FRACTION };
+'''
+
+# fault 8
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        let run = self.run_segments(y0, &edges, rtol, atol, max_step, H0, &events)?;
+'''
+new = '''
+        let run = self.run_segments(y0, &edges, rtol, atol, max_step, if crate::consts::mutant(8) { 1e-2 } else { H0 }, &events)?;
+'''
+
+# fault 9
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+        Ok((spiked, nan_max(prefix_peak, peak), run.t[run.t.len() - 1]))
+'''
+new = '''
+        Ok((spiked, if crate::consts::mutant(9) { peak } else { nan_max(prefix_peak, peak) }, run.t[run.t.len() - 1]))
+'''
+
+# fault 13
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+            let (spiked, peak) = respond(max_delay)?;
+'''
+new = '''
+            let (spiked, peak) = respond(max_delay)?;
+            let delay_tol = if crate::consts::mutant(13) { 5.0 * delay_tol } else { delay_tol };
+'''
+
+# fault 23
+[[switch]]
+file = "rust/msoaxon-engine/src/integrate.rs"
+old = '''
+                let first = if t2 < t1 { t2 } else { t1 };
+'''
+new = '''
+                let first = if t2 < t1 && !crate::consts::mutant(23) { t2 } else { t1 };
+'''
+
+# fault 30
+[[switch]]
+file = "rust/msoaxon-engine/src/searches.rs"
+old = '''
+                x = py_min(py_max(up.unwrap_or(2.0 * l), MIN_STEP_UP * l), 2.0 * l);
+'''
+new = '''
+                let top = if crate::consts::mutant(30) { 4.0 } else { 2.0 }; x = py_min(py_max(up.unwrap_or(top * l), MIN_STEP_UP * l), top * l);
+'''
+
+# fault 14
+[[switch]]
+file = "rust/msoaxon-engine/src/searches.rs"
+count = 2
+old = '''
+    let tol = |_: f64, y: f64| Ok(rel_tol * y);
+'''
+new = '''
+    let rel_tol = if crate::consts::mutant(14) { 10.0 * rel_tol } else { rel_tol };
+    let tol = |_: f64, y: f64| Ok(rel_tol * y);
+'''
+
+# fault 26
+[[switch]]
+file = "rust/msoaxon-engine/src/segments.rs"
+old = '''
+    pts.extend_from_slice(onsets);
+'''
+new = '''
+    if !crate::consts::mutant(26) {
+        pts.extend_from_slice(onsets);
+    }
+'''
+
+# fault 10 and 25
+[[switch]]
+file = "rust/msoaxon-engine/src/segments.rs"
+old = '''
+                py_max(start, stop) + EPSG_TAIL * slowest
+'''
+new = '''
+                py_max(start, stop) + (if crate::consts::mutant(25) { 3.0 } else { EPSG_TAIL }) * if crate::consts::mutant(10) { d[d.len() - 1] } else { slowest }
+'''
+
+# fault 25
+[[switch]]
+file = "rust/msoaxon-engine/src/segments.rs"
+old = '''
+        "EPSG" => start + EPSG_TAIL * py_max(epsg_tau.0, epsg_tau.1),
+'''
+new = '''
+        "EPSG" => start + (if crate::consts::mutant(25) { 3.0 } else { EPSG_TAIL }) * py_max(epsg_tau.0, epsg_tau.1),
+'''
+
+# fault 25
+[[switch]]
+file = "rust/msoaxon-engine/src/segments.rs"
+old = '''
+            py_max(start, stop) + EPSG_TAIL * py_max(epsg_tau.0, epsg_tau.1)
+'''
+new = '''
+            py_max(start, stop) + (if crate::consts::mutant(25) { 3.0 } else { EPSG_TAIL }) * py_max(epsg_tau.0, epsg_tau.1)
+'''
+
+# fault 29
+[[switch]]
+file = "rust/msoaxon-engine/src/two.rs"
+old = '''
+        j[1][4] = -(p.g_klt2 * 4.0 * w2_3 * z * e_k2) / p.cap2;
+'''
+new = '''
+        j[1][4] = -(p.g_klt2 * (if crate::consts::mutant(29) { 3.0 } else { 4.0 }) * w2_3 * z * e_k2) / p.cap2;
+'''
+
+# fault 11 and 12
+[[switch]]
+file = "rust/src/lib.rs"
+old = '''
+        for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
+'''
+new = '''
+        let keyed = if msoaxon_engine::consts::mutant(11) { 0.0 } else { max_step }; let tol = if msoaxon_engine::consts::mutant(12) { 0.0 } else { rtol }; for v in y0.iter().chain(&[b, tol, atol, keyed]) {
+'''

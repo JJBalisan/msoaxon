@@ -2,7 +2,8 @@ name: rerun dropped jobs
 
 # GitHub drops a job when it finds no machine for it, mostly a Mac. When a run
 # has ended and dropped jobs are its ONLY problem, this starts them again,
-# three times at most (#230). Any other red job leaves the run alone: a failed
+# six times at most (#230; three were too few on some days, #440). Any other
+# red job leaves the run alone: a failed
 # test, a network error, a time limit, a run cancelled by hand or by a newer
 # push. `wheels` makes the releases, so its runs are restarted only on a pull
 # request: whether a run was on a tag cannot be told from its event, which has
@@ -22,10 +23,11 @@ permissions: {}
 
 jobs:
   rerun:
-    # after attempts 1, 2 and 3
+    # after attempts 1 to 6. Each restart makes the next attempt, so the
+    # seventh is never restarted: no run goes round for ever
     if: >-
       ${{ contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
-      && github.event.workflow_run.run_attempt < 4 }}
+      && github.event.workflow_run.run_attempt < 7 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -78,6 +80,14 @@ jobs:
           case "$EVENT" in
             push | pull_request) [ "$newest" = "$SHA" ] || leave "$BRANCH has a newer commit" ;;
           esac
+          # The restart is of the run, not of this attempt. If the run was
+          # started again meanwhile (by hand, or by an older report of this
+          # kind), its newest attempt may have a real failure, or still be
+          # going: only the attempt looked at above is restarted, and only
+          # once it is complete. This also keeps the limit of six when an old
+          # event comes late or twice.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
+          [ "$now" = "$ATTEMPT completed" ] || leave "the run has moved on (attempt and status now: $now)"
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent
           echo "Run $RUN: $dropped dropped job(s) started again, as attempt $((ATTEMPT + 1))" \
             | tee -a "$GITHUB_STEP_SUMMARY"

@@ -61,6 +61,7 @@ include = [
   "/msoaxon/data/*.json",
   "/msoaxon/msoaxon.mplstyle",
   "/scripts/*.py",
+  "/scripts/planted_faults.toml",
   "/scripts/compare_matlab/*.py",
   "/scripts/compare_matlab/*.m",
   "/scripts/compare_matlab/cases.json",
