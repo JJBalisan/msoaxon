@@ -113,7 +113,7 @@ def test_out_of_range_nodes_are_rejected(model, node, input_node):
 def test_unknown_names_are_rejected(model):
     with pytest.raises(ValueError, match="model type"):
         model("EPSGpair", 5, 5, 100, 3, "active-ful", 20, -68, 1)
-    with pytest.raises(ValueError, match="stimType"):
+    with pytest.raises(ValueError, match="unknown stim "):
         model("epsgpair", 5, 5, 100, 3, "active-full", 20, -68, 1)
 
 
