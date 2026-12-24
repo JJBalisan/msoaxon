@@ -1475,6 +1475,18 @@ def fields_read(
     return values
 
 
+# For multi's Membrane and Morphology (#487; multi itself can hold no
+# new constant, _watch reads them all). The fields that are one number
+BUNDLE_NUMBERS = (
+    *("v0", "na_act_vhalf", "na_act_k", "ih_vhalf", "rate", "ih_rate"),
+    "n",
+)
+# what marks msoaxon's own checked copy of one (multi._read_once)
+BUNDLE_READ = object()
+# what msoaxon keeps on such an object, and a copy or a pickle does not
+BUNDLE_NOT_KEPT = ("_known_contents", "_read", "_source")
+
+
 def own_copy(obj: Any) -> Any:
     """Returns msoaxon's own copy of an object of an input class itself.
 

@@ -279,6 +279,7 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_array:
     the same tree with those gates too, built once per morphology. A copy,
     the caller's to change: every later run on morph uses the one kept.
     """
+    morph, mem = _read_once(morph), _read_once(mem)
     gates = mem.blocks - 1
     if gates == 6:
         return morph.jac.copy()
@@ -324,7 +325,11 @@ class _Bundle:
         # a subclass with slots has its state in two parts
         parts = state if isinstance(state, tuple) else (state,)
         return (
-            {k: v for k, v in parts[0].items() if k != "_known_contents"},
+            {
+                k: v
+                for k, v in parts[0].items()
+                if k not in _checks.BUNDLE_NOT_KEPT
+            },
             *parts[1:],
         )
 
@@ -576,6 +581,11 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     known = repr(tuple(values)), b"".join(data)
     held = tuple(held)
     object.__setattr__(bundle, "_known_contents", (held, _layout(held), known))
+    source = vars(bundle).get("_source")
+    if source is not None:  # msoaxon's copy of it: kept where 1.x kept it
+        object.__setattr__(
+            source, "_known_contents", vars(bundle)["_known_contents"]
+        )
     return known
 
 
@@ -630,16 +640,23 @@ def _fixed_pattern(jac: Any) -> sparse.csc_array:
     return jac
 
 
-def _own_array(name: str, value: Any) -> np.ndarray:
+def _own_array(name: str, value: Any, where: str = "") -> np.ndarray:
     """Returns a _fixed copy of one of the arrays of Morphology or Membrane.
 
-    A sequence is taken as numpy takes it.
+    A sequence is taken as numpy takes it. With `where` (the class, for
+    an object of Morphology or Membrane itself) the value is first checked
+    as plain: numpy.ndarray itself, or a list or a tuple of plain numbers.
 
     Raises:
+        TypeError: With `where`, for what is not plain (_checks.only_plain,
+            #487): a masked array, whose mask np.asarray would drop, an
+            array of a class derived from numpy.ndarray, a generator.
         TypeError: If an index array does not hold integers, or another one
             does not hold float64: 1.x computed with float32 or integer
             densities in their own type, and 2.0 would in double (#322).
     """
+    if where and type(value) is not np.ndarray:
+        _checks.only_plain(name, value, where)
     a = value if isinstance(value, np.ndarray) else np.asarray(value)
     if name in _INDICES:
         if a.dtype.kind not in "iu":
@@ -654,17 +671,75 @@ def _own_array(name: str, value: Any) -> np.ndarray:
     return _fixed(a)
 
 
+def _check_numbers(name: str, value: Any, where: str) -> None:
+    """Raises TypeError unless the numbers of one field are plain (#487).
+
+    For a field of a Membrane or a Morphology itself that is one number
+    (_checks.BUNDLE_NUMBERS), the reversals, the fits or a dense jac; any
+    other field passes (_own_array checks the arrays). It only looks: a
+    plain number of any kind stays as it was given (an int, a NumPy
+    scalar), so what is
+    computed with it is what 1.x computed. A reversals that is no tuple or
+    list, and a fits that is not a constants.GateFits itself (one of a
+    class of the caller's), are left as they are, as in 1.x.
+
+    Raises:
+        TypeError: For what is no plain number (_checks.only_plain): text,
+            a Fraction, an object with __float__, a masked array; a bool
+            with a TypeError of its own.
+    """
+    if name in _checks.BUNDLE_NUMBERS:
+        if type(value) is not float and type(value) is not int:
+            _checks.only_plain(
+                name, value, where, single=True, whole=name == "n"
+            )
+    elif name == "reversals":
+        if type(value) is tuple or type(value) is list:
+            for item in value:
+                if type(item) is not float:
+                    _checks.only_plain(name, item, where, single=True)
+    elif name == "jac":
+        if value is not None and not sparse.issparse(value):
+            _checks.only_plain(name, value, where, bools=True)
+    elif (
+        name == "fits"
+        and type(value) is C.GateFits
+        and value is not C.GATE_FITS
+    ):
+        for part in value:
+            _checks.only_plain(name, part, where)
+
+
 def _freeze(bundle: "Morphology | Membrane") -> None:
     """Gives a bundle's arrays, and those in a tuple, _fixed copies.
 
     A subclass may keep any array of its own: the type of those is kept.
+    Of a Morphology or a Membrane itself the numbers are checked as plain
+    first (#487): the fields that are one number, the reversals, the fits,
+    every array and a dense jac. An object of a class of the caller's is
+    not checked: it is taken as in 1.x.
 
     Raises:
-        TypeError: As _own_array, for an array of Morphology or Membrane.
+        TypeError: As _own_array, for an array of Morphology or Membrane;
+            as _check_numbers, for a number of one of them itself.
     """
     own = Morphology if isinstance(bundle, Morphology) else Membrane
+    if type(bundle) is not own:
+        return _freeze_fields(bundle, own, "")
+    try:
+        return _freeze_fields(bundle, own, own.__name__)
+    except TypeError as error:
+        # "rate of Membrane()": not of the function that was given it
+        _checks.settle(error)
+        raise
+
+
+def _freeze_fields(bundle: Any, own: type, where: str) -> None:
+    """_freeze, for the fields; `where` is the class if bundle is of it."""
     for field in dataclasses.fields(bundle):
         name, value = field.name, getattr(bundle, field.name)
+        if where:
+            _check_numbers(name, value, where)
         if name not in own.__dataclass_fields__:  # a subclass's
             if not isinstance(value, np.ndarray):
                 continue
@@ -678,13 +753,89 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
         elif name == "jac":
             fixed = _fixed_pattern(value)
         elif name == "y0_gates":
-            fixed = tuple(_own_array(name, a) for a in value)
+            fixed = tuple(_own_array(name, a, where) for a in value)
         elif "ndarray" in str(field.type):
-            fixed = _own_array(name, value)
+            fixed = _own_array(name, value, where)
         else:
             continue
         if fixed is not value:
             object.__setattr__(bundle, name, fixed)
+
+
+def _membrane_1x(**fields: Any) -> "Membrane":
+    """Returns a Membrane made as 1.x made it: its numbers are not checked.
+
+    For membrane() with a morphology of a class of the caller's, whose
+    arrays the densities come from: 1.x took them as np.asarray takes them
+    (a masked array without its mask), and so does 2.0. What comes out
+    holds plain arrays, as every Membrane does.
+    """
+    mem = object.__new__(Membrane)
+    for field in dataclasses.fields(Membrane):
+        value = fields.get(field.name, field.default)
+        object.__setattr__(mem, field.name, value)
+    _freeze_fields(mem, Membrane, "")
+    return mem
+
+
+def _read_once(bundle: Any) -> Any:
+    """Returns the Membrane or Morphology that a function computes with (#487).
+
+    An object of Membrane or Morphology itself is read once, into a copy
+    of msoaxon's own that the caller cannot reach (_checks.own_copy); the
+    copy is checked as a new object is (_freeze), a membrane's morphology
+    likewise, and the function reads the copy. So a field that was set
+    after the object was made is refused by name before anything is done
+    with it, and nothing that the caller's code does to its object in the
+    middle of a call is computed with. The copy is marked, and comes back
+    as it is when a function hands it on to another.
+
+    Anything else is returned as it is: None, and an object of a class of
+    the caller's (derived from one of the two), which is used as in 1.x.
+
+    Raises:
+        TypeError: As _freeze, for a field that is not plain.
+    """
+    kind = type(bundle)
+    if kind is not Membrane and kind is not Morphology:
+        return bundle
+    if bundle.__dict__.get("_read") is _checks.BUNDLE_READ:
+        return bundle
+    own = _checks.own_copy(bundle)
+    held = own.__dict__
+    _freeze(own)
+    if kind is Membrane and type(held["morph"]) is Morphology:
+        held["morph"] = _read_once(held["morph"])
+    held["_read"] = _checks.BUNDLE_READ
+    held["_source"] = bundle  # _contents keeps its result there too
+    return own
+
+
+def _given(name: str, value: Any) -> Any:
+    """Returns what was given as a `mem` or a `morph`, for the function.
+
+    A Membrane or a Morphology itself as msoaxon's own checked copy
+    (_read_once). None, and an object of a class of the caller's, as it
+    is: the function then does what 1.x did (`morph or LUMPED`). Only None
+    is the default.
+
+    Raises:
+        TypeError: For what is no object that could be one, by the list of
+            built-in kinds of _checks.callers_own (a number, text, a list,
+            a dict), and for an object of one of msoaxon's input classes:
+            1.x took one that is false to Python ("", 0) as not given.
+    """
+    if value is None or _checks.callers_own(value):
+        return _read_once(value)
+    kind = "Membrane" if name == "mem" else "Morphology"
+    made = "multi.membrane(...)" if name == "mem" else "multi.LUMPED"
+    raise _checks.fault(
+        TypeError,
+        f"{name} must be a {kind}, got {_checks.shown(value)}. Pass {made}, "
+        "or None for the default",
+        name,
+        "",
+    )
 
 
 # The unbranched 45-compartment chain of msoAxon.m (soma, 2 AIS, 21
@@ -1652,7 +1803,12 @@ def membrane(
     given = dict(locals())  # first, so that it is the arguments alone
     # the text "False" is true to Python, and would rebalance (#446)
     _checks.check_flags(rebalance_rest=rebalance_rest)
-    morph = morph or LUMPED
+    # the caller's own object goes into the Membrane, as documented; what
+    # is computed with is the one reading of it
+    own = _given("morph", morph)
+    # None, or an object of a class of the caller's: as in 1.x
+    given_morph = (morph or LUMPED) if own is morph else morph
+    morph = _read_once(given_morph) if own is morph else own
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
@@ -1751,9 +1907,11 @@ def membrane(
         y0_gates = gates
     if klt_to_leak:
         d, vlk = _klt_to_leak(klt_to_leak, d, vlk, float(v0), v_rest)
-    return Membrane(
+    # for a morphology of a class of the caller's: unchecked, as in 1.x
+    made = Membrane if type(given_morph) is Morphology else _membrane_1x
+    return made(
         v0=float(v0),
-        morph=morph,
+        morph=given_morph,
         **d._asdict(),
         na_vhalf=na_vhalf,
         vlk=vlk,
@@ -1786,7 +1944,7 @@ def check_built_now(mem: Membrane) -> None:
     was given does not follow V_H.
     """
     now = (V_NA, V_K, V_H)
-    built = mem.reversals
+    built = _read_once(mem).reversals
     if any(b is not None and b != n for b, n in zip(built, now, strict=False)):
         raise ValueError(
             f"this membrane was built with V_NA, V_K, V_H = {built}, "
@@ -1991,6 +2149,7 @@ def rest_jacobian(mem: Membrane) -> tuple[np.ndarray, np.ndarray]:
         (J, x): the Jacobian [1/ms], mem.blocks * n square, and the state
         it is taken at.
     """
+    mem = _read_once(mem)
     morph = mem.morph
     x = initial_state(morph, mem, mem.v0)
     rhs = _fast.quiet(mem, morph)
@@ -2023,6 +2182,7 @@ def _unstable_rest(
     eigenvalue problem; an unstable rest still warns every time.
     A verdict reached while a constant changed is not stored (#321).
     """
+    mem = _read_once(mem)
     if mem.y0_gates is None:  # not rebalanced
         return None
     axon_rest = float(dict(mem.settings).get("axon_rest", AXON_REST))
@@ -2109,6 +2269,7 @@ def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
     """
     if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
         _checks.finite("starts_at_rest", v0=v0)
+    mem = _read_once(mem)
     if mem is not None and mem.y0_gates is not None:
         return mem.v_rest is not None or float(v0) == float(mem.v0)
     built = float(v0) if mem is None else float(mem.v0)
@@ -2164,6 +2325,7 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     """
     if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
         _checks.finite("initial_state", v0=v0)
+    morph, mem = _read_once(morph), _read_once(mem)
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0
@@ -2373,7 +2535,8 @@ def mso_axon(
         raise TypeError(
             "mso_axon() got an unexpected keyword argument '_until'"
         )
-    morph = morph or (mem.morph if mem is not None else LUMPED)
+    mem, morph = _given("mem", mem), _given("morph", morph)
+    morph = _read_once(morph or (mem.morph if mem is not None else LUMPED))
     if mem is not None:
         check_built_now(mem)
     node, input_node = _common.check_args(

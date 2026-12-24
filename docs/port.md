@@ -541,32 +541,40 @@ error is written or an input is read (nothing of it reaches a result):
   that was given it is running, and a change to msoaxon's own classes, are
   outside all of this.
 
-One limit of 2.0 does reach results. **The fields of a `Membrane` and of a
-`Morphology` are not checked as plain numbers**, in any object of these
-classes, not only in one of a class derived from them. `multi.membrane()`,
-`with_dendrites()` and `with_axon()` check their arguments, so a membrane or a
-morphology that they made holds plain values. But one that is made or changed
-by hand, with `dataclasses.replace` or the class itself, is taken as it is:
+**The fields of a `Membrane` and of a `Morphology` are checked as plain
+values** (#487), in an object of one of these two classes itself: when it is
+made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
+`with_dendrites()` and `with_axon()`), and again by each public function that
+is given one, because a field can be set on the object afterwards. The
+function reads the object once, into a copy of msoaxon's own, checks the copy
+and computes with the copy: what the caller's code does to its object while
+the call runs is not computed with. The error names the field and the class
+(`rate of Membrane()`):
 
 - a number field (`rate`, `ih_rate`, `v0`, `na_act_vhalf`, `na_act_k`,
-  `ih_vhalf`) is converted with `float()` where it is used, and the numbers in
-  `fits` are not checked either. `dataclasses.replace(mem, rate="2")` and
-  `rate=Fraction(2)` run, and give the result of `rate=2.0`; so do `True` (as
-  1.0) and an object with `__float__`;
-- an array field is converted with `np.asarray`, and only its dtype is checked
-  (float64, or integers for `parent`, `child`, `lateral` and `medial`). A masked
-  array loses its mask: `dataclasses.replace(multi.LUMPED, g_klt=masked)` with
-  every value masked and 0.0 underneath gives the morphology with no KLT. An
-  array of a class derived from `numpy.ndarray` is copied into a plain one;
-- an object of a class derived from `Membrane` or `Morphology` is read where
-  its fields are used, each time: a property of it runs, and may give another
-  value at each reading.
+  `ih_vhalf`, and `n` of a morphology, which must be a whole number: `45.0`
+  is taken, and kept as it is) must be one plain number. Text (`rate="2"`), a `Fraction`, a `Decimal`, a complex number, an
+  object with `__float__`, `True`, a masked value and a 0-d array of a class
+  derived from `numpy.ndarray` are refused; so is such a number in `fits`
+  (a `GateFits` itself) and in `reversals`. A plain number of another kind (an
+  `int`, a `numpy.float32`, a 0-d array) is taken, and is kept as it was
+  given: nothing is converted, so no result of 1.x moves;
+- an array field must be a `numpy.ndarray` itself, or a list or a tuple of
+  plain numbers; its dtype is checked as before (float64, or integers for
+  `parent`, `child`, `lateral` and `medial`, which number compartments). A
+  masked array, an array of a class derived from `numpy.ndarray`, a generator,
+  text, and a list that holds `True` or a `Fraction` are refused. So is a
+  dense `jac` that is masked or text;
+- where a `Membrane` or a `Morphology` is expected, only `None` is the
+  default. What is no object that could be one (`""`, `0`, `False`, an empty
+  list, a dict, an array) is refused by name; 1.x took what Python calls
+  false as "not given" and ran the default cell.
 
-msoaxon 1.x did not check these fields either, and 2.0 before #431 behaves the
-same: nothing here is new, and nothing here is fixed. Until it is (planned for 2.1, with these classes in
-`tests/test_field_reads.py`), give `float(...)` values and plain arrays when
-you make one by hand: float64 arrays, and arrays of integers for `parent`,
-`child`, `lateral` and `medial`, which number compartments.
+An object of a class of the caller's, derived from `Membrane` or `Morphology`,
+is outside this and is used as in 1.x: its fields are not checked, they are
+read where they are used (a property of it runs each time), and one that is
+false to Python is taken as not given. `labels`, `key`, `settings` and `chain`
+are checked as before.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the

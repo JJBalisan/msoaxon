@@ -412,6 +412,8 @@ def _own_cell(cell: Any) -> Any:
     # cache of membranes is asked, whose key hashes v0, morph and the
     # settings, and takes 1 for True and for whatever says it equals 1
     type(cell).__post_init__(cell)
+    if type(cell) is Multi:  # its morphology: read once, checked (#487)
+        cell.__dict__["morph"] = multi._read_once(cell.__dict__["morph"])
     return cell
 
 
@@ -451,7 +453,9 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             _checks.check_flags(
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
             )
-            contents = multi._contents(cell.morph or multi.LUMPED)
+            contents = multi._contents(
+                multi._read_once(cell.morph or multi.LUMPED)
+            )
             try:
                 kw["mem"] = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept

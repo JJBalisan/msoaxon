@@ -211,6 +211,8 @@ def _simulate(
     # the cell's (_run): a Multi or a Two itself was checked when it was
     # made, and one of a class of the caller's is taken as in 1.x
     node = _checks.whole_1x("node", node)
+    # a Membrane and a Morphology themselves: read once, checked (#487)
+    mem, morph = multi._read_once(mem), multi._read_once(morph)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -306,6 +308,8 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
+    if "mem" in kw:  # a Membrane itself: read once, checked (#487)
+        kw["mem"] = multi._read_once(kw["mem"])
     if isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
     ):
@@ -977,8 +981,9 @@ def event_trials(
     if not callable(run):
         return None
     given = {**cell.kw, **kw}
-    morph = given.get("morph") or getattr(
-        given.get("mem"), "morph", multi.LUMPED
+    morph = multi._read_once(
+        given.get("morph")
+        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
     )
     n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 

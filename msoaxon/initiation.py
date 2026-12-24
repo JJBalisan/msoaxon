@@ -325,7 +325,7 @@ def spike_sites(
             gives no spikes, NaN or not.
     """
     _checks.check_environment()
-    morph = morph or multi.LUMPED
+    morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
     n = morph.n
     _check_columns(x, _checks.check_run(t, x, n), morph)
     _checks.check_finite_or_inf(rise=rise)
@@ -382,7 +382,7 @@ def site_fractions(
         The fractions; all nan if there are no spikes.
     """
     _checks.check_environment()
-    morph = morph or multi.LUMPED
+    morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
     group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
     for i, s in enumerate(spikes):
@@ -787,7 +787,9 @@ def initiation_fractions(
     morph = kw.pop("morph", None)
     model_type = kw.pop("model_type")
     mem = kw.get("mem")
-    morph = morph or (mem.morph if mem is not None else multi.LUMPED)
+    morph = multi._read_once(
+        morph or (mem.morph if mem is not None else multi.LUMPED)
+    )
     syn = synaptic.SynParams(
         t_end=t_end, freq=freq, gE=g_e, random_in=random_in
     )
