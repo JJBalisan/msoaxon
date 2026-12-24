@@ -461,3 +461,91 @@ def test_impedance_times_gives_its_hint_for_a_plain_str_only(key):
     text = "impedance_times() got an unexpected keyword argument 'f'"
     with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
         resonance.impedance_times(**{key: 350.0})
+
+
+# --- nothing of the caller's runs to decide on a hint or to build one -------
+# A key that is not a plain str is compared only as it was before the
+# rename: with "model", "cell" and "f", in that order, and never with
+# "freq" by this package's own code.
+
+
+class Column(str):
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        if other == "freq":
+            raise RuntimeError("compared to freq")
+        return str.__eq__(self, other)
+
+
+class Alias(str):
+    def __str__(self):
+        return "f"
+
+
+class Recording(str):
+    seen: list = []
+
+    def __eq__(self, other):
+        Recording.seen.append(("eq", str(other)))
+        return str.__eq__(self, other)
+
+    def __hash__(self):
+        Recording.seen.append(("hash",))
+        return str.__hash__(self)
+
+    def __repr__(self):
+        Recording.seen.append(("repr",))
+        return str.__repr__(self)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("scan", SCANS)
+def test_a_scan_does_not_compare_a_callers_key_with_the_new_name(scan, workers):
+    text = f"{SCANS[scan].__name__}() got multiple values for argument 'f'"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        scan(Two(), workers=workers, **{Column("f"): 350.0})
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("fn", SCANS.values())
+def test_best_frequency_does_not_compare_a_callers_key_with_the_new_name(
+    fn, workers
+):
+    text = f"{fn.__name__}() got multiple values for argument 'f'"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.best_frequency(
+            fn,
+            Two(),
+            (280.0, 350.0),
+            maximum=True,
+            kw={Column("f"): 350.0},
+            workers=workers,
+        )
+
+
+@pytest.mark.parametrize("fn", SCANS.values())
+def test_best_frequency_asks_of_a_callers_key_what_it_asked_before(fn):
+    Recording.seen = []
+    with pytest.raises(TypeError, match="multiple values"):
+        resonance.best_frequency(
+            fn, Two(), (280.0, 350.0), maximum=True, kw={Recording("f"): 1.0}
+        )
+    # main's own last four: no "freq" among them
+    assert Recording.seen[-4:] == [
+        ("eq", "model"),
+        ("eq", "cell"),
+        ("eq", "f"),
+        ("repr",),
+    ]
+    assert ("eq", "freq") not in Recording.seen
+
+
+def test_impedance_times_gives_no_hint_beside_a_key_of_the_callers():
+    # Python refuses the first key, whose str() is "f"; the plain "f"
+    # after it must not turn that refusal into this package's hint
+    text = "impedance_times() got an unexpected keyword argument 'f'"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.impedance_times(**{Alias("other"): 350.0, "f": 350.0})
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.impedance_times(**{Alias("other"): 350.0})
