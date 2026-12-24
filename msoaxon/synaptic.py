@@ -862,7 +862,7 @@ def event_currents(
     (t > 0), the clamp at epsg_floor and near pairs' _near_diff included).
 
     No run calls this: the events' currents are worked out in Rust. It
-    is a public name and tests use it as the reference for Rust's (#439).
+    is a public function, and tests check its behaviour directly (#439).
 
     Args:
         t: Time [ms].

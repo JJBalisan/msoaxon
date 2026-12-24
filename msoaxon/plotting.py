@@ -872,9 +872,10 @@ def graphing(
     Panels that compare voltages share their y axis. Contour is a
     compartment-by-time heat map. y must be a run of the default morphology
     with its 45 compartments: the titles and node numbers are for that one,
-    and are wrong for a cell with a hillock or dendrites. No other size is
-    refused: of a run with more compartments, the first 45 are drawn under
-    the title "45-compartment model".
+    and are wrong for a cell with a hillock or dendrites. The morphology
+    is not checked. Contour draws the first 45 columns of a larger run.
+    Other graph types use the requested or predefined columns and retain
+    their default titles.
 
     Args:
         graph: The graph settings (see the module docstring).
