@@ -876,15 +876,16 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
         return _freeze_fields(bundle, own)
     held = bundle.__dict__
     values = {
-        name: held[name] if name == "morph" else _own_leaf(held[name], False)
+        name: _own_leaf(held[name], False)
         for name in own.__dataclass_fields__
         if name in held
     }
-    # (a morphology of its own is checked with it, and then left)
-    return _checked(bundle, own, values, _nested(values))
+    # a morphology of its own is checked with it, its numbers and their
+    # dtypes, and then left: its labels and its jac are not read
+    return _checked(bundle, own, values, _nested(values, False), False)
 
 
-def _nested(values: dict[str, Any]) -> "Morphology | None":
+def _nested(values: dict[str, Any], arrays: bool) -> "Morphology | None":
     """Returns the fields of a membrane's morphology, read once; or None.
 
     Of a Morphology itself that is not msoaxon's checked copy already:
@@ -896,10 +897,10 @@ def _nested(values: dict[str, Any]) -> "Morphology | None":
         or morph.__dict__.get("_read") is _checks.BUNDLE_READ
     ):
         return None
-    return _snapshot(morph, Morphology)
+    return _snapshot(morph, Morphology, arrays)
 
 
-def _snapshot(bundle: Any, kind: type) -> Any:
+def _snapshot(bundle: Any, kind: type, arrays: bool = True) -> Any:
     """Returns a new object of `kind` with bundle's fields in its own storage.
 
     Read once, each as it is at this moment, and nothing of the caller's
@@ -910,12 +911,12 @@ def _snapshot(bundle: Any, kind: type) -> Any:
     for name in kind.__dataclass_fields__:
         # (one that is missing: the class's default, or 1.x's error)
         value = given[name] if name in given else getattr(bundle, name)
-        held[name] = value if name == "morph" else _own_leaf(value)
+        held[name] = _own_leaf(value, arrays)
     return own
 
 
 def _checked(
-    bundle: Any, own: type, values: dict[str, Any], inner: Any
+    bundle: Any, own: type, values: dict[str, Any], inner: Any, whole: bool
 ) -> None:
     """Checks the numbers in `values`, then converts them into bundle.
 
@@ -923,7 +924,9 @@ def _checked(
     those of its morphology (_nested) or None. Every number of both is
     checked before anything is converted, and the labels, whose
     conversion can run code of the caller's, come last: by then no
-    number is in the caller's reach.
+    number is in the caller's reach. Of `inner` everything is converted
+    if it is kept (`whole`: _read_once); if not, its arrays alone, for
+    their dtypes.
 
     Raises:
         TypeError: As _freeze.
@@ -933,11 +936,11 @@ def _checked(
             if bunch is None:
                 continue
             fields = bunch.__dict__ if bunch is inner else bunch
-            for field in dataclasses.fields(kind):
+            for field in _fields_of(kind):
                 if field.name in fields:
                     _check_numbers(field, fields[field.name], kind.__name__)
         if inner is not None:
-            _freeze_fields(inner, Morphology, inner.__dict__)
+            _freeze_fields(inner, Morphology, inner.__dict__, whole)
         _freeze_fields(bundle, own, values)
     except TypeError as error:
         # "rate of Membrane()": not of the function that was given it
@@ -946,22 +949,23 @@ def _checked(
 
 
 def _freeze_fields(
-    bundle: Any, own: type, values: dict[str, Any] | None = None
+    bundle: Any,
+    own: type,
+    values: dict[str, Any] | None = None,
+    whole: bool = True,
 ) -> None:
     """_freeze, for the fields: 1.x's, statement for statement.
 
     With `values` (of a Morphology or a Membrane itself, _checked) each
     field is taken from there and not from bundle, and the labels are
-    converted last.
+    converted last; without `whole`, the labels and the jac are left.
     """
-    fields = dataclasses.fields(bundle)
-    if values is not None:
-        fields = sorted(fields, key=_is_labels)
+    fields = dataclasses.fields(bundle) if values is None else _fields_of(own)
     for field in fields:
         name = field.name
         if values is None:
             value = was = getattr(bundle, name)
-        elif name in values:
+        elif name in values and (whole or name not in ("labels", "jac")):
             value, was = values[name], bundle.__dict__.get(name)
         else:
             continue
@@ -994,6 +998,12 @@ def _fixed_field(field: dataclasses.Field, value: Any, own: type) -> Any:
     elif "ndarray" in str(field.type):
         fixed = _own_array(name, value)
     return fixed
+
+
+@functools.cache
+def _fields_of(own: type) -> tuple[dataclasses.Field, ...]:
+    """The fields of Morphology or of Membrane itself, the labels last."""
+    return tuple(sorted(dataclasses.fields(own), key=_is_labels))
 
 
 def _is_labels(field: dataclasses.Field) -> bool:
@@ -1036,7 +1046,9 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     """
     kind = type(value)
     own = value
-    if kind is np.ndarray:
+    if kind is float or kind is str or kind is int or value is None:
+        pass
+    elif kind is np.ndarray:
         if not arrays:
             pass
         elif _is_fixed(value):
@@ -1094,11 +1106,19 @@ def _read_once(bundle: Any) -> Any:
             return known[1]
     own = _snapshot(bundle, kind)
     held = own.__dict__
-    inner = _nested(held)
-    _checked(own, kind, held, inner)
+    morph = held.get("morph")
+    if seen is not None and type(morph) is Morphology:
+        # its morphology, if this run has read it already
+        known = seen.get(id(morph))
+        if known is not None and known[0] is morph:
+            held["morph"] = known[1]
+    inner = _nested(held, True)
+    _checked(own, kind, held, inner, True)
     if inner is not None:
         inner.__dict__["_read"] = _checks.BUNDLE_READ
         held["morph"] = inner
+        if seen is not None:
+            seen[id(morph)] = (morph, inner)
     held["_read"] = _checks.BUNDLE_READ
     if seen is not None:
         seen[id(bundle)] = (bundle, own)
@@ -2707,6 +2727,21 @@ def _morphology(mem: Any, morph: Any) -> tuple[Any, Any, Any]:
     return mem, shape, _read_once(shape)
 
 
+def _own_membrane(v0: float, morph: Any) -> "Membrane":
+    """Returns membrane(v0, morph=morph) for a run that was given none.
+
+    Built of msoaxon's checked copy of a Morphology itself, it is
+    checked as it is made, holds nothing that the caller can reach and
+    is not handed out: it is marked as read, and the run does not read
+    it again. One of a morphology of a class of the caller's is read as
+    any other.
+    """
+    mem = membrane(v0, morph=morph)
+    if type(morph) is Morphology:  # (the membrane holds it as it is)
+        mem.__dict__["_read"] = _checks.BUNDLE_READ
+    return mem
+
+
 def _membrane_for(mem: Any, shape: Any, morph: Any) -> Any:
     """Returns the membrane of a run of `morph`, read once.
 
@@ -2929,7 +2964,7 @@ def mso_axon(
     if stim_type == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
-    mem = _membrane_for(mem or membrane(v0, morph=morph), shape, morph)
+    mem = _membrane_for(mem or _own_membrane(v0, morph), shape, morph)
     y0 = initial_state(morph, mem, v0)
     until = _first_input(stim_type, _decide, s, t_end, _until)
     onsets, start = _cut_at_stretch(
