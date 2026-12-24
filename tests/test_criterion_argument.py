@@ -107,7 +107,7 @@ def test_another_unknown_keyword_is_still_a_type_error(fn):
 @pytest.mark.parametrize("fn", CALLS, ids=IDS)
 def test_the_criterion_here_is_a_number_and_no_relative(fn):
     # coincidence's and somatic's `criterion` also take a Relative: these
-    # four take the multiple of the resting slope only, and say so
+    # four take the number (axon - soma, mV) only, and say so
     with pytest.raises(TypeError) as caught:
         call(fn, coincidence.Relative(0.5), "criterion")
     said = str(caught.value)

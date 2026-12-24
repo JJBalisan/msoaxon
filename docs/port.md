@@ -152,6 +152,8 @@ The spike criterion is `criterion` in every public function: `halving_threshold`
 `spiking.spiking`, `spike_indices` and `count_spikes` called it `factor` (#438).
 Its place among the arguments is as it was, so a call that gives it by position
 is unchanged; `factor=` is a `TypeError` that names `criterion=`.
+In these four it is a number, axon - soma in mV; the
+`criterion` of `coincidence` and `somatic` also takes a `Relative`.
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,

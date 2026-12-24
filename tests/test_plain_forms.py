@@ -68,7 +68,7 @@ KINDS = {
     "inh": holder_values.INHIBITIONS,
     "syn": holder_values.SYNS,
 }
-# `criterion` is a multiple of the resting slope here and nothing else
+# `criterion` is a number (axon - soma, mV) here and nothing else
 # (#438 gave these four the name; they do not take a Relative):
 # tests/test_criterion_argument.py holds what they take
 NUMBER_ONLY = {
