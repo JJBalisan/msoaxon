@@ -47,9 +47,9 @@ def caught(fn, action="always"):
             "removes 5.3%",
         ),
         (Multi(), ("ramp", 1, 3, 8000.0, 10), {}, "ramp gives no input"),
-        (Multi(), ("ramp", 3, 7, 8000.0, 10), {}, "jumps on to 50% of I"),
-        (Two(), ("ramp2", 10, 11, 3000.0, 15), {}, "reaches I at 6 ms"),
-        (Two(), ("ramp2", 3, 4, 3000.0, 15), {}, "reaches I at 6 ms"),
+        (Multi(), ("ramp", 3, 7, 8000.0, 10), {}, "jumps on to 50% of amp"),
+        (Two(), ("ramp2", 10, 11, 3000.0, 15), {}, "reaches amp at 6 ms"),
+        (Two(), ("ramp2", 3, 4, 3000.0, 15), {}, "reaches amp at 6 ms"),
         (Multi(), ("sine", 5, 10, 3000.0, 12), {"syn": F0}, "f = 0"),
         (Two(), ("sine", 5, 10, 3000.0, 12), {"syn": F0}, "f = 0"),
     ],
@@ -288,7 +288,7 @@ def test_the_site_and_the_timing_are_both_told():
         lambda: msoaxon.run(Multi(), "ramp", 3, 7, 8000.0, 10, input_node=3)
     )
     text = str(w.message)
-    assert "jumps on to 50% of I" in text
+    assert "jumps on to 50% of amp" in text
     assert "Also: the ramp puts 0.00237 times amp" in text
 
 
