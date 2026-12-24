@@ -290,7 +290,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
 
     # The widths come from coincidence_window() and the curves are only drawn,
     # so each combination needs the delay-0 threshold exactly once: it goes to
-    # the pool first, and then feeds both the windows (threshold0=) and the
+    # the pool first, and then feeds both the windows (threshold=) and the
     # curve. The windows are submitted before the curve points so that their
     # chain (delay 0, then the bisection over delay) starts early; the pool is
     # never left waiting on one combination at a time.
@@ -317,7 +317,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
                 epsg_tau=KINETICS[kname],
                 rel_tol=tol,
                 delay_tol=delay_tol,
-                threshold0=th0,
+                threshold=th0,
             )
     delays = np.round(np.arange(0, 1.0001, 0.1 if a.quick else 0.05), 4)
     curve_jobs = {

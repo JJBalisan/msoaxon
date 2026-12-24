@@ -36,7 +36,7 @@ def test_a_reference_may_be_an_array():
         for reference in (tuple(low), list(low), np.array(low), low)
     ]
     assert all(e == edges[0] for e in edges)
-    assert edges[0].th0 == low.threshold
+    assert edges[0].threshold == low.threshold
 
 
 @pytest.mark.parametrize("fn", [list, np.array, tuple])

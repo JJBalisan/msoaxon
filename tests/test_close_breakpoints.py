@@ -73,7 +73,7 @@ def test_the_searches_and_trials_run_at_such_a_gap(cell):
         assert th == pytest.approx(th0, rel=2e-4)
     # the delay search: the input at 3% above still spikes at max_delay
     window = coincidence.coincidence_window(
-        cell, 0.03, threshold0=th0, max_delay=gap
+        cell, 0.03, threshold=th0, max_delay=gap
     )
     assert np.isnan(window.width)
     for events in (None, PAIR):  # pair trials, then event trials

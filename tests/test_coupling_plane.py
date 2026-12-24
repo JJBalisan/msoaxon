@@ -201,7 +201,7 @@ def test_reference_constants_are_the_45_compartment_models_values():
     cell = models.Multi()
     th = coincidence.coincident_threshold(cell, 0.0, rel_tol=1e-6)
     width, _ = coincidence.coincidence_window(
-        cell, script.MARGIN, rel_tol=1e-6, delay_tol=1e-6, threshold0=th
+        cell, script.MARGIN, rel_tol=1e-6, delay_tol=1e-6, threshold=th
     )
     assert round(1000 * width, 1) == script.MULTI_WINDOW_US
     assert round(th, 2) == script.MULTI_THRESHOLD_NS
@@ -248,7 +248,7 @@ def _fake(monkeypatch, threshold, window=None, height=38.0):
 
     def fake_window(cell, margin, **kw):
         seen.append((_model(cell), margin, _model_kw(cell), kw))
-        return coincidence.Window(window, kw["threshold0"])
+        return coincidence.Window(window, kw["threshold"])
 
     def fake_height(cell, th):
         seen.append(
@@ -279,7 +279,7 @@ def test_a_point_that_fires_has_a_threshold_and_a_window_in_us(monkeypatch):
     assert p["spike_height"] == 38.0 and hsearch == {"threshold": 80.0}
     assert (m, d, margin) == ("two", 0.0, script.MARGIN)
     assert search == {"rel_tol": 1e-3, "ceiling": 500.0}
-    assert wsearch["threshold0"] == 80.0 and wsearch["delay_tol"] == 1e-3
+    assert wsearch["threshold"] == 80.0 and wsearch["delay_tol"] == 1e-3
 
 
 def test_a_cell_that_never_spikes_is_silent_and_has_no_window(monkeypatch):
