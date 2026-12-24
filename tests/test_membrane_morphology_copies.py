@@ -2409,7 +2409,10 @@ def before_capture(fn):
     return [*early, "(no capture)"]
 
 
-def test_every_public_function_captures_its_cell_first():
+def test_the_body_of_every_public_function_captures_its_cell_first():
+    # the statements of run and of each function's own body; the
+    # decorators that validate arguments are not walked, and they can
+    # hash a keyword's name before the body is entered (#519)
     wrong = {}
     for module in (
         coincidence,
