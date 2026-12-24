@@ -85,3 +85,49 @@ def test_a_search_still_refuses_a_cell_that_fires_by_itself():
             somatic.rheobase_current(Multi(node=20, **FIRES))
         with pytest.raises(_bisect.FiresWithoutInputError):
             coincidence.coincident_threshold(Multi(node=20, **FIRES))
+
+
+# ap_amplitude's first run asks where the step's spike is, so it starts to
+# look at the step, as the searches do: a crossing before the step is not
+# the spike it measures (review of #510). The values are main's (29a2a1e4,
+# Windows, x86-64), where the two agree to the bit: tests of a run's bits
+# belong to one platform, so the comparison here is to 1e-6 of each.
+# (cell's keywords, criterion or None for the default, amp) -> main's
+# amplitude, peak_above_rest, t_spike, t_inflection, v_inflection (hex)
+AMPLITUDES = {
+    ("fires", None, 100.0): None,
+    ("fires", None, 8000.0): (
+        "0x1.bdc470354e4b8p+3",
+        "0x1.5733caf7b60aap+5",
+        "0x1.5a99d39b27efap+2",
+        "0x1.521aa7e56ffb0p+2",
+        "-0x1.3898f664c457ep+5",
+    ),
+    ("default", 0.04, 100.0): None,
+    ("default", 0.04, 8000.0): (
+        "0x1.c1c1c8744e26cp+3",
+        "0x1.58ec104c3ae5fp+5",
+        "0x1.4a0d5921c48cbp+2",
+        "0x1.522ee0125ba83p+2",
+        "-0x1.378461d0d8a3cp+5",
+    ),
+}
+AMPLITUDE_CELLS = {"fires": {"node": 20, **FIRES}, "default": {}}
+
+
+@pytest.mark.parametrize("case", AMPLITUDES, ids=str)
+def test_ap_amplitude_measures_the_steps_spike_as_before(case):
+    cell, criterion, amp = case
+    kw = {} if criterion is None else {"criterion": criterion}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", msoaxon.NotAtRestWarning)
+        got = somatic.ap_amplitude(Multi(**AMPLITUDE_CELLS[cell]), amp, **kw)
+    want = AMPLITUDES[case]
+    if want is None:
+        assert got is None
+        return
+    assert got.distinct and got.trace is None
+    assert got[0:1] + got[2:6] == pytest.approx(
+        tuple(float.fromhex(x) for x in want), rel=1e-6
+    )
+    assert type(got.t_spike) is np.float64  # as a run's last time was
