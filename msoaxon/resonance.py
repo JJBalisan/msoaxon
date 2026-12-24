@@ -24,8 +24,9 @@ does not bias the estimate: the half-wave sine is amp/pi + (amp/2) sin(wt)
 plus even harmonics, so over whole cycles the response at the fundamental
 divides by amp/2, which is read off the stimulus itself, and the mean and
 harmonics are orthogonal to it. They do add a mean current of amp/pi, 6 pA at
-the default 20 pA, about 20 uV across the soma. The paper's sine is symmetric apart from a hyperpolarising half
-scaled by 0.5; the rectified one is the nearest the models have.
+the default 20 pA, about 20 uV across the soma. The paper's sine is
+symmetric apart from a hyperpolarising half scaled by 0.5; the rectified one
+is the nearest the models have.
 
 Spike resonance differs from the paper's in three ways: the criterion is the
 repo's (an axon compartment 10 mV above the soma, not dV/dt); the train lasts
