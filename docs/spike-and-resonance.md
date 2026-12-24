@@ -301,16 +301,21 @@ width against a resonance, a mismatch of measure.
   The same read makes these numbers differ a little between platforms
   ([#518](https://github.com/JJBalisan/msoaxon/issues/518)). The impedance is
   read by linear interpolation between the adaptive solver's steps, and where
-  the steps fall differs in the last bit from one platform to another. So |Z|
-  is the same across platforms only to about 2 parts in 10,000: at 350 Hz the
-  2-compartment model's differs by 1.7 parts in 10,000 between Linux and
-  Windows. `f_res` is the same to about 1 Hz. A change of `v0` in its last
-  bit, which changes the steps as another platform does, moved it by up to
-  1.0 Hz (45-compartment, from 363.3 to 362.3 Hz) and 0.4 Hz (2-compartment,
-  from 354.9 to 354.6 Hz), so the table's 363 Hz can read 362 Hz elsewhere.
-  Q, the input resistance and the thresholds keep the digits printed here. On
-  one platform the results are the same from run to run. A read that does
-  not depend on the steps is planned.
+  the steps fall differs in the last bit from one platform to another.
+  Between Linux and Windows this was measured for one number: |Z| of the
+  2-compartment model at 350 Hz differs by 1.7 parts in 10,000. The rest was
+  measured on Windows, by changing `v0` or the solver's tolerance in their
+  last bits, which moves the steps too; another platform is expected to act
+  like such a change. |Z| then moved by up to 5.2 parts in 10,000
+  (2-compartment at 200 Hz; 3.0 for the 45-compartment at 350 Hz), so take
+  |Z| as the same across platforms to about 5 parts in 10,000. `f_res` is the
+  same to about 1 Hz, and each of the table's three can print one lower: the
+  45-compartment's went from 363.3 to 362.2 Hz, the rest-rebalanced one's
+  from 366.8 to 366.3 Hz and the 2-compartment's from 354.9 to 354.5 Hz. Q,
+  the input resistance and the threshold frequencies kept the digits printed
+  here in every case checked. On one platform the results are the same from
+  run to run, in one process or several. A read that does not depend on the
+  steps is planned.
   Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
@@ -353,8 +358,9 @@ width against a resonance, a mismatch of measure.
 | 45-compartment, KLT replaced by its slope conductance (`klt_to_leak="slope"`) | 2.6 MΩ | none (Q 1.00) | none (2% dip at 154 Hz) | none (flat) |
 | 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 419 Hz |
 
-The subthreshold resonance frequencies are the same across platforms to about
-1 Hz only (363 Hz can read 362 Hz); see "Subthreshold" above.
+The three subthreshold resonance frequencies are the same across platforms to
+about 1 Hz only: each can print one lower (362, 366 and 354 Hz). See
+"Subthreshold" above.
 
 What it shows:
 

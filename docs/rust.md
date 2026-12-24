@@ -29,8 +29,9 @@ judged by these:
   scripts behind the published tables again and fails on a number outside the
   tolerance approved for it.
 
-One published number is known to differ between platforms within its
-tolerance: the subthreshold resonance frequency, by about 1 Hz (see
+The published subthreshold resonance frequencies are expected to differ
+between platforms within their tolerance, by about 1 Hz, and the impedance by
+about 5 parts in 10,000 (see
 [Somatic spike and resonance](spike-and-resonance.md#resonance), #518).
 
 `scripts/benchmark_search.py --check` is not among them. It runs every spike
