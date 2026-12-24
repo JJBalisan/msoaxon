@@ -20,7 +20,7 @@ READ = [
     (-0.2, False),
     (0.0, False),
     (0.44, False),
-    (0.46, False),  # B24 read these four as spikes
+    (0.46, False),  # B24 read these five (0.46 to 0.75) as spikes
     (0.48, False),
     (0.5, False),  # where a settled stop can end (SETTLED_FRACTION)
     (0.74, False),
@@ -87,7 +87,8 @@ def test_the_margin_is_the_named_column_above_the_soma():
 def test_a_cell_s_run_is_read_the_same_way(monkeypatch, cell, fraction, spiked):
     """_dispatch._margin_run reads a run that comes back as (t, x).
 
-    The models themselves answer with Rust's reading, so the run here is a
+    The ordinary callers take Rust's reading (only a run asked for with
+    decide=False is read here), so the run here is a
     stand-in's: it is the way through _dispatch to _solve.spike_decision,
     with each cell's own column (1 for Two, node - 1 for Multi).
     """
