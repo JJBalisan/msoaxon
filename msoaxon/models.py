@@ -462,7 +462,7 @@ def _resolve(
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            given = type(cell.morph), cell.v0, cell.morph, cell.membrane
+            given = cell.v0, cell.morph, cell.membrane
             # before the cache: its key takes 1 for True (#446)
             _checks.check_flags(
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
@@ -471,10 +471,12 @@ def _resolve(
                 multi._read_once(cell.morph or multi.LUMPED, seen)
             )
             try:
-                kw["mem"] = _membrane(*given, contents, _watch.key())
+                kw["mem"] = _membrane(
+                    type(given[1]), *given, contents, _watch.key()
+                )
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
-                    given[1], morph=given[2], **dict(given[3])
+                    given[0], morph=given[1], **dict(given[2])
                 )
             # the run's channels: the others' gates stay at rest (A23)
             gates = multi.ACTIVE_GATES.get(cell.model_type, multi.ALL_GATES)
