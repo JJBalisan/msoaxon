@@ -9,8 +9,10 @@ replacement.
 import ast
 import collections
 import copy
+import dataclasses
 import importlib
 import pathlib
+import pickle
 import re
 import runpy
 import tomllib
@@ -493,3 +495,78 @@ def test_the_pages_do_not_say_an_old_name_still_works():
         "returns exactly what its old function returns",
     ):
         assert claim not in text
+
+
+# --- a removed field of a run's stimulus, by every way to it (#438) -----------
+
+T_END_LOCAL = (
+    "Stimulus.t_end_local was removed in msoaxon 2.0; nothing replaces it: "
+    "msoaxon-core computes it (see the migration guide, "
+    "docs/migration-2.0.md)"
+)
+
+
+def ramp():
+    return _common.stimulus("ramp", 5.0, 8.0, 60.0, 20.0, synaptic.SynParams())
+
+
+def as_before_the_removal():
+    """A ramp's settings as an older msoaxon made them: with the field."""
+    old = object.__new__(_common.Stimulus)
+    vars(old).update({**vars(ramp()), "t_end_local": 13.0})
+    return old
+
+
+@pytest.mark.parametrize(
+    "load",
+    [lambda s: pickle.loads(pickle.dumps(s)), copy.copy, copy.deepcopy],  # noqa: S301
+    ids=["pickle", "copy", "deepcopy"],
+)
+def test_an_old_stimulus_loads_without_the_removed_field(load):
+    new = load(as_before_the_removal())
+    assert "t_end_local" not in vars(new) and "t_end_local" not in dir(new)
+    with pytest.raises(AttributeError, match=f"^{re.escape(T_END_LOCAL)}$"):
+        new.t_end_local  # noqa: B018
+    assert not hasattr(new, "t_end_local")
+    # the fields that stay are what they were
+    now = ramp()
+    assert list(vars(new)) == list(vars(now))
+    assert (new.start, new.stop, new.I, new.t_end, new.slope, new.t_top) == (
+        (now.start, now.stop, now.I, now.t_end, now.slope, now.t_top)
+    )
+
+
+def test_the_class_says_what_became_of_the_field():
+    with pytest.raises(AttributeError, match=f"^{re.escape(T_END_LOCAL)}$"):
+        _common.Stimulus.t_end_local  # noqa: B018
+    assert not hasattr(_common.Stimulus, "t_end_local")
+    assert "t_end_local" not in dir(_common.Stimulus)
+    assert "t_end_local" not in {
+        f.name for f in dataclasses.fields(_common.Stimulus)
+    }
+    with pytest.raises(
+        AttributeError, match="^type object 'Stimulus' has no attribute 'no'$"
+    ):
+        _common.Stimulus.no  # noqa: B018
+
+
+def test_the_constructor_refuses_the_field_by_name():
+    with pytest.raises(TypeError, match=f"^{re.escape(T_END_LOCAL)}$"):
+        _common.Stimulus(**vars(ramp()), t_end_local=13.0)
+
+
+def test_no_field_takes_the_removed_fields_position():
+    """It was the 14th: two_pi_f and events after it are given by name."""
+    now = ramp()
+    values = list(vars(now).values())
+    assert list(vars(now))[12:] == ["t_top", "two_pi_f", "events"]
+    made = _common.Stimulus(*values[:13], two_pi_f=1.5, events=None)
+    assert (made.t_top, made.two_pi_f, made.events) == (now.t_top, 1.5, None)
+    for more in ([13.0], [13.0, 100.0], [13.0, 100.0, None]):
+        text = (
+            f"Stimulus() takes 13 arguments by position, got {13 + len(more)}:"
+            f" the 14th was t_end_local, and {T_END_LOCAL}. Give the fields "
+            "after it by name"
+        )
+        with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+            _common.Stimulus(*values[:13], *more)

@@ -695,6 +695,29 @@ def test_every_constant_python_has_too_is_in_the_list():
 
 
 @pytest.mark.repository("rust/")
+def test_the_detectors_own_numbers_are_what_they_were():
+    """The five that only Rust has since #438: no equality test reads them.
+
+    Python's copies held them equal through consts(); the tests of the
+    detector hold its results, and this holds the numbers themselves.
+    """
+    text = (RUST / "msoaxon-engine" / "src" / "consts.rs").read_text()
+    found = re.findall(
+        r"^pub const (LAG|PEAK_FRAC|PAD|STAND_OUT|SPACING): (\w+) = ([^;]+);",
+        text,
+        re.M,
+    )
+    assert {name: (kind, float(value)) for name, kind, value in found} == {
+        "LAG": ("f64", 0.1),
+        "PEAK_FRAC": ("f64", 0.5),
+        "PAD": ("usize", 8.0),
+        "STAND_OUT": ("f64", 1e-7),
+        "SPACING": ("f64", 1e-5),
+    }
+    assert len(found) == 5  # each declared once
+
+
+@pytest.mark.repository("rust/")
 def test_no_shared_constant_literal_outside_consts():
     """The plan's grep check: the crates' code (not tests, not comments)
     spells none of the shared constants' values outside consts.rs, except
