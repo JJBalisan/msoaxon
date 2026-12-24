@@ -299,22 +299,8 @@ class Fixed:
         out = []
         for i, e in enumerate(self.events):
             if type(e) is Event:
-                g = e.g
-                if not (
-                    type(g) is float
-                    and type(e.t) is float
-                    and type(e.e_rev) is float
-                    and type(e.node) is int
-                    and e.tau is EPSG_TAU
-                ):  # floats hold no bool: a source is called for every trial
-                    g = _checks.fields_read(
-                        e,
-                        ("t", "node", "g", "tau", "e_rev"),
-                        f"events[{i}]",
-                        "Fixed",
-                        Event,
-                    )[2]
-                out.append(dataclasses.replace(e, g=g * amp))
+                t, node, g, tau, e_rev = _event_read(e, f"events[{i}]", "Fixed")
+                out.append(Event(t, node, g * amp, tau, e_rev))
             else:
                 out.append(dataclasses.replace(e, g=e.g * amp))
         return tuple(out)
@@ -394,10 +380,10 @@ class PairSource:
             and tau is EPSG_TAU
             and type(pre) is tuple
             and not pre
-        ):  # floats hold no bool; anything else is looked at
-            start, node, node2, tau, pre = _checks.fields_read(
-                self,
+        ):  # floats hold no bool; anything else is looked at, as read
+            _checks.fields_checked(
                 ("start", "node", "node2", "tau", "pre"),
+                (start, node, node2, tau, pre),
                 "PairSource",
                 "PairSource",
                 PairSource,
@@ -417,31 +403,11 @@ class PairSource:
             )
             out.append(Event(t, inh_node, g, tuple(inh_tau), e_rev))
         elif inh is not None:
-            dt, g, inh_node, inh_tau, e_rev = (
-                inh.dt,
-                inh.g,
-                inh.node,
-                inh.tau,
-                inh.e_rev,
+            # As ipsg, without its refusal of what is not finite: a run
+            # refuses that in its own words (check_events)
+            dt, g, inh_tau, e_rev, inh_node = _inhibition_read(
+                inh, "PairSource"
             )
-            if not (
-                type(dt) is float
-                and type(g) is float
-                and type(inh_node) is int
-                and type(e_rev) is float
-                and inh_tau is IPSG_TAU
-            ):
-                # As ipsg, without its refusal of what is not finite: a
-                # run refuses that in its own words (check_events)
-                dt, g, inh_node, inh_tau, e_rev = _checks.fields_read(
-                    inh,
-                    ("dt", "g", "node", "tau", "e_rev"),
-                    "inh",
-                    "PairSource",
-                    Inhibition,
-                )
-            if type(inh_tau) is not tuple:
-                inh_tau = tuple(inh_tau)
             out.append(Event(start + dt, inh_node, g, inh_tau, e_rev))
         out.append(Event(start, node, amp, tau))
         out.append(
@@ -453,13 +419,21 @@ class PairSource:
 def _pair_events(self: Any, delay: float, amp: float) -> tuple[Event, ...]:
     """PairSource.__call__ for an object of a class of the caller's.
 
-    As in 1.x, statement for statement: each field is read where and as
-    often as it was there.
+    As in 1.x, statement for statement: each field of it is read where
+    and as often as it was there. An Inhibition itself that it holds is
+    msoaxon's own object: it is read once and checked at that read
+    (_inhibition_read), as in a PairSource itself.
     """
     tau = tuple(self.tau)
     out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
+    i = None
     if self.inh is not None:
         i = self.inh
+        if type(i) is Inhibition:
+            dt, g, inh_tau, e_rev, node = _inhibition_read(i, "PairSource")
+            out.append(Event(self.start + dt, node, g, inh_tau, e_rev))
+            i = None
+    if i is not None:
         t, g, node, inh_tau, e_rev = (
             self.start + i.dt,
             i.g,
@@ -472,6 +446,75 @@ def _pair_events(self: Any, delay: float, amp: float) -> tuple[Event, ...]:
     node2 = self.node if self.node2 is None else self.node2
     out.append(Event(self.start + delay, node2, amp, tau))
     return tuple(out)
+
+
+def _event_read(e: Event, name: str, where: str) -> tuple[Any, ...]:
+    """Returns (t, node, g, tau, e_rev) of an Event itself, read once.
+
+    The one reading of an Event of msoaxon's own class by a function
+    that computes with it: each field is read into a local here, the
+    locals are checked as plain, and the function computes with what
+    this returns, never with the Event again. So what the caller's code
+    does to the Event afterwards (a property of another event in the
+    same list, a source that is called later) changes nothing.
+
+    Raises:
+        TypeError: For a number that is not plain.
+    """
+    t, node, g, tau, e_rev = e.t, e.node, e.g, e.tau, e.e_rev
+    if not (
+        type(t) is float
+        and type(g) is float
+        and type(e_rev) is float
+        and type(node) is int
+        and (
+            tau is EPSG_TAU
+            or (
+                type(tau) is tuple
+                and len(tau) == 2
+                and type(tau[0]) is float
+                and type(tau[1]) is float
+            )
+        )
+    ):  # floats hold no bool
+        _checks.fields_checked(
+            ("t", "node", "g", "tau", "e_rev"),
+            (t, node, g, tau, e_rev),
+            name,
+            where,
+            Event,
+        )
+    return t, node, g, tau, e_rev
+
+
+def _inhibition_read(inh: Inhibition, where: str) -> tuple[Any, ...]:
+    """Returns (dt, g, tau, e_rev, node) of an Inhibition itself, read once.
+
+    As _event_read, for an Inhibition of msoaxon's own class, whatever
+    holds it: a PairSource itself or a source of a class of the
+    caller's. The tau is returned as a tuple.
+
+    Raises:
+        TypeError: For a number that is not plain.
+    """
+    dt, g, tau, e_rev, node = inh.dt, inh.g, inh.tau, inh.e_rev, inh.node
+    if not (
+        type(dt) is float
+        and type(g) is float
+        and type(node) is int
+        and type(e_rev) is float
+        and tau is IPSG_TAU
+    ):
+        _checks.fields_checked(
+            ("dt", "g", "tau", "e_rev", "node"),
+            (dt, g, tau, e_rev, node),
+            "inh",
+            where,
+            Inhibition,
+        )
+        if type(tau) is not tuple:
+            tau = tuple(tau)
+    return dt, g, tau, e_rev, node
 
 
 # An event source: (delay, amp) -> the events of one run. The coincidence and
@@ -664,6 +707,30 @@ fibre_events.numbers = _checks.numeric_arguments(fibre_events)  # type: ignore[a
 bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: ignore[attr-defined]
 
 
+def _check_event(
+    i: int, read: tuple[Any, ...], n_max: int | None, t_end: float
+) -> None:
+    """check_events for one Event itself, as _event_read returned it."""
+    t, node, g, tau, e_rev = read
+    rise, decay = tau
+    if n_max is not None and not 1 <= node <= n_max:
+        raise ValueError(
+            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+        )
+    if not 0 <= t < t_end:
+        raise ValueError(
+            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
+        )
+    if not 0 < rise < decay:
+        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+    if not np.isfinite(decay):
+        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+    if not (np.isfinite(g) and np.isfinite(e_rev)):
+        raise ValueError(
+            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
+        )
+
+
 def check_events(
     events: tuple[Event, ...], n_max: int | None, t_end: float
 ) -> None:
@@ -684,29 +751,14 @@ def check_events(
     if not events:
         raise ValueError('"Events" needs at least one Event in syn.events')
     for i, e in enumerate(events):
-        # an Event itself is checked as it is now; an event of a class of
-        # the caller's is read as in 1.x
-        own = type(e) is Event
-        if own and type(e.tau) is not tuple:  # the pair, before it is read
-            _checks.only_plain(f"events[{i}].tau", e.tau, "check_events")
+        if type(e) is Event:
+            # an Event itself: read once, checked as plain, and judged
+            # as read
+            read = _event_read(e, f"events[{i}]", "check_events")
+            _check_event(i, read, n_max, t_end)
+            continue
+        # an event of a class of the caller's: as in 1.x
         rise, decay = e.tau
-        if own and not (
-            type(e.t) is float
-            and type(e.g) is float
-            and type(e.e_rev) is float
-            and type(rise) is float
-            and type(decay) is float
-            and type(e.node) is int
-        ):  # what the run reads, as it is now: floats hold no bool
-            for name, value in (
-                ("t", e.t),
-                ("node", e.node),
-                ("g", e.g),
-                ("tau", rise),
-                ("tau", decay),
-                ("e_rev", e.e_rev),
-            ):
-                _checks.only_plain(f"events[{i}].{name}", value, "check_events")
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
@@ -743,46 +795,44 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
         (epsg_inv_peak per event) and e_rev, one entry per event.
     """
     if not (type(events) is list or type(events) is tuple):
-        # a deque, a named tuple, an iterator: read once, here, and its
-        # events checked as those of a tuple are
+        # a deque, a named tuple, an iterator: read once, here
         events = tuple(events)
-    for i, e in enumerate(events):
-        if type(e) is Event:  # as it is now; one of a caller's class: 1.x
-            tau = e.tau
-            if not (
-                type(e.t) is float
-                and type(e.g) is float
-                and type(e.e_rev) is float
-                and type(e.node) is int
-                and (
-                    tau is EPSG_TAU
-                    or (
-                        type(tau) is tuple
-                        and len(tau) == 2
-                        and type(tau[0]) is float
-                        and type(tau[1]) is float
-                    )
-                )
-            ):  # floats hold no bool: a run lays its events out once
-                _checks.fields_read(
-                    e,
-                    ("t", "node", "g", "tau", "e_rev"),
-                    f"events[{i}]",
-                    "event_arrays",
-                    Event,
-                )
-    # as in 1.x, statement for statement: an event of a class of the
-    # caller's is read where and as often as it was there
+    # An Event itself is read here, once, before anything of the
+    # caller's is: its numbers are checked and laid out as read, so a
+    # property of another event cannot change them in between. None for
+    # an event of a class of the caller's, which is read below as in
+    # 1.x, column by column, where and as often as it was there
+    own = [
+        _event_read(e, f"events[{i}]", "event_arrays")
+        if type(e) is Event
+        else None
+        for i, e in enumerate(events)
+    ]
+    both = list(zip(events, own, strict=True))
     out = {
-        "t": np.array([e.t for e in events], dtype=float),
-        "k": np.array([e.node - 1 for e in events], dtype=np.intp),
-        "g": np.array([e.g for e in events], dtype=float),
-        "rise": np.array([e.tau[0] for e in events], dtype=float),
-        "decay": np.array([e.tau[1] for e in events], dtype=float),
-        "inv_peak": np.array(
-            [_inv_peak(tuple(e.tau)) for e in events], dtype=float
+        "t": np.array(
+            [e.t if r is None else r[0] for e, r in both], dtype=float
         ),
-        "e_rev": np.array([e.e_rev for e in events], dtype=float),
+        "k": np.array(
+            [(e.node if r is None else r[1]) - 1 for e, r in both],
+            dtype=np.intp,
+        ),
+        "g": np.array(
+            [e.g if r is None else r[2] for e, r in both], dtype=float
+        ),
+        "rise": np.array(
+            [(e.tau if r is None else r[3])[0] for e, r in both], dtype=float
+        ),
+        "decay": np.array(
+            [(e.tau if r is None else r[3])[1] for e, r in both], dtype=float
+        ),
+        "inv_peak": np.array(
+            [_inv_peak(tuple(e.tau if r is None else r[3])) for e, r in both],
+            dtype=float,
+        ),
+        "e_rev": np.array(
+            [e.e_rev if r is None else r[4] for e, r in both], dtype=float
+        ),
     }
     for a in out.values():
         a.flags.writeable = False
@@ -1110,24 +1160,24 @@ def _own_events(events: Any, where: str) -> None:
     if type(events) is not tuple and type(events) is not list:
         return
     for i, e in enumerate(events):
-        if type(e) is Event and not (
-            type(e.t) is float
-            and type(e.g) is float
-            and type(e.e_rev) is float
-            and type(e.node) is int
-            and e.tau is EPSG_TAU
-        ):
+        if type(e) is Event:
             try:
-                _checks.fields_read(
-                    e,
-                    ("t", "node", "g", "tau", "e_rev"),
-                    f"events[{i}]",
-                    where,
-                    Event,
-                )
+                _event_read(e, f"events[{i}]", where)
             except (TypeError, ValueError) as error:
                 _checks.settle(error)  # the holder's, not a later caller's
                 raise
+
+
+def _own_copy(syn: SynParams) -> SynParams:
+    """Returns msoaxon's own copy of a SynParams itself, read once.
+
+    The fields as they are at this moment, in a new SynParams that the
+    caller cannot reach: what checks it and what computes with it read
+    the copy, so nothing that the caller's code does to its own object
+    afterwards is computed with. Nothing is checked here. The events are
+    the caller's objects, in the holder that it gave.
+    """
+    return _checks.own_copy(syn)
 
 
 def _epsg_tau_1x(epsg_tau: Any) -> None:
@@ -1249,6 +1299,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)
+    syn = _own_copy(syn)  # read once: checked and used as read
     _checks.held("syn", syn, "synaptic")  # a field may have been set since
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)

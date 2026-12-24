@@ -4,10 +4,18 @@ The rule of #431 for objects that hold numbers (an Event, an Inhibition,
 a source, a SynParams, a Relative, a Spike, a cell), since the eleventh
 review of #465:
 
-- An object of msoaxon's own class, the class itself, is checked whole
-  when a call is entered and again where its fields are read (a source
-  that is called in between may have changed it). It has no properties,
-  so two readings of a field with nothing in between are one value.
+- An object of msoaxon's own class, the class itself, is read ONCE by a
+  function that computes with it: each field into a local, the locals
+  checked as plain, and the computing done with the locals (thirteenth
+  review of #465: what is read a second time may have been changed in
+  between, by a property of another object in the same list or by a
+  source that a search calls). There are two ways. A few small readers
+  (synaptic._event_read, _inhibition_read, coincidence._fraction, the
+  call of a PairSource) read each field exactly once: reason ONCE, and
+  this test counts the reads. Or the function reads msoaxon's own copy,
+  made once where the object came in (_checks.own_copy: a SynParams in
+  _common.own_syn, a PairSource in coincidence._source, a cell in
+  models._own_cell), which the caller cannot reach.
 - An object of a class of the caller's own, derived from one of these or
   only like one, is outside what 2.0 promises. No check reads it, and
   each function reads it where 1.x read it and as often
@@ -31,6 +39,7 @@ hand with rate="2" runs as rate=2.0, as on `main`. Only `morph` and
 """
 
 import ast
+import collections
 import pathlib
 
 import msoaxon
@@ -45,33 +54,35 @@ FIELDS = {
     *("v0", "model_type", "morph", "membrane", "tol", "params"),
 }
 
-ONCE = "read once in this function, into a local, as in 1.x"
+ONCE = (
+    "an object of msoaxon's own class (the caller asks type() first, or "
+    "this is its own method): each field is read exactly once in this "
+    "function, into a local, checked there, and computed with as read. "
+    "Counted by test_what_is_read_once_is_read_once. Reads of an object "
+    "of a class of the caller's that it holds are as in 1.x"
+)
 CELL = (
-    "a cell: a Multi or a Two itself is frozen, and was checked when it was "
-    "made; a cell of a class of the caller's is read as in 1.x"
+    "a cell: of a Multi or a Two itself, msoaxon's own copy, made once by "
+    "models._own_cell; a cell of a class of the caller's is read as in 1.x"
 )
 OWN_SYN = (
-    "the run's syn. A SynParams itself (from _common.own_syn or made by "
-    "msoaxon: event_syn, sweep_setting) is checked by the run (only_plain, "
-    "check_events) before these reads. A syn of a class of the caller's is "
-    "read as in 1.x"
+    "the run's syn. Of a SynParams itself, msoaxon's own copy, made once "
+    "by _common.own_syn or synaptic._own_copy and checked as a copy; or "
+    "one that msoaxon made (event_syn, sweep_setting). A syn of a class of "
+    "the caller's is read as in 1.x"
 )
 AS_1X = (
     "an object of a class of the caller's, in the branch that is 1.x's "
-    "code statement for statement; or an object of msoaxon's own class "
-    "after its check in the same function"
-)
-OWN_EVENT = (
-    "an Event of the class itself (the caller asks type(e) first): read "
-    "once here, checked here if a field is no float or int, and computed "
-    "with as checked, whatever holds the events"
+    "code statement for statement. An object of msoaxon's own class is "
+    "not read in this function: its reader (ONCE) is called for it"
 )
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
-    "a PairSource or a Fixed of the class itself (the functions that read "
-    "these fields ask type(source) first), checked when the call was "
-    "entered and again at each call of it; its Inhibition, if of a class "
-    "of the caller's, is read as in 1.x"
+    "a PairSource of the class itself (the functions that read these "
+    "fields ask type(source) first): msoaxon's own copy, made once by "
+    "coincidence._source (its Inhibition too, if of the class itself) and "
+    "checked as a copy, or one that msoaxon made. Its Inhibition, if of a "
+    "class of the caller's, is read as in 1.x"
 )
 REFERENCE = "msoaxon's own _Reference, made of checked numbers"
 STIMULUS = "msoaxon's own Stimulus, made by _common.stimulus of the run's syn"
@@ -113,11 +124,7 @@ READS = {
     ),
     "_dispatch.py::_removed_keyword": (TEXT, ["cell.params"]),
     "_dispatch.py::_warn_if_proximal_ais": (BUNDLE, ["mem.morph"]),
-    "_dispatch.py::Stretch._read": (
-        OWN_EVENT,
-        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
-    ),
-    "_dispatch.py::_node": (CELL, ["cell.node"]),
+    "_dispatch.py::_node": (ONCE, ["cell.node"]),
     "_dispatch.py::describe": (
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
@@ -179,14 +186,16 @@ READS = {
         ["e.e_rev", "e.g", "e.node", "e.tau"],
     ),
     "coincidence.py::_jittered": (AS_1X, ["e.e_rev", "e.t"]),
-    "coincidence.py::_onset": (OWN_EVENT, ["e.e_rev", "e.t"]),
     "coincidence.py::_probability_events": (AS_1X, ["e.t"]),
     "coincidence.py::_resolve_criterion": (
         AS_1X,
         ["criterion.fraction", "ref.node", "ref.node2", "ref.tau"],
     ),
     "coincidence.py::_respond": (OWN_SYN, ["syn.events"]),
-    "coincidence.py::_source": (OWN_SOURCE, ["inh.node", "inh.tau"]),
+    "coincidence.py::_source": (
+        OWN_SOURCE,
+        ["inh.node", "inh.tau", "source.inh"],
+    ),
     "coincidence.py::_source_height": (
         OWN_SOURCE,
         ["source.node", "source.tau"],
@@ -230,7 +239,7 @@ READS = {
     ),
     "initiation.py::initiation_fractions": (BUNDLE, ["mem.morph"]),
     "initiation.py::site_fractions": (
-        AS_1X,
+        ONCE,
         ["s.compartment", "s.time", "s.times"],
     ),
     "measure.py::train_resistance": (RESOLVED, ["cell.node", "cell.v0"]),
@@ -283,10 +292,7 @@ READS = {
         SELF_CHECK,
         ["self.e_rev", "self.g", "self.node", "self.t", "self.tau"],
     ),
-    "synaptic.py::Fixed.__call__": (
-        AS_1X,
-        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau", "self.events"],
-    ),
+    "synaptic.py::Fixed.__call__": (AS_1X, ["e.g", "self.events"]),
     "synaptic.py::PairSource.__call__": (
         ONCE,
         [
@@ -321,9 +327,13 @@ READS = {
     ),
     "synaptic.py::SynParams.__post_init__": (OWN_SYN, ["self.epsg_tau"]),
     "synaptic.py::Fixed.__post_init__": (SELF_CHECK, ["self.events"]),
-    "synaptic.py::_own_events": (
-        OWN_EVENT,
+    "synaptic.py::_event_read": (
+        ONCE,
         ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
+    ),
+    "synaptic.py::_inhibition_read": (
+        ONCE,
+        ["inh.dt", "inh.e_rev", "inh.g", "inh.node", "inh.tau"],
     ),
     "synaptic.py::_synaptic_1x": (AS_1X, ["syn.random_in"]),
     "synaptic.py::SynParams.only_plain": (
@@ -361,7 +371,7 @@ READS = {
 
 
 def found():
-    """Every read of a field's name, by file and function."""
+    """Every read of a field's name, by file and function, with its count."""
     out = {}
     for path in sorted(pathlib.Path(msoaxon.__file__).parent.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -380,7 +390,8 @@ def found():
                 ):
                     read = f"{ast.unparse(child.value)}.{child.attr}"
                     key = f"{name}::{inside or '<module>'}"
-                    out.setdefault(key, set()).add(read.replace('"', "'"))
+                    counts = out.setdefault(key, collections.Counter())
+                    counts[read.replace('"', "'")] += 1
                 visit(child, here)
 
         visit(tree, "")
@@ -388,7 +399,7 @@ def found():
 
 
 def test_every_read_of_a_field_is_in_the_table_with_its_reason():
-    reads = found()
+    reads = {key: set(counts) for key, counts in found().items()}
     table = {key: set(names) for key, (_, names) in READS.items()}
     new = {
         key: sorted(names - table.get(key, set()))
@@ -406,11 +417,54 @@ def test_every_read_of_a_field_is_in_the_table_with_its_reason():
 
 def test_every_reason_is_one_of_the_table_s():
     reasons = {
-        *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENT, OWN_EVENTS, OWN_SOURCE),
+        *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENTS, OWN_SOURCE),
         REFERENCE,
         *(STIMULUS, RESOLVED, OWN_SPIKES, SELF_CHECK, TEXT, BUNDLE, OTHER),
     }
     assert {why for why, _ in READS.values()} <= reasons
+
+
+# Why a function may name a field more than once: its object is not one
+# that the caller holds (a copy, an object that msoaxon made), or it is
+# one of a class of the caller's (as in 1.x), or nothing is computed
+MANY = {
+    *(AS_1X, CELL, OWN_SYN, OWN_SOURCE, OWN_EVENTS, OWN_SPIKES),
+    *(REFERENCE, STIMULUS, RESOLVED, SELF_CHECK, TEXT, BUNDLE, OTHER),
+}
+
+
+def test_what_is_read_once_is_read_once():
+    # The thirteenth review, 3. A function that reads an object of
+    # msoaxon's own class as the caller holds it names each field exactly
+    # once: there is no second reading after the check
+    reads = found()
+    twice = {
+        key: {name: n for name, n in reads[key].items() if n > 1}
+        for key, (why, _) in READS.items()
+        if why == ONCE
+    }
+    assert {key: many for key, many in twice.items() if many} == {}
+    # and every function that names a field more than once has a reason
+    # that allows it
+    unexplained = {
+        key: sorted(name for name, n in counts.items() if n > 1)
+        for key, counts in reads.items()
+        if any(n > 1 for n in counts.values()) and READS[key][0] not in MANY
+    }
+    assert unexplained == {}
+    assert ONCE not in MANY
+
+
+def test_the_readers_of_an_object_of_msoaxon_s_own_are_in_the_table():
+    # the functions that the rule rests on are there, and are counted
+    for key in (
+        "synaptic.py::_event_read",
+        "synaptic.py::_inhibition_read",
+        "synaptic.py::PairSource.__call__",
+        "initiation.py::site_fractions",
+        "_dispatch.py::_node",
+    ):
+        assert READS[key][0] == ONCE
 
 
 def test_the_scan_finds_a_read():

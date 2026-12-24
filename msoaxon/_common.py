@@ -5,7 +5,6 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """
 
 import contextlib
-import copy
 import dataclasses
 import decimal
 import math
@@ -300,15 +299,11 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
             "syn",
             "",
         )
-    if stim_type == "Events":
-        given = syn.events
-        if type(given) is not tuple:
-            # a copy with the events in a tuple, and no check of the
-            # fields that this stimulus does not use (dataclasses.replace
-            # would make it as SynParams() does, which checks epsg_tau as
-            # an EPSG's)
-            syn = copy.copy(syn)
-            syn.events = tuple(given)
+    # msoaxon's own copy, read once: the run checks the copy and
+    # computes with the copy (the events in it are the caller's objects)
+    syn = synaptic._own_copy(syn)
+    if stim_type == "Events" and type(syn.events) is not tuple:
+        syn.events = tuple(syn.events)  # a list, an iterator: read once
     return syn
 
 

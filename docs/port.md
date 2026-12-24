@@ -272,8 +272,12 @@ type or `numpy.ndarray` that msoaxon did not make: a masked array (pass
 named tuple of your own. An array of bools, objects, complex numbers, dates,
 text or records is refused too. The error is a `msoaxon._checks.NotPlainError`,
 which is a `TypeError` and also a `ValueError`, as text for a number was
-before. A `nan` or an `inf` in a plain number is a `ValueError` where it has no
-meaning.
+before. One exception: `True` and `False` are refused with a plain `TypeError`,
+which is no `ValueError` and no `NotPlainError` (`Event(1.0, g=True)`: "g must
+be a number, not a bool"). 1.x computed with a bool, so there is no earlier
+`ValueError` to keep, and code that catches `ValueError` for a wrong value
+does not take a bool for one. A `nan` or an `inf` in a plain number is a
+`ValueError` where it has no meaning.
 
 These are no numbers, and stay as they are:
 
@@ -323,25 +327,37 @@ own classes, the class itself: `Event`, `Inhibition`, `PairSource`, `Fixed`,
 plain is refused before anything is computed with it, also one that was set
 after the object was made. What is checked, and where:
 
-- An `Event`: all five fields, by every function that computes with it, where
-  it reads it, whatever holds the events: a list, a tuple, a deque, a named
-  tuple, an iterator, an array of objects, or what a source of your own hands
-  back. A `SynParams` and a `Fixed` also check the `Event`s that they are
-  given when they are made, if a list or a tuple holds them (another holder
-  may be an iterator, which a look would use up: its events are checked by
-  the run or the call that reads them).
+- An `Event`: all five fields, by every function that computes with it,
+  whatever holds the events: a list, a tuple, a deque, a named tuple, an
+  iterator, an array of objects, what a source of your own hands back, or an
+  object of a class of your own (a `SynParams`-like object, a source derived
+  from `Fixed`, a list class). A `SynParams` and a `Fixed` also check the
+  `Event`s that they are given when they are made, if a list or a tuple holds
+  them (another holder may be an iterator, which a look would use up: its
+  events are checked by the run or the call that reads them).
 - A `SynParams`: its numbers when it is made, and again by every run.
 - An `Inhibition`, a `PairSource` and a `Relative`: when made, when a
   function is given one, and where its fields are read (a `PairSource` at
   each call of it: a search calls it many times, and a function of yours may
-  have changed it in between).
+  have changed it in between). An `Inhibition` itself is checked also when
+  a source of a class of your own derived from `PairSource` holds it.
 - A `Spike`: all three fields, by `site_fractions`.
-- A `Multi` and a `Two`: when made. A cell cannot be changed afterwards.
+- A `Multi` and a `Two`: when made. A cell is frozen; a `node` that was
+  forced to another value afterwards is refused by the function that is
+  given the cell.
 
-msoaxon computes with the object that you gave and makes no copy of it, with
-one exception: a run of a `SynParams` whose `events` are no tuple (a list, an
-iterator) reads them once into a tuple, in a copy of the `SynParams`. The
-events in it are your objects.
+Each function reads such an object once and computes with what it read. It
+reads a `SynParams`, a `PairSource` (with its `Inhibition`) and a cell into a
+copy of its own, checks the copy and uses the copy; it reads an `Event`, an
+`Inhibition` in a source of yours, a `Relative` and a `Spike` field by field
+into values of its own, checks those and uses those. So code of yours that
+runs in between (a property of another object in the same list, a source
+that a search calls) and changes the object does not reach the computation:
+either what was read is used, or the next function that reads the object
+refuses what it finds. Your object is never changed, and the events inside a
+`SynParams` or a `Fixed` stay your objects. What a `Fixed` or a search hands
+back for an `Event` are new `Event`s (with the amplitude or the jitter
+applied), as before.
 
 **An object of a class of your own is outside this promise in 2.0.** That is
 an object of a class derived from one of these classes (`class
@@ -373,8 +389,8 @@ e.g, e.tau, e.e_rev)` for each of your events. A check of objects of your own
 classes is planned for 2.1.
 
 That such an object is used as in 1.x is tested, not only said.
-`tests/field_read_counts.py` makes 3,792 calls with such objects, on 2.0
-before #431 and after it:
+`tests/field_read_counts.py` makes 4,609 calls, on 2.0 before #431 and after
+it:
 
 - 416 calls with derived classes whose fields count their readings,
   look-alike classes and dataclasses (frozen and not), classes with a
@@ -383,14 +399,19 @@ before #431 and after it:
   four times: as they are; with every unused field raising; with every unused
   field changing the object; with dunder methods that raise. The 7 with a
   pool of processes are made once.
-- 3,376 calls, each made once, with one field set after the object was made:
-  every field of every class, in a derived class and in a look-alike, set to
-  a `Fraction`, `True`, text and a masked array, in every function that takes
-  such an object.
+- 3,376 calls, each made once. 3,368 have one field set after the object was
+  made: every field of every class, in a derived class and in a look-alike,
+  set to a `Fraction`, `True`, text and a masked array, in every function
+  that takes such an object. Eight give a class that says it is NumPy's or
+  Python's own (`__module__`).
+- 817 calls, each made once, with what is no object with fields (43 kinds:
+  numbers, text, containers, iterators, functions, a module, a class, and
+  stand-ins for a pandas Series and data frame) given as the `syn`, the
+  `inh`, the `criterion`, the cell and one of the events.
 
-The result, the class of the error and the number of readings of each field
-are the same before and after, also in the 2,092 calls that fail on both,
-except in 550 calls, which end where "as in 1.x" ends:
+Of the first 3,792, the result, the class of the error and the number of
+readings of each field are the same before and after, also in the 2,092 calls
+that fail on both, except in 550 calls, which end where "as in 1.x" ends:
 
 - A value of your object goes into an `Event` that msoaxon makes. A
   `PairSource` makes its EPSGs and its IPSG as `Event`s, of its own fields
@@ -406,22 +427,48 @@ except in 550 calls, which end where "as in 1.x" ends:
   too, with a `ValueError`, after it had called the object's `repr()`.
 
 In each of the 550 the error is the refusal of a value that is no plain
-number, and it names that argument; the comparison fails for a difference
-anywhere else. In 482 more calls only the text of the error differs: it ends
-with the function that you called, `... (events[0] of step_fires())`. Its
-class is the same.
+number, and it names that argument; each call's refusal (its class, the
+argument, the function) is recorded and asserted for that call, and the
+comparison fails for a difference anywhere else. 99 of the 550 ran in 1.x,
+with a `Fraction` (33), `True` (32), a masked array (20) or text (14) in the
+field; the others failed there too, later or with another error. In those
+that end at such a refusal a field is read less often than in 1.x, because
+the call ends earlier. In 482 more calls only the text of the error differs:
+it ends with the function that you called, `... (events[0] of step_fires())`.
+Its class is the same.
+
+Of the 817 calls with what is no object, 509 end as in 1.x (175 of them with
+another text), among them all in which it is the cell or one of the events.
+308 are refused by name here: as the `criterion` (96; the rule for plain
+arguments above), as the `syn` (120) and as the `inh` (92), see below.
 
 `tests/test_field_read_counts.py` holds each of these calls against a record
-of that comparison. `tests/test_event_holders.py` gives an `Event` with a
-number that is not plain to every function that takes events, in every kind
-of holder, and wants the refusal each time. A second test reads msoaxon's source for every read of a
-field of an input object and fails on one that is not listed with its reason
+of that comparison; for a run it also holds where the trace spikes, exactly.
+`tests/test_event_holders.py` gives an `Event` with a number that is not
+plain to every function that takes events, in every kind of holder, and
+wants the refusal each time; `tests/test_nested_own_objects.py` does the
+same for an `Event`, an `Inhibition` and a `Spike` inside an object of a
+class of the caller's, and changes an `Event` between its check and its use.
+A further test reads msoaxon's source for every read of a field of an input
+object, fails on one that is not listed with its reason, and counts that a
+function which reads an object of msoaxon's own class reads each field once
 (`tests/test_field_reads.py`).
 
 Three things are new for msoaxon's own classes and plain values. Only `None`
 is the default `syn` and the default `inh`: `""`, `0`, `{}` and `False` are
-refused (1.x ran the default for them), and so is anything else that is no
-`SynParams` (text, a dict, a number: `syn must be a SynParams`). Events given
+refused (1.x ran the default for them). What is refused as a `syn` or an
+`inh`, with "syn must be a SynParams" or "inh must be an Inhibition", is what
+is recognisably no object with fields, by this list of classes (the class
+itself, not what a class says of itself): a number of any kind (a bool, an
+int, a float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar),
+text, bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
+views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
+range, a slice, a generator or any other iterator, a function, a method or a
+`functools.partial`, a module, a class, and a bare `object()`. Everything
+else is an object of a class of your own and is used as in 1.x: `syn or
+SynParams(...)`, then its fields are read. That includes a class of yours
+derived from `list` or `tuple` (a named tuple) and what pandas hands out.
+Events given
 as an iterator in a `SynParams` or to `event_arrays` are read once, so they
 are the events (before, the check used the iterator up). And a field of a
 `SynParams` that the chosen stimulus does not use decides nothing, as in 1.x:

@@ -43,17 +43,18 @@ with gzip.open(
 ) as f:
     MAIN = json.load(f)
 COUNT = MAIN["count"]
-# The calls that do not end as on `main`: each is refused where a value of
-# the caller's object goes into one of msoaxon's own objects (an Event that
-# a PairSource makes) or into a public function as a plain argument (a
-# cell's v0 and tol, the criterion that a Relative gives), or is what is
-# only like a Relative where a number or a Relative is expected. Found by
-# the comparison on one machine (field_read_counts.py --boundary), which
-# fails for a difference anywhere else.
-BOUNDARY = set(
-    json.loads(
-        (HERE / "field_read_counts_boundary.json").read_text(encoding="utf-8")
-    )
+# The calls that do not end as on `main`, each with the refusal that it
+# ends with here: [class, argument, function]. Each is refused where a
+# value of the caller's object goes into one of msoaxon's own objects (an
+# Event that a PairSource makes) or into a public function as a plain
+# argument (a cell's v0 and tol, the criterion that a Relative gives), or
+# is what is only like a Relative where a number or a Relative is
+# expected, or is what is no object with fields (a number, text, a list)
+# given as a syn, an inh or a criterion. Found by the comparison on one
+# machine (field_read_counts.py --boundary), which fails for a difference
+# anywhere else.
+BOUNDARY = json.loads(
+    (HERE / "field_read_counts_boundary.json").read_text(encoding="utf-8")
 )
 REFUSED_AT_ENTRY = {
     f"{fn} | a {kind}"
@@ -72,8 +73,9 @@ def test_the_table_is_the_one_that_was_run_on_main():
 
 def test_what_main_did_in_the_table():
     # what the comparison is against: not a claim about this version
-    assert len(COUNT) == 3792
-    assert len(table.CHANGED) == 3376
+    assert len(COUNT) == 4609
+    assert len(table.GIVEN_KINDS) == 817
+    assert len(table.CHANGED) == 3376 + 817
     assert {mode: len(MAIN[mode]) for mode in table.MODES[1:]} == {
         "raise": 409,
         "effect": 409,
@@ -82,11 +84,31 @@ def test_what_main_did_in_the_table():
     failed = collections.Counter(
         mode for mode in MAIN for c in MAIN[mode].values() if "error" in c
     )
-    assert failed == {"count": 2092, "raise": 103, "effect": 103, "dunder": 150}
-    assert set(COUNT) >= BOUNDARY >= REFUSED_AT_ENTRY
-    assert len(BOUNDARY) == 550
-    by_kind = collections.Counter(table.kind_of(name) for name in BOUNDARY)
+    assert failed == {"count": 2839, "raise": 103, "effect": 103, "dunder": 150}
+    assert set(COUNT) >= set(BOUNDARY) >= REFUSED_AT_ENTRY
+    kinds = {name for name in BOUNDARY if name in table.GIVEN_KINDS}
+    assert len(BOUNDARY) - len(kinds) == 550
+    assert len(kinds) == 308
+    by_kind = collections.Counter(
+        table.kind_of(name) for name in set(BOUNDARY) - kinds
+    )
     assert set(by_kind) <= set(table.ENTERS)
+    # what was given as a syn, an inh or a criterion and is no object
+    assert collections.Counter(table.role_of(name) for name in kinds) == {
+        "syn": 120,
+        "inh": 92,
+        "criterion": 96,
+    }
+    # of the 550, the calls that ran on main and are refused here: a
+    # Fraction, True, a masked array or text in a field of a caller's
+    # object, where it goes into an Event or a plain argument
+    ran = [name for name in set(BOUNDARY) - kinds if "error" not in COUNT[name]]
+    assert collections.Counter(name.rsplit(" = ", 1)[-1] for name in ran) == {
+        "a Fraction": 33,
+        "True": 32,
+        "a masked array": 20,
+        "text": 14,
+    }
     assert all(
         COUNT[name]["error"] == "ValueError" for name in REFUSED_AT_ENTRY
     )
@@ -190,13 +212,59 @@ def test_a_call_does_with_a_caller_s_object_what_main_does(mode, name):
     if name in BOUNDARY:
         # as in 1.x up to where the value enters an object of msoaxon's
         # own or a public function: refused there, by that argument's name
-        assert table.at_boundary(name, raw), raw.get("error")
+        # by that argument's name: the refusal recorded for this call
+        assert table.refusal(raw) == BOUNDARY[name], raw.get("error")
+        assert table.at_boundary(name, raw)
         return
     assert found.get("error") == main.get("error")
     assert found["fields"] == main["fields"]
     assert found.get("reads") == main.get("reads")
     tol = table.tolerance(name)
     assert close(found.get("result"), main.get("result"), tol)
+    # where a trace spikes is a decision: whole numbers, exactly
+    assert found.get("spikes") == main.get("spikes")
+
+
+def test_another_refusal_is_no_refusal_at_the_boundary():
+    # The thirteenth review, 5. Each call has its own recorded refusal:
+    # one of another field of the same kind of object does not pass
+    name = "changed | PairSource() | CInh.g = a Fraction"
+    assert BOUNDARY[name] == ["NotPlainError", "g", "Event"]
+    wrong = {"error": ["TypeError", "wrong (node of Event())"]}
+    assert table.at_boundary(name, wrong)  # the kind of place is right
+    assert table.refusal(wrong) != BOUNDARY[name]  # the refusal is not
+    assert table.refusal({"error": ["ValueError", "x (g of Event())"]}) is None
+    assert table.refusal({"result": 1.0}) is None
+    for refusal in BOUNDARY.values():
+        assert refusal[0] in ("NotPlainError", "TypeError")
+        assert len(refusal) == 3
+
+
+def test_a_spike_between_the_samples_of_a_trace_is_seen():
+    # The thirteenth review, 5. A trace is recorded by 16 of its
+    # samples; one voltage between them that turns "no spike" into "a
+    # spike" must still change the record
+    t = np.linspace(0.0, 1.0, 176)
+    x = np.full((176, 11), -60.0)
+    quiet = table.spikes_of((t, x))
+    assert quiet == {"columns": 11, "spikes": {}}
+    sampled = set(np.linspace(0, x.size - 1, table.SAMPLES).astype(int))
+    row = 100
+    assert row * 11 + 1 not in sampled
+    spiking = x.copy()
+    spiking[row, 1] = 0.0  # the axon, 60 mV above the soma for one sample
+    assert table._rounded(table.digest(spiking)) == table._rounded(
+        table.digest(x)
+    )
+    assert table.spikes_of((t, spiking)) != quiet
+    # and a discrete array is recorded whole, however long
+    flags = np.zeros(1000, dtype=bool)
+    other = flags.copy()
+    other[501] = True
+    assert table.digest(flags)[4] == "all"
+    assert table._rounded(table.digest(flags)) != table._rounded(
+        table.digest(other)
+    )
 
 
 # --- what "as in 1.x" means, case by case -----------------------------------

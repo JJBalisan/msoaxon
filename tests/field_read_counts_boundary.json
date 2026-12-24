@@ -1,552 +1,4292 @@
-[
-"changed | PairSource() | CInh.dt = a masked array",
-"changed | PairSource() | CInh.e_rev = True",
-"changed | PairSource() | CInh.e_rev = a Fraction",
-"changed | PairSource() | CInh.e_rev = a masked array",
-"changed | PairSource() | CInh.e_rev = text",
-"changed | PairSource() | CInh.g = True",
-"changed | PairSource() | CInh.g = a Fraction",
-"changed | PairSource() | CInh.g = a masked array",
-"changed | PairSource() | CInh.g = text",
-"changed | PairSource() | CInh.node = True",
-"changed | PairSource() | CInh.node = a Fraction",
-"changed | PairSource() | CInh.node = a masked array",
-"changed | PairSource() | CInh.node = text",
-"changed | PairSource() | CInh.tau = a Fraction",
-"changed | PairSource() | CInh.tau = a masked array",
-"changed | PairSource() | CInh.tau = text",
-"changed | PairSource() | DuckInhibition.dt = a masked array",
-"changed | PairSource() | DuckInhibition.e_rev = True",
-"changed | PairSource() | DuckInhibition.e_rev = a Fraction",
-"changed | PairSource() | DuckInhibition.e_rev = a masked array",
-"changed | PairSource() | DuckInhibition.e_rev = text",
-"changed | PairSource() | DuckInhibition.g = True",
-"changed | PairSource() | DuckInhibition.g = a Fraction",
-"changed | PairSource() | DuckInhibition.g = a masked array",
-"changed | PairSource() | DuckInhibition.g = text",
-"changed | PairSource() | DuckInhibition.node = True",
-"changed | PairSource() | DuckInhibition.node = a Fraction",
-"changed | PairSource() | DuckInhibition.node = a masked array",
-"changed | PairSource() | DuckInhibition.node = text",
-"changed | PairSource() | DuckInhibition.tau = a Fraction",
-"changed | PairSource() | DuckInhibition.tau = a masked array",
-"changed | PairSource() | DuckInhibition.tau = text",
-"changed | a PairSource's call | CPair.node = True",
-"changed | a PairSource's call | CPair.node = a Fraction",
-"changed | a PairSource's call | CPair.node = a masked array",
-"changed | a PairSource's call | CPair.node = text",
-"changed | a PairSource's call | CPair.node2 = True",
-"changed | a PairSource's call | CPair.node2 = a Fraction",
-"changed | a PairSource's call | CPair.node2 = a masked array",
-"changed | a PairSource's call | CPair.node2 = text",
-"changed | a PairSource's call | CPair.start = True",
-"changed | a PairSource's call | CPair.start = a Fraction",
-"changed | a PairSource's call | CPair.start = a masked array",
-"changed | a PairSource's call | CPair.start = text",
-"changed | a PairSource's call | CPair.tau = a Fraction",
-"changed | a PairSource's call | CPair.tau = a masked array",
-"changed | a PairSource's call | CPair.tau = text",
-"changed | ap_amplitude | CRelative.fraction = a masked array",
-"changed | ap_amplitude | DuckRelative.fraction = True",
-"changed | ap_amplitude | DuckRelative.fraction = a Fraction",
-"changed | ap_amplitude | DuckRelative.fraction = a masked array",
-"changed | ap_amplitude | DuckRelative.fraction = text",
-"changed | bilateral_spike_probability | CRelative.fraction = a masked array",
-"changed | bilateral_spike_probability | DuckRelative.fraction = True",
-"changed | bilateral_spike_probability | DuckRelative.fraction = a Fraction",
-"changed | bilateral_spike_probability | DuckRelative.fraction = a masked array",
-"changed | bilateral_spike_probability | DuckRelative.fraction = text",
-"changed | coincidence_window with inh | CRelative.fraction = a masked array",
-"changed | coincidence_window with inh | DuckRelative.fraction = True",
-"changed | coincidence_window with inh | DuckRelative.fraction = a Fraction",
-"changed | coincidence_window with inh | DuckRelative.fraction = a masked array",
-"changed | coincidence_window with inh | DuckRelative.fraction = text",
-"changed | coincidence_window | CInh.dt = a masked array",
-"changed | coincidence_window | CInh.e_rev = True",
-"changed | coincidence_window | CInh.e_rev = a Fraction",
-"changed | coincidence_window | CInh.e_rev = a masked array",
-"changed | coincidence_window | CInh.e_rev = text",
-"changed | coincidence_window | CInh.g = True",
-"changed | coincidence_window | CInh.g = a Fraction",
-"changed | coincidence_window | CInh.g = a masked array",
-"changed | coincidence_window | CInh.g = text",
-"changed | coincidence_window | CInh.node = True",
-"changed | coincidence_window | CInh.node = a Fraction",
-"changed | coincidence_window | CInh.node = a masked array",
-"changed | coincidence_window | CInh.node = text",
-"changed | coincidence_window | CInh.tau = a Fraction",
-"changed | coincidence_window | CInh.tau = a masked array",
-"changed | coincidence_window | CInh.tau = text",
-"changed | coincidence_window | CRelative.fraction = a masked array",
-"changed | coincidence_window | DuckInhibition.dt = a masked array",
-"changed | coincidence_window | DuckInhibition.e_rev = True",
-"changed | coincidence_window | DuckInhibition.e_rev = a Fraction",
-"changed | coincidence_window | DuckInhibition.e_rev = a masked array",
-"changed | coincidence_window | DuckInhibition.e_rev = text",
-"changed | coincidence_window | DuckInhibition.g = True",
-"changed | coincidence_window | DuckInhibition.g = a Fraction",
-"changed | coincidence_window | DuckInhibition.g = a masked array",
-"changed | coincidence_window | DuckInhibition.g = text",
-"changed | coincidence_window | DuckInhibition.node = True",
-"changed | coincidence_window | DuckInhibition.node = a Fraction",
-"changed | coincidence_window | DuckInhibition.node = a masked array",
-"changed | coincidence_window | DuckInhibition.node = text",
-"changed | coincidence_window | DuckInhibition.tau = a Fraction",
-"changed | coincidence_window | DuckInhibition.tau = a masked array",
-"changed | coincidence_window | DuckInhibition.tau = text",
-"changed | coincidence_window | DuckRelative.fraction = True",
-"changed | coincidence_window | DuckRelative.fraction = a Fraction",
-"changed | coincidence_window | DuckRelative.fraction = a masked array",
-"changed | coincidence_window | DuckRelative.fraction = text",
-"changed | coincidence_window, inh | CInh.e_rev = True",
-"changed | coincidence_window, inh | CInh.e_rev = a Fraction",
-"changed | coincidence_window, inh | CInh.g = True",
-"changed | coincidence_window, inh | CInh.g = a Fraction",
-"changed | coincidence_window, inh | CInh.node = True",
-"changed | coincidence_window, inh | CInh.node = a Fraction",
-"changed | coincidence_window, inh | CInh.tau = a Fraction",
-"changed | coincidence_window, inh | DuckInhibition.e_rev = True",
-"changed | coincidence_window, inh | DuckInhibition.e_rev = a Fraction",
-"changed | coincidence_window, inh | DuckInhibition.g = True",
-"changed | coincidence_window, inh | DuckInhibition.g = a Fraction",
-"changed | coincidence_window, inh | DuckInhibition.node = True",
-"changed | coincidence_window, inh | DuckInhibition.node = a Fraction",
-"changed | coincidence_window, inh | DuckInhibition.tau = a Fraction",
-"changed | coincidence_window_edges | CInh.dt = a masked array",
-"changed | coincidence_window_edges | CInh.e_rev = True",
-"changed | coincidence_window_edges | CInh.e_rev = a Fraction",
-"changed | coincidence_window_edges | CInh.e_rev = a masked array",
-"changed | coincidence_window_edges | CInh.e_rev = text",
-"changed | coincidence_window_edges | CInh.g = True",
-"changed | coincidence_window_edges | CInh.g = a Fraction",
-"changed | coincidence_window_edges | CInh.g = a masked array",
-"changed | coincidence_window_edges | CInh.g = text",
-"changed | coincidence_window_edges | CInh.node = True",
-"changed | coincidence_window_edges | CInh.node = a Fraction",
-"changed | coincidence_window_edges | CInh.node = a masked array",
-"changed | coincidence_window_edges | CInh.node = text",
-"changed | coincidence_window_edges | CInh.tau = a Fraction",
-"changed | coincidence_window_edges | CInh.tau = a masked array",
-"changed | coincidence_window_edges | CInh.tau = text",
-"changed | coincidence_window_edges | CRelative.fraction = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.dt = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.e_rev = True",
-"changed | coincidence_window_edges | DuckInhibition.e_rev = a Fraction",
-"changed | coincidence_window_edges | DuckInhibition.e_rev = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.e_rev = text",
-"changed | coincidence_window_edges | DuckInhibition.g = True",
-"changed | coincidence_window_edges | DuckInhibition.g = a Fraction",
-"changed | coincidence_window_edges | DuckInhibition.g = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.g = text",
-"changed | coincidence_window_edges | DuckInhibition.node = True",
-"changed | coincidence_window_edges | DuckInhibition.node = a Fraction",
-"changed | coincidence_window_edges | DuckInhibition.node = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.node = text",
-"changed | coincidence_window_edges | DuckInhibition.tau = a Fraction",
-"changed | coincidence_window_edges | DuckInhibition.tau = a masked array",
-"changed | coincidence_window_edges | DuckInhibition.tau = text",
-"changed | coincidence_window_edges | DuckRelative.fraction = True",
-"changed | coincidence_window_edges | DuckRelative.fraction = a Fraction",
-"changed | coincidence_window_edges | DuckRelative.fraction = a masked array",
-"changed | coincidence_window_edges | DuckRelative.fraction = text",
-"changed | coincident_threshold | CInh.dt = a masked array",
-"changed | coincident_threshold | CInh.e_rev = True",
-"changed | coincident_threshold | CInh.e_rev = a Fraction",
-"changed | coincident_threshold | CInh.e_rev = a masked array",
-"changed | coincident_threshold | CInh.e_rev = text",
-"changed | coincident_threshold | CInh.g = True",
-"changed | coincident_threshold | CInh.g = a Fraction",
-"changed | coincident_threshold | CInh.g = a masked array",
-"changed | coincident_threshold | CInh.g = text",
-"changed | coincident_threshold | CInh.node = True",
-"changed | coincident_threshold | CInh.node = a Fraction",
-"changed | coincident_threshold | CInh.node = a masked array",
-"changed | coincident_threshold | CInh.node = text",
-"changed | coincident_threshold | CInh.tau = a Fraction",
-"changed | coincident_threshold | CInh.tau = a masked array",
-"changed | coincident_threshold | CInh.tau = text",
-"changed | coincident_threshold | DuckInhibition.dt = a masked array",
-"changed | coincident_threshold | DuckInhibition.e_rev = True",
-"changed | coincident_threshold | DuckInhibition.e_rev = a Fraction",
-"changed | coincident_threshold | DuckInhibition.e_rev = a masked array",
-"changed | coincident_threshold | DuckInhibition.e_rev = text",
-"changed | coincident_threshold | DuckInhibition.g = True",
-"changed | coincident_threshold | DuckInhibition.g = a Fraction",
-"changed | coincident_threshold | DuckInhibition.g = a masked array",
-"changed | coincident_threshold | DuckInhibition.g = text",
-"changed | coincident_threshold | DuckInhibition.node = True",
-"changed | coincident_threshold | DuckInhibition.node = a Fraction",
-"changed | coincident_threshold | DuckInhibition.node = a masked array",
-"changed | coincident_threshold | DuckInhibition.node = text",
-"changed | coincident_threshold | DuckInhibition.tau = a Fraction",
-"changed | coincident_threshold | DuckInhibition.tau = a masked array",
-"changed | coincident_threshold | DuckInhibition.tau = text",
-"changed | coincident_threshold | DuckRelative.fraction = True",
-"changed | coincident_threshold | DuckRelative.fraction = a Fraction",
-"changed | coincident_threshold | DuckRelative.fraction = a masked array",
-"changed | coincident_threshold | DuckRelative.fraction = text",
-"changed | coincident_threshold, a cell | CTwo.tol = True",
-"changed | coincident_threshold, a cell | CTwo.tol = a Fraction",
-"changed | coincident_threshold, a cell | CTwo.tol = a masked array",
-"changed | coincident_threshold, a cell | CTwo.tol = text",
-"changed | coincident_threshold, a cell | CTwo.v0 = True",
-"changed | coincident_threshold, a cell | CTwo.v0 = a Fraction",
-"changed | coincident_threshold, a cell | CTwo.v0 = a masked array",
-"changed | coincident_threshold, a cell | CTwo.v0 = text",
-"changed | coincident_threshold_curve | CInh.dt = a masked array",
-"changed | coincident_threshold_curve | CInh.e_rev = True",
-"changed | coincident_threshold_curve | CInh.e_rev = a Fraction",
-"changed | coincident_threshold_curve | CInh.e_rev = a masked array",
-"changed | coincident_threshold_curve | CInh.e_rev = text",
-"changed | coincident_threshold_curve | CInh.g = True",
-"changed | coincident_threshold_curve | CInh.g = a Fraction",
-"changed | coincident_threshold_curve | CInh.g = a masked array",
-"changed | coincident_threshold_curve | CInh.g = text",
-"changed | coincident_threshold_curve | CInh.node = True",
-"changed | coincident_threshold_curve | CInh.node = a Fraction",
-"changed | coincident_threshold_curve | CInh.node = a masked array",
-"changed | coincident_threshold_curve | CInh.node = text",
-"changed | coincident_threshold_curve | CInh.tau = a Fraction",
-"changed | coincident_threshold_curve | CInh.tau = a masked array",
-"changed | coincident_threshold_curve | CInh.tau = text",
-"changed | coincident_threshold_curve | DuckInhibition.dt = a masked array",
-"changed | coincident_threshold_curve | DuckInhibition.e_rev = True",
-"changed | coincident_threshold_curve | DuckInhibition.e_rev = a Fraction",
-"changed | coincident_threshold_curve | DuckInhibition.e_rev = a masked array",
-"changed | coincident_threshold_curve | DuckInhibition.e_rev = text",
-"changed | coincident_threshold_curve | DuckInhibition.g = True",
-"changed | coincident_threshold_curve | DuckInhibition.g = a Fraction",
-"changed | coincident_threshold_curve | DuckInhibition.g = a masked array",
-"changed | coincident_threshold_curve | DuckInhibition.g = text",
-"changed | coincident_threshold_curve | DuckInhibition.node = True",
-"changed | coincident_threshold_curve | DuckInhibition.node = a Fraction",
-"changed | coincident_threshold_curve | DuckInhibition.node = a masked array",
-"changed | coincident_threshold_curve | DuckInhibition.node = text",
-"changed | coincident_threshold_curve | DuckInhibition.tau = a Fraction",
-"changed | coincident_threshold_curve | DuckInhibition.tau = a masked array",
-"changed | coincident_threshold_curve | DuckInhibition.tau = text",
-"changed | coincident_threshold_curve | DuckRelative.fraction = True",
-"changed | coincident_threshold_curve | DuckRelative.fraction = a Fraction",
-"changed | coincident_threshold_curve | DuckRelative.fraction = a masked array",
-"changed | coincident_threshold_curve | DuckRelative.fraction = text",
-"changed | event_syn | CInh.dt = a masked array",
-"changed | event_syn | CInh.e_rev = True",
-"changed | event_syn | CInh.e_rev = a Fraction",
-"changed | event_syn | CInh.e_rev = a masked array",
-"changed | event_syn | CInh.e_rev = text",
-"changed | event_syn | CInh.g = True",
-"changed | event_syn | CInh.g = a Fraction",
-"changed | event_syn | CInh.g = a masked array",
-"changed | event_syn | CInh.g = text",
-"changed | event_syn | CInh.node = True",
-"changed | event_syn | CInh.node = a Fraction",
-"changed | event_syn | CInh.node = a masked array",
-"changed | event_syn | CInh.node = text",
-"changed | event_syn | CInh.tau = a Fraction",
-"changed | event_syn | CInh.tau = a masked array",
-"changed | event_syn | CInh.tau = text",
-"changed | event_syn | CPair.node = True",
-"changed | event_syn | CPair.node = a Fraction",
-"changed | event_syn | CPair.node = a masked array",
-"changed | event_syn | CPair.node = text",
-"changed | event_syn | CPair.node2 = True",
-"changed | event_syn | CPair.node2 = a Fraction",
-"changed | event_syn | CPair.node2 = a masked array",
-"changed | event_syn | CPair.node2 = text",
-"changed | event_syn | CPair.start = True",
-"changed | event_syn | CPair.start = a Fraction",
-"changed | event_syn | CPair.start = a masked array",
-"changed | event_syn | CPair.start = text",
-"changed | event_syn | CPair.tau = a Fraction",
-"changed | event_syn | CPair.tau = a masked array",
-"changed | event_syn | CPair.tau = text",
-"changed | event_syn | DuckInhibition.dt = a masked array",
-"changed | event_syn | DuckInhibition.e_rev = True",
-"changed | event_syn | DuckInhibition.e_rev = a Fraction",
-"changed | event_syn | DuckInhibition.e_rev = a masked array",
-"changed | event_syn | DuckInhibition.e_rev = text",
-"changed | event_syn | DuckInhibition.g = True",
-"changed | event_syn | DuckInhibition.g = a Fraction",
-"changed | event_syn | DuckInhibition.g = a masked array",
-"changed | event_syn | DuckInhibition.g = text",
-"changed | event_syn | DuckInhibition.node = True",
-"changed | event_syn | DuckInhibition.node = a Fraction",
-"changed | event_syn | DuckInhibition.node = a masked array",
-"changed | event_syn | DuckInhibition.node = text",
-"changed | event_syn | DuckInhibition.tau = a Fraction",
-"changed | event_syn | DuckInhibition.tau = a masked array",
-"changed | event_syn | DuckInhibition.tau = text",
-"changed | lowest_threshold | CInh.dt = a masked array",
-"changed | lowest_threshold | CInh.e_rev = True",
-"changed | lowest_threshold | CInh.e_rev = a Fraction",
-"changed | lowest_threshold | CInh.e_rev = a masked array",
-"changed | lowest_threshold | CInh.e_rev = text",
-"changed | lowest_threshold | CInh.g = True",
-"changed | lowest_threshold | CInh.g = a Fraction",
-"changed | lowest_threshold | CInh.g = a masked array",
-"changed | lowest_threshold | CInh.g = text",
-"changed | lowest_threshold | CInh.node = True",
-"changed | lowest_threshold | CInh.node = a Fraction",
-"changed | lowest_threshold | CInh.node = a masked array",
-"changed | lowest_threshold | CInh.node = text",
-"changed | lowest_threshold | CInh.tau = a Fraction",
-"changed | lowest_threshold | CInh.tau = a masked array",
-"changed | lowest_threshold | CInh.tau = text",
-"changed | lowest_threshold | CRelative.fraction = a masked array",
-"changed | lowest_threshold | DuckInhibition.dt = a masked array",
-"changed | lowest_threshold | DuckInhibition.e_rev = True",
-"changed | lowest_threshold | DuckInhibition.e_rev = a Fraction",
-"changed | lowest_threshold | DuckInhibition.e_rev = a masked array",
-"changed | lowest_threshold | DuckInhibition.e_rev = text",
-"changed | lowest_threshold | DuckInhibition.g = True",
-"changed | lowest_threshold | DuckInhibition.g = a Fraction",
-"changed | lowest_threshold | DuckInhibition.g = a masked array",
-"changed | lowest_threshold | DuckInhibition.g = text",
-"changed | lowest_threshold | DuckInhibition.node = True",
-"changed | lowest_threshold | DuckInhibition.node = a Fraction",
-"changed | lowest_threshold | DuckInhibition.node = a masked array",
-"changed | lowest_threshold | DuckInhibition.node = text",
-"changed | lowest_threshold | DuckInhibition.tau = a Fraction",
-"changed | lowest_threshold | DuckInhibition.tau = a masked array",
-"changed | lowest_threshold | DuckInhibition.tau = text",
-"changed | lowest_threshold | DuckRelative.fraction = True",
-"changed | lowest_threshold | DuckRelative.fraction = a Fraction",
-"changed | lowest_threshold | DuckRelative.fraction = a masked array",
-"changed | lowest_threshold | DuckRelative.fraction = text",
-"changed | prepulse_coincident_thresholds | CRelative.fraction = a masked array",
-"changed | prepulse_coincident_thresholds | DuckRelative.fraction = True",
-"changed | prepulse_coincident_thresholds | DuckRelative.fraction = a Fraction",
-"changed | prepulse_coincident_thresholds | DuckRelative.fraction = a masked array",
-"changed | prepulse_coincident_thresholds | DuckRelative.fraction = text",
-"changed | rheobase_current | CInh.dt = a masked array",
-"changed | rheobase_current | CInh.e_rev = True",
-"changed | rheobase_current | CInh.e_rev = a Fraction",
-"changed | rheobase_current | CInh.e_rev = a masked array",
-"changed | rheobase_current | CInh.e_rev = text",
-"changed | rheobase_current | CInh.g = True",
-"changed | rheobase_current | CInh.g = a Fraction",
-"changed | rheobase_current | CInh.g = a masked array",
-"changed | rheobase_current | CInh.g = text",
-"changed | rheobase_current | CInh.node = True",
-"changed | rheobase_current | CInh.node = a Fraction",
-"changed | rheobase_current | CInh.node = a masked array",
-"changed | rheobase_current | CInh.node = text",
-"changed | rheobase_current | CInh.tau = a Fraction",
-"changed | rheobase_current | CInh.tau = a masked array",
-"changed | rheobase_current | CInh.tau = text",
-"changed | rheobase_current | CRelative.fraction = a masked array",
-"changed | rheobase_current | DuckInhibition.dt = a masked array",
-"changed | rheobase_current | DuckInhibition.e_rev = True",
-"changed | rheobase_current | DuckInhibition.e_rev = a Fraction",
-"changed | rheobase_current | DuckInhibition.e_rev = a masked array",
-"changed | rheobase_current | DuckInhibition.e_rev = text",
-"changed | rheobase_current | DuckInhibition.g = True",
-"changed | rheobase_current | DuckInhibition.g = a Fraction",
-"changed | rheobase_current | DuckInhibition.g = a masked array",
-"changed | rheobase_current | DuckInhibition.g = text",
-"changed | rheobase_current | DuckInhibition.node = True",
-"changed | rheobase_current | DuckInhibition.node = a Fraction",
-"changed | rheobase_current | DuckInhibition.node = a masked array",
-"changed | rheobase_current | DuckInhibition.node = text",
-"changed | rheobase_current | DuckInhibition.tau = a Fraction",
-"changed | rheobase_current | DuckInhibition.tau = a masked array",
-"changed | rheobase_current | DuckInhibition.tau = text",
-"changed | rheobase_current | DuckRelative.fraction = True",
-"changed | rheobase_current | DuckRelative.fraction = a Fraction",
-"changed | rheobase_current | DuckRelative.fraction = a masked array",
-"changed | rheobase_current | DuckRelative.fraction = text",
-"changed | run, a cell | CMulti.tol = True",
-"changed | run, a cell | CMulti.tol = a Fraction",
-"changed | run, a cell | CMulti.tol = a masked array",
-"changed | run, a cell | CMulti.tol = text",
-"changed | run, a cell | CMulti.v0 = True",
-"changed | run, a cell | CMulti.v0 = a Fraction",
-"changed | run, a cell | CMulti.v0 = a masked array",
-"changed | run, a cell | CMulti.v0 = text",
-"changed | run, a cell | CTwo.tol = True",
-"changed | run, a cell | CTwo.tol = a Fraction",
-"changed | run, a cell | CTwo.tol = a masked array",
-"changed | run, a cell | CTwo.tol = text",
-"changed | run, a cell | CTwo.v0 = True",
-"changed | run, a cell | CTwo.v0 = a Fraction",
-"changed | run, a cell | CTwo.v0 = a masked array",
-"changed | run, a cell | CTwo.v0 = text",
-"changed | spike_criterion | DuckRelative.fraction = True",
-"changed | spike_criterion | DuckRelative.fraction = a Fraction",
-"changed | spike_criterion | DuckRelative.fraction = a masked array",
-"changed | spike_criterion | DuckRelative.fraction = text",
-"changed | spike_criterion, a cell | CMulti.tol = True",
-"changed | spike_criterion, a cell | CMulti.tol = text",
-"changed | spike_criterion, a cell | CMulti.v0 = True",
-"changed | spike_criterion, a cell | CMulti.v0 = a Fraction",
-"changed | spike_criterion, a cell | CMulti.v0 = a masked array",
-"changed | spike_criterion, a cell | CMulti.v0 = text",
-"changed | spike_criterion, a cell | CTwo.tol = True",
-"changed | spike_criterion, a cell | CTwo.tol = text",
-"changed | spike_probability | CInh.dt = a masked array",
-"changed | spike_probability | CInh.e_rev = True",
-"changed | spike_probability | CInh.e_rev = a Fraction",
-"changed | spike_probability | CInh.e_rev = a masked array",
-"changed | spike_probability | CInh.e_rev = text",
-"changed | spike_probability | CInh.g = True",
-"changed | spike_probability | CInh.g = a Fraction",
-"changed | spike_probability | CInh.g = a masked array",
-"changed | spike_probability | CInh.g = text",
-"changed | spike_probability | CInh.node = True",
-"changed | spike_probability | CInh.node = a Fraction",
-"changed | spike_probability | CInh.node = a masked array",
-"changed | spike_probability | CInh.node = text",
-"changed | spike_probability | CInh.tau = a Fraction",
-"changed | spike_probability | CInh.tau = a masked array",
-"changed | spike_probability | CInh.tau = text",
-"changed | spike_probability | CPair.node = True",
-"changed | spike_probability | CPair.node = a Fraction",
-"changed | spike_probability | CPair.node = a masked array",
-"changed | spike_probability | CPair.node = text",
-"changed | spike_probability | CPair.node2 = True",
-"changed | spike_probability | CPair.node2 = a Fraction",
-"changed | spike_probability | CPair.node2 = a masked array",
-"changed | spike_probability | CPair.node2 = text",
-"changed | spike_probability | CPair.start = True",
-"changed | spike_probability | CPair.start = a Fraction",
-"changed | spike_probability | CPair.start = a masked array",
-"changed | spike_probability | CPair.start = text",
-"changed | spike_probability | CPair.tau = a Fraction",
-"changed | spike_probability | CPair.tau = a masked array",
-"changed | spike_probability | CPair.tau = text",
-"changed | spike_probability | DuckInhibition.dt = a masked array",
-"changed | spike_probability | DuckInhibition.e_rev = True",
-"changed | spike_probability | DuckInhibition.e_rev = a Fraction",
-"changed | spike_probability | DuckInhibition.e_rev = a masked array",
-"changed | spike_probability | DuckInhibition.e_rev = text",
-"changed | spike_probability | DuckInhibition.g = True",
-"changed | spike_probability | DuckInhibition.g = a Fraction",
-"changed | spike_probability | DuckInhibition.g = a masked array",
-"changed | spike_probability | DuckInhibition.g = text",
-"changed | spike_probability | DuckInhibition.node = True",
-"changed | spike_probability | DuckInhibition.node = a Fraction",
-"changed | spike_probability | DuckInhibition.node = a masked array",
-"changed | spike_probability | DuckInhibition.node = text",
-"changed | spike_probability | DuckInhibition.tau = a Fraction",
-"changed | spike_probability | DuckInhibition.tau = a masked array",
-"changed | spike_probability | DuckInhibition.tau = text",
-"changed | spike_probability | DuckRelative.fraction = True",
-"changed | spike_probability | DuckRelative.fraction = a Fraction",
-"changed | spike_probability | DuckRelative.fraction = a masked array",
-"changed | spike_probability | DuckRelative.fraction = text",
-"changed | spiking_trials | CRelative.fraction = a masked array",
-"changed | spiking_trials | DuckRelative.fraction = True",
-"changed | spiking_trials | DuckRelative.fraction = a Fraction",
-"changed | spiking_trials | DuckRelative.fraction = a masked array",
-"changed | spiking_trials | DuckRelative.fraction = text",
-"changed | step_fires | CInh.dt = a masked array",
-"changed | step_fires | CInh.e_rev = True",
-"changed | step_fires | CInh.e_rev = a Fraction",
-"changed | step_fires | CInh.e_rev = a masked array",
-"changed | step_fires | CInh.e_rev = text",
-"changed | step_fires | CInh.g = True",
-"changed | step_fires | CInh.g = a Fraction",
-"changed | step_fires | CInh.g = a masked array",
-"changed | step_fires | CInh.g = text",
-"changed | step_fires | CInh.node = True",
-"changed | step_fires | CInh.node = a Fraction",
-"changed | step_fires | CInh.node = a masked array",
-"changed | step_fires | CInh.node = text",
-"changed | step_fires | CInh.tau = a Fraction",
-"changed | step_fires | CInh.tau = a masked array",
-"changed | step_fires | CInh.tau = text",
-"changed | step_fires | CPair.node = True",
-"changed | step_fires | CPair.node = a Fraction",
-"changed | step_fires | CPair.node = a masked array",
-"changed | step_fires | CPair.node = text",
-"changed | step_fires | CPair.node2 = True",
-"changed | step_fires | CPair.node2 = a Fraction",
-"changed | step_fires | CPair.node2 = a masked array",
-"changed | step_fires | CPair.node2 = text",
-"changed | step_fires | CPair.start = True",
-"changed | step_fires | CPair.start = a Fraction",
-"changed | step_fires | CPair.start = a masked array",
-"changed | step_fires | CPair.start = text",
-"changed | step_fires | CPair.tau = a Fraction",
-"changed | step_fires | CPair.tau = a masked array",
-"changed | step_fires | CPair.tau = text",
-"changed | step_fires | CRelative.fraction = a masked array",
-"changed | step_fires | DuckInhibition.dt = a masked array",
-"changed | step_fires | DuckInhibition.e_rev = True",
-"changed | step_fires | DuckInhibition.e_rev = a Fraction",
-"changed | step_fires | DuckInhibition.e_rev = a masked array",
-"changed | step_fires | DuckInhibition.e_rev = text",
-"changed | step_fires | DuckInhibition.g = True",
-"changed | step_fires | DuckInhibition.g = a Fraction",
-"changed | step_fires | DuckInhibition.g = a masked array",
-"changed | step_fires | DuckInhibition.g = text",
-"changed | step_fires | DuckInhibition.node = True",
-"changed | step_fires | DuckInhibition.node = a Fraction",
-"changed | step_fires | DuckInhibition.node = a masked array",
-"changed | step_fires | DuckInhibition.node = text",
-"changed | step_fires | DuckInhibition.tau = a Fraction",
-"changed | step_fires | DuckInhibition.tau = a masked array",
-"changed | step_fires | DuckInhibition.tau = text",
-"changed | step_fires | DuckRelative.fraction = True",
-"changed | step_fires | DuckRelative.fraction = a Fraction",
-"changed | step_fires | DuckRelative.fraction = a masked array",
-"changed | step_fires | DuckRelative.fraction = text",
-"changed | step_response | CInh.dt = a masked array",
-"changed | step_response | CInh.e_rev = True",
-"changed | step_response | CInh.e_rev = a Fraction",
-"changed | step_response | CInh.e_rev = a masked array",
-"changed | step_response | CInh.e_rev = text",
-"changed | step_response | CInh.g = True",
-"changed | step_response | CInh.g = a Fraction",
-"changed | step_response | CInh.g = a masked array",
-"changed | step_response | CInh.g = text",
-"changed | step_response | CInh.node = True",
-"changed | step_response | CInh.node = a Fraction",
-"changed | step_response | CInh.node = a masked array",
-"changed | step_response | CInh.node = text",
-"changed | step_response | CInh.tau = a Fraction",
-"changed | step_response | CInh.tau = a masked array",
-"changed | step_response | CInh.tau = text",
-"changed | step_response | CPair.node = True",
-"changed | step_response | CPair.node = a Fraction",
-"changed | step_response | CPair.node = a masked array",
-"changed | step_response | CPair.node = text",
-"changed | step_response | CPair.node2 = True",
-"changed | step_response | CPair.node2 = a Fraction",
-"changed | step_response | CPair.node2 = a masked array",
-"changed | step_response | CPair.node2 = text",
-"changed | step_response | CPair.start = True",
-"changed | step_response | CPair.start = a Fraction",
-"changed | step_response | CPair.start = a masked array",
-"changed | step_response | CPair.start = text",
-"changed | step_response | CPair.tau = a Fraction",
-"changed | step_response | CPair.tau = a masked array",
-"changed | step_response | CPair.tau = text",
-"changed | step_response | CRelative.fraction = a masked array",
-"changed | step_response | DuckInhibition.dt = a masked array",
-"changed | step_response | DuckInhibition.e_rev = True",
-"changed | step_response | DuckInhibition.e_rev = a Fraction",
-"changed | step_response | DuckInhibition.e_rev = a masked array",
-"changed | step_response | DuckInhibition.e_rev = text",
-"changed | step_response | DuckInhibition.g = True",
-"changed | step_response | DuckInhibition.g = a Fraction",
-"changed | step_response | DuckInhibition.g = a masked array",
-"changed | step_response | DuckInhibition.g = text",
-"changed | step_response | DuckInhibition.node = True",
-"changed | step_response | DuckInhibition.node = a Fraction",
-"changed | step_response | DuckInhibition.node = a masked array",
-"changed | step_response | DuckInhibition.node = text",
-"changed | step_response | DuckInhibition.tau = a Fraction",
-"changed | step_response | DuckInhibition.tau = a masked array",
-"changed | step_response | DuckInhibition.tau = text",
-"changed | step_response | DuckRelative.fraction = True",
-"changed | step_response | DuckRelative.fraction = a Fraction",
-"changed | step_response | DuckRelative.fraction = a masked array",
-"changed | step_response | DuckRelative.fraction = text",
-"coincident_threshold | a DuckRelative",
-"coincident_threshold | a FrozenDuckRelative",
-"spike_probability | a DuckRelative",
-"spike_probability | a FrozenDuckRelative",
-"step_fires | a DuckRelative",
-"step_fires | a FrozenDuckRelative"
+{
+"changed | PairSource() | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | PairSource() | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | PairSource() | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | PairSource() | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | PairSource() | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | PairSource() | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | PairSource() | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | a PairSource's call | CPair.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node2 = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node2 = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node2 = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.node2 = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | a PairSource's call | CPair.start = True":[
+"TypeError",
+"t",
+"Event"
+],
+"changed | a PairSource's call | CPair.start = a Fraction":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | a PairSource's call | CPair.start = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | a PairSource's call | CPair.start = text":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | a PairSource's call | CPair.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | a PairSource's call | CPair.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | a PairSource's call | CPair.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | ap_amplitude | CRelative.fraction = a masked array":[
+"NotPlainError",
+"stop_on_spike",
+"two_cpt"
+],
+"changed | ap_amplitude | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"ap_amplitude"
+],
+"changed | ap_amplitude | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"ap_amplitude"
+],
+"changed | ap_amplitude | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"ap_amplitude"
+],
+"changed | ap_amplitude | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"ap_amplitude"
+],
+"changed | bilateral_spike_probability | CRelative.fraction = a masked array":[
+"NotPlainError",
+"stop_on_spike",
+"bilateral_spike_probability"
+],
+"changed | bilateral_spike_probability | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"bilateral_spike_probability"
+],
+"changed | bilateral_spike_probability | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"bilateral_spike_probability"
+],
+"changed | bilateral_spike_probability | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"bilateral_spike_probability"
+],
+"changed | bilateral_spike_probability | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"bilateral_spike_probability"
+],
+"changed | coincidence_window with inh | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window with inh | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window with inh | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window with inh | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window with inh | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincidence_window | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"coincidence_window"
+],
+"changed | coincidence_window, inh | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window, inh | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window, inh | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window_edges"
+],
+"changed | coincidence_window_edges | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincidence_window_edges | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"coincidence_window_edges"
+],
+"changed | coincidence_window_edges | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincidence_window_edges"
+],
+"changed | coincidence_window_edges | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincidence_window_edges"
+],
+"changed | coincidence_window_edges | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"coincidence_window_edges"
+],
+"changed | coincident_threshold | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincident_threshold | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"changed | coincident_threshold | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"changed | coincident_threshold | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"changed | coincident_threshold | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"changed | coincident_threshold, a cell | CTwo.tol = True":[
+"TypeError",
+"tol",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.tol = a Fraction":[
+"NotPlainError",
+"tol",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.tol = a masked array":[
+"NotPlainError",
+"tol",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.tol = text":[
+"NotPlainError",
+"tol",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.v0 = True":[
+"TypeError",
+"v0",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.v0 = a Fraction":[
+"NotPlainError",
+"v0",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.v0 = a masked array":[
+"NotPlainError",
+"v0",
+"two_cpt"
+],
+"changed | coincident_threshold, a cell | CTwo.v0 = text":[
+"NotPlainError",
+"v0",
+"two_cpt"
+],
+"changed | coincident_threshold_curve | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | coincident_threshold_curve | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"coincident_threshold_curve"
+],
+"changed | coincident_threshold_curve | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincident_threshold_curve"
+],
+"changed | coincident_threshold_curve | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"coincident_threshold_curve"
+],
+"changed | coincident_threshold_curve | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"coincident_threshold_curve"
+],
+"changed | event_syn | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | event_syn | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | event_syn | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | event_syn | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | CPair.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node2 = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node2 = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node2 = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.node2 = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | CPair.start = True":[
+"TypeError",
+"t",
+"Event"
+],
+"changed | event_syn | CPair.start = a Fraction":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | event_syn | CPair.start = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | event_syn | CPair.start = text":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | event_syn | CPair.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | CPair.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | CPair.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | event_syn | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | event_syn | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | event_syn | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | event_syn | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | event_syn | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | event_syn | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | event_syn | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | lowest_threshold | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"lowest_threshold"
+],
+"changed | lowest_threshold | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | lowest_threshold | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"lowest_threshold"
+],
+"changed | lowest_threshold | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"lowest_threshold"
+],
+"changed | lowest_threshold | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"lowest_threshold"
+],
+"changed | lowest_threshold | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"lowest_threshold"
+],
+"changed | prepulse_coincident_thresholds | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"prepulse_coincident_thresholds"
+],
+"changed | prepulse_coincident_thresholds | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"prepulse_coincident_thresholds"
+],
+"changed | prepulse_coincident_thresholds | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"prepulse_coincident_thresholds"
+],
+"changed | prepulse_coincident_thresholds | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"prepulse_coincident_thresholds"
+],
+"changed | prepulse_coincident_thresholds | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"prepulse_coincident_thresholds"
+],
+"changed | rheobase_current | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | rheobase_current | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | rheobase_current | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | rheobase_current | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | CRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"rheobase_current"
+],
+"changed | rheobase_current | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | rheobase_current | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"rheobase_current"
+],
+"changed | rheobase_current | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"rheobase_current"
+],
+"changed | rheobase_current | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"rheobase_current"
+],
+"changed | rheobase_current | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"rheobase_current"
+],
+"changed | run, a cell | CMulti.tol = True":[
+"TypeError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.tol = a Fraction":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.tol = a masked array":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.tol = text":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.v0 = True":[
+"TypeError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.v0 = a Fraction":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.v0 = a masked array":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CMulti.v0 = text":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.tol = True":[
+"TypeError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.tol = a Fraction":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.tol = a masked array":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.tol = text":[
+"NotPlainError",
+"tol",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.v0 = True":[
+"TypeError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.v0 = a Fraction":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.v0 = a masked array":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | run, a cell | CTwo.v0 = text":[
+"NotPlainError",
+"v0",
+"msoaxon.run"
+],
+"changed | spike_criterion | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"changed | spike_criterion | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"changed | spike_criterion | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"changed | spike_criterion | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"changed | spike_criterion, a cell | CMulti.tol = True":[
+"TypeError",
+"tol",
+"mso_axon"
+],
+"changed | spike_criterion, a cell | CMulti.tol = text":[
+"NotPlainError",
+"tol",
+"mso_axon"
+],
+"changed | spike_criterion, a cell | CMulti.v0 = True":[
+"TypeError",
+"v0",
+"starts_at_rest"
+],
+"changed | spike_criterion, a cell | CMulti.v0 = a Fraction":[
+"NotPlainError",
+"v0",
+"starts_at_rest"
+],
+"changed | spike_criterion, a cell | CMulti.v0 = a masked array":[
+"NotPlainError",
+"v0",
+"starts_at_rest"
+],
+"changed | spike_criterion, a cell | CMulti.v0 = text":[
+"NotPlainError",
+"v0",
+"starts_at_rest"
+],
+"changed | spike_criterion, a cell | CTwo.tol = True":[
+"TypeError",
+"tol",
+"two_cpt"
+],
+"changed | spike_criterion, a cell | CTwo.tol = text":[
+"NotPlainError",
+"tol",
+"two_cpt"
+],
+"changed | spike_probability | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | spike_probability | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | spike_probability | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | spike_probability | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | CPair.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node2 = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node2 = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node2 = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.node2 = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | CPair.start = True":[
+"TypeError",
+"t",
+"Event"
+],
+"changed | spike_probability | CPair.start = a Fraction":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | spike_probability | CPair.start = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | spike_probability | CPair.start = text":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | spike_probability | CPair.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | CPair.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | CPair.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | spike_probability | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"changed | spike_probability | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"changed | spike_probability | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"changed | spike_probability | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"changed | spiking_trials | CRelative.fraction = a masked array":[
+"NotPlainError",
+"stop_on_spike",
+"two_cpt"
+],
+"changed | spiking_trials | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"spiking_trials"
+],
+"changed | spiking_trials | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"spiking_trials"
+],
+"changed | spiking_trials | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"spiking_trials"
+],
+"changed | spiking_trials | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"spiking_trials"
+],
+"changed | step_fires | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_fires | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | step_fires | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_fires | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CPair.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node2 = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node2 = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node2 = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.node2 = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | CPair.start = True":[
+"TypeError",
+"t",
+"Event"
+],
+"changed | step_fires | CPair.start = a Fraction":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_fires | CPair.start = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_fires | CPair.start = text":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_fires | CPair.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CPair.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CPair.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | CRelative.fraction = a masked array":[
+"NotPlainError",
+"stop_on_spike",
+"two_cpt"
+],
+"changed | step_fires | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_fires | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_fires | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | step_fires | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_fires | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_fires | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_fires | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_fires | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"changed | step_fires | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"changed | step_fires | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"changed | step_fires | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"changed | step_response | CInh.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_response | CInh.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | step_response | CInh.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | CInh.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | CInh.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | CInh.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | step_response | CInh.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | CInh.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | CInh.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | CInh.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_response | CInh.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CInh.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CInh.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CInh.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CInh.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CInh.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CPair.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node2 = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node2 = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node2 = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.node2 = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | CPair.start = True":[
+"TypeError",
+"t",
+"Event"
+],
+"changed | step_response | CPair.start = a Fraction":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_response | CPair.start = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_response | CPair.start = text":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_response | CPair.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CPair.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CPair.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | CRelative.fraction = a masked array":[
+"NotPlainError",
+"stop_on_spike",
+"two_cpt"
+],
+"changed | step_response | DuckInhibition.dt = a masked array":[
+"NotPlainError",
+"t",
+"Event"
+],
+"changed | step_response | DuckInhibition.e_rev = True":[
+"TypeError",
+"e_rev",
+"Event"
+],
+"changed | step_response | DuckInhibition.e_rev = a Fraction":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | DuckInhibition.e_rev = a masked array":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | DuckInhibition.e_rev = text":[
+"NotPlainError",
+"e_rev",
+"Event"
+],
+"changed | step_response | DuckInhibition.g = True":[
+"TypeError",
+"g",
+"Event"
+],
+"changed | step_response | DuckInhibition.g = a Fraction":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | DuckInhibition.g = a masked array":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | DuckInhibition.g = text":[
+"NotPlainError",
+"g",
+"Event"
+],
+"changed | step_response | DuckInhibition.node = True":[
+"TypeError",
+"node",
+"Event"
+],
+"changed | step_response | DuckInhibition.node = a Fraction":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | DuckInhibition.node = a masked array":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | DuckInhibition.node = text":[
+"NotPlainError",
+"node",
+"Event"
+],
+"changed | step_response | DuckInhibition.tau = a Fraction":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | DuckInhibition.tau = a masked array":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | DuckInhibition.tau = text":[
+"NotPlainError",
+"tau",
+"Event"
+],
+"changed | step_response | DuckRelative.fraction = True":[
+"NotPlainError",
+"criterion",
+"step_response"
+],
+"changed | step_response | DuckRelative.fraction = a Fraction":[
+"NotPlainError",
+"criterion",
+"step_response"
+],
+"changed | step_response | DuckRelative.fraction = a masked array":[
+"NotPlainError",
+"criterion",
+"step_response"
+],
+"changed | step_response | DuckRelative.fraction = text":[
+"NotPlainError",
+"criterion",
+"step_response"
+],
+"coincident_threshold | a DuckRelative":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"coincident_threshold | a FrozenDuckRelative":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincidence_window with dt_inh, inh = False":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = a NumPy int":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty array.array":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty deque":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty dict":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty list":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty ndarray":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an empty tuple":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = an ndarray":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = no text":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = the Decimal 0":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window with dt_inh, inh = the int 0":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = False":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = True":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a Fraction":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a NumPy bool":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a NumPy float":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a NumPy int":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a builtin function":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a bytearray":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a class":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a complex":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a deque":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a dict":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a float":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a frozenset":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a function":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a generator":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a lambda":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a list":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a module":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a partial":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a range":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a set":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = a tuple":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an array.array":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty array.array":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty deque":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty dict":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty list":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty ndarray":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an empty tuple":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an iterator":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an ndarray":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = an object()":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = bytes":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = no text":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = text":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = the Decimal 0":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = the Decimal 1":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = the int 0":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincidence_window, inh = the int 3":[
+"TypeError",
+"inh",
+"coincidence_window"
+],
+"kind | coincident_threshold, criterion = False":[
+"TypeError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = True":[
+"TypeError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a DataFrame-like":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a Fraction":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a NumPy bool":[
+"TypeError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a Series-like":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a builtin function":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a bytearray":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a class":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a complex":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a deque":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a dict":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a frozenset":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a function":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a generator":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a lambda":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a module":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a partial":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a range":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = a set":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an array.array":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an empty Series-like":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an empty array.array":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an empty deque":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an empty dict":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an iterator":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = an object()":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = bytes":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = no text":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = text":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = the Decimal 0":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | coincident_threshold, criterion = the Decimal 1":[
+"NotPlainError",
+"criterion",
+"coincident_threshold"
+],
+"kind | run Two EPSG, syn = False":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = True":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a Fraction":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a NumPy bool":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a NumPy float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a NumPy int":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a builtin function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a bytearray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a class":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a complex":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a frozenset":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a generator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a lambda":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a module":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a partial":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a range":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a set":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = a tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an empty tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an iterator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = an object()":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = bytes":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = no text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = the Decimal 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = the Decimal 1":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = the int 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two EPSG, syn = the int 3":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = False":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = True":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a Fraction":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a NumPy bool":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a NumPy float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a NumPy int":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a builtin function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a bytearray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a class":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a complex":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a frozenset":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a generator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a lambda":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a module":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a partial":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a range":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a set":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = a tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an empty tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an iterator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = an object()":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = bytes":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = no text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = the Decimal 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = the Decimal 1":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = the int 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two Events, syn = the int 3":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = False":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = True":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a Fraction":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a NumPy bool":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a NumPy float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a NumPy int":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a builtin function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a bytearray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a class":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a complex":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a float":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a frozenset":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a function":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a generator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a lambda":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a module":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a partial":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a range":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a set":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = a tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty array.array":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty deque":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty dict":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty list":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an empty tuple":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an iterator":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an ndarray":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = an object()":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = bytes":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = no text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = text":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = the Decimal 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = the Decimal 1":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = the int 0":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | run Two step, syn = the int 3":[
+"TypeError",
+"syn",
+"msoaxon.run"
+],
+"kind | spike_criterion, criterion = False":[
+"TypeError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = True":[
+"TypeError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a DataFrame-like":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a Fraction":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a NumPy bool":[
+"TypeError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a Series-like":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a builtin function":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a bytearray":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a class":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a complex":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a deque":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a dict":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a frozenset":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a function":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a generator":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a lambda":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a module":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a partial":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a range":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = a set":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an array.array":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an empty Series-like":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an empty array.array":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an empty deque":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an empty dict":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an iterator":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = an object()":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = bytes":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = no text":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = text":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = the Decimal 0":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_criterion, criterion = the Decimal 1":[
+"NotPlainError",
+"criterion",
+"spike_criterion"
+],
+"kind | spike_probability, inh = False":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = True":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a Fraction":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a NumPy bool":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a NumPy float":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a NumPy int":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a builtin function":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a bytearray":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a class":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a complex":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a deque":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a dict":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a float":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a frozenset":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a function":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a generator":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a lambda":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a list":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a module":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a partial":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a range":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a set":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = a tuple":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an array.array":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty array.array":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty deque":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty dict":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty list":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty ndarray":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an empty tuple":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an iterator":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an ndarray":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = an object()":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = bytes":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = no text":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = text":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = the Decimal 0":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = the Decimal 1":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = the int 0":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | spike_probability, inh = the int 3":[
+"TypeError",
+"inh",
+"spike_probability"
+],
+"kind | step_fires, criterion = False":[
+"TypeError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = True":[
+"TypeError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a DataFrame-like":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a Fraction":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a NumPy bool":[
+"TypeError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a Series-like":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a builtin function":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a bytearray":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a class":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a complex":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a deque":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a dict":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a frozenset":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a function":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a generator":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a lambda":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a module":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a partial":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a range":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = a set":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an array.array":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an empty Series-like":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an empty array.array":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an empty deque":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an empty dict":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an iterator":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = an object()":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = bytes":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = no text":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = text":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = the Decimal 0":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"kind | step_fires, criterion = the Decimal 1":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"spike_probability | a DuckRelative":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"spike_probability | a FrozenDuckRelative":[
+"NotPlainError",
+"criterion",
+"spike_probability"
+],
+"step_fires | a DuckRelative":[
+"NotPlainError",
+"criterion",
+"step_fires"
+],
+"step_fires | a FrozenDuckRelative":[
+"NotPlainError",
+"criterion",
+"step_fires"
 ]
+}

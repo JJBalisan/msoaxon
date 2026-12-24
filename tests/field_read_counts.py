@@ -16,7 +16,10 @@ properties that count their readings), objects that are only like one
 not), classes with a __call__ of their own, one object given twice, and
 thread and process pools; and (CHANGED) every field of every input
 class, in a derived class and in a look-alike, set after the object was
-made to a Fraction, True, text and a masked array.
+made to a Fraction, True, text and a masked array; and (KINDS) what is
+no object with fields at all (a number, text, a list, a deque, a
+function) and stand-ins for pandas' objects, given as the syn, the inh,
+the criterion, the cell and one of the events.
 
 Run as a script, it writes what it found as JSON, for a comparison
 between two checkouts on one machine:
@@ -26,9 +29,12 @@ between two checkouts on one machine:
 tests/field_read_counts_main.json.gz is what the record of `main` gives
 when it is reduced to what does not depend on the machine (--pin), and
 tests/field_read_counts_boundary.json names the calls that end at a
-boundary (--boundary, which fails for a difference anywhere else).
-tests/test_field_read_counts.py asserts against both. Four passes (the
-calls with a pool of processes and those of CHANGED: the first only):
+boundary, each with the refusal that it ends with here: its class, the
+argument and the function (--boundary, which fails for a difference
+anywhere else). tests/test_field_read_counts.py asserts against both.
+Of a run the record also holds where the trace spikes (spikes_of),
+exactly. Four passes (the calls with a pool of processes and those of
+CHANGED and KINDS: the first only):
 
 count: the readings of each field, with the result or the error.
 raise: a field that `main` does not read in that call raises when it is
@@ -41,13 +47,17 @@ In each pass the call is to do what it does on `main`, also where it
 fails there.
 """
 
+import array
 import collections
 import dataclasses
+import decimal
 import fractions
+import functools
 import gzip
 import hashlib
 import itertools
 import json
+import math
 import re
 import sys
 import time
@@ -66,6 +76,7 @@ from msoaxon import (
     coincidence,
     initiation,
     somatic,
+    spiking,
     synaptic,
 )
 from msoaxon.coincidence import Relative
@@ -1405,6 +1416,160 @@ CHANGED.update(
         for stim in ("step", "EPSG")
     }
 )
+
+
+class SeriesLike:
+    """Stands in for a pandas Series: values, a length, no truth value."""
+
+    def __init__(self, values):
+        self.values = np.asarray(values, dtype=float)
+        self.index = list(range(len(self.values)))
+
+    def __len__(self):
+        return len(self.values)
+
+    def __getitem__(self, at):
+        return self.values[at]
+
+    def __iter__(self):
+        return iter(self.values)
+
+    def __array__(self, dtype=None, copy=None):
+        return self.values
+
+    def __bool__(self):
+        raise ValueError(
+            "The truth value of a Series is ambiguous. Use a.empty, "
+            "a.bool(), a.item(), a.any() or a.all()."
+        )
+
+
+class FrameLike(SeriesLike):
+    """Stands in for a pandas DataFrame: columns, too."""
+
+    def __init__(self, values):
+        super().__init__(values)
+        self.columns = ["t", "g"]
+        self.empty = not len(self.values)
+
+
+def _generator():
+    yield 1.0
+
+
+# What is recognisably no object with fields (the thirteenth review, 4),
+# and two stand-ins for what pandas hands out, which are objects of a
+# class of the caller's. Each is made anew for each call
+KINDS = {
+    "True": lambda: True,
+    "False": lambda: False,
+    "the int 0": lambda: 0,
+    "the int 3": lambda: 3,
+    "a float": lambda: 1.5,
+    "a complex": lambda: 1 + 2j,
+    "the Decimal 0": lambda: decimal.Decimal(0),
+    "the Decimal 1": lambda: decimal.Decimal(1),
+    "a Fraction": lambda: fractions.Fraction(1, 2),
+    "a NumPy float": lambda: np.float64(0.5),
+    "a NumPy int": lambda: np.int64(0),
+    "a NumPy bool": lambda: np.True_,
+    "no text": lambda: "",
+    "text": lambda: "abc",
+    "bytes": lambda: b"abc",
+    "a bytearray": lambda: bytearray(b"abc"),
+    "an empty list": list,
+    "a list": lambda: [1.0, 2.0],
+    "an empty tuple": tuple,
+    "a tuple": lambda: (1.0, 2.0),
+    "an empty dict": dict,
+    "a dict": lambda: {"g": 1.0},
+    "a set": lambda: {1.0},
+    "a frozenset": lambda: frozenset({1.0}),
+    "an empty deque": collections.deque,
+    "a deque": lambda: collections.deque([1.0]),
+    "an empty array.array": lambda: array.array("d"),
+    "an array.array": lambda: array.array("d", [1.0]),
+    "an ndarray": lambda: np.array([1.0, 2.0]),
+    "an empty ndarray": lambda: np.array([]),
+    "a range": lambda: range(3),
+    "a generator": _generator,
+    "an iterator": lambda: iter([1.0]),
+    "a function": lambda: _generator,
+    "a lambda": lambda: lambda: 1.0,
+    "a builtin function": lambda: len,
+    "a partial": lambda: functools.partial(len, ()),
+    "a module": lambda: math,
+    "a class": lambda: float,
+    "an object()": object,
+    "a Series-like": lambda: SeriesLike([1.0, 2.0]),
+    "an empty Series-like": lambda: SeriesLike([]),
+    "a DataFrame-like": lambda: FrameLike([1.0, 2.0]),
+}
+# where each is given: as the syn, the inh, the criterion, the cell, and
+# an element of the events
+ROLES = {
+    "run Two step, syn": lambda v: run(Two, "step", v),
+    "run Two EPSG, syn": lambda v: run(Two, "EPSG", v),
+    "run Two Events, syn": lambda v: run(Two, "Events", v),
+    "synaptic, syn": synaptic.synaptic,
+    "coincidence_window, inh": lambda v: coincidence.coincidence_window(
+        Two(), 0.1, inh=v
+    ),
+    "coincidence_window with dt_inh, inh": lambda v: (
+        coincidence.coincidence_window(Two(), 0.1, dt_inh=-0.5, inh=v)
+    ),
+    "spike_probability, inh": lambda v: coincidence.spike_probability(
+        Two(), [0.0], 60.0, n_trials=1, seed=1, workers=1, inh=v
+    ),
+    "step_fires, criterion": lambda v: somatic.step_fires(
+        Two(), 100.0, criterion=v
+    ),
+    "coincident_threshold, criterion": lambda v: (
+        coincidence.coincident_threshold(Two(), 0.25, criterion=v, guess=150.0)
+    ),
+    "spike_criterion, criterion": lambda v: coincidence.spike_criterion(
+        Two(), v
+    ),
+    "run, cell": lambda v: msoaxon.run(v, "step", 0.2, 0.6, 50.0, 1.0),
+    "step_fires, cell": lambda v: somatic.step_fires(v, 100.0),
+    "coincident_threshold, cell": lambda v: coincidence.coincident_threshold(
+        v, 0.25, guess=150.0
+    ),
+    "step_fires, an event": lambda v: somatic.step_fires(
+        Two(), 100.0, events=(Event(5.0, 1, 30.0), v)
+    ),
+    "coincident_threshold, an event": lambda v: (
+        coincidence.coincident_threshold(
+            Two(), 0.25, events=(Event(5.0, 1, 30.0), v), guess=150.0
+        )
+    ),
+    "run Two Events, an event": lambda v: run(
+        Two, "Events", _events_later((Event(5.0, 1, 30.0), v))
+    ),
+    "event_arrays, an event": lambda v: synaptic.event_arrays(
+        (Event(5.0, 1, 30.0), v)
+    ),
+    "check_events, an event": lambda v: synaptic.check_events(
+        (Event(5.0, 1, 30.0), v), 2, 8.0
+    ),
+    "a Fixed's call, an event": lambda v: Fixed((Event(5.0, 1, 30.0), v))(
+        0.0, 2.0
+    ),
+}
+
+
+def _events_later(events):
+    syn = SynParams(t_end=8.0)
+    syn.events = events
+    return syn
+
+
+GIVEN_KINDS = {
+    f"kind | {role} = {kind}": (make, call)
+    for role, call in ROLES.items()
+    for kind, make in KINDS.items()
+}
+CHANGED.update(GIVEN_KINDS)
 CASES.update(CHANGED)
 
 # The calls that make no search: how often they read a field does not
@@ -1429,12 +1594,17 @@ STEADY = (
 )
 
 
+def _plain_name(name):
+    """A case's name without the family that it is of."""
+    return name.removeprefix("changed | ").removeprefix("kind | ")
+
+
 def steady(name):
     """Whether a case's readings are the same on every machine."""
-    return name.removeprefix("changed | ").startswith(STEADY)
+    return _plain_name(name).startswith(STEADY)
 
 
-SHOWN = 16  # an array of up to this many elements is recorded whole
+SHOWN = 16  # a float array of up to this many elements is recorded whole
 SAMPLES = 16  # of a longer one (the trace of a run): this many
 
 
@@ -1447,7 +1617,8 @@ def digest(value):
             return ["array", [digest(item) for item in data.ravel().tolist()]]
         code = hashlib.sha256(data.tobytes()).hexdigest()[:16]
         flat = data.ravel()
-        if flat.size <= SHOWN:
+        if flat.size <= SHOWN or data.dtype.kind != "f":
+            # short, or discrete (bools, whole numbers, text): whole
             held, some = "all", flat.tolist()
         else:  # a long trace: SAMPLES of its elements, evenly spaced
             at = np.linspace(0, flat.size - 1, SAMPLES).astype(int)
@@ -1471,6 +1642,37 @@ def digest(value):
             {name: digest(getattr(value, name)) for name in names},
         ]
     return kind.__name__
+
+
+def spikes_of(result):
+    """The spike decisions of a run's trace, or None for another result.
+
+    A run returns (t, x): the times and one column for each state, the
+    soma's voltage first. For each other column, the samples at which
+    spiking.spike_indices counts a spike of that column against the soma
+    at the searches' criterion: whole numbers, kept whole and compared
+    exactly. A trace is recorded by a few of its samples (digest), and a
+    voltage between them that changed could turn "no spike" into "a
+    spike" unseen (the thirteenth review, 5); this is what a search
+    decides by. Only the columns that have a spike are listed.
+    """
+    if not (
+        type(result) is tuple
+        and len(result) == 2
+        and all(type(part) is np.ndarray for part in result)
+        and result[0].ndim == 1
+        and result[1].ndim == 2
+        and result[1].dtype.kind == "f"
+        and len(result[0]) == len(result[1])
+    ):
+        return None
+    x = result[1]
+    found = {}
+    for column in range(1, x.shape[1]):
+        at = spiking.spike_indices(x[:, 0], x[:, column], coincidence.FACTOR)
+        if len(at):
+            found[str(column)] = [int(i) for i in at]
+    return {"columns": int(x.shape[1]), "spikes": found}
 
 
 def outcome(name, mode="count", unused=()):
@@ -1507,6 +1709,9 @@ def outcome(name, mode="count", unused=()):
                 _ON[0] = False
             if "error" not in found:
                 found["result"] = digest(result)
+                spikes = spikes_of(result)
+                if spikes is not None:
+                    found["spikes"] = spikes
     reads = collections.Counter()
     for (key, _), times in READS.items():
         reads[key] += times
@@ -1573,7 +1778,7 @@ def tolerance(name):
     solver made (the events of a source, the arrays of event_arrays, a
     conductance) is arithmetic, with the last bit of exp and log: 1e-12.
     """
-    name = name.removeprefix("changed | ")
+    name = _plain_name(name)
     if not steady(name):
         return 5e-4, 1e-9
     if name.startswith(SOLVED):
@@ -1593,6 +1798,8 @@ def pinned(case, name):
         kept["error"] = case["error"][0]
     else:
         kept["result"] = _rounded(case["result"])
+        if "spikes" in case:
+            kept["spikes"] = case["spikes"]
     if steady(name):
         kept["reads"] = case["reads"]
     return kept
@@ -1626,19 +1833,44 @@ def kind_of(name):
     return last.removeprefix("a ").split(".")[0].split(" = ")[0]
 
 
+def refusal(case):
+    """The refusal that a call ended with: [class, argument, function].
+
+    None for a call that ran, and for an error that is no refusal of an
+    argument by its name ("... (g of Event())").
+    """
+    error = case.get("error")
+    found = _REFUSAL.search(error[1]) if error else None
+    if not found or error[0] not in ("NotPlainError", "TypeError"):
+        return None
+    return [error[0], found[1], found[2]]
+
+
+def role_of(name):
+    """What a kind that is no object was given as: syn, inh, criterion."""
+    return name.rsplit(" = ", 1)[0].rsplit(", ", 1)[-1]
+
+
 def at_boundary(name, case):
-    """Whether a call was refused where "as in 1.x" ends (ENTERS).
+    """Whether a call was refused where "as in 1.x" ends.
 
     case is the call's outcome here. True if it raised the refusal of a
     value that is no plain number, for an argument that a value of this
-    kind of object goes into.
+    kind of object goes into (ENTERS); or, for what is no object with
+    fields (KINDS), the refusal of the argument that it was given as:
+    the syn, the inh or the criterion.
     """
-    error = case.get("error")
-    enters = ENTERS.get(kind_of(name))
-    if not error or enters is None:
+    found = refusal(case)
+    if found is None:
         return False
-    found = _REFUSAL.search(error[1])
-    if error[0] not in ("NotPlainError", "TypeError") or not found:
+    if name in GIVEN_KINDS:
+        return found[1] == role_of(name) and found[1] in (
+            "syn",
+            "inh",
+            "criterion",
+        )
+    enters = ENTERS.get(kind_of(name))
+    if enters is None:
         return False
     arguments, functions = enters
     return found[1] in arguments and (
@@ -1651,25 +1883,32 @@ def same(main, here):
     return (
         (main.get("error") or [None])[0] == (here.get("error") or [None])[0]
         and main["reads"] == here["reads"]
+        and main.get("spikes") == here.get("spikes")
         and json.dumps(main.get("result"), sort_keys=True)
         == json.dumps(here.get("result"), sort_keys=True)
     )
 
 
 def boundary_names(main, here):
-    """The cases that differ from `main`: each must be at_boundary.
+    """The cases that differ from `main`, each with its refusal here.
+
+    {name: [class, argument, function]}: what the call ends with on
+    this version, which tests/test_field_read_counts.py asserts for that
+    call, to the letter. Each must be at_boundary.
 
     Raises:
         ValueError: For a case that differs anywhere else.
     """
-    names = set()
+    names = {}
     for mode, cases in main.items():
         for name, case in cases.items():
             if not same(case, here[mode][name]):
                 if not at_boundary(name, here[mode][name]):
                     raise ValueError(f"{mode} | {name} differs from main")
-                names.add(name)
-    return sorted(names)
+                found = refusal(here[mode][name])
+                if names.setdefault(name, found) != found:
+                    raise ValueError(f"{mode} | {name}: another refusal")
+    return dict(sorted(names.items()))
 
 
 def pin(record):
@@ -1701,7 +1940,7 @@ if __name__ == "__main__":
             on_head = json.load(file)
         names = boundary_names(on_main, on_head)
         with open(sys.argv[4], "w", encoding="utf-8", newline="\n") as out:
-            json.dump(names, out, indent=0)
+            json.dump(names, out, indent=0, separators=(",", ":"))
             out.write("\n")
         print(len(names), "cases at a boundary")
         sys.exit()

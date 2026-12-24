@@ -1,6 +1,10 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
+import array
+import collections
 import dataclasses
+import decimal
+import fractions
 import functools
 import inspect
 import itertools
@@ -162,8 +166,6 @@ _mro = type.__dict__["__mro__"].__get__
 _name_of = type.__dict__["__name__"].__get__
 _module_of = type.__dict__["__module__"].__get__
 _dict_of = type.__dict__["__dict__"].__get__
-_flags_of = type.__dict__["__flags__"].__get__
-_HEAP_TYPE = 1 << 9  # Py_TPFLAGS_HEAPTYPE: a class made by a class statement
 
 
 def is_a(value: Any, *classes: type) -> bool:
@@ -1048,20 +1050,41 @@ def is_input(value: Any) -> bool:
     return id(type(value)) in _HELD_IDS
 
 
-def callers_own(value: Any) -> bool:
-    """Whether value is an object of a class of the caller's own.
+# What is recognisably no object with fields, by the class itself (not by
+# a class derived from it: that is a class of the caller's, and may have
+# the fields)
+_NO_OBJECT = (
+    *(bool, int, float, complex, decimal.Decimal, fractions.Fraction),
+    *(str, bytes, bytearray, memoryview),
+    *(list, tuple, dict, set, frozenset, collections.deque, array.array),
+    *(range, slice, type({}.keys()), type({}.values()), type({}.items())),
+    *(types.FunctionType, types.BuiltinFunctionType, types.MethodType),
+    *(functools.partial, object),  # object(): it can have no field
+)
+_NO_OBJECT_IDS = frozenset(id(kind) for kind in _NO_OBJECT)
+# and by a base class: a NumPy scalar or array, a module, a class
+_NO_OBJECT_BASES = (np.generic, np.ndarray, np.ufunc, types.ModuleType, type)
 
-    Not None, not one of an input class itself, and not an object of a
-    class that Python or NumPy has built in (text, a dict, a number, an
-    array). Told by the class alone, and by nothing that the class says
-    of itself (its name, its module): a class written in Python, which
-    every class derived from an input class is, has a flag that only
-    the interpreter sets. The object is not read.
+
+def callers_own(value: Any) -> bool:
+    """Whether value is used as an object of a class of the caller's own.
+
+    Everything is, but: None; an object of an input class itself; and
+    what is recognisably no object with fields, by a list of kinds that
+    is written out above and in docs/port.md: a number of any kind (a
+    bool, a Decimal, a Fraction, a NumPy scalar), text and bytes, a list,
+    a tuple, a dict, a set, a deque, an array, a range, an iterator or a
+    generator, a function or a partial, a module, a class, a bare
+    object(). Told by the class alone; the object is not read. What a
+    class says of itself (its name, its module) is not asked, and
+    nothing of the interpreter's but the class's bases.
     """
     kind = type(value)
     if value is None or id(kind) in _HELD_IDS:
         return False
-    return bool(_flags_of(kind) & _HEAP_TYPE)
+    if id(kind) in _NO_OBJECT_IDS or is_a(value, *_NO_OBJECT_BASES):
+        return False
+    return not _defines(kind, "__next__")
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
@@ -1429,6 +1452,45 @@ def fields_read(
         TypeError: For a value that is no plain number (only_plain).
     """
     values = tuple([getattr(obj, field) for field in fields])
+    fields_checked(fields, values, name, where, like)
+    return values
+
+
+def own_copy(obj: Any) -> Any:
+    """Returns msoaxon's own copy of an object of an input class itself.
+
+    Its fields as they are at this moment, read once, in a new object of
+    the same class that the caller cannot reach. What checks it and what
+    computes with it afterwards read the copy, so nothing that the
+    caller's code does to its own object in between (a property of
+    another object, a source that a search calls) is computed with.
+    Nothing is checked here, and what the fields hold (events, an
+    Inhibition, a morphology) is not copied.
+
+    Only for an object of msoaxon's own class: one of a class of the
+    caller's is never copied (it is read as in 1.x).
+    """
+    own = object.__new__(type(obj))
+    own.__dict__.update(obj.__dict__)
+    return own
+
+
+def fields_checked(
+    fields: tuple[str, ...],
+    values: tuple[Any, ...],
+    name: str,
+    where: str = "",
+    like: type | None = None,
+) -> None:
+    """Checks as plain the values that were read from fields of an object.
+
+    The check of fields_read, for a function that has read the fields
+    into locals itself (once): it checks the locals, and the function
+    computes with them. The object is not read here.
+
+    Raises:
+        TypeError: For a value that is no plain number (only_plain).
+    """
     for field, value in zip(fields, values, strict=True):
         kind = type(value)
         if kind is not float and kind is not int:
@@ -1436,7 +1498,6 @@ def fields_read(
             only_plain(
                 f"{name}.{field}", value, where, whole=whole, single=single
             )
-    return values
 
 
 def _field_kind(like: type | None, field: str) -> tuple[bool, bool]:

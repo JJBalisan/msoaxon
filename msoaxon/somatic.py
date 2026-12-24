@@ -339,7 +339,11 @@ def _shown(**values: object) -> str:
         except Exception:  # noqa: BLE001, S110  (then it is no default)
             pass
         if isinstance(value, coincidence.Relative):
-            fraction = models._code(value.fraction)
+            fraction = models._code(
+                coincidence._fraction(value)
+                if type(value) is coincidence.Relative
+                else value.fraction
+            )
             text += f", {name}=coincidence.Relative({fraction})"
         else:
             text += f", {name}={models._code(value)}"

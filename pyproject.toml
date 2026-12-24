@@ -67,6 +67,7 @@ include = [
   "/scripts/compare_matlab/cases.json",
   "/tests/**/*.py",
   "/tests/**/*.json",
+  "/tests/field_read_counts_main.json.gz",  # the record of main (#431)
   "/tests/data/matlab/*.mat",
   "/README.md",
   "/CHANGELOG.md",

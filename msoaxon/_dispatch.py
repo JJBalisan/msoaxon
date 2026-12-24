@@ -553,9 +553,10 @@ def _node(cell: models.AnyCell) -> int:
     of the caller's, and of a _Resolved (which holds what its cell held),
     is taken as in 1.x.
     """
+    node = cell.node  # read once
     if type(cell) is models.Multi:
-        return _checks.whole("node", cell.node)
-    return _checks.whole_1x("node", cell.node)
+        return _checks.whole("node", node)
+    return _checks.whole_1x("node", node)
 
 
 def check_spike_site(cell: models.AnyCell) -> None:
@@ -651,20 +652,32 @@ class Stretch:
             kept.inert = self.inert
             return kept
         try:  # synaptic.first_input, without the arrays
+            # an Event itself: read once, checked, and used as read
+            # (None for an event of a class of the caller's: as in 1.x)
+            first = [
+                (
+                    e,
+                    synaptic._event_read(e, f"events[{i}]", "")
+                    if type(e) is synaptic.Event
+                    else None,
+                )
+                for i, e in enumerate(events)
+            ]
             real = [
                 float(t)
                 for t, g in (
-                    self._read(e, i)
-                    if type(e) is synaptic.Event
-                    else (e.t, e.g)
-                    for i, e in enumerate(events)
+                    (e.t, e.g) if r is None else (r[0], r[2]) for e, r in first
                 )
                 if g != 0
             ]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
-                    dataclasses.replace(e, g=0.0) for e in events
+                    dataclasses.replace(e, g=0.0)
+                    if r is None
+                    else synaptic.Event(r[0], r[1], 0.0, r[3], r[4])
+                    # the holder again, as in 1.x (an iterator is used up)
+                    for e, (_, r) in zip(events, first, strict=False)
                 )
                 self.until = own
         except (AttributeError, TypeError, ValueError) as error:
@@ -672,33 +685,12 @@ class Stretch:
                 error
             ):
                 # an Event itself with a number that is not plain (any of
-                # its five, _read and Event's own check in replace): that
+                # its five, synaptic._event_read): that
                 # is refused, and never taken for an event that the run
                 # will refuse
                 raise
             return True  # the run refuses such events itself
         return own
-
-    @staticmethod
-    def _read(e: synaptic.Event, i: int) -> tuple[Any, Any]:
-        """An Event's (t, g), checked whole as it is now, in any holder."""
-        t, g = e.t, e.g
-        if (
-            type(t) is float
-            and type(g) is float
-            and type(e.node) is int
-            and type(e.e_rev) is float
-            and e.tau is synaptic.EPSG_TAU
-        ):
-            return t, g
-        read = _checks.fields_read(
-            e,
-            ("t", "node", "g", "tau", "e_rev"),
-            f"events[{i}]",
-            "",
-            synaptic.Event,
-        )
-        return read[0], read[2]
 
 
 def _margin_run(

@@ -395,6 +395,24 @@ def _membrane(
     return mem
 
 
+def _own_cell(cell: Any) -> Any:
+    """Returns the cell that _resolve reads.
+
+    A Multi or a Two itself is frozen and was checked when it was made.
+    It is read here once, into msoaxon's own copy (_checks.own_copy),
+    and _resolve reads the copy; a node that was changed all the same is
+    refused, as it is now. A cell of a class of the caller's is returned
+    as it is, and read as in 1.x.
+    """
+    if type(cell) is not Multi and type(cell) is not Two:
+        return cell
+    cell = _checks.own_copy(cell)
+    node = cell.__dict__["node"]
+    if type(node) is not int:
+        _checks.whole("node", node, type(cell).__name__)
+    return cell
+
+
 def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -420,13 +438,7 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
-    if (type(cell) is Multi or type(cell) is Two) and type(
-        cell.node
-    ) is not int:
-        # a cell itself is frozen and was checked when it was made; one
-        # that was changed all the same is refused here, as it is now (a
-        # cell of a class of the caller's is taken as in 1.x)
-        _checks.whole("node", cell.node, type(cell).__name__)
+    cell = _own_cell(cell)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:

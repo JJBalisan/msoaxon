@@ -308,17 +308,34 @@ def _source(
             whole number (here, before a Relative criterion's runs).
     """
     if dt_inh is None and inh is None:
-        return None if events is None else synaptic.as_source(events)
+        source = None if events is None else synaptic.as_source(events)
+        if type(source) is synaptic.PairSource:
+            # A PairSource itself: read once, into msoaxon's own copy
+            # (its Inhibition too, if that is one itself), and checked as
+            # read. The search reads the copy
+            source = _checks.own_copy(source)
+            if type(source.inh) is synaptic.Inhibition:
+                source.__dict__["inh"] = _checks.own_copy(source.inh)
+            _checks.held("events", source, "")
+        return source
     if events is not None:
         raise ValueError("give events or dt_inh / inh, not both")
     if inh is None:  # None alone is the default: "", 0 and {} are no inh
         inh = synaptic.Inhibition()
     elif type(inh) is synaptic.Inhibition:
-        _checks.fields_read(  # as it is now
-            inh, ("dt", "g", "tau", "e_rev", "node"), "inh", "", type(inh)
-        )
+        # read once, checked, and kept as read in msoaxon's own
+        dt, g, inh_tau, e_rev, inh_node = synaptic._inhibition_read(inh, "")
+        inh = synaptic.Inhibition(dt, g, inh_tau, e_rev, inh_node)
     elif _checks.callers_own(inh):
         inh = inh or synaptic.Inhibition()  # as in 1.x
+    else:  # a number, text, a list, a dict: no object with fields
+        raise _checks.fault(
+            TypeError,
+            f"inh must be an Inhibition, got {_checks.shown(inh)}: it has "
+            "none of an Inhibition's fields. Pass synaptic.Inhibition(...)",
+            "inh",
+            "",
+        )
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
@@ -651,7 +668,11 @@ def _fires_alone(
     criterion, more = settings.get("criterion"), ""
     if isinstance(criterion, Relative):
         del settings["criterion"]
-        shown = models._code(criterion.fraction)
+        shown = models._code(
+            _fraction(criterion)
+            if type(criterion) is Relative
+            else criterion.fraction
+        )
         more = f", criterion=coincidence.Relative({shown})"
     for name, value in list(settings.items()):
         if isinstance(value, _Yours):
@@ -1959,21 +1980,29 @@ def _probability_events(
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             events = source(float(d), amp)
-            # before the clip at 0, which makes an onset at -inf valid.
-            # (An Event itself is checked where it is read, _onset: in
-            # whatever holds the events. The onsets of events of a class
-            # of the caller's: 1.x's check, as in 1.x)
+            # An Event itself is read here, once, checked, and used as
+            # read, in whatever holds the events (None for an event of
+            # a class of the caller's: as in 1.x)
+            first = [
+                (
+                    e,
+                    synaptic._event_read(e, f"events[{i}]", "")
+                    if type(e) is synaptic.Event
+                    else None,
+                )
+                for i, e in enumerate(events)
+            ]
+            # before the clip at 0, which makes an onset at -inf valid
+            # (1.x's check, as in 1.x)
             _checks.all_finite_1x(
                 "event onsets",
-                [
-                    _onset(e, i)[0] if type(e) is synaptic.Event else e.t
-                    for i, e in enumerate(events)
-                ],
+                [e.t if r is None else r[0] for e, r in first],
             )
             trials.append(
                 tuple(
-                    _jittered(e, i, rng, jitter, inh_jitter)
-                    for i, e in enumerate(events)
+                    _jittered(e, r, rng, jitter, inh_jitter)
+                    # the holder again, as in 1.x (an iterator is used up)
+                    for e, (_, r) in zip(events, first, strict=False)
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -1991,24 +2020,23 @@ def _probability_events(
     return hits.reshape(len(delays), n_trials).mean(axis=1)
 
 
-def _onset(e: Any, i: int) -> tuple[Any, Any]:
-    """An Event's (t, e_rev), read once and checked as it is now."""
-    t, e_rev = e.t, e.e_rev
-    if type(t) is float and type(e_rev) is float:
-        return t, e_rev
-    return _checks.fields_read(
-        e, ("t", "e_rev"), f"events[{i}]", "", synaptic.Event
-    )
-
-
 def _jittered(
-    e: Any, i: int, rng: Any, jitter: float, inh_jitter: float | None
+    e: Any,
+    read: tuple[Any, ...] | None,
+    rng: Any,
+    jitter: float,
+    inh_jitter: float | None,
 ) -> Any:
-    """One event of a trial, with its onset drawn (_probability_events)."""
-    if type(e) is synaptic.Event:
-        t, e_rev = _onset(e, i)
+    """One event of a trial, with its onset drawn (_probability_events).
+
+    `read` is what synaptic._event_read returned for an Event itself.
+    """
+    if read is not None:
+        t, node, g, tau, e_rev = read
         width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
-        return dataclasses.replace(e, t=max(t + rng.normal(0, width), 0.0))
+        return synaptic.Event(
+            max(t + rng.normal(0, width), 0.0), node, g, tau, e_rev
+        )
     # of a class of the caller's: as in 1.x, statement for statement
     return dataclasses.replace(
         e,
