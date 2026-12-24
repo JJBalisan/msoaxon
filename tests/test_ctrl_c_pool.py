@@ -66,6 +66,7 @@ def test_a_terminals_ctrl_c_ends_the_call_at_once(kind, method, tmp_path):
     assert report["next"] == SQUARES
 
 
+@pytest.mark.slow  # about 25 s a case, most of it waiting (#341)
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("kind", ["map_tasks", "batch"])
 def test_an_interrupt_of_the_script_alone_starts_no_more(
