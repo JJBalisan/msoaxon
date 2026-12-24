@@ -8,6 +8,7 @@ the numbers below are those of the commit before the rename.
 """
 
 import dataclasses
+import functools
 import inspect
 import pathlib
 import re
@@ -235,6 +236,102 @@ def test_batch_takes_the_new_keyword():
         "value",
         "error",
     }
+
+
+# --- the review of #517 ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "scan",
+    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
+)
+def test_a_scan_given_an_old_f_says_where_the_frequency_comes_from(scan):
+    with pytest.raises(TypeError) as caught:
+        scan(Two(), f=1.0, executor=Pool())
+    text = str(caught.value)
+    assert f"{scan.__name__}() gives each run its freq itself" in text
+    assert "freqs=" in text
+
+
+def test_impedance_times_refuses_another_keyword_in_pythons_words():
+    # as before the rename: only the old name gets more than Python says
+    text = "impedance_times() got an unexpected keyword argument 'typo'"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.impedance_times(350.0, typo=3)
+
+
+class Mine:
+    """A quantity of the caller's own, with no name."""
+
+    def __call__(self, cell):
+        return 0
+
+
+def wrapped(fn, times):
+    for _ in range(times):
+        fn = functools.partial(fn)
+    return fn
+
+
+BATCHED = [row for row in RENAMED if row[0] is not resonance.impedance_times]
+
+
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), BATCHED, ids=IDS[1:]
+)
+def test_batch_gives_the_new_keyword_through_a_partial(
+    fn, before, old, new, value, times
+):
+    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
+        msoaxon.batch(wrapped(fn, times), [], **{old: value})
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), BATCHED, ids=IDS[1:]
+)
+def test_batch_gives_the_new_keyword_for_one_a_partial_holds(
+    fn, before, old, new, value
+):
+    held = functools.partial(fn, **{old: value})
+    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
+        msoaxon.batch(held, [])
+    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
+        msoaxon.batch(functools.partial(held), [])
+
+
+@pytest.mark.parametrize(
+    ("quantity", "kw", "text"),
+    [
+        (
+            lambda cell: 0,
+            {"node": 3},
+            "got an unexpected keyword argument 'node'",
+        ),
+        (Mine(), {"typo": 3}, "got an unexpected keyword argument 'typo'"),
+        (
+            functools.partial(resonance.soma_impedance),
+            {"typo": 3},
+            "missing a required argument: 'freq'",
+        ),
+        (
+            functools.partial(resonance.soma_impedance),
+            {"freq": 350.0, "typo": 3},
+            "got an unexpected keyword argument 'typo'",
+        ),
+        (
+            resonance.soma_impedance,
+            {"freq": 350.0, "typo": 3},
+            "got an unexpected keyword argument 'typo'",
+        ),
+    ],
+    ids=["lambda", "instance", "partial", "partial, typo", "function, typo"],
+)
+def test_batch_leaves_every_other_refusal_as_it_was(quantity, kw, text):
+    # main's type and text: a keyword of the caller's own function is no
+    # removed keyword of msoaxon's, whatever its name
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        msoaxon.batch(quantity, [], **kw)
 
 
 def test_the_names_this_leaves_are_as_they_were():
