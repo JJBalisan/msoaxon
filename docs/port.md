@@ -542,17 +542,22 @@ values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
 `with_dendrites()` and `with_axon()`), and again by each public function that
 is given one, because a field can be set on the object afterwards. Each
-public operation reads its arguments afresh, including when called from
-another operation's callback. When a membrane and an explicit morphology
-refer to the same object, the operation uses one checked reading of that
-morphology. Numeric arrays are copied by value in C order, preserving their
+public operation captures its membrane and morphology together before
+consuming labels or events. A morphology supplied both directly and through a
+membrane is read once. A nested operation captures its own arguments
+independently. Numeric arrays are copied by value in C order, preserving their
 dtype, shape and values. So are a 0-d array, the numbers in a list and
 inside gate fits, and the three arrays of a scipy `csc_array`: the operation
 computes with its own checked copy, and its cache keys use the copy's values,
 so changing the original object after an earlier use can change a result that
 1.x reused from the earlier state. A cached membrane may retain its checked
-morphology. The cache keeps exact morphologies separate from caller-defined
-objects, so a caller's equality method cannot receive the cached copy. Every
+morphology. The cache tells an exact morphology from an object of a class of the
+caller's by the identity of the class, a plain whole number: a class can
+define hashing and equality of its own (in a metaclass), and the cache calls
+neither, so no such method can receive the cached copy. A list, a tuple or a
+named tuple nested more than 64 deep in a field (`fits`, `y0_gates`,
+`settings`, `key`) is refused by name, when the object is made and when it is
+read: none is used without being examined and copied. Every
 numeric field, of a
 membrane's morphology too, is read and checked before anything is
 converted. A number given as a 0-d array is copied when the object is made:
@@ -580,7 +585,8 @@ The error names the field and the class (`rate of Membrane()`):
   and a scipy `csc_array` whose `data`, `indices` or `indptr` is no plain
   array (a masked one), whose shape is no tuple of whole numbers, or that
   scipy cannot make again from those parts (index arrays that do not fit
-  each other).
+  each other). Such a pattern is refused when the morphology is made, and
+  when a membrane is made of a morphology that holds it.
   `None` is taken only where it is the field's default (`lateral`, `medial`,
   `g_m`, `v_rest`, `y0_gates`): a required array and the `jac` are refused as
   `None`;
