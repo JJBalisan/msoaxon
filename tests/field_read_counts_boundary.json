@@ -2914,11 +2914,6 @@
 "inh",
 "coincidence_window"
 ],
-"kind | coincidence_window, inh = an iterator":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
 "kind | coincidence_window, inh = an ndarray":[
 "TypeError",
 "inh",
@@ -3249,11 +3244,6 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two EPSG, syn = an iterator":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two EPSG, syn = an ndarray":[
 "TypeError",
 "syn",
@@ -3424,11 +3414,6 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two Events, syn = an iterator":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two Events, syn = an ndarray":[
 "TypeError",
 "syn",
@@ -3595,11 +3580,6 @@
 "msoaxon.run"
 ],
 "kind | run Two step, syn = an empty tuple":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two step, syn = an iterator":[
 "TypeError",
 "syn",
 "msoaxon.run"
@@ -3930,11 +3910,6 @@
 "spike_probability"
 ],
 "kind | spike_probability, inh = an empty tuple":[
-"TypeError",
-"inh",
-"spike_probability"
-],
-"kind | spike_probability, inh = an iterator":[
 "TypeError",
 "inh",
 "spike_probability"

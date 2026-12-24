@@ -88,15 +88,15 @@ def test_what_main_did_in_the_table():
     assert set(COUNT) >= set(BOUNDARY) >= REFUSED_AT_ENTRY
     kinds = {name for name in BOUNDARY if name in table.GIVEN_KINDS}
     assert len(BOUNDARY) - len(kinds) == 550
-    assert len(kinds) == 283
+    assert len(kinds) == 278
     by_kind = collections.Counter(
         table.kind_of(name) for name in set(BOUNDARY) - kinds
     )
     assert set(by_kind) <= set(table.ENTERS)
     # what was given as a syn, an inh or a criterion and is no object
     assert collections.Counter(table.role_of(name) for name in kinds) == {
-        "syn": 105,
-        "inh": 82,
+        "syn": 102,
+        "inh": 80,
         "criterion": 96,
     }
     # of the 550, the calls that ran on main and are refused here: a

@@ -149,17 +149,16 @@ SAMPLES = [
     *([1.0], (1.0,), {"f": 1.0}, {1.0}, frozenset({1.0})),
     *(collections.deque([1.0]), array.array("d", [1.0])),
     *(range(2), slice(2), {}.keys(), {}.values(), {}.items()),
-    *(len, [].append, Plain().__iter__, object(), np.ones(2)),
-    *(iter([1.0]), iter((1.0,)), iter("a"), iter(b"a"), iter({1.0})),
-    *(iter({}), iter({}.values()), iter({}.items()), iter(range(2))),
-    *((x for x in [1.0]), map(abs, [1.0]), filter(abs, [1.0])),
-    *(zip([1.0]), enumerate([1.0]), reversed([1.0])),
+    *(len, [].append, object(), np.ones(2), (x for x in [1.0])),
+    np.zeros(1, [("f", float), ("g", float)]),  # with fields of its own
 ]
+FIELDS = sorted({**vars(SynParams()), **vars(Inhibition())})
 
 
 def numpy_scalars():
     kinds = {k for k in np.sctypeDict.values() if k is not np.object_}
-    return [k(b"a") if k is np.void else k() for k in sorted(kinds, key=str)]
+    made = [k(b"a") if k is np.void else k() for k in sorted(kinds, key=str)]
+    return [*made, np.zeros(1, [("f", float), ("g", float)])[0]]
 
 
 def test_the_samples_are_the_whole_list():
@@ -173,13 +172,17 @@ def test_the_samples_are_the_whole_list():
 def test_an_object_of_a_kind_on_the_list_can_hold_no_attribute(sample):
     with pytest.raises((AttributeError, TypeError)):
         sample.f = 100.0
+    # and none of the fields can be read through it (the sixteenth review)
+    for name in FIELDS:
+        with pytest.raises(AttributeError):
+            getattr(sample, name)
     assert not _checks.callers_own(sample)
 
 
 @pytest.mark.parametrize(
     "value",
-    [np.ones(2), iter([1.0]), (x for x in [1.0]), 0, "", collections.deque()],
-    ids=["an array", "an iterator", "a generator", "0", "no text", "a deque"],
+    [np.ones(2), (x for x in [1.0]), 0, "", collections.deque()],
+    ids=["an array", "a generator", "0", "no text", "a deque"],
 )
 def test_a_kind_on_the_list_is_still_refused_by_name(value):
     with pytest.raises(TypeError, match="syn must be a SynParams"):

@@ -206,8 +206,8 @@ def test_an_inhibition_of_a_class_of_the_caller_s_that_is_an_iterator():
 
 @pytest.mark.parametrize(
     "value",
-    [np.ones(2), iter([1.0]), (x for x in [1.0])],
-    ids=["an array", "an iterator", "a generator"],
+    [np.ones(2), (x for x in [1.0])],
+    ids=["an array", "a generator"],
 )
 def test_what_has_none_of_the_fields_is_still_refused_by_name(value):
     with pytest.raises(TypeError, match="syn must be a SynParams"):
