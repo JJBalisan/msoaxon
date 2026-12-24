@@ -1320,11 +1320,14 @@ def test_a_decimal_nan_is_a_value_error_in_both_functions(nan, monkeypatch):
 
 
 def test_a_lead_too_large_for_a_float_is_not_taken_for_inf():
-    for lead in (decimal.Decimal("1e999"), 10**400):
-        with pytest.raises(ValueError, match="fits a float"):
-            initiation._lead(lead)
-    for lead in (decimal.Decimal("Infinity"), math.inf, np.float64("inf")):
+    with pytest.raises(ValueError, match="fits a float"):
+        initiation._lead(10**400)
+    for lead in (math.inf, np.float64("inf")):
         assert initiation._lead(lead) == math.inf
+    # a Decimal is no plain number (#431), whatever it holds
+    for lead in (decimal.Decimal("1e999"), decimal.Decimal("Infinity")):
+        with pytest.raises(TypeError, match="^lead must be a number"):
+            initiation._lead(lead)
 
 
 @pytest.mark.parametrize(
@@ -1340,9 +1343,19 @@ def test_a_bad_lead_is_refused_before_the_run(lead, monkeypatch):
         initiation.spike_sites(t, x, lead=lead)
 
 
-@pytest.mark.parametrize(
-    "lead", [decimal.Decimal("0.6"), np.float32(0.6), np.array(0.6), 10**30]
-)
+def test_a_lead_that_is_no_plain_number_is_refused_by_name(monkeypatch):
+    # since #431 a Decimal is refused: float(...) of it is what to pass
+    monkeypatch.setattr(multi, "mso_axon", None)  # a run would fail on it
+    lead = decimal.Decimal("0.6")
+    said = r"^lead must be a number.*Pass float\(\.\.\.\) of it"
+    with pytest.raises(TypeError, match=said):
+        initiation.initiation_fractions(Multi(), lead=lead)
+    t, x = synthetic([chain(AIS[1], 8.0)])
+    with pytest.raises(TypeError, match=said):
+        initiation.spike_sites(t, x, lead=lead)
+
+
+@pytest.mark.parametrize("lead", [np.float32(0.6), np.array(0.6), 10**30])
 def test_a_lead_of_another_number_type_is_its_float(lead):
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     want = initiation.initiation_fractions(Multi(), lead=float(lead), **kw)

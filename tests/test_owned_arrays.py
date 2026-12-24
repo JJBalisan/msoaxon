@@ -83,7 +83,7 @@ def test_lists_and_numpy_labels_are_taken_as_arrays():
 
 def test_a_setting_is_a_value_of_its_own():
     curve = np.array([-80.0, 10.0])
-    mem = multi.membrane(-68.0, ih_axon_curve=(x for x in (-80.0, 10.0)))
+    mem = multi.membrane(-68.0, ih_axon_curve=[-80.0, 10.0])
     assert dict(mem.settings)["ih_axon_curve"] == (-80.0, 10.0)
     assert mem.fits.ih_axon == (-80.0, 10.0)
     pickle.dumps(mem.settings)
@@ -100,10 +100,16 @@ def test_equal_contents_pickle_alike():
     )
 
 
-def test_an_iterator_at_any_depth_is_read_once_and_kept():
+def test_a_list_at_any_depth_is_kept_as_a_tuple():
+    """An iterator there was read once before #431. Now it is refused."""
     pair = C.IH_TWO_GATE_KHURANA_2011
+    lazy = (pair[0], (x for x in pair[1]), list(pair[2]))
+    with pytest.raises(
+        TypeError, match="^ih_two_gate.* generator is not taken"
+    ):
+        multi.membrane(-68.0, ih_two_gate=lazy)
     mem = multi.membrane(
-        -68.0, ih_two_gate=(pair[0], (x for x in pair[1]), list(pair[2]))
+        -68.0, ih_two_gate=(pair[0], list(pair[1]), list(pair[2]))
     )
     want = multi.membrane(-68.0, ih_two_gate=pair)
     assert mem.fits == want.fits
@@ -120,22 +126,24 @@ def test_a_setting_s_array_is_a_copy_of_its_own():
     assert kept.base is not raw and not kept.flags.writeable
 
 
-def test_an_array_of_objects_is_taken_as_a_tuple():
+def test_an_array_of_objects_is_refused():
+    """It was taken as a tuple before #431."""
     pair = C.IH_TWO_GATE_KHURANA_2011
     given = np.array([pair[0], (x for x in pair[1]), pair[2]], dtype=object)
-    mem = multi.membrane(-68.0, ih_two_gate=given)
-    assert mem.fits == multi.membrane(-68.0, ih_two_gate=pair).fits
-    assert dict(mem.settings)["ih_two_gate"] == (
-        pair[0],
-        tuple(pair[1]),
-        tuple(pair[2]),
-    )
-    pickle.dumps(mem)
+    told = "^ih_two_gate must be a plain array.*dtype object is not taken"
+    with pytest.raises(TypeError, match=told):
+        multi.membrane(-68.0, ih_two_gate=given)
 
 
-@pytest.mark.parametrize("dtype", [object, float])
-def test_a_0d_array_is_one_value(dtype):
-    mem = multi.membrane(-68.0, soma_klt_scale=np.array(0.8, dtype=dtype))
+def test_a_0d_array_of_objects_is_refused():
+    """It was one value before #431."""
+    told = "^soma_klt_scale must be a plain array.*object is not taken"
+    with pytest.raises(TypeError, match=told):
+        multi.membrane(-68.0, soma_klt_scale=np.array(0.8, dtype=object))
+
+
+def test_a_0d_array_is_one_value():
+    mem = multi.membrane(-68.0, soma_klt_scale=np.array(0.8))
     want = multi.membrane(-68.0, soma_klt_scale=0.8)
     assert multi._contents(mem) == multi._contents(want)
     assert dict(mem.settings)["soma_klt_scale"] == 0.8

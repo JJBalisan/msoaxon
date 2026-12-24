@@ -232,10 +232,362 @@ starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
 type: `3.0` and `np.int64(3)` are `3`. `inf` (not `-inf`) stays allowed where it
 has a meaning: `stop` (the input stays on; not for the ramps), `stop_on_spike`
-(never), `max_step` (no limit) and `klt_lambda` (a uniform density). What a
-stimulus ignores is not checked, such as `start` and `stop` with `Events`. The
+(never), `max_step` (no limit) and `klt_lambda` (a uniform density). Of what a
+stimulus ignores, such as `start` and `stop` with `Events`, the type is checked
+and the numerical meaning is not: `start=False` is refused by name, a `stop`
+before `start` is not. The
 searches, scans and measures check their delays, frequencies, tolerances and
 drive before their first run; there `ceiling` may be `inf` too. A value without
 a meaning is refused as well: a `stop` before `start`, a count below 1, a
 negative scale or spread, or delays, frequencies or times that fall where a
 curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
+
+**Only plain numbers are taken.** Where a number or numbers are expected,
+msoaxon takes:
+
+- a number: a Python `int` or `float`, or a NumPy integer or floating scalar
+  (`np.float64`, `np.float32`, `np.int64`);
+- a NumPy array (`numpy.ndarray` itself) of a whole or real dtype, 0-d too;
+- a list or a tuple of these, nested up to 64 deep. No NumPy array has more
+  dimensions; a deeper one, or one that contains itself, is a `ValueError`
+  where the value is used. (In a field of a `SynParams` that the chosen
+  stimulus does not use it decides nothing, like any other value there.)
+
+Everything else is refused with a `TypeError` that names the argument and the
+function and says what to write instead, before anything runs:
+
+```text
+delays must be a number, or a list, a tuple or an array of numbers, got range(0, 3): range is not taken. Pass list(...) of it (delays of coincident_threshold_curve())
+```
+
+Refused are `True` and `False` (Python took them as 1 and 0), a `range`, a
+generator or an iterator (`list(...)` of it is taken), a set, a dict and its
+views, a `deque`, a `UserList`, a memoryview, an `array.array`, a sequence class
+of your own, an object that only has `__float__`, `__index__` or `__array__`
+(for a pandas Series or data frame pass `.to_numpy()`), a `Fraction`, a
+`Decimal`, a complex number (a finite one too), text and bytes (`"0.2"`), a date
+or a time span, and a subclass of `list`, `tuple`, `float`, `int`, a NumPy scalar
+type or `numpy.ndarray` that msoaxon did not make: a masked array (pass
+`.filled(...)` or `.compressed()`), a record array, a matrix, an `IntEnum`, a
+named tuple of your own. An array of bools, objects, complex numbers, dates,
+text or records is refused too. The error is a `msoaxon._checks.NotPlainError`,
+which is a `TypeError` and also a `ValueError`, as text for a number was
+before. One exception: `True` and `False` are refused with a plain `TypeError`,
+which is no `ValueError` and no `NotPlainError` (`Event(1.0, g=True)`: "g must
+be a number, not a bool"). 1.x computed with a bool, so there is no earlier
+`ValueError` to keep, and code that catches `ValueError` for a wrong value
+does not take a bool for one. A `nan` or an `inf` in a plain number is a
+`ValueError` where it has no meaning.
+
+These are no numbers, and stay as they are:
+
+- `events`: a callable or a `PairSource`, or a list, a tuple or an iterator of
+  `Event` objects;
+- `Event`, `Inhibition`, `Relative`, `PairSource`, `Fixed` and `SynParams`
+  objects (their numbers follow the rule, every field of them, also when a
+  field is set later: every function that is given one checks it again before
+  it computes). An object of a class of your own derived from one of them is
+  taken too, but its numbers are not checked in 2.0: see below;
+- the dict given as `membrane=` or `params=` (its numbers follow the rule) and
+  the dict that `event_arrays` returns;
+- a `Morphology` and a `Membrane` (their own fields are not checked in 2.0:
+  see the limit below);
+- option names, such as `"active-full"` or `klt_to_leak="chord"`;
+- `None` where it is a default, as the whole argument. Inside a list or a
+  tuple of numbers it is refused: write `float("nan")` where a `nan` is a
+  documented marker;
+- a seed that is a NumPy `Generator`, `SeedSequence`, `BitGenerator` or
+  `RandomState`, in `spike_probability`, `bilateral_spike_probability`,
+  `fibre_window`, `itd_tuning`, `fibre_events` and `bilateral_events`
+  (`batch` takes a whole number, a sequence of whole numbers or `None`, and
+  `SynParams.random_in` a whole number only, both as before);
+- the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
+  given to the window functions;
+- flags such as `rebalance_rest=True`, and the markers of
+  `spiking.count_rising_edges`, which may be bools.
+
+What msoaxon hands out is taken back where it holds numbers: its named tuples
+(`constants.TwoGateH` and `HTau`, a `Window`, a `SomaGrid` and the other
+results), its arrays, its `np.float64` results and `synaptic.DefaultTEnd`.
+These are known by the classes themselves: a class of your own with the same
+name, one that says it is NumPy's or msoaxon's, or one that says it equals
+`float` (a metaclass can) is refused.
+
+What is refused is refused by its class alone. No method of the object is
+called to decide: not `__float__`, `__index__`, `__array__`, `__iter__`,
+`__len__`, `__eq__` or `__hash__`. So a conversion of your own never runs
+inside a check, and an error of it is never taken for a refusal. The message is
+written from the class where msoaxon can tell: it shows the value where Python
+or NumPy writes it (text, a complex number, a `Fraction`, a NumPy scalar) and
+the class otherwise: `got a mypackage.Volts object`.
+
+An object that holds numbers is checked if it is an object of one of msoaxon's
+own classes, the class itself: `Event`, `Inhibition`, `PairSource`, `Fixed`,
+`SynParams`, `Relative`, `Spike`, `Multi` and `Two`. A number in it that is not
+plain is refused before anything is computed with it, also one that was set
+after the object was made. What is checked, and where:
+
+- An `Event`: all five fields, by every function that computes with it,
+  whatever holds the events: a list, a tuple, a deque, a named tuple, an
+  iterator, an array of objects, what a source of your own hands back, or an
+  object of a class of your own (a `SynParams`-like object, a source derived
+  from `Fixed`, a list class). A `SynParams` and a `Fixed` also check the
+  `Event`s that they are given when they are made, if a list or a tuple holds
+  them (another holder may be an iterator, which a look would use up: its
+  events are checked by the run or the call that reads them).
+- A `SynParams`: its numbers when it is made, and again by every run.
+- An `Inhibition`, a `PairSource` and a `Relative`: when made, when a
+  function is given one, and where its fields are read (a `PairSource` at
+  each call of it: a search calls it many times, and a function of yours may
+  have changed it in between). An `Inhibition` itself is checked also when
+  a source of a class of your own derived from `PairSource` holds it.
+- A `Spike`: all three fields, by `site_fractions`.
+- A `Multi` and a `Two`: when made. A cell is frozen; a `node` that was
+  forced to another value afterwards is refused by the function that is
+  given the cell.
+
+Each function computes with what it read and checked, never with a second
+look at the object. It
+reads a `SynParams`, a `PairSource` (with its `Inhibition`) and a cell into a
+copy of its own, checks the copy and uses the copy; it reads an `Event`, an
+`Inhibition` in a source of yours, a `Relative` and a `Spike` field by field
+into values of its own, checks those and uses those. So code of yours that
+runs in between (a property of another object in the same list, a source
+that a search calls) and changes the object does not reach the computation:
+either what was read is used, or the next function that reads the object
+refuses what it finds. Where 1.x went through what holds the events twice
+(`spike_probability`: once for the onsets, once for the trial), 2.0 does
+too, so that a holder of yours that gives something else each time gives
+the numbers of 1.x; an `Event` is then read and checked at each of the two
+by itself, and nothing of one is paired with the other. Every field of a `Multi` and of a
+`Two` (the `v0`, the `tol`, the `node`, the `morph`, the `membrane=` and
+`params=` settings) is checked again, as when the cell was made, by every
+function that is given the cell, before a stored membrane is looked up.
+Your object is never changed, and the events inside a
+`SynParams` or a `Fixed` stay your objects. What a `Fixed` or a search hands
+back for an `Event` are new `Event`s (with the amplitude or the jitter
+applied), as before.
+
+**An object of a class of your own is outside this promise in 2.0.** That is
+an object of a class derived from one of these classes (`class
+MyEvent(Event)`), and an object that only looks like one (a dataclass or any
+other object with the same fields). It is used as in 1.x:
+
+- Its fields are not checked as plain numbers. A `Fraction` or `True` in a
+  field is computed with as 1.x computed with it, and fails where 1.x failed.
+  Such a value can still be refused further on, where msoaxon makes an object
+  of its own from it (a `PairSource` makes `Event`s of its fields) or gives it
+  to a function as a plain argument.
+- A field may be read more than once in a call, wherever 1.x read it more than
+  once. A property that gives another value at each reading gives msoaxon
+  different values.
+- The methods of your class are called where 1.x called them: `__bool__` in
+  `syn or ...` and `inh or ...` (an object that says it is false is replaced
+  by the default), `__call__` (whatever can be called is an event source when
+  given as `events`), `__iter__` and `__eq__`.
+- What 1.x handed back is handed back: `Fixed((MyEvent(...),))(0.0, 2.0)`
+  returns `MyEvent` objects. It makes them with `dataclasses.replace`, so an
+  event-like object that is no dataclass fails there with Python's
+  `TypeError`, as in 1.x.
+- For a `Relative` criterion, the reference pair is read off the `Event`
+  objects among the events (`isinstance`). An object that only looks like an
+  `Event` is not counted, as in 1.x.
+
+So if you want the checks, give msoaxon's own classes: `Event(e.t, e.node,
+e.g, e.tau, e.e_rev)` for each of your events. A check of objects of your own
+classes is planned for 2.1.
+
+That such an object is used as in 1.x is tested, not only said.
+`tests/field_read_counts.py` makes 4,609 calls, on 2.0 before #431 and after
+it:
+
+- 416 calls with derived classes whose fields count their readings,
+  look-alike classes and dataclasses (frozen and not), classes with a
+  `__call__` of their own, one object given twice, cells and spikes of a
+  derived class, and pools of threads and of processes. 409 of them are made
+  four times: as they are; with every unused field raising; with every unused
+  field changing the object; with dunder methods that raise. The 7 with a
+  pool of processes are made once.
+- 3,376 calls, each made once. 3,368 have one field set after the object was
+  made: every field of every class, in a derived class and in a look-alike,
+  set to a `Fraction`, `True`, text and a masked array, in every function
+  that takes such an object. Eight give a class that says it is NumPy's or
+  Python's own (`__module__`).
+- 817 calls, each made once, with what is no object with fields (43 kinds:
+  numbers, text, containers, iterators, functions, a module, a class, and
+  stand-ins for a pandas Series and data frame) given as the `syn`, the
+  `inh`, the `criterion`, the cell and one of the events.
+
+Of the first 3,792, the result, the class of the error and the number of
+readings of each field are the same before and after, also in the 2,092 calls
+that fail on both, except in 550 calls, which end where "as in 1.x" ends:
+
+- A value of your object goes into an `Event` that msoaxon makes. A
+  `PairSource` makes its EPSGs and its IPSG as `Event`s, of its own fields
+  and of its `Inhibition`'s, and an `Event` refuses a number that is not
+  plain: `(g of Event())`.
+- A value of your object goes into a public function as a plain argument: a
+  cell's `v0` and `tol` are the model's arguments of those names, and the
+  criterion that a `Relative`'s `fraction` gives is the runs' criterion:
+  `(tol of two_cpt())`.
+- Where a number or a `Relative` is expected (`criterion`), an object that
+  only looks like a `Relative` is refused when the call is entered, like any
+  other value that is no plain number, with a `NotPlainError`. 1.x refused it
+  too, with a `ValueError`, after it had called the object's `repr()`.
+
+In each of the 550 the error is the refusal of a value that is no plain
+number, and it names that argument; each call's refusal (its class, the
+argument, the function) is recorded and asserted for that call, and the
+comparison fails for a difference anywhere else. 99 of the 550 ran in 1.x,
+with a `Fraction` (33), `True` (32), a masked array (20) or text (14) in the
+field; the others failed there too, later or with another error. In those
+that end at such a refusal a field is read less often than in 1.x, because
+the call ends earlier. In 482 more calls only the text of the error differs:
+it ends with the function that you called, `... (events[0] of step_fires())`.
+Its class is the same.
+
+Of the 817 calls, 539 have the same outcome as in 1.x, allowing for 169
+differences in the error text. The other 278 end at a named refusal that
+changes the outcome of the comparison, 102 for `syn`, 80 for `inh` and 96
+for `criterion`. Of those 278, 61 ran in 1.x. A further 22 calls with both
+`dt_inh` and `inh` receive a named refusal for `inh` where 1.x also raised
+`TypeError`. These are counted among the 169 differences in text. In all,
+300 calls receive a named refusal for these three arguments. Every call in
+which it is the cell or one of the events has the same outcome as in 1.x,
+and so has every call with a Python-defined function, a
+`functools.partial`, a module, a class or a list iterator as the `syn` or
+the `inh`; as the `criterion` each of
+these is refused by the rule for plain arguments above, with a
+`NotPlainError` where 1.x raised a `ValueError`.
+
+`tests/test_field_read_counts.py` holds each of these calls against a record
+of that comparison; for a run it also holds where the trace spikes, exactly.
+`tests/test_event_holders.py` gives an `Event` with a number that is not
+plain to every function that takes events, in every kind of holder, and
+wants the refusal each time; `tests/test_nested_own_objects.py` does the
+same for an `Event`, an `Inhibition` and a `Spike` inside an object of a
+class of the caller's, and changes an `Event` between its check and its use.
+A further test reads msoaxon's source for every read of a field of an input
+object, fails on one that is not listed with its reason, and counts that a
+function which reads an object of msoaxon's own class reads each field once
+(`tests/test_field_reads.py`).
+
+Three things are new for msoaxon's own classes and plain values. Only `None`
+is the default `syn` and the default `inh`: `""`, `0`, `{}` and `False` are
+refused (1.x ran the default for them). What is refused as the `syn` of a
+run (`msoaxon.run`, `mso_axon`, `two_cpt`) with "syn must be a SynParams",
+and as the `inh` of `coincidence_window` and `spike_probability` with
+"inh must be an Inhibition", is an object whose class is itself (not a
+class derived from it, and not what a class says of itself) one of a
+written list of kinds of Python's and NumPy's own. An object of such a
+kind can hold no attribute and none can be read through it, so that none
+could ever have had the fields: a number of any kind (a bool, an int, a
+float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar), text,
+bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
+views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
+range, a slice, a built-in function, a bare `object()` and a generator.
+The list of built-in kinds includes built-in functions and built-in
+methods such as `[].append`. A bound method of a Python-defined function
+follows 1.x's behaviour, including access to fields on its function. The
+six msoaxon input classes `Event`, `Fixed`, `Inhibition`, `PairSource`,
+`Relative` and `SynParams` are handled separately. An object of one of
+those exact classes given in the wrong role (an `Event` as the `inh`) is
+refused by name. Other objects follow 1.x's behaviour.
+Everything else is used as in 1.x, whether it has the fields or not:
+`syn or SynParams(...)`, then its fields are read. msoaxon asks nothing of
+such an object before that, so none of your code runs earlier than in 1.x.
+That includes every class derived from `SynParams` or `Inhibition`, a
+function, a `functools.partial`, a module, a class and a bound method
+(each can have the fields), a NumPy ufunc, every iterator but a generator
+(of a list, a `map`, a `reversed`, one of your own), an array class of
+your own, an object whose `__getattr__` supplies the fields, a class of
+yours derived from `list` or `tuple` (a named tuple) and what pandas hands
+out. Without the fields such an object does what it did in 1.x, which
+depends on the object: most fail with Python's `AttributeError` for the
+field that is missing (`iter([1.0])`, a function); one that says it is
+false is replaced by the default and runs (an array class of yours with
+one zero in it); an array class with two elements fails with NumPy's
+`ValueError`, because it cannot say whether it is true. The
+refusal by name is for these arguments only: `synaptic.synaptic(0)`
+and a `PairSource(inh=0)` that is called fail as in 1.x, with Python's
+`AttributeError` for the field that is missing.
+Events given
+as an iterator in a `SynParams` or to `event_arrays` are read once, so they
+are the events (before, the check used the iterator up). And a field of a
+`SynParams` that the chosen stimulus does not use decides nothing, as in 1.x:
+a run with a step does not fail for an `epsg_tau` that no EPSG could have.
+
+The known limits of this in 2.0, where code of your own can still run while an
+error is written or an input is read (nothing of it reaches a result):
+
+- An argument that is no number (a cell, a morphology, a model type or another
+  option) is refused by its own check, and that may show the value as `repr()`
+  writes it and compare it with `==`. One exception, part of the limit on
+  `Membrane` and `Morphology` below (issue #487), by where the value is
+  given: `Multi(morph=0)` and `Multi(morph="")` are refused (1.x made the
+  cell and ran the default). `multi.mso_axon(..., morph=0)`, `morph=""` there
+  and in `multi.membrane` are taken as left out and run `multi.LUMPED`, as in
+  1.x. And an object of a class derived from `Morphology` or `Membrane` that
+  says it is false (`__bool__`) is taken as left out everywhere, also in a
+  `Multi`: the default runs in its place, without an error, as in 1.x.
+- What holds input objects is read as Python reads it: a field by attribute
+  access (a property of your class runs), a holder that is no list or tuple (a
+  deque, a named tuple) by `tuple(...)`, and keywords by `dict(...)`. An error
+  raised there comes out as it is, without the argument's name.
+- An array of bools, complex numbers or text is shown as NumPy writes it,
+  unless NumPy's print options name a `formatter` or an `override_repr`: then
+  only its dtype and shape are shown.
+- A list or an array that your own function changes in place while a search
+  that was given it is running, and a change to msoaxon's own classes, are
+  outside all of this.
+
+One limit of 2.0 does reach results. **The fields of a `Membrane` and of a
+`Morphology` are not checked as plain numbers**, in any object of these
+classes, not only in one of a class derived from them. `multi.membrane()`,
+`with_dendrites()` and `with_axon()` check their arguments, so a membrane or a
+morphology that they made holds plain values. But one that is made or changed
+by hand, with `dataclasses.replace` or the class itself, is taken as it is:
+
+- a number field (`rate`, `ih_rate`, `v0`, `na_act_vhalf`, `na_act_k`,
+  `ih_vhalf`) is converted with `float()` where it is used, and the numbers in
+  `fits` are not checked either. `dataclasses.replace(mem, rate="2")` and
+  `rate=Fraction(2)` run, and give the result of `rate=2.0`; so do `True` (as
+  1.0) and an object with `__float__`;
+- an array field is converted with `np.asarray`, and only its dtype is checked
+  (float64, or integers for `parent`, `child`, `lateral` and `medial`). A masked
+  array loses its mask: `dataclasses.replace(multi.LUMPED, g_klt=masked)` with
+  every value masked and 0.0 underneath gives the morphology with no KLT. An
+  array of a class derived from `numpy.ndarray` is copied into a plain one;
+- an object of a class derived from `Membrane` or `Morphology` is read where
+  its fields are used, each time: a property of it runs, and may give another
+  value at each reading.
+
+msoaxon 1.x did not check these fields either, and 2.0 before #431 behaves the
+same: nothing here is new, and nothing here is fixed. Until it is (planned for 2.1, with these classes in
+`tests/test_field_reads.py`), give `float(...)` values and plain arrays when
+you make one by hand: float64 arrays, and arrays of integers for `parent`,
+`child`, `lateral` and `medial`, which number compartments.
+
+A keyword that a function hands on to another is checked when the function is
+entered, also when there is nothing to compute, and the error names the
+function that was called: the `g`, `tau` or `nodes` that
+`bilateral_spike_probability` gives to the fibres, a scan's `amp`, and the
+keywords in `model_kw=` of `threshold.halving_threshold` and in `kw=` of
+`resonance.best_frequency` (`model_kw['max_step'] must be ... of
+halving_threshold()`). The one exception is `batch`: what a row's call raises
+is that row's `"error"`, as before, so a keyword of the quantity that is no
+plain number is refused in every row, in the quantity's name, and with no cell
+there is no row and no error. `batch`'s own `seed` and `workers` are checked
+when it is entered.
+
+The error says what to pass instead only where that is then taken and loses
+nothing: `int(...)` for a seed or a count (`int(...)` of the real part for
+`7+0j`), no `float(...)` for a complex number with an imaginary part or for
+text that a float cannot hold (`"1e500"`), and no `list(...)` for an argument
+that is one number. This is tested for every numeric argument of the public
+functions: each advice is applied, and the call must then do what it does for
+the plain value. For the fields of input objects it is tested by cases.
+
+**The cost of a run** grows about as `t_end / max_step`: the solver chooses its
+own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
+limits it, so a very small `max_step` runs for a very long time.

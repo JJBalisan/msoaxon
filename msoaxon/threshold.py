@@ -16,8 +16,10 @@ from msoaxon import (
     _parallel,
     _removed,
     models,
+    multi,
     spiking,
     synaptic,
+    two,
 )
 
 START = _common.START
@@ -27,6 +29,7 @@ MODEL_TYPE = "active-full"
 INPUT_NODE = 1
 
 
+@_checks.numbers_first
 def sweep_setting(
     stim_type: str, i: int, epsg_pair_dt: float = 1 / 25
 ) -> tuple[float, synaptic.SynParams, float | None]:
@@ -44,8 +47,10 @@ def sweep_setting(
 
     Raises:
         ValueError: If the threshold search doesn't support stim_type,
-            "Synaptic" and "SynapticPair" included.
+            "Synaptic" and "SynapticPair" included, or if i or
+            epsg_pair_dt is not finite.
     """
+    _checks.finite(i=i, epsg_pair_dt=epsg_pair_dt)
     syn = synaptic.SynParams(t_end=T_END)
     if stim_type == "step":
         return 15.0, syn, None
@@ -67,6 +72,7 @@ def sweep_setting(
     )
 
 
+@_checks.numbers_first
 def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     """Returns what sweep point i varies, for plotting.
 
@@ -177,6 +183,7 @@ def _point(
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
 
 
+@_checks.numbers_first
 def halving_threshold(
     stim_type: str,
     n_points: int,
@@ -239,7 +246,15 @@ def halving_threshold(
         TypeError: If model_kw has 1.x's mode.
     """
     _checks.check_environment()  # before the arguments, as since #321
-    _checks.refuse_mode(model_kw)
+    # The keywords as one dict, made once: it is what is checked here and
+    # what reaches every run (a mapping that can be read once is read
+    # once, and pairs in a list are keywords too)
+    kw = dict(model_kw or {})
+    _checks.refuse_mode(kw)
+    # what both models are handed, before any run and with no point too
+    _checks.handed_on(
+        "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt
+    )
     _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
     for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
         _bisect.check_positive(name, value)
@@ -252,7 +267,6 @@ def halving_threshold(
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps
-    kw = dict(model_kw or {})
     tasks = [
         (model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw)
         for model in ("multi", "two")

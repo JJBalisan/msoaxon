@@ -3,7 +3,7 @@
 Python's own TypeError names only the one keyword, and a close name at best.
 These helpers read the signature after the error, so that a call that works
 pays nothing: a try/except costs nothing on the normal path, and the wrapper
-below only calls the function.
+below only looks at the types of the numbers and calls the function.
 """
 
 import difflib
@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
-from msoaxon import _removed
+from msoaxon import _checks, _removed
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -180,16 +180,29 @@ def checked(fn: F) -> F:
 
     Only the refusal of a keyword is changed (see explain()): its type, the
     moment it comes and every other error stay Python's.
+
+    It also refuses True or False for a number of fn, before fn runs
+    (_checks.plain_arguments, #431). Which arguments are numbers is read here,
+    once.
     """
+    numbers = _checks.numeric_arguments(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
+        _checks.plain_arguments(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
         except TypeError as error:
             better = explain(error, fn)
             if better is None:
+                _checks.name_caller(error, numbers)
                 raise
             raise better from None
+        except ValueError as error:
+            # an error about an argument names this function, the one the
+            # caller used, and not the one inside that found it (#431)
+            _checks.name_caller(error, numbers)
+            raise
 
+    wrapper.msoaxon_numbers = numbers  # type: ignore[attr-defined]
     return wrapper  # type: ignore[return-value]

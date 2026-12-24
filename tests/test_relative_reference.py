@@ -698,11 +698,13 @@ def test_a_site_is_checked_before_the_cache_is_read(bad, warm, cold):
         coincidence.coincident_threshold(
             T, 0.0, events=source, input_node=2, criterion=R
         )
-    with pytest.raises(ValueError, match="input_node must be a whole number"):
+    # text is no plain number (#431): refused by name, and before the cache
+    told = "a number, got '3': text is not taken" if bad == "3" else "a whole"
+    with pytest.raises(ValueError, match=f"input_node must be {told}"):
         coincidence.coincident_threshold(
             T, 0.0, events=source, input_node=bad, criterion=R
         )
-    with pytest.raises(ValueError, match="input_node2 must be a whole"):
+    with pytest.raises(ValueError, match=f"input_node2 must be {told}"):
         coincidence.coincident_threshold(
             M, 0.0, events=source, input_node2=bad, criterion=R
         )

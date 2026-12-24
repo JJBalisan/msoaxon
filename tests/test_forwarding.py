@@ -425,14 +425,32 @@ def parameter(name, k):
     return inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY)
 
 
+def is_number(kind):
+    """Whether an annotation is of a number, or of numbers."""
+    if kind in (float, int, np.ndarray):
+        return True
+    members = typing.get_args(kind)
+    if isinstance(kind, types.UnionType):
+        return bool not in members and any(map(is_number, members))
+    return bool(members) and is_number(members[0])
+
+
+# a number for each numeric argument, its own: only plain numbers are taken
+# where a number is expected (#431), so no marker object can stand for one
+NUMBERS: dict[str, float] = {}
+
+
 def marker(k, p=None, truth=True):
     """Returns the value to pass for k, whose parameter is p.
 
     For a bool whose default is True, truth gives False: passing the default
-    would hide that the argument is dropped.
+    would hide that the argument is dropped. For a number, a float that no
+    other argument has, or 0.0 for the false one.
     """
     if p and p.annotation is bool:
         return truth != (p.default is True)
+    if p and is_number(p.annotation):
+        return NUMBERS.setdefault(k, 1000.5 + len(NUMBERS)) if truth else 0.0
     # a Morphology is never false
     return getattr(sentinel, k) if truth or k == "morph" else Falsy(k)
 
@@ -568,7 +586,7 @@ def test_each_cell_field_alone_reaches_the_old_function(name, spied):
 def test_none_comes_back_as_none(name, spied):
     row, cell = TABLE[name], TABLE[name].cells.split()[0]
     required = {
-        k: CELLS[cell][0] if k == "cell" else getattr(sentinel, k)
+        k: CELLS[cell][0] if k == "cell" else marker(k, p)
         for k, p in parameters(resolve(name)).items()
         if p.default is inspect.Parameter.empty
     }
@@ -644,9 +662,14 @@ def test_run_hands_every_argument_to_the_run(monkeypatch):
         _dispatch, "_run", lambda *a, **kw: seen.append((a, kw)) or "out"
     )
     cell = Two(v0=-60.0)
-    args = [marker(k) for k in RUN_ARGS]
-    extra = {k: marker(k) for k in ("max_step", "stop_on_spike")}
-    for given in ({}, {k: marker(k) for k in RUN_OPTIONS}):
+    ps = parameters(msoaxon.run)
+    args = [marker(k, ps[k]) for k in RUN_ARGS]
+    # the models' numbers, which run hands on in its keywords
+    number = inspect.Parameter(
+        "x", inspect.Parameter.KEYWORD_ONLY, annotation=float
+    )
+    extra = {k: marker(k, number) for k in ("max_step", "stop_on_spike")}
+    for given in ({}, {k: marker(k, ps[k]) for k in RUN_OPTIONS}):
         seen.clear()
         assert msoaxon.run(cell, *args, **given, **extra) == "out"
         ((a, kw),) = seen

@@ -290,6 +290,7 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_array:
     return jac.copy()
 
 
+@_checks.own
 class _Densities(NamedTuple):
     """What membrane() sets per compartment, under Membrane's names."""
 
@@ -745,8 +746,19 @@ def _is_objects(value: Any) -> bool:
     )
 
 
-# what _plain returns as it is, tested first: each two_cpt run has 40 settings
-_as_they_are = frozenset({float, int, str, bool, type(None)})
+def _as_it_is(value: Any) -> bool:
+    """Whether _plain returns a value as it is, by its class itself.
+
+    Tested first: each two_cpt run has 40 settings.
+    """
+    kind = type(value)
+    return (
+        kind is float
+        or kind is int
+        or kind is str
+        or kind is bool
+        or value is None
+    )
 
 
 def _no_iterators(value: Any) -> Any:
@@ -798,16 +810,39 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
     float32 arithmetic: arrays a little off those of the same length in
     double, under the same key, so the two shared a pre-stimulus cache
     entry (#282). Python numbers are passed on untouched.
+
+    True or False for a number is refused first (_checks.plain_arguments, #431).
     """
+    numbers = _checks.numeric_arguments(build)
+    where, _, numeric = numbers[:3]
+    also, whole, single = numbers.also, numbers.whole, numbers.single
+    _checks.FORWARDED.update(numbers.takes)
 
     @functools.wraps(build)
     def wrapper(*args: Any, **kw: Any) -> Any:
+        # one pass over the keywords for both: a model hands its own on
+        # here, all of them, already checked
         for k, v in kw.items():
-            if type(v) not in _as_they_are:
+            kind = type(v)
+            if kind is float or kind is int or v is None:
+                continue
+            if k in numeric and not _checks.is_a(v, *also.get(k, ())):
+                _checks.only_plain(
+                    k, v, where, whole=k in whole, single=k in single
+                )
+            if kind is not str and kind is not bool:
                 kw[k] = _plain(v)
-        args = (a if type(a) in _as_they_are else _plain(a) for a in args)
-        return build(*args, **kw)
+        if args:
+            _checks.plain_arguments(numbers, args, _checks.NO_KEYWORDS)
+            args = tuple(a if _as_it_is(a) else _plain(a) for a in args)
+        try:
+            return build(*args, **kw)
+        except (TypeError, ValueError) as error:
+            # stored tests pin a builder's own text, so only tagged errors
+            _checks.name_caller(error, numbers)
+            raise
 
+    wrapper.msoaxon_numbers = numbers  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -1355,7 +1390,7 @@ def _owned(value: Any) -> Any:
         return tuple(map(_owned, value.tolist()))
     if isinstance(value, np.ndarray):
         return np.ndarray(value.shape, value.dtype, value.tobytes())
-    if type(value) in (list, tuple):
+    if type(value) is list or type(value) is tuple:
         return tuple(map(_owned, value))
     if isinstance(value, tuple) and hasattr(value, "_make"):  # NamedTuple
         return value._make(map(_owned, value))
@@ -2072,6 +2107,8 @@ def starts_at_rest(v0: float, mem: Membrane | None) -> bool:
         v0: The run's v0 [mV].
         mem: The run's membrane; None is membrane(v0).
     """
+    if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
+        _checks.finite("starts_at_rest", v0=v0)
     if mem is not None and mem.y0_gates is not None:
         return mem.v_rest is not None or float(v0) == float(mem.v0)
     built = float(v0) if mem is None else float(mem.v0)
@@ -2125,6 +2162,8 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
         The state vector, mem.blocks * morph.n long, in the module
         docstring's layout.
     """
+    if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
+        _checks.finite("initial_state", v0=v0)
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0
@@ -2265,9 +2304,10 @@ def mso_axon(
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
-            default MaxStep.
-        stop_on_spike: If given (mV), stop as soon as compartment `node`
-            rises that far above the soma; t then ends before t_end. The
+            default MaxStep. The cost of a run grows about as
+            t_end / max_step, and nothing limits it.
+        stop_on_spike: If given (mV, above 0), stop as soon as compartment
+            `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
             difference can be a hair under the criterion.
         mem: Channel overrides from membrane() (default: msoAxon.m's
@@ -2365,8 +2405,10 @@ def mso_axon(
         )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
-    syn = syn or synaptic.SynParams(t_end=t_end)
-    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
+    syn = _common.own_syn(syn, stim_type, t_end)
+    _common.check_stimulus(
+        stim_type, start, stop, I, v0, stop_on_spike, syn, "mso_axon"
+    )
     if stim_type == "EPSG":  # it ends at stop here; two_cpt ignores stop
         _common.check_span(start, stop)
     if stim_type == "Events":
@@ -2408,7 +2450,8 @@ def mso_axon(
     # (each of _decide="trials"'s runs decides for itself)
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = key, quiet_rhs
-    return _solve.integrate(
+    return _common.integrate(
+        (stim_type, I, max_step, syn),
         rhs,
         y0,
         t_end,

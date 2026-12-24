@@ -177,7 +177,7 @@ def _epsg(tau: tuple[float, float]) -> tuple[float, float, float]:
     if tau == synaptic.EPSG_TAU:
         return 1 / 0.21317, 0.18, 0.1
     rise, decay = tau
-    return synaptic.epsg_inv_peak(tau), float(decay), float(rise)
+    return synaptic._inv_peak(tau), float(decay), float(rise)
 
 
 def _f64(a: np.ndarray) -> np.ndarray:

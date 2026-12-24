@@ -80,6 +80,7 @@ HEIGHT_AT = 2.0
 HEIGHT_REL_TOL = 1e-3  # that threshold's tolerance: the height is flat there
 
 
+@_checks.input_class
 @dataclasses.dataclass(frozen=True)
 class Relative:
     """A spike criterion as a fraction of the model's own spike height.
@@ -147,11 +148,17 @@ class Relative:
 
         Raises:
             ValueError: If the fraction is not strictly between 0 and 1.
+            TypeError: If it is True or False (#431).
         """
+        if type(self) is Relative:  # one of a caller's class: as in 1.x
+            _checks.plain_fields(self)
         if not 0 < self.fraction < 1:
-            raise ValueError(
+            raise _checks.fault(
+                ValueError,
                 f"Relative needs a fraction strictly between 0 and 1, got "
-                f"{self.fraction!r}"
+                f"{self.fraction!r}",
+                "fraction",
+                "Relative",
             )
 
 
@@ -301,18 +308,49 @@ def _source(
             whole number (here, before a Relative criterion's runs).
     """
     if dt_inh is None and inh is None:
-        return None if events is None else synaptic.as_source(events)
+        source = None if events is None else synaptic.as_source(events)
+        if type(source) is synaptic.PairSource:
+            # A PairSource itself: read once, into msoaxon's own copy
+            # (its Inhibition too, if that is one itself), and checked as
+            # read. The search reads the copy
+            source = _checks.own_copy(source)
+            if type(source.inh) is synaptic.Inhibition:
+                source.__dict__["inh"] = _checks.own_copy(source.inh)
+            _checks.held("events", source, "")
+        return source
     if events is not None:
         raise ValueError("give events or dt_inh / inh, not both")
-    inh = inh or synaptic.Inhibition()
+    if inh is None:  # None alone is the default: "", 0 and {} are no inh
+        inh = synaptic.Inhibition()
+    elif type(inh) is synaptic.Inhibition:
+        # read once, checked, and kept as read in msoaxon's own
+        dt, g, inh_tau, e_rev, inh_node = synaptic._inhibition_read(inh, "")
+        inh = synaptic.Inhibition(dt, g, inh_tau, e_rev, inh_node)
+    elif _checks.callers_own(inh):
+        inh = inh or synaptic.Inhibition()  # as in 1.x
+    else:  # a number, text, a list; an Event: what is no inh
+        raise _checks.fault(
+            TypeError,
+            f"inh must be an Inhibition, got {_checks.shown(inh)}. Pass "
+            "synaptic.Inhibition(...)",
+            "inh",
+            "",
+        )
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
-    _checks.check_finite(
-        **{f"inh.{name}": getattr(inh, name) for name in ("dt", "g", "e_rev")}
-    )
-    _checks.check_all_finite("inh.tau", inh.tau)
-    _checks.whole("inh.node", inh.node)
+    if type(inh) is synaptic.Inhibition:
+        _checks.check_finite(
+            **{f"inh.{k}": getattr(inh, k) for k in ("dt", "g", "e_rev")}
+        )
+        _checks.check_all_finite("inh.tau", inh.tau)
+        _checks.whole("inh.node", inh.node)
+    else:  # of a class of the caller's: 1.x's checks, as in 1.x
+        _checks.finite_1x(
+            **{f"inh.{k}": getattr(inh, k) for k in ("dt", "g", "e_rev")}
+        )
+        _checks.all_finite_1x("inh.tau", inh.tau)
+        _checks.whole_1x("inh.node", inh.node)
     node = _checks.whole("input_node", node)
     if node2 is not None:
         node2 = _checks.whole("input_node2", node2)
@@ -329,7 +367,7 @@ def _check_source(source: synaptic.Source | None, t_end: float = T_END) -> None:
         ValueError: See synaptic.check_events (but for the number of
             compartments, which the runs check).
     """
-    if type(source) in (synaptic.Fixed, synaptic.PairSource):
+    if type(source) is synaptic.Fixed or type(source) is synaptic.PairSource:
         synaptic.check_events(source(0.0, 1.0), None, t_end)
 
 
@@ -472,7 +510,7 @@ def _is_default(value: object, default: object) -> bool:
     if value is None or default is None:
         return False
     if type(default) is tuple:  # time constants, as a tuple or a list
-        if type(value) not in (tuple, list):
+        if type(value) is not tuple and type(value) is not list:
             return False
         pairs = zip(value, default, strict=False)
         return len(value) == len(default) and all(
@@ -494,15 +532,15 @@ def _plain(value: object) -> bool:
     a class of the caller's, whose == is its own.
     """
     kind = type(value)
-    if kind in (bool, int, float, str):
+    # by the class itself: one of the caller's that says it equals float
+    # (a metaclass can) is not asked for its ==
+    if kind is bool or kind is int or kind is float or kind is str:
         return True
     # of NumPy's scalars, the numbers only: a record (np.void) cannot be
-    # compared with a number, and a text or a date is none
-    if kind.__module__ != np.__name__:
-        return False
-    if issubclass(kind, np.timedelta64):  # an integer to NumPy, no number
-        return False
-    return kind in (np.bool_, np.float64) or issubclass(kind, np.integer)
+    # compared with a number, and a text, a date or a time span is none
+    return (
+        kind is np.bool_ or kind is np.float64 or _checks.is_numpy_integer(kind)
+    )
 
 
 # for _threshold's `named`: leave the error of a cell that fires alone as it
@@ -630,7 +668,11 @@ def _fires_alone(
     criterion, more = settings.get("criterion"), ""
     if isinstance(criterion, Relative):
         del settings["criterion"]
-        shown = models._code(criterion.fraction)
+        shown = models._code(
+            _fraction(criterion)
+            if type(criterion) is Relative
+            else criterion.fraction
+        )
         more = f", criterion=coincidence.Relative({shown})"
     for name, value in list(settings.items()):
         if isinstance(value, _Yours):
@@ -888,6 +930,7 @@ def _search_threshold(
     return _bisect.smallest_crossing(respond, guess, ceiling, rel_tol, factor)
 
 
+@_checks.own
 class GNa2Calibration(NamedTuple):
     """The axonal Na conductance that gives a two-compartment threshold.
 
@@ -921,8 +964,13 @@ def _calibrate_gna2(
     ceiling = 4.0 * target if ceiling is None else ceiling
     _checks.check_number(ceiling=ceiling)
     if not ceiling > target:
-        raise ValueError(f"ceiling {ceiling!r} must be above target {target!r}")
+        raise _checks.fault(
+            ValueError,
+            f"ceiling {ceiling!r} must be above target {target!r}",
+            "ceiling",
+        )
     lo, hi = bracket
+    _checks.only_plain("bracket", (lo, hi))
     if not 0 < lo < hi:
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
@@ -1125,6 +1173,7 @@ def _half_width(
     threshold has no meaning; nan (nothing found) and inf pass. The tests
     of the Rust arithmetic against NumPy's pass False.
     """
+    _checks.only_plain("margin", margin)
     if not margin >= 0:
         raise ValueError(f"margin must be >= 0, got {margin!r}")
     _checks.check_all_finite("delays", delays)
@@ -1155,6 +1204,24 @@ def _half_width(
     d = np.interp(level, around, delays[j - 1 : j + 1])
     # towards inf the line is flat and would give the last finite delay (#277)
     return np.nan if np.isinf(around).any() else 2 * d
+
+
+def _check_margin(margin: float, rel_tol: float) -> None:
+    """Raises ValueError for a margin below the tolerance of its threshold.
+
+    The input is (1 + margin) times a threshold that the search finds to
+    within rel_tol, so a smaller margin is inside that threshold's own
+    error: coincidence_window(Two(), 1e-9) gave a width all the same (#431).
+    Only where the threshold is searched for: a given one has no rel_tol.
+    """
+    if margin < rel_tol:
+        raise _checks.fault(
+            ValueError,
+            f"margin must be at least rel_tol, got margin={margin!r} with "
+            f"rel_tol={rel_tol!r}: the threshold that the margin is above is "
+            "found to within rel_tol only. Lower rel_tol or raise the margin",
+            "margin",
+        )
 
 
 def _check_max_delay(max_delay: float) -> None:
@@ -1237,6 +1304,7 @@ def _window(
         return edges.width, edges.th0
     if threshold0 is None:
         _bisect.check_positive("rel_tol", rel_tol)
+        _check_margin(margin, rel_tol)
     elif threshold0 <= 0:
         raise ValueError(f"threshold0 must be > 0, got {threshold0!r}")
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
@@ -1336,6 +1404,7 @@ def _window(
     return twice_edge(site), th0
 
 
+@_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
 
@@ -1501,6 +1570,8 @@ def _window_edges(
     _bisect.check_positive("delay_tol", delay_tol)
     _check_max_delay(max_delay)
     _bisect.check_positive("rel_tol", rel_tol)
+    if reference is None:
+        _check_margin(margin, rel_tol)
     if reference is not None:
         if reference[1] <= 0:
             raise ValueError(f"reference[1] must be > 0, got {reference[1]!r}")
@@ -1909,24 +1980,26 @@ def _probability_events(
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             events = source(float(d), amp)
-            # before the clip at 0, which makes an onset at -inf valid
-            _checks.check_all_finite("event onsets", [e.t for e in events])
+            # The holder is gone through twice, as in 1.x: once for the
+            # onsets, once for the trial. What one reading gave is never
+            # paired with the other: an Event itself is read and checked
+            # at each by itself (synaptic._event_read), in whatever holds
+            # the events; an event of a class of the caller's is read as
+            # in 1.x. Before the clip at 0, which makes an onset at -inf
+            # valid (1.x's check, as in 1.x)
+            _checks.all_finite_1x(
+                "event onsets",
+                [
+                    synaptic._event_read(e, f"events[{i}]", "")[0]
+                    if type(e) is synaptic.Event
+                    else e.t
+                    for i, e in enumerate(events)
+                ],
+            )
             trials.append(
                 tuple(
-                    dataclasses.replace(
-                        e,
-                        t=max(
-                            e.t
-                            + rng.normal(
-                                0,
-                                jitter
-                                if e.e_rev >= 0 or inh_jitter is None
-                                else inh_jitter,
-                            ),
-                            0.0,
-                        ),
-                    )
-                    for e in events
+                    _jittered(e, i, rng, jitter, inh_jitter)
+                    for i, e in enumerate(events)
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -1942,6 +2015,37 @@ def _probability_events(
         named=named,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
+
+
+def _jittered(
+    e: Any, i: int, rng: Any, jitter: float, inh_jitter: float | None
+) -> Any:
+    """One event of a trial, with its onset drawn (_probability_events).
+
+    An Event itself is read here, once, and checked as read: this is
+    another reading than the one of the onsets' check, so its onset is
+    held to be finite again.
+    """
+    if type(e) is synaptic.Event:
+        t, node, g, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
+        if t - t != 0.0:  # changed since the onsets were checked
+            _checks.all_finite_1x("event onsets", [t])
+        width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
+        return synaptic.Event(
+            max(t + rng.normal(0, width), 0.0), node, g, tau, e_rev
+        )
+    # of a class of the caller's: as in 1.x, statement for statement
+    return dataclasses.replace(
+        e,
+        t=max(
+            e.t
+            + rng.normal(
+                0,
+                jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter,
+            ),
+            0.0,
+        ),
+    )
 
 
 # --- the spike height, for a relative criterion -------------------------------
@@ -2012,8 +2116,11 @@ def _spike_height(
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     # whole, or Python's floats, before they enter the key: a float32 has the
     # key of its double, and in float32 the runs give another height
+    _checks.only_plain("epsg_tau", epsg_tau)
     v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
-    node = _checks.whole("node", node)
+    # (a cell's: checked when a Multi or a Two itself was made, and as
+    # in 1.x for a cell of a class of the caller's)
+    node = _checks.whole_1x("node", node)
     site |= {
         name: _checks.whole(name, value)
         for name, value in site.items()
@@ -2083,6 +2190,7 @@ def _spike_height(
     return height
 
 
+@_checks.own
 class _Reference(NamedTuple):
     """The pair whose spike a Relative criterion is a fraction of (#428).
 
@@ -2124,15 +2232,35 @@ def _events_pair(
     """
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
-    for e in events:
-        if not isinstance(e, synaptic.Event) or not (e.e_rev >= 0 and e.g > 0):
+    for i, e in enumerate(events):
+        if type(e) is not synaptic.Event:
+            # of a class of the caller's: as in 1.x, statement for
+            # statement (one derived from Event counts, one that is only
+            # like an Event does not)
+            if not isinstance(e, synaptic.Event) or not (
+                e.e_rev >= 0 and e.g > 0
+            ):
+                continue
+            tau = tuple(float(x) for x in e.tau)
+            at = _checks.whole_1x("an event's node", e.node)
+            if model == "two" and at != 1:
+                at = 2
+            by_tau.setdefault(tau, []).append(float(e.g))
+            by_node.setdefault(at, []).append(float(e.g))
             continue
-        tau = tuple(float(x) for x in e.tau)
-        at = _checks.whole("an event's node", e.node)
+        # an Event itself, as it is now: the events may be in a holder
+        # that no check at the function's entry walks (a deque)
+        e_rev, g, tau, at = _checks.fields_read(
+            e, ("e_rev", "g", "tau", "node"), f"events[{i}]", "", synaptic.Event
+        )
+        if not (e_rev >= 0 and g > 0):
+            continue
+        tau = tuple(float(x) for x in tau)
+        at = _checks.whole("an event's node", at)
         if model == "two" and at != 1:
             at = 2
-        by_tau.setdefault(tau, []).append(float(e.g))
-        by_node.setdefault(at, []).append(float(e.g))
+        by_tau.setdefault(tau, []).append(float(g))
+        by_node.setdefault(at, []).append(float(g))
     if not by_tau:
         return None
     of_tau = {k: math.fsum(v) for k, v in by_tau.items()}
@@ -2372,7 +2500,7 @@ def _source_height(
     """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
-    v0, node = float(v0), _checks.whole("node", node)
+    v0, node = float(v0), _checks.whole_1x("node", node)
     cell = models._Resolved(model, v0, node, model_kw)
 
     def key() -> tuple[Any, ...]:
@@ -2426,6 +2554,22 @@ def _source_height(
     return height
 
 
+def _fraction(criterion: Relative) -> float:
+    """A Relative's fraction, read once and checked as Relative() checks it."""
+    (fraction,) = _checks.fields_read(
+        criterion, ("fraction",), "criterion", "", Relative
+    )
+    if not 0 < fraction < 1:
+        raise _checks.fault(
+            ValueError,
+            f"Relative needs a fraction strictly between 0 and 1, got "
+            f"{fraction!r}",
+            "fraction",
+            "Relative",
+        )
+    return fraction
+
+
 def _resolve_criterion(
     criterion: Criterion,
     cell: models._Resolved,
@@ -2449,10 +2593,17 @@ def _resolve_criterion(
         _bisect.check_positive("criterion", criterion)
         return criterion
     cell = models._Resolved(model, v0, node, model_kw)
+    # A Relative itself is read here, once, and checked here: a source
+    # that was called since the call was entered may have changed it. One
+    # of a class of the caller's is read where 1.x read it
+    own = type(criterion) is Relative
+    fraction = _fraction(criterion) if own else None
     ref = _reference(model, source, epsg_tau, stim, input_node, input_node2)
     if ref.source is not None:
-        return criterion.fraction * _source_height(cell, ref.source, named)
-    return criterion.fraction * _spike_height(
+        return (fraction if own else criterion.fraction) * _source_height(
+            cell, ref.source, named
+        )
+    return (fraction if own else criterion.fraction) * _spike_height(
         cell,
         epsg_tau=ref.tau,
         stim=ref.stim,
@@ -2657,6 +2808,10 @@ def _prepulse_thresholds(
     _bisect.check_positive("rel_tol", rel_tol)
     _checks.check_all_finite("pre_dts", pre_dts)
     _checks.check_finite(g_pre=g_pre, delay=delay)
+    if not g_pre >= 0:  # as fibre_events' g (#431)
+        raise _checks.fault(
+            ValueError, f"g_pre must be >= 0, got {g_pre!r}", "g_pre"
+        )
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
         for dt in pre_dts
@@ -2903,6 +3058,7 @@ def coincident_threshold_curve(
     )
 
 
+@_checks.numbers_first
 def threshold_curve_width(
     delays: Sequence[float] | np.ndarray,
     thresholds: Sequence[float] | np.ndarray,
@@ -2944,6 +3100,7 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
+@_checks.own
 class Window(NamedTuple):
     """coincidence_window's result."""
 
@@ -3056,7 +3213,8 @@ def coincidence_window(
 
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
-            > 0 when th0 is searched for, or max_delay is not finite
+            > 0 or margin is below it when th0 is searched for (the input
+            would be inside th0's own tolerance), or max_delay is not finite
             and >= 0 (checked before any run), if threshold0 is not > 0
             (inf and nan give a nan width) or is given
             with events, dt_inh or inh, or if input_node (other than 1)
@@ -3085,6 +3243,7 @@ def coincidence_window(
     )
 
 
+@_checks.own
 class LowestThreshold(NamedTuple):
     """lowest_threshold's result."""
 
@@ -3220,7 +3379,8 @@ def coincidence_window_edges(
         all of lo, hi and best are nan if nothing fires.
 
     Raises:
-        ValueError: If margin, delay_tol or rel_tol is not > 0,
+        ValueError: If margin, delay_tol or rel_tol is not > 0, margin
+            is below rel_tol when the reference is searched for,
             max_delay is not finite and >= 0, the threshold of a
             reference is not > 0 (inf and nan give nan edges), or its
             delay is not finite where its threshold is.
@@ -3687,6 +3847,7 @@ def bilateral_spike_probability(
         raise better from None
 
 
+@_checks.own
 class FibreWindow(NamedTuple):
     """fibre_window's result."""
 
@@ -3762,6 +3923,7 @@ def fibre_window(
         raise better from None
 
 
+@_checks.own
 class ItdTuning(NamedTuple):
     """itd_tuning's result."""
 
@@ -3849,6 +4011,7 @@ def itd_tuning(
         raise better from None
 
 
+@_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result [nS]."""
 
@@ -3884,8 +4047,8 @@ def prepulse_coincident_thresholds(
         cell: The model: a models.Multi or models.Two.
         pre_dts: The pre-pulse onsets relative to the pair [ms]
             (negative: before).
-        g_pre: The pre-pulse peak [nS]; the default is one Couchman et
-            al 2010 fibre.
+        g_pre: The pre-pulse peak [nS], not negative; the default is one
+            Couchman et al 2010 fibre.
         delay: The pair's delay [ms].
         epsg_tau: The EPSGs' (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
@@ -3908,8 +4071,8 @@ def prepulse_coincident_thresholds(
 
     Raises:
         ValueError: If rel_tol is not > 0 and finite, a pre_dt, g_pre or
-            delay is not finite, or a pre-pulse is before 0 ms (checked
-            before any run).
+            delay is not finite, g_pre is negative, or a pre-pulse is before
+            0 ms (checked before any run).
     """
     return PrepulseThresholds(
         *_prepulse_thresholds(

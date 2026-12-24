@@ -122,6 +122,7 @@ def _fundamental(phase: np.ndarray, y: np.ndarray, detrend: int = 2) -> complex:
     return complex(a, b)
 
 
+@_checks.own
 class Scan(NamedTuple):
     """best_frequency's result."""
 
@@ -132,6 +133,7 @@ class Scan(NamedTuple):
     values: list[Any]  # fn's result for each
 
 
+@_checks.own
 class SubthresholdResonance(NamedTuple):
     """subthreshold_resonance_scan's result."""
 
@@ -146,6 +148,7 @@ class SubthresholdResonance(NamedTuple):
     phase: list[float]  # [deg]
 
 
+@_checks.own
 class ThresholdResonance(NamedTuple):
     """spike_resonance_scan's and epsg_resonance_scan's result."""
 
@@ -169,6 +172,7 @@ def _times(f: float, settle: float, cycles: int) -> np.ndarray:
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
+@_checks.numbers_first
 def impedance_times(
     f: float, *, settle: float = SETTLE, cycles: int = CYCLES
 ) -> np.ndarray:
@@ -217,7 +221,8 @@ def soma_impedance(
         cell: A models.Multi or models.Two.
         f: Frequency [Hz].
         amp: Peak current [pA]; small enough to stay linear (the result
-            moves by 1% from 20 to 80 pA).
+            moves by 1% from 20 to 80 pA). The result holds for small
+            amplitudes only; no upper limit is checked.
         settle: Time from the onset to the analysed window [ms].
         cycles: Whole cycles in the window.
         max_step: The solver's largest step [ms]; None: the function's default.
@@ -241,8 +246,17 @@ def soma_impedance(
     _bisect.check_positive("f", f)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
-    if not settle > 0:  # an infinite one is an infinite t_end to the model
+    if not settle > 0:
         raise ValueError(f"settle must be > 0, got {settle!r}")
+    if settle == math.inf:
+        # an infinite one is an infinite t_end to the model: its words
+        # (stored tests hold their start), and then whose it is
+        raise _checks.fault(
+            ValueError,
+            f"t_end must be finite, got {settle!r}",
+            "settle",
+            "soma_impedance",
+        )
     period = 1000.0 / f
     t0 = START + settle
     t_end = t0 + cycles * period
@@ -340,8 +354,17 @@ def sine_threshold_current(
         cell, fn="sine_threshold_current", run={"max_step": max_step}
     )
     _bisect.check_positive("f", f)
-    if not dur > 0:  # an infinite one is an infinite t_end to the model
+    if not dur > 0:
         raise ValueError(f"dur must be > 0, got {dur!r}")
+    if dur == math.inf:
+        # an infinite one is an infinite t_end to the model: its words
+        # (stored tests hold their start), and then whose it is
+        raise _checks.fault(
+            ValueError,
+            f"t_end must be finite, got {dur!r}",
+            "dur",
+            "sine_threshold_current",
+        )
     stop = START + dur
     t_end = stop + TAIL
     syn = synaptic.SynParams(t_end=t_end, f=f)
@@ -440,6 +463,7 @@ def _train(rate: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
     )
 
 
+@_checks.numbers_first
 def epsg_train_events(
     rate: float, *, dur: float = DUR, input_node: int = 1
 ) -> tuple[synaptic.Event, ...]:
@@ -634,6 +658,10 @@ def best_frequency(
     ours = any(fn is own for own in _ON_CELL)
     if ours:
         on = models._resolve(cell)
+        # a copy, as 1.x's: what key or fn do to the caller's kw later
+        # does not reach the runs still to come. Made once, first: it is
+        # what is checked below and what every run is given
+        kw = dict(kw)
         # the cell gives these, as 1.x's dict(v0=..., node=..., model_kw=...,
         # **kw) did: a kw that gives one too is refused before anything else
         for k in kw:
@@ -642,16 +670,15 @@ def best_frequency(
                     "best_frequency() got multiple values for keyword "
                     f"argument {k!r}"
                 )
-        # a copy, as 1.x's: what key or fn do to the caller's kw later
-        # does not reach the runs still to come
-        kw = dict(kw)
     _checks.check_environment()  # before the arguments, as since #321
+    _checks.only_plain("freqs", freqs)
     freqs = np.asarray(freqs, dtype=float)
     _checks.check_all_finite("freqs", freqs)  # before the first run
     _checks.check_increasing("freqs", freqs)
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
         _checks.refuse_mode(kw)  # as each of its runs would
+        _checks.handed_on("kw", kw, "best_frequency", fn)
         # fn's own first two arguments (1.x's model and f or rate, now
         # cell and f or rate): refused before any pool gets work
         for k in kw:

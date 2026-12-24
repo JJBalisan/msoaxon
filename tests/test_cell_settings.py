@@ -33,11 +33,9 @@ def test_a_finished_row_keeps_its_settings():
     [
         list(FIT),
         np.array(FIT),
-        np.array(FIT, dtype=object),
         np.array(FIT, dtype=np.float32),
-        collections.deque(FIT),
     ],
-    ids=["list", "array", "objects", "float32", "deque"],
+    ids=["list", "array", "float32"],
 )
 def test_a_sequence_is_a_tuple(given):
     cell = Two(params={"ih_tau_fit": given})
@@ -50,9 +48,15 @@ def test_a_sequence_is_a_tuple(given):
     assert copy.deepcopy(cell) == want
 
 
-def test_an_iterator_is_read_once():
-    cell = Two(params={"ih_tau_fit": iter(FIT)})
-    assert cell == Two(params={"ih_tau_fit": FIT})
+@pytest.mark.parametrize(
+    "given",
+    [np.array(FIT, dtype=object), collections.deque(FIT), iter(FIT)],
+    ids=["objects", "deque", "iterator"],
+)
+def test_only_a_list_a_tuple_or_an_array_of_numbers_is_taken(given):
+    """Each was read into a tuple before #431."""
+    with pytest.raises(TypeError, match="^ih_tau_fit must be .* is not taken"):
+        Two(params={"ih_tau_fit": given})
 
 
 @pytest.mark.parametrize(
@@ -111,17 +115,19 @@ class _Number:
     ("cls", "field"), [(Two, "params"), (Multi, "membrane")]
 )
 def test_what_can_change_is_refused(cls, field, value):
-    with pytest.raises(ValueError, match="^ih_two_gate must be a number, a"):
+    with pytest.raises(TypeError, match="^ih_two_gate must be a number.* got"):
         cls(**{field: {"ih_two_gate": value}})
 
 
 @pytest.mark.parametrize("given", [56.4, [79.0, 417.0, -61.5, 800.0]])
 def test_a_masked_value_is_refused(given):
+    """And since #431 a masked array with nothing masked, too."""
     mask = np.ones(np.shape(given), bool)
-    with pytest.raises(ValueError, match="gC has a masked value"):
+    told = "MaskedArray is not taken"
+    with pytest.raises(TypeError, match="^gC must be a plain array.*" + told):
         Two(params={"gC": np.ma.array(given, mask=mask)})
-    whole = Two(params={"ih_tau_fit": np.ma.array(FIT, mask=[False] * 4)})
-    assert whole == Two(params={"ih_tau_fit": FIT})
+    with pytest.raises(TypeError, match="^ih_tau_fit must be.*" + told):
+        Two(params={"ih_tau_fit": np.ma.array(FIT, mask=[False] * 4)})
 
 
 @pytest.mark.parametrize("cls", [Two, Multi])
@@ -153,7 +159,9 @@ def test_an_object_that_can_change_is_refused_with_a_hash_too():
         Two(params={"ih_tau_fit": [Number(79.0), 417.0, -61.5, 800.0]})
 
 
-def test_a_number_of_a_class_that_can_change_is_kept_as_its_value():
+def test_a_number_of_a_class_that_can_change_is_refused():
+    """It was kept as its value before #431."""
+
     class Number(float):
         def __init__(self, x: float) -> None:
             self.x = x
@@ -164,13 +172,11 @@ def test_a_number_of_a_class_that_can_change_is_kept_as_its_value():
         def __hash__(self) -> int:
             return hash(self.x)
 
-    fit = Number(79.0)
-    cell = Two(params={"ih_tau_fit": [fit, 417.0, -61.5, 800.0]})
-    before = hash(cell)
-    fit.x = 300.0
-    assert hash(cell) == before
-    assert cell == Two(params={"ih_tau_fit": FIT})
-    assert type(dict(cell.params)["ih_tau_fit"][0]) is float
+    with pytest.raises(
+        TypeError,
+        match="^ih_tau_fit must be a number, got a test_cell_settings.Number ",
+    ):
+        Two(params={"ih_tau_fit": [Number(79.0), 417.0, -61.5, 800.0]})
 
 
 def test_settings_that_cannot_change_are_kept_as_given():
@@ -193,8 +199,11 @@ def test_a_cells_morphology_cannot_be_changed():
     assert hash(cell) == before
 
 
-def test_a_text_or_number_class_is_kept_as_the_value_it_holds():
-    """Not as what its own conversion says: str() of Mode.CHORD is its name."""
+def test_a_text_class_is_kept_as_the_value_it_holds():
+    """Not as what its own conversion says: str() of Mode.CHORD is its name.
+
+    A number of a class of the caller's is refused since #431.
+    """
 
     class Mode(str, enum.Enum):  # noqa: UP042  (StrEnum's str() is the value)
         CHORD = "chord"
@@ -206,6 +215,8 @@ def test_a_text_or_number_class_is_kept_as_the_value_it_holds():
     kept = Two(params={"klt_to_leak": Mode.CHORD})
     assert kept == Two(params={"klt_to_leak": "chord"})
     assert type(dict(kept.params)["klt_to_leak"]) is str
-    odd = Two(params={"gNa2": Odd(100.0)})
-    assert odd == Two(params={"gNa2": 100.0})
-    assert type(dict(odd.params)["gNa2"]) is float
+    with pytest.raises(
+        TypeError,
+        match="^gNa2 must be a number, got a test_cell_settings.Odd object",
+    ):
+        Two(params={"gNa2": Odd(100.0)})

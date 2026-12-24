@@ -1261,7 +1261,7 @@ def applied_current(  # noqa: PLR0911
             s.I
             * (0 - V1)
             * float(te >= 0)
-            * synaptic.epsg_unitary(te, s.epsg_tau, s.inv_peak)
+            * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
         )
     if stim_type == "EPSGpair":
         te = t - s.start
@@ -1270,10 +1270,9 @@ def applied_current(  # noqa: PLR0911
             s.I
             * (0 - V1)
             * (
-                float(te >= 0)
-                * synaptic.epsg_unitary(te, s.epsg_tau, s.inv_peak)
+                float(te >= 0) * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
                 + float(te >= td)
-                * synaptic.epsg_unitary(te - td, s.epsg_tau, s.inv_peak)
+                * synaptic._unitary(te - td, s.epsg_tau, s.inv_peak)
             )
         )
     raise ValueError(f"unknown stimType {stim_type!r}")
@@ -1516,7 +1515,7 @@ def two_cpt(
         v0: Initial and leak reversal potential [mV].
         input_node: 1 for the soma; anything else means the axon.
         syn: Synaptic waveform settings (SynParams).
-        stop_on_spike: If given (mV), stop as soon as the axon
+        stop_on_spike: If given (mV, above 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
             t_end, at the crossing to within rounding (see mso_axon).
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:
@@ -1524,7 +1523,8 @@ def two_cpt(
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
-            t_end.
+            t_end, and never None. The cost of a run grows about as
+            t_end / max_step, and nothing limits it.
         stop_when_settled: With stop_on_spike, also stop once the run
             has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
@@ -1620,6 +1620,14 @@ def two_cpt(
             than its arguments say: a ramp2 whose start is not 5 ms, as it
             rises from 5 ms whatever start is, or a sine of f = 0.
     """
+    if max_step is None:  # mso_axon's default; here the step is a number
+        raise _checks.fault(
+            ValueError,
+            "max_step must be a number, got None: a Two has no default step "
+            "taken from t_end. Leave it out for 0.1 ms",
+            "max_step",
+            "two_cpt",
+        )
     _own = _bisect.own_or_none("two_cpt", _own)  # nothing of a caller's
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
@@ -1631,8 +1639,10 @@ def two_cpt(
         start=start,
         stop=stop,
     )
-    syn = syn or synaptic.SynParams(t_end=t_end)
-    _common.check_stimulus(stim_type, start, stop, I, v0, stop_on_spike, syn)
+    syn = _common.own_syn(syn, stim_type, t_end)
+    _common.check_stimulus(
+        stim_type, start, stop, I, v0, stop_on_spike, syn, "two_cpt"
+    )
     if stim_type == "Events":
         synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(
@@ -1713,7 +1723,8 @@ def two_cpt(
             ),
             quiet_rhs,
         )
-    return _solve.integrate(
+    return _common.integrate(
+        (stim_type, I, max_step, syn),
         rhs,
         x0,
         t_end,

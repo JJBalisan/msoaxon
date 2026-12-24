@@ -20,6 +20,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _checks,
     _dispatch,
     coincidence,
     constants,
@@ -1010,24 +1011,40 @@ class Odd(float):
 
 
 # rheobase_current(EARLY, ...): the error's class and its text without the
-# call, as on main before #460. None: the text of the call with no setting,
-# "the cell fires with no input"; a tuple: that text with this criterion
-# for its 10 mV; ...: a text of NumPy's. All come after NotAtRestWarning
+# call. None: the text of the call with no setting, "the cell fires with
+# no input"; a tuple: that text with this criterion for its 10 mV; ...: a
+# text of NumPy's, or one with the test module's name. What is no plain
+# number (#431: a Decimal, a Fraction, a float class of the caller's,
+# text) is a NotPlainError before anything runs, so before
+# NotAtRestWarning; every other row comes after that warning, as on main
+# before #460
 AWKWARD = [
     (
         "rel_tol=Decimal('sNaN')",
-        'ValueError',
-        'cannot convert signaling NaN to float',
+        'NotPlainError',
+        (
+            "rel_tol must be a number, got Decimal('sNaN'): "
+            'decimal.Decimal is not taken, only an int or a float '
+            "(NumPy's too) (rel_tol of rheobase_current())"
+        ),
     ),
     (
         "guess=Decimal('sNaN')",
-        'ValueError',
-        'cannot convert signaling NaN to float',
+        'NotPlainError',
+        (
+            "guess must be a number, got Decimal('sNaN'): "
+            'decimal.Decimal is not taken, only an int or a float '
+            "(NumPy's too) (guess of rheobase_current())"
+        ),
     ),
     (
         "criterion=Decimal('sNaN')",
-        'ValueError',
-        'cannot convert signaling NaN to float',
+        'NotPlainError',
+        (
+            "criterion must be a number, got Decimal('sNaN'): "
+            'decimal.Decimal is not taken, only an int or a float '
+            "(NumPy's too) (criterion of rheobase_current())"
+        ),
     ),
     ('rel_tol=10**5000', 'FiresWithoutInputError', None),
     ('guess=10**5000', 'FiresWithoutInputError', None),
@@ -1036,25 +1053,68 @@ AWKWARD = [
         'OverflowError',
         'int too large to convert to float',
     ),
-    ("rel_tol=Decimal('0.001')", 'FiresWithoutInputError', None),
-    ('guess=Fraction(201, 2)', 'FiresWithoutInputError', None),
-    # no criterion=Fraction(25, 2): before Python 3.12 a Fraction takes no
-    # format, and the search's own message of it is a TypeError
+    (
+        "rel_tol=Decimal('0.001')",
+        'NotPlainError',
+        (
+            "rel_tol must be a number, got Decimal('0.001'): "
+            'decimal.Decimal is not taken, only an int or a float '
+            "(NumPy's too). Pass float(...) of it (rel_tol of "
+            'rheobase_current())'
+        ),
+    ),
+    (
+        'guess=Fraction(201, 2)',
+        'NotPlainError',
+        (
+            'guess must be a number, got Fraction(201, 2): '
+            'fractions.Fraction is not taken, only an int or a float '
+            "(NumPy's too). Pass float(...) of it (guess of "
+            'rheobase_current())'
+        ),
+    ),
     ('rel_tol=np.float32(1e-3)', 'FiresWithoutInputError', None),
     ('guess=np.array(100.0, dtype=np.float32)', 'FiresWithoutInputError', None),
     ('criterion=np.float16(12.0)', 'FiresWithoutInputError', ('12 mV',)),
-    ('rel_tol=Odd(1e-3)', 'RuntimeError', 'no comparison'),
-    ('guess=Odd(100.0)', 'RuntimeError', 'no comparison'),
-    ('criterion=Odd(12.0)', 'RuntimeError', 'no comparison'),
-    ("rel_tol=float('nan')", 'ValueError', 'rel_tol must be > 0, got nan'),
-    ("guess=float('inf')", 'ValueError', 'guess must be finite, got inf'),
-    ('criterion=-1.0', 'ValueError', 'criterion must be > 0, got -1.0'),
-    ("rel_tol='0.001'", 'ValueError', "rel_tol must be a number, got '0.001'"),
-    ('guess=None', 'ValueError', 'guess must be a number, got None'),
+    ('rel_tol=Odd(1e-3)', 'NotPlainError', ...),
+    ('guess=Odd(100.0)', 'NotPlainError', ...),
+    ('criterion=Odd(12.0)', 'NotPlainError', ...),
+    (
+        "rel_tol=float('nan')",
+        'ValueError',
+        'rel_tol must be > 0, got nan (rel_tol of rheobase_current())',
+    ),
+    (
+        "guess=float('inf')",
+        'ValueError',
+        'guess must be finite, got inf (guess of rheobase_current())',
+    ),
+    (
+        'criterion=-1.0',
+        'ValueError',
+        'criterion must be > 0, got -1.0 (criterion of rheobase_current())',
+    ),
+    (
+        "rel_tol='0.001'",
+        'NotPlainError',
+        (
+            "rel_tol must be a number, got '0.001': text is not "
+            'taken. Pass float(...) of it (rel_tol of '
+            'rheobase_current())'
+        ),
+    ),
+    (
+        'guess=None',
+        'ValueError',
+        'guess must be a number, got None (guess of rheobase_current())',
+    ),
     (
         'criterion=[12.0]',
         'ValueError',
-        'criterion must be a number, got [12.0]',
+        (
+            'criterion must be a number, got [12.0] (criterion of '
+            'rheobase_current())'
+        ),
     ),
     ('events=()', 'ValueError', '"Events" needs at least one Event'),
     (
@@ -1095,7 +1155,8 @@ def test_an_awkward_setting_is_refused_as_before(arguments, kind, text):
     plain = outcome("")
     assert plain[0] == "FiresWithoutInputError"
     got = outcome(arguments)
-    assert (got[0], got[2]) == (kind, ["NotAtRestWarning"])
+    warned = [] if kind == "NotPlainError" else ["NotAtRestWarning"]
+    assert (got[0], got[2]) == (kind, warned)
     if isinstance(text, tuple):
         old = "(the criterion is 10 mV)"
         assert old in plain[1]
@@ -1108,14 +1169,11 @@ def test_a_value_too_long_to_print_is_a_part_to_replace():
     """10**5000 as a text is refused by Python: the message must not be."""
     message = raised(lambda: somatic.rheobase_current(EARLY, rel_tol=10**5000))
     assert call_with_a_part_to_replace(message).endswith(", rel_tol=<a int>)")
-    shown = call_with_a_part_to_replace(
-        raised(
-            lambda: somatic.rheobase_current(
-                EARLY, guess=fractions.Fraction(201, 2)
-            )
-        )
-    )
-    assert shown.endswith(", guess=<a Fraction>)")
+    # a Fraction is no plain number since #431, so no call is printed
+    # with one: the text of one alone is still a part to replace
+    with pytest.raises(_checks.NotPlainError, match="^guess must be"):
+        somatic.rheobase_current(EARLY, guess=fractions.Fraction(201, 2))
+    assert models._code(fractions.Fraction(201, 2)) == "<a Fraction>"
     assert models._code([10**5000, 1]) == "[<a int>, 1]"
 
 
@@ -1252,9 +1310,14 @@ class NoList(np.ndarray):
 
 
 def test_delays_that_cannot_be_listed_leave_the_error_as_it_was():
-    """main raised the ValueError of no spike; a63198b NotImplementedError."""
+    """main raised the ValueError of no spike; a63198b NotImplementedError.
+
+    Since #431 an array class of the caller's is refused when the call is
+    entered, with nothing of it called; its text alone is still a part to
+    replace.
+    """
     delays = np.array([0.0, 0.1]).view(NoList)
-    with pytest.raises(ValueError, match="no EPSG pair") as err:
+    with pytest.raises(_checks.NotPlainError, match="^delays must be"):
         coincidence.bilateral_spike_probability(
             Two(v0=-10),
             delays,
@@ -1263,8 +1326,7 @@ def test_delays_that_cannot_be_listed_leave_the_error_as_it_was():
             n_trials=1,
             workers=1,
         )
-    assert type(err.value) is ValueError
-    assert "delays=<a NoList>, n_trials=1, nodes=(2, 2)" in str(err.value)
+    assert models._code(delays) == "<a NoList>"
 
 
 @pytest.mark.parametrize(
@@ -1319,15 +1381,17 @@ SEARCHES = {
 
 @pytest.mark.parametrize("name", SEARCHES)
 def test_a_numpy_record_among_the_settings_is_no_error_of_the_text(name):
-    """As on main: a63198b..f4d935b compared it with the default, a TypeError.
+    """a63198b..f4d935b compared it with the default, a TypeError.
 
-    With an event source the call's epsg_tau is not used (the source has
-    its own kinetics), so the call succeeds whatever it holds.
+    Before #431 the call succeeded with an event source, which has its own
+    kinetics. Since #431 a record is no plain number and is refused when
+    the call is entered, by name; telling a default still asks nothing of
+    it.
     """
     source = synaptic.PairSource()
-    got = SEARCHES[name](events=source, epsg_tau=VOID)
-    want = SEARCHES[name](events=source)
-    assert np.array_equal(np.asarray(got), np.asarray(want))
+    with pytest.raises(_checks.NotPlainError, match="^epsg_tau must be"):
+        SEARCHES[name](events=source, epsg_tau=VOID)
+    assert not coincidence._is_default(VOID, (0.1, 0.18))
 
 
 @pytest.mark.parametrize("name", SEARCHES)
@@ -1364,15 +1428,17 @@ def test_only_numbers_of_numpy_can_be_a_default():
 
 
 def test_time_constants_from_an_iterator_are_read_once_by_the_search():
-    """One more change of behaviour, kept (third review of #479).
+    """An iterator is not read for the text (third review of #479).
 
     On main the curve's text was prepared from epsg_tau before its runs,
     which read an iterator to its end: the call then failed with "not
-    enough values to unpack". Nothing reads it for the text now, and the
-    call returns the curve.
+    enough values to unpack". Since #431 an iterator is refused when the
+    call is entered, unread: list(...) of it is what the caller writes.
     """
-    got = coincidence.coincident_threshold_curve(
-        Two(), [0.0], epsg_tau=iter((0.1, 0.18)), workers=1
-    )
-    want = coincidence.coincident_threshold_curve(Two(), [0.0], workers=1)
-    assert np.array_equal(got, want)
+    given = iter((0.1, 0.18))
+    with pytest.raises(_checks.NotPlainError, match="^epsg_tau must be"):
+        coincidence.coincident_threshold_curve(
+            Two(), [0.0], epsg_tau=given, workers=1
+        )
+    assert list(given) == [0.1, 0.18]  # not read
+    assert not coincidence._is_default(iter((0.1, 0.18)), (0.1, 0.18))

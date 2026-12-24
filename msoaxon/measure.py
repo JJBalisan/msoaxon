@@ -19,6 +19,7 @@ from msoaxon import (
 )
 
 
+@_checks.own
 class SomaGrid(NamedTuple):
     """soma_voltage's result."""
 
@@ -50,16 +51,24 @@ def soma_voltage(
     Raises:
         ValueError: If v0, t0, t1 or dt is not finite, dt is not > 0, t1
             is before t0, t is empty or falls anywhere, x is not one
-            row per time, or the grid has a time before the run's first
+            row per time or its soma voltage (column 0) is not finite,
+            or the grid has a time before the run's first
             or after its last (a run that stopped on a spike ends there:
             np.interp would hold its last voltage as a plateau).
     """
     _checks.check_environment()
-    _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
-    _bisect.check_positive("dt", dt)
-    if t1 < t0:
-        raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
-    _checks.check_run(t, x)
+    _checks.plain_arguments(
+        _SOMA_VOLTAGE, (t, x, v0, t0, t1, dt), _checks.NO_KEYWORDS
+    )
+    try:
+        _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
+        _bisect.check_positive("dt", dt)
+        if t1 < t0:
+            raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
+        _checks.check_run(t, x)
+    except (TypeError, ValueError) as error:
+        _checks.name_caller(error, _SOMA_VOLTAGE)
+        raise
     # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
     # up along the grid, or make one more step of it
     t0, t1, dt = (
@@ -77,15 +86,37 @@ def soma_voltage(
             f"the grid runs from {g[0]!r} to {g[-1]!r} ms, but the run only "
             f"has {t[0]!r} to {t[-1]!r} ms"
         )
-    return SomaGrid(g, np.interp(g, t, x[:, 0]) - v0)
+    # the array that np.interp would make of the column, made here once;
+    # it hands a nan on, one under a mask too
+    soma = np.asarray(x[:, 0])
+    if soma.dtype.kind == "f" and not np.isfinite(soma).all():
+        raise _checks.fault(
+            ValueError,
+            "x must be finite in column 0, the soma's voltage: no run gives "
+            "nan or inf",
+            "x",
+            "soma_voltage",
+        )
+    return SomaGrid(g, np.interp(g, t, soma) - v0)
+
+
+# soma_voltage's numbers: it checks them itself
+_SOMA_VOLTAGE = _checks.numeric_arguments(soma_voltage)
 
 
 # The smallest response [mV] that passive_response divides by its step: the
 # difference of two runs is exact to the solver's step, so at 1e-9 mV (some
 # 1e5 ulp of -68 mV) a resistance is right to 0.05%, and at 1e-12 mV it is not.
 PASSIVE_RESOLUTION = 1e-9
+# The fewest grid points passive_response takes (#431): a grid step of 0.1 ms
+# over the 39.9 ms it reads. tau is the first grid point at 63% of the
+# response, so it is no shorter than one grid step, and the default cells'
+# tau is 0.12 ms: on a coarser grid tau is the grid's step and not the cell's
+# (10 points gave 4.4 ms). rin_peak needs the grid too; rin_steady does not.
+MIN_GRID = 400
 
 
+@_checks.own
 class Passive(NamedTuple):
     """passive_response's result."""
 
@@ -132,8 +163,11 @@ def passive_response(
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
             is the compartment it stands for.
-        amp: The step's amplitude [pA], nonzero.
-        n_grid: Points of the analysis grid.
+        amp: The step's amplitude [pA], nonzero and finite. The result
+            holds for small amplitudes only; no upper limit is checked.
+        n_grid: Points of the analysis grid, at least MIN_GRID (400: a
+            grid step of 0.1 ms). tau is read off the grid, so it is too
+            long by up to one grid step.
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -142,7 +176,8 @@ def passive_response(
         the response there.
 
     Raises:
-        ValueError: If amp is zero, or n_grid is not a whole number >= 2,
+        ValueError: If amp is zero or not finite, or n_grid is not a
+            whole number >= MIN_GRID,
             or the response to it is smaller than PASSIVE_RESOLUTION (1e-9
             mV: the step is then rounding, and its ratio to amp no
             resistance); the message gives the amp to use.
@@ -155,7 +190,26 @@ def passive_response(
     _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
-    n_grid = _checks.count("n_grid", n_grid, 2)
+    try:  # a float of any kind, or a 0-d array of one
+        finite = math.isfinite(_checks.scalar(amp))
+    except (TypeError, ValueError):
+        finite = True  # no number: the model says so
+    if not finite:
+        # the model's words, which call it I, and then whose it is
+        raise _checks.fault(
+            ValueError,
+            f"I must be finite, got {amp!r}",
+            "amp",
+            "passive_response",
+        )
+    n_grid = _checks.whole("n_grid", n_grid, "passive_response")
+    if n_grid < MIN_GRID:
+        raise _checks.fault(
+            ValueError,
+            f"n_grid must be >= {MIN_GRID}, got {n_grid!r}",
+            "n_grid",
+            "passive_response",
+        )
     start = 5
 
     def soma(current: float) -> np.ndarray:
@@ -178,6 +232,7 @@ def passive_response(
     )
 
 
+@_checks.own
 class Tuning(NamedTuple):
     """tuning_summary's result."""
 
@@ -189,6 +244,7 @@ class Tuning(NamedTuple):
     hi: float
 
 
+@_checks.numbers_first
 def tuning_summary(
     x: np.ndarray | list[float], p: np.ndarray | list[float]
 ) -> Tuning:
@@ -251,6 +307,7 @@ def tuning_summary(
     )
 
 
+@_checks.own
 class TrainResistance(NamedTuple):
     """train_resistance's result."""
 

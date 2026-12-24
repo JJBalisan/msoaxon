@@ -366,6 +366,7 @@ def solver_failed(e: BaseException) -> bool:
     )
 
 
+@_checks.own
 class Held(NamedTuple):
     """What a search in Rust was called with, as the floats Rust got.
 

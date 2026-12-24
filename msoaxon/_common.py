@@ -145,6 +145,48 @@ START = 5.0
 T_END = 20.0
 FACTOR = 10.0
 
+# The v0 a cell or a run takes [mV], both ends included (#431). Far outside
+# it no channel here was measured: a Multi ran from 60 mV or from -1e6 mV,
+# and a Two failed there with a message about one gate.
+V0_RANGE = (-150.0, 50.0)
+
+
+def check_v0(v0: float, where: str = "") -> None:
+    """Raises ValueError unless v0 is finite and within V0_RANGE.
+
+    The range is of what is taken, not of what runs: a Two at -150 mV
+    still fails get_params' check of its KHT gate.
+
+    Args:
+        v0: The potential [mV].
+        where: The function or cell it is an argument of, for the message.
+
+    Raises:
+        ValueError: If v0 is None, not finite or outside the range.
+        TypeError: If it is no plain number (_checks.only_plain).
+    """
+    low, high = V0_RANGE
+    if type(v0) is float and low <= v0 <= high:  # nearly every call
+        return
+    try:
+        _checks.check_number(v0=v0)
+        _checks.check_finite(v0=v0)
+    except (ValueError, TypeError) as error:
+        text = getattr(error, "msoaxon_fault", (str(error),))[0]
+        kind = "bool" if _checks.is_bool(error) else type(error)
+        raise _checks.fault(kind, text, "v0", where) from None
+    try:
+        number = float(v0)
+    except OverflowError:  # an int past any float
+        number = math.inf if v0 > 0 else -math.inf
+    if not low <= number <= high:
+        raise _checks.fault(
+            ValueError,
+            f"v0 must be from {low:g} to {high:g} mV, got {v0!r}",
+            "v0",
+            where,
+        )
+
 
 def check_args(
     stim_type: str,
@@ -232,6 +274,41 @@ def check_cell(
     return node, input_node
 
 
+def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
+    """Returns the syn that a run reads.
+
+    None is the default. A SynParams of the class itself is read once,
+    into msoaxon's own copy (synaptic._own_copy), with its events in a
+    tuple: the run checks the copy and computes with the copy. An object
+    of a class of the caller's (derived from SynParams, or with fields of
+    one) is used as in 1.x: `syn or SynParams(t_end=t_end)`, and the run
+    then reads its fields where 1.x read them. What is no object with
+    fields (text, a dict, a number) is no syn. A generator is refused by
+    name. Other iterators follow 1.x's behaviour.
+
+    Raises:
+        TypeError: For what is no syn at all.
+    """
+    if syn is None:  # None alone: "", {}, 0 and False are no syn
+        return synaptic.SynParams(t_end=t_end)
+    if type(syn) is not synaptic.SynParams:
+        if _checks.callers_own(syn):
+            return syn or synaptic.SynParams(t_end=t_end)
+        raise _checks.fault(
+            TypeError,
+            f"syn must be a SynParams, got {_checks.shown(syn)}. Pass "
+            "synaptic.SynParams(...)",
+            "syn",
+            "",
+        )
+    # msoaxon's own copy, read once: the run checks the copy and
+    # computes with the copy (the events in it are the caller's objects)
+    syn = synaptic._own_copy(syn)
+    if stim_type == "Events" and type(syn.events) is not tuple:
+        syn.events = tuple(syn.events)  # a list, an iterator: read once
+    return syn
+
+
 def check_stimulus(
     stim_type: str,
     start: float,
@@ -240,8 +317,11 @@ def check_stimulus(
     v0: float,
     stop_on_spike: float | None,
     syn: synaptic.SynParams,
+    where: str = "",
 ) -> None:
     """Rejects values no run could use, if the stimulus uses them.
+
+    `where` is the model's function, for the message about v0.
 
     A nan time dropped the stimulus and returned a resting run; the
     others failed in the solver, with a different error in each mode
@@ -250,17 +330,33 @@ def check_stimulus(
     EPSGs (epsg_tau) read syn's fields. stop may be inf, an input that
     stays on, except for the ramps, whose slope it sets. A stop before
     start gave a resting run too; for the pairs these are the two onsets,
-    in either order. stop_on_spike may be 0, or below: a level the
-    margin can start at.
+    in either order. stop_on_spike must be above 0: at 0 a Two, whose
+    compartments start equal, stopped at 0 ms and a Multi at 5.16 ms, and
+    below 0 the two models stopped on different things (#431).
 
     Raises:
         ValueError: If a value the run uses is nan or infinite, but for
-            +inf in stop and stop_on_spike, if stop is before start, or
-            see synaptic.check_epsg_tau.
+            +inf in stop and stop_on_spike, if v0 is outside V0_RANGE, if
+            stop_on_spike is not above 0, if stop is before start, or see
+            synaptic.check_epsg_tau.
+        TypeError: For one of these numbers that is not plain.
     """
-    _checks.check_finite(v0=v0)
+    check_v0(v0, where)
     if stop_on_spike is not None:
-        _checks.check_finite_or_inf(stop_on_spike=stop_on_spike)
+        _checks.check_number(stop_on_spike=stop_on_spike)
+        if stop_on_spike <= 0:  # -inf too
+            raise _checks.fault(
+                ValueError,
+                f"stop_on_spike must be > 0, got {stop_on_spike!r}: it is "
+                "how far the compared compartment must rise above the soma "
+                "[mV] to end the run. Give a positive criterion, such as 10",
+                "stop_on_spike",
+                where,
+            )
+        if not stop_on_spike > -math.inf:  # nan
+            raise ValueError(
+                f"stop_on_spike must be finite or inf, got {stop_on_spike!r}"
+            )
     if stim_type != "Events":
         _checks.check_finite(start=start)
         _checks.check_finite_or_inf(stop=stop)
@@ -268,16 +364,26 @@ def check_stimulus(
         _checks.check_finite(stop=stop)
     if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
         check_span(start, stop)
+    own = type(syn) is synaptic.SynParams
+    if own:
+        syn.only_plain()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
-        synaptic.check_epsg_tau(syn.epsg_tau)  # it may have been set since
+        # it may have been set since (of a class of the caller's: as in 1.x)
+        check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
+        check(syn.epsg_tau, *(("SynParams",) if own else ()))
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
         fields = ("t_end", "freq", "gE", "VsynE")
         if stim_type == "SynapticPair":
             fields += ("diff",)
-    else:
-        _checks.check_finite(I=I)
-    _checks.check_finite(
+    elif not (type(I) is float and math.isfinite(I)):
+        try:
+            _checks.check_finite(I=I)
+        except ValueError as error:
+            # the caller of msoaxon.run gave it as amp (_dispatch.run)
+            raise _checks.fault(ValueError, str(error), "I", where) from None
+    # (the fields of a syn of a class of the caller's: as in 1.x)
+    (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": getattr(syn, name) for name in fields}
     )
 
@@ -288,6 +394,14 @@ def check_span(start: float, stop: float) -> None:
         raise ValueError(
             f"stop must be >= start, got start={start}, stop={stop}"
         )
+
+
+def _one_number(**value: Any) -> None:
+    """Raises ValueError unless the one value given is a single number."""
+    ((name, held),) = value.items()
+    if np.ndim(held) != 0:  # an empty array has no truth value
+        raise ValueError(f"{name} must be one number, got {held!r}")
+    _checks.check_number(**value)
 
 
 def check_times(
@@ -309,8 +423,20 @@ def check_times(
 
     Raises:
         ValueError: If t_end, or max_step or tol when given, is not > 0
-            (nan included), or if t_end or tol is infinite.
+            (nan included) or not one number, or if t_end or tol is
+            infinite. None is a value only for max_step and tol.
+        TypeError: For True or False as one of them.
     """
+    if (
+        type(t_end) is not float
+        or (max_step is not None and type(max_step) is not float)
+        or (tol is not None and type(tol) is not float)
+    ):  # floats, as in nearly every call, are numbers
+        _one_number(t_end=t_end)
+        if max_step is not None:
+            _one_number(max_step=max_step)
+        if tol is not None:
+            _one_number(tol=tol)
     if not t_end > 0:
         raise ValueError(f"t_end must be > 0, got {t_end!r}")
     if not math.isfinite(t_end):
@@ -322,6 +448,104 @@ def check_times(
             raise ValueError(f"tol must be > 0, got {tol!r}")
         if not math.isfinite(tol):
             raise ValueError(f"tol must be finite, got {tol!r}")
+
+
+def input_error(
+    error: Exception,
+    stim_type: str,
+    I: float,
+    t_end: float,
+    max_step: float | None,
+    syn: synaptic.SynParams,
+) -> Exception | None:
+    """Returns an error of the solver with the run's input in it (#431).
+
+    The solver's own text names a time only: "Step size is too small at
+    time = 5" for a step of 1e30 pA. And a run too short to step in said
+    that max_step was too short, which the caller never gave. The models
+    call this from an except clause, so a run that works pays nothing.
+
+    Args:
+        error: What the run raised.
+        stim_type: The stimulus name.
+        I: Its amplitude; the synaptic inputs have syn.gE in its place.
+        t_end: End of the run [ms].
+        max_step: The largest step the caller gave [ms]; None if the model
+            took it from t_end.
+        syn: The run's SynParams.
+
+    Returns:
+        A RuntimeError for the solver's failure, with the stimulus and its
+        amplitude after it; a ValueError for a run the solver cannot step
+        in, naming t_end, or max_step with its value if the caller gave it;
+        None for any other error, which stays as it is.
+    """
+    text = str(error)
+    if isinstance(error, RuntimeError) and text.startswith(
+        "integration failed"
+    ):
+        if stim_type not in ("Synaptic", "SynapticPair"):
+            size = f"amplitude {I!r}"
+        elif type(syn) is synaptic.SynParams:
+            size = f"syn.gE={syn.gE!r}"
+        else:  # of a class of the caller's: not read once more
+            size = "the amplitude is syn.gE"
+        named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        # the solver's mark and the search that claimed the failure
+        # (_bisect.solver_failed, Own.claim) stay on it: a search with no
+        # ceiling ends at its own failure, and knows it by them (#429)
+        for mark in ("from_solver", "search"):
+            if hasattr(error, mark):
+                setattr(named, mark, getattr(error, mark))
+        return named
+    short = "max_step is too short to step at "
+    if isinstance(error, ValueError) and text.startswith(short):
+        at = text.removeprefix(short)
+        if max_step is None:
+            return ValueError(
+                f"t_end={t_end!r} ms is too short for a run: the solver "
+                f"cannot step at {at} ms. Give a longer t_end"
+            )
+        return ValueError(
+            f"max_step={max_step!r} ms is too short: the solver cannot "
+            f"step at {at} ms. Give a longer max_step"
+        )
+    return None
+
+
+def integrate(
+    given: tuple[str, float, float | None, synaptic.SynParams],
+    rhs: Any,
+    y0: np.ndarray,
+    t_end: float,
+    *args: Any,
+    **kw: Any,
+) -> Any:
+    """_solve.integrate for a model, its errors naming the input (#431).
+
+    Args:
+        given: The run's (stim_type, I, max_step as the caller gave it,
+            syn), for input_error.
+        rhs: See _solve.integrate, as y0, t_end and the rest.
+        y0: The initial state.
+        t_end: End of the run [ms].
+        *args: Passed on.
+        **kw: Passed on.
+
+    Raises:
+        RuntimeError: The solver's failure, with the stimulus and its
+            amplitude.
+        ValueError: For a run too short to step in, naming t_end or
+            max_step.
+    """
+    try:
+        return _solve.integrate(rhs, y0, t_end, *args, **kw)
+    except (RuntimeError, ValueError) as error:
+        stim_type, amp, max_step, syn = given
+        named = input_error(error, stim_type, amp, t_end, max_step, syn)
+        if named is None:
+            raise
+        raise named from error
 
 
 # set in a pool task (_parallel._Deferred): its Noted
@@ -581,7 +805,7 @@ def epsg_after(t: float, tau: tuple[float, float]) -> float:
     """
     # math: NumPy's functions follow the caller's errstate at an underflow
     rise, decay = sorted(map(float, tau))  # the same either way round
-    if synaptic.epsg_near(rise, decay):  # the same, without the cancellation
+    if synaptic._near(rise, decay):  # the same, without the cancellation
         k = (decay - rise) / rise / decay
         return math.exp(-t / decay) * (
             1 - rise * math.expm1(-t * k) / (decay - rise)
@@ -988,7 +1212,7 @@ def stimulus(
         g_syn=g_syn,
         VsynE=v_syn,
         diff=diff,
-        inv_peak=synaptic.epsg_inv_peak(tuple(syn.epsg_tau)),
+        inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau)),
         slope=slope,
         t_top=t_top,
         t_end_local=t_end_local,

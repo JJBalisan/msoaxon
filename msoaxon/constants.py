@@ -229,17 +229,18 @@ G_KHT_NABEL_2019 = 0.005449
 E_H = -35.0
 
 
-def _floats(values: Iterable[Any]) -> tuple[float, ...]:
-    """Returns the values as floats, and raises TypeError for a string.
+def _floats(values: Iterable[Any], name: str = "value") -> tuple[float, ...]:
+    """Returns the values as floats, if they are plain numbers (#431).
 
-    float("0.5") would take a string for the number in it.
+    float("0.5") would take a string for the number in it, and float(True)
+    True for 1.
+
+    Raises:
+        TypeError: For what is no plain number among them, naming `name`
+            (_checks.only_plain), and for what is no sequence.
     """
-    if isinstance(values, str | bytes):
-        raise TypeError("a string")
-    values = tuple(map(_checks.scalar, values))
-    if any(isinstance(x, str | bytes) for x in values):
-        raise TypeError("a string among the values")
-    return tuple(map(float, values))
+    _checks.only_plain(name, values)
+    return tuple(map(float, map(_checks.scalar, values)))
 
 
 def h_reversal(
@@ -287,8 +288,10 @@ def h_axon_curve(
     if ih_axon_curve is None:
         return None
     try:
-        curve = _floats(ih_axon_curve)
-    except (TypeError, OverflowError):  # not a pair, or not of numbers
+        curve = _floats(ih_axon_curve, "ih_axon_curve")
+    except (TypeError, OverflowError) as error:
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
+            raise  # not a pair, or not of numbers
         curve = ()
     if (
         len(curve) != 2
@@ -302,6 +305,7 @@ def h_axon_curve(
     return curve
 
 
+@_checks.own
 class HTau(NamedTuple):
     """One time constant of the two-gate h current, as printed (#248).
 
@@ -318,6 +322,7 @@ class HTau(NamedTuple):
     k_b: float
 
 
+@_checks.own
 class TwoGateH(NamedTuple):
     """Two h gates with one steady state: membrane()'s ih_two_gate (#248)."""
 
@@ -343,6 +348,7 @@ IH_TWO_GATE_KHURANA_2011 = TwoGateH(
 )
 
 
+@_checks.own
 class GateFits(NamedTuple):
     """The gate numbers a whole-cell preset replaces (#246).
 
@@ -391,8 +397,10 @@ def gate_fits(
     if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
         raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
     try:
-        fit = _floats(ih_tau_fit)
-    except (TypeError, OverflowError):  # not four values, or not numbers
+        fit = _floats(ih_tau_fit, "ih_tau_fit")
+    except (TypeError, OverflowError) as error:
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
+            raise  # not four values, or not numbers
         fit = ()
     if (
         len(fit) != 4
@@ -472,9 +480,11 @@ def two_gate_h(
         )
     try:
         share, *taus = two_gate
-        fast, slow = (HTau(*_floats(tau)) for tau in taus)
-        out = TwoGateH(*_floats([share]), fast, slow)
-    except (TypeError, ValueError, OverflowError):
+        fast, slow = (HTau(*_floats(tau, "ih_two_gate")) for tau in taus)
+        out = TwoGateH(*_floats([share], "ih_two_gate"), fast, slow)
+    except (TypeError, ValueError, OverflowError) as error:
+        if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
+            raise
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
             "slow), fast and slow each the seven finite numbers of HTau, got "

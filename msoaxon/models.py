@@ -45,6 +45,12 @@ _FIXED = (
 )
 
 
+def _is_fixed(value: Any) -> bool:
+    """Whether a value's class is one of _FIXED, the class itself."""
+    kind = type(value)
+    return any(kind is fixed for fixed in _FIXED)
+
+
 def _kept(name: str, value: Any) -> Any:
     """Returns a cell's setting as a value nothing outside can change.
 
@@ -71,7 +77,7 @@ def _kept(name: str, value: Any) -> Any:
         value, str | bytes
     ):
         return tuple(_kept(name, item) for item in value)
-    if type(value) in _FIXED:
+    if _is_fixed(value):
         return value
     if isinstance(value, np.generic):
         value = value.item()
@@ -86,7 +92,7 @@ def _kept(name: str, value: Any) -> Any:
     ):
         if isinstance(value, plain) and type(value) is not bool:
             value = own(value)
-    if type(value) not in _FIXED:
+    if not _is_fixed(value):
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
             f"a cell can keep unchanged, got {value!r}"
@@ -98,10 +104,15 @@ def _frozen(
     knobs: Mapping[str, Any] | Iterable[tuple[str, Any]] | None,
     allowed: frozenset[str],
     what: str,
+    numeric: _checks.Numbers | None = None,
+    cell: str = "",
 ) -> tuple[tuple[str, Any], ...] | None:
     """Returns knobs as sorted (name, value) pairs, checked against allowed.
 
-    Each value is the cell's own (_kept).
+    Each value is the cell's own (_kept). A value of one of the `numeric`
+    names that is not plain (_checks.only_plain) is refused here, as an
+    argument of `cell`, and not at the first run, in the builder's name
+    (#431).
     """
     if knobs is None:
         return None
@@ -113,7 +124,26 @@ def _frozen(
             f"unknown {what} keywords: {', '.join(unknown)}. "
             f"{_keywords.describe(unknown[0], valid)}"
         )
-    return tuple((k, _kept(k, v)) for k, v in pairs)
+    for k, v in pairs:
+        if numeric is not None and k in numeric.numeric:
+            try:
+                _checks.only_plain(
+                    k,
+                    v,
+                    cell,
+                    whole=k in numeric.whole,
+                    single=k in numeric.single,
+                )
+            except (TypeError, ValueError) as error:
+                _checks.settle(error)
+                raise
+    try:
+        return tuple((k, _kept(k, v)) for k, v in pairs)
+    except RecursionError:
+        raise ValueError(
+            f"a {what} keyword must not contain itself, got "
+            f"{', '.join(sorted(k for k, _ in pairs))}"
+        ) from None
 
 
 def _keyword_names(fn: Any, skip: set[str]) -> frozenset[str]:
@@ -126,12 +156,20 @@ _PARAMS_KW = _keyword_names(
 )
 
 
+# the builders' numbers: a flag among the keywords stays a bool
+_MEMBRANE_NUMBERS = _checks.numeric_arguments(multi.membrane)
+_PARAMS_NUMBERS = _checks.numeric_arguments(two.get_params)
+
+
+_V0_LOW, _V0_HIGH = _common.V0_RANGE
+
+
 @dataclasses.dataclass(frozen=True)
 class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
     Attributes:
-        v0: Initial potential [mV], and the rest only with
+        v0: Initial potential [mV], from -150 to 50, and the rest only with
             membrane={"rebalance_rest": True}: without it the membrane's
             leak reversal is v0 but the cell rests near -68 mV whatever v0
             is, so another v0 drifts first, and warns
@@ -155,11 +193,59 @@ class Multi:
     tol: float = multi.RTOL
 
     def __post_init__(self) -> None:
-        mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
+        """Keeps the settings as the cell's own, and checks v0 and morph.
+
+        Raises:
+            ValueError: For a v0 that is not finite or outside
+                _common.V0_RANGE, a node that is not a whole number, or
+                an unknown membrane keyword.
+            TypeError: For True or False as v0, node or tol, or a morph
+                that is no multi.Morphology (#431).
+        """
+        # floats and an int, v0 in its range: what nearly every cell is. None
+        # is a bool then, and v0 needs no further look (a cell is made in
+        # about a microsecond, so this is one test and no call)
+        if type(self) is not Multi:
+            # a cell of a class of the caller's: as in 1.x
+            mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
+            object.__setattr__(self, "membrane", mem)
+            object.__setattr__(self, "v0", _checks.scalar(self.v0))
+            object.__setattr__(self, "tol", _checks.scalar(self.tol))
+            node = _checks.whole_1x("node", self.node)
+            object.__setattr__(self, "node", node)
+            return
+        v0 = self.v0
+        usual = (
+            type(v0) is float
+            and type(self.node) is int
+            and type(self.tol) is float
+            and _V0_LOW <= v0 <= _V0_HIGH
+        )
+        if not usual:
+            _checks.plain_fields(self)
+        if self.morph is not None and not isinstance(
+            self.morph, multi.Morphology
+        ):
+            raise TypeError(
+                "morph must be a morphology: multi.LUMPED, or one made by "
+                "multi.with_dendrites() or multi.with_axon(); None is "
+                f"multi.LUMPED. Got {self.morph!r}"
+            )
+        mem = _frozen(
+            self.membrane,
+            _MEMBRANE_KW,
+            "multi.membrane",
+            _MEMBRANE_NUMBERS,
+            "Multi",
+        )
         object.__setattr__(self, "membrane", mem)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
-        object.__setattr__(self, "node", _checks.whole("node", self.node))
+        object.__setattr__(
+            self, "node", _checks.whole("node", self.node, "Multi")
+        )
+        if not usual:
+            _common.check_v0(self.v0, "Multi")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -167,7 +253,9 @@ class Two:
     """The two-compartment model (two.two_cpt) and its options.
 
     Attributes:
-        v0: Rest and initial potential [mV].
+        v0: Rest and initial potential [mV], from -150 to 50. Not every
+            value in that range runs: far below rest a gate is shut, and
+            get_params then says which (at -150 mV, the KHT gate).
         node: The axon compartment whose coupling constants and channel
             fractions set the second compartment (see two.two_cpt).
         model_type: Which channels are active.
@@ -184,11 +272,46 @@ class Two:
     tol: float = two.RTOL
 
     def __post_init__(self) -> None:
-        params = _frozen(self.params, _PARAMS_KW, "two.get_params")
+        """Keeps the settings as the cell's own, and checks v0.
+
+        Raises:
+            ValueError: For a v0 that is not finite or outside
+                _common.V0_RANGE, a node that is not a whole number, or
+                an unknown get_params keyword.
+            TypeError: For True or False as v0, node or tol (#431).
+        """
+        # floats and an int, v0 in its range: what nearly every cell is. None
+        # is a bool then, and v0 needs no further look (a cell is made in
+        # about a microsecond, so this is one test and no call)
+        if type(self) is not Two:
+            # a cell of a class of the caller's: as in 1.x
+            params = _frozen(self.params, _PARAMS_KW, "two.get_params")
+            object.__setattr__(self, "params", params)
+            object.__setattr__(self, "v0", _checks.scalar(self.v0))
+            object.__setattr__(self, "tol", _checks.scalar(self.tol))
+            node = _checks.whole_1x("node", self.node)
+            object.__setattr__(self, "node", node)
+            return
+        v0 = self.v0
+        usual = (
+            type(v0) is float
+            and type(self.node) is int
+            and type(self.tol) is float
+            and _V0_LOW <= v0 <= _V0_HIGH
+        )
+        if not usual:
+            _checks.plain_fields(self)
+        params = _frozen(
+            self.params, _PARAMS_KW, "two.get_params", _PARAMS_NUMBERS, "Two"
+        )
         object.__setattr__(self, "params", params)
         object.__setattr__(self, "v0", _checks.scalar(self.v0))
         object.__setattr__(self, "tol", _checks.scalar(self.tol))
-        object.__setattr__(self, "node", _checks.whole("node", self.node))
+        object.__setattr__(
+            self, "node", _checks.whole("node", self.node, "Two")
+        )
+        if not usual:
+            _common.check_v0(self.v0, "Two")
 
 
 def _names_keywords(cls: type) -> None:
@@ -214,6 +337,7 @@ _names_keywords(Two)
 Cell = Multi | Two
 
 
+@_checks.own
 class _Resolved(NamedTuple):
     """A cell as the runs take it: its membrane built, its options keywords.
 
@@ -271,6 +395,26 @@ def _membrane(
     return mem
 
 
+def _own_cell(cell: Any) -> Any:
+    """Returns the cell that _resolve reads.
+
+    A Multi or a Two itself is frozen and was checked when it was made.
+    It is read here once, into msoaxon's own copy (_checks.own_copy),
+    the copy is checked as a new cell is, and _resolve reads the copy: a
+    field that was changed all the same is refused as it is now, before
+    anything is done with it. A cell of a class of the caller's is
+    returned as it is, and read as in 1.x.
+    """
+    if type(cell) is not Multi and type(cell) is not Two:
+        return cell
+    cell = _checks.own_copy(cell)
+    # every field as it is now, by the checks of a new cell: before the
+    # cache of membranes is asked, whose key hashes v0, morph and the
+    # settings, and takes 1 for True and for whatever says it equals 1
+    type(cell).__post_init__(cell)
+    return cell
+
+
 def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -296,6 +440,7 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    cell = _own_cell(cell)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:
@@ -445,22 +590,18 @@ def _scalar(value: object) -> str | None:
     which must not decide what a message shows (#460).
     """
     kind = type(value)
-    if kind in (str, np.str_):
+    if kind is str or kind is np.str_:
         return repr(str(value))  # not np.str_('x')
     if value is None or kind is bool:
         return repr(value)
     if kind is np.bool_:
         return repr(bool(value))
-    if kind is int or (
-        issubclass(kind, np.integer)
-        and not issubclass(kind, np.timedelta64)
-        and kind.__module__ == np.__name__
-    ):
+    if kind is int or _checks.is_numpy_integer(kind):
         return repr(int(value))
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if kind in (float, np.float64):
+    if kind is float or kind is np.float64:
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None
@@ -501,7 +642,7 @@ def _container(value: object) -> str | None:
             f"{k}={_code(v)}" for k, v in zip(value._fields, value, strict=True)
         )
         return f"constants.{type(value).__name__}({args})"
-    if type(value) in (tuple, list):  # not a class of the caller's
+    if type(value) is tuple or type(value) is list:  # not the caller's
         inner = ", ".join(_code(v) for v in value)
         if type(value) is list:
             return f"[{inner}]"

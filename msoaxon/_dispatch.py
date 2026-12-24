@@ -208,7 +208,9 @@ def _simulate(
             only in the multi-compartment model, so they are not
             silently dropped).
     """
-    node = _checks.whole("node", node)
+    # the cell's (_run): a Multi or a Two itself was checked when it was
+    # made, and one of a class of the caller's is taken as in 1.x
+    node = _checks.whole_1x("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -243,8 +245,10 @@ def _simulate(
         if v is not None
     ]
     if given:
-        raise ValueError(
-            f"{', '.join(given)} only apply to the multi-compartment model"
+        raise _checks.fault(
+            ValueError,
+            f"{', '.join(given)} only apply to the multi-compartment model",
+            given[0],
         )
     try:
         return two.two_cpt(
@@ -360,6 +364,57 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
         )
 
 
+_RUN_NAMES = ("start", "stop", "amp", "t_end", "input_node", "input_node2")
+# run's numbers; it takes further keywords, which it hands to the model
+_RUN_NUMBERS = _checks.Numbers(
+    "msoaxon.run",
+    _RUN_NAMES,
+    frozenset(_RUN_NAMES),
+    frozenset(("cell", "stim", "syn", *_RUN_NAMES)),
+    open=True,
+    whole=frozenset(("input_node", "input_node2")),
+    single=frozenset(_RUN_NAMES),  # each is one number
+)
+
+
+def _cells_own(cell: object, kw: dict[str, Any]) -> None:
+    """Raises for a keyword of a run that the cell sets itself (#431).
+
+    Python's own refusal named a private function and gave no way out:
+    "_simulate() got multiple values for keyword argument 'tol'". tol and
+    model_type are always the cell's; a morph, a membrane and a Two's params
+    are when the cell has them.
+
+    Raises:
+        TypeError: Naming the keyword and where the cell sets it.
+    """
+    if type(cell) is not models.Multi and type(cell) is not models.Two:
+        # _run says what a cell is; a cell of a class of the caller's is
+        # not read here, and Python's own refusal stays, as in 1.x
+        return
+    kind = "Two" if type(cell) is models.Two else "Multi"
+    own = {
+        name: f"{kind}({name}={models._code(kw[name])})"
+        for name in ("tol", "model_type")
+        if name in kw
+    }
+    if kind == "Two":
+        for name in dict(cell.params or ()):
+            own[name] = f"Two(params={{{name!r}: ...}})"
+    else:
+        if cell.morph is not None:
+            own["morph"] = "Multi(morph=...)"
+        if cell.membrane is not None:
+            own["mem"] = "Multi(membrane={...})"
+    for name in kw:
+        if name in own:
+            raise TypeError(
+                f"msoaxon.run() got multiple values for keyword argument "
+                f"{name!r}: {name} belongs to the cell. Set it there, as in "
+                f"{own[name]}, and leave it out of the call"
+            )
+
+
 def run(
     cell: models.Cell,
     stim: str,
@@ -401,7 +456,11 @@ def run(
             t_end: left out, a synaptic input ends at 20 ms.
         input_node2: Second input site for "EPSGbilateral"; Multi only.
             An error with any other stimulus.
-        **kw: Further model keywords (max_step, stop_on_spike, ...).
+        **kw: Further model keywords (max_step, stop_on_spike, ...). The
+            cost of a run grows about as t_end / max_step (the solver
+            chooses its steps, and a stop on a spike ends it early), and
+            nothing limits it: a max_step of 1e-7 ms takes hours. A Two
+            needs a number for max_step; None is a Multi's default.
 
     Returns:
         The model's (t, x): times [ms] and the state, compartment
@@ -409,6 +468,10 @@ def run(
 
     Raises:
         ValueError: As mso_axon and two_cpt.
+        TypeError: For True or False as a number, or a keyword that the
+            cell sets itself (tol, model_type, ...).
+        RuntimeError: If the solver fails; the message names the stimulus
+            and its amplitude.
 
     Warns:
         msoaxon.ShortInputWarning: If a synaptic input ends early because
@@ -417,21 +480,35 @@ def run(
             one than its arguments say (see mso_axon), as a current in a
             Multi at an input_node other than 1 does.
     """
-    _removed_keyword(cell, kw)
-    if "_until" in kw:  # a search's own (Stretch), through response() only
-        raise TypeError("run() got an unexpected keyword argument '_until'")
-    return _run(
-        cell,
-        stim,
-        start,
-        stop,
-        amp,
-        t_end,
-        input_node=input_node,
-        syn=syn,
-        input_node2=input_node2,
-        **kw,
+    if kw:
+        _removed_keyword(cell, kw)
+        _cells_own(cell, kw)
+        if "_until" in kw:  # a search's own (Stretch), through response()
+            raise TypeError("run() got an unexpected keyword argument '_until'")
+    # here, and not only in the model: that calls amp I, and itself two_cpt
+    _checks.plain_arguments(
+        _RUN_NUMBERS,
+        (start, stop, amp, t_end, input_node, input_node2),
+        _checks.NO_KEYWORDS,
     )
+    try:
+        return _run(
+            cell,
+            stim,
+            start,
+            stop,
+            amp,
+            t_end,
+            input_node=input_node,
+            syn=syn,
+            input_node2=input_node2,
+            **kw,
+        )
+    except (TypeError, ValueError) as error:
+        # "(max_step of msoaxon.run())", not "of two_cpt()"
+        # and the model's I is this function's amp
+        _checks.name_caller(error, _RUN_NUMBERS)
+        raise
 
 
 # True: spikes() stops runs once the input is over and the run has settled (A1
@@ -465,8 +542,21 @@ def axon_column(cell: models.AnyCell) -> int:
         model.
     """
     if models._kind(cell) == "multi":
-        return _checks.whole("node", cell.node) - 1
+        return _node(cell) - 1
     return 1
+
+
+def _node(cell: models.AnyCell) -> int:
+    """A cell's node as a Python int.
+
+    A Multi itself is checked as it is now. The node of a cell of a class
+    of the caller's, and of a _Resolved (which holds what its cell held),
+    is taken as in 1.x.
+    """
+    node = cell.node  # read once
+    if type(cell) is models.Multi:
+        return _checks.whole("node", node)
+    return _checks.whole_1x("node", node)
 
 
 def check_spike_site(cell: models.AnyCell) -> None:
@@ -481,7 +571,7 @@ def check_spike_site(cell: models.AnyCell) -> None:
     Raises:
         ValueError: For a 45-compartment cell whose node is 1.
     """
-    if models._kind(cell) == "multi" and _checks.whole("node", cell.node) == 1:
+    if models._kind(cell) == "multi" and _node(cell) == 1:
         raise ValueError(
             "Multi(node=1) has no spike test: a spike is compartment `node` "
             "rising above the soma by the criterion, and node 1 is the soma "
@@ -493,6 +583,7 @@ def check_spike_site(cell: models.AnyCell) -> None:
         )
 
 
+@_checks.own
 class Kept(float):  # noqa: SLOT000
     """The protocol's stretch [ms] for a search's probe at zero.
 
@@ -561,16 +652,52 @@ class Stretch:
             kept.inert = self.inert
             return kept
         try:  # synaptic.first_input, without the arrays
-            real = [float(e.t) for e in events if e.g != 0]
+            # The holder is gone through twice, as in 1.x (below). What
+            # one reading gave is never paired with the other: an Event
+            # itself is read and checked at each by itself, an event of
+            # a class of the caller's is read as in 1.x
+            real = [
+                float(t)
+                for t, g in (
+                    self._onset(e, i)
+                    if type(e) is synaptic.Event
+                    else (e.t, e.g)
+                    for i, e in enumerate(events)
+                )
+                if g != 0
+            ]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
-                    dataclasses.replace(e, g=0.0) for e in events
+                    self._inert(e, i)
+                    if type(e) is synaptic.Event
+                    else dataclasses.replace(e, g=0.0)
+                    for i, e in enumerate(events)
                 )
                 self.until = own
-        except (AttributeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError) as error:
+            if isinstance(error, _checks.NotPlainError) or _checks.is_bool(
+                error
+            ):
+                # an Event itself with a number that is not plain (any of
+                # its five, synaptic._event_read): that
+                # is refused, and never taken for an event that the run
+                # will refuse
+                raise
             return True  # the run refuses such events itself
         return own
+
+    @staticmethod
+    def _onset(e: synaptic.Event, i: int) -> tuple[Any, Any]:
+        """(t, g) of an Event itself, read once and checked (all five)."""
+        read = synaptic._event_read(e, f"events[{i}]", "")
+        return read[0], read[2]
+
+    @staticmethod
+    def _inert(e: synaptic.Event, i: int) -> synaptic.Event:
+        """An Event itself without its conductance, read once and checked."""
+        t, node, _, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
+        return synaptic.Event(t, node, 0.0, tau, e_rev)
 
 
 def _margin_run(
@@ -678,7 +805,7 @@ def response(
     )
     quiet = _or(a["check_quiet"], False)
     syn = _or(a["syn"], None)
-    fixed = type(quiet) in (float, Kept)
+    fixed = type(quiet) is float or type(quiet) is Kept
     if fixed and stim == "Events" and models._kind(cell) == "multi":
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())

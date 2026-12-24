@@ -213,6 +213,36 @@ use; below 1 pA `soma_impedance` also runs the membrane's drift without the
 sine and wants a response ten times it. A `delay_tol` above a `span` that is not 0 in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
+**Only plain numbers are taken.** 1.x did not look at what kind of thing a
+number was, so `delays=range(5)`, a generator, a `Fraction`, a masked array,
+`"0.2"` or `True` for a number ran where Python and NumPy could read it, each
+as they happened to. 2.0 takes, where a
+number or numbers are expected, an `int` or a `float` (NumPy's too), a NumPy
+array of whole or real numbers, and a list or a tuple of these. Everything else
+is a `TypeError` that names the argument and the function and says what to
+pass instead:
+
+| 1.x | 2.0 |
+|---|---|
+| `delays=range(5)`, a generator, an iterator, a `deque`, `d.values()` | `list(...)` of it |
+| a pandas Series | `series.to_numpy()` |
+| a masked array | `.filled(...)` or `.compressed()` of it |
+| a `Fraction`, a `Decimal`, `"0.2"`, an object with `__float__` | `float(...)` of it |
+| an `IntEnum`, a subclass of `int` or `float` of your own | `int(...)` or `float(...)` of it |
+| `True` or `False` for a number (they were 1 and 0) | the number |
+| `None` inside a list of numbers (NumPy read it as `nan`) | `float("nan")` where a `nan` is a documented marker |
+| `stop_on_spike=0` | a criterion above 0 |
+
+A NumPy `Generator`, `SeedSequence`, `BitGenerator` or `RandomState` is still
+taken as a seed, and event sources, `Relative`, `Inhibition` and `SynParams`
+objects, option names, flags and `None` as a default are as they were. The
+numbers in an `Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`,
+`Relative`, `Spike`, `Multi` or `Two` follow the same rule. That is for
+objects of these classes themselves: an object of a class of your own (one
+derived from them, or one with the same fields) is used as in 1.x, its fields
+are not checked and may be read more than once. The whole rule, with what is
+refused and what stays as it is, is in [the notes on the port](port.md).
+
 Six more, in the coincidence searches, the cells and the pools:
 
 | 1.x | 2.0 |

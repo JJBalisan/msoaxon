@@ -194,6 +194,57 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     return t[i] + frac * (t[i + 1] - t[i])
 
 
+# A run's state has the voltages and then six gates for each compartment, and
+# one more for each of the M gate and the slow h gate (Membrane.blocks)
+_BLOCKS = (7, 8, 9)
+
+
+def _check_columns(
+    x: object, shape: tuple[int, ...], morph: multi.Morphology
+) -> None:
+    """Raises ValueError unless x's width is that of a run on morph.
+
+    `shape` is x's, as check_run read it.
+
+    At least morph.n columns passed before, so the state of a run on
+    another morphology was read as this one's: its gates as the voltages of
+    compartments it does not have, or a larger cell's first compartments
+    as the whole of a smaller one (#431). The width is morph.n for the
+    voltages alone, or _BLOCKS times it for a whole state. A state of the
+    two-compartment model (11 to 16 columns) is narrower than any
+    morphology, and was refused already.
+
+    The width is all that the array says. Two morphologies of the same
+    size, and widths that agree by chance (9 * 49 = 7 * 63), cannot be
+    told apart: the caller has to pass the morph that the run used.
+
+    One array is taken whatever its width: one made by np.broadcast_to
+    along its columns, where every column is the same memory. That is one
+    column standing for all, not a run's state, and it is read as given
+    (tests/test_array_layouts.py has one of 2**55 columns).
+
+    Labels are one for each compartment, which a morphology changed by hand
+    may not keep.
+    """
+    n = morph.n
+    if len(morph.labels) != n:
+        raise ValueError(
+            f"morph has {len(morph.labels)} labels for its {n} "
+            "compartments: each compartment has one"
+        )
+    columns = shape[1]
+    if columns in (n, *(blocks * n for blocks in _BLOCKS)):
+        return
+    if isinstance(x, np.ndarray) and columns > 1 and x.strides[1] == 0:
+        return  # broadcast along the columns
+    widths = ", ".join(str(blocks * n) for blocks in _BLOCKS[:-1])
+    raise ValueError(
+        f"x has {columns} columns, which is no run on a morphology of {n} "
+        f"compartments: that has {widths} or {_BLOCKS[-1] * n} columns, or "
+        f"{n} for the voltages alone. Pass the morph that the run used"
+    )
+
+
 def _lead(lead: float) -> float:
     """Returns a valid lead as a float.
 
@@ -218,6 +269,7 @@ def _lead(lead: float) -> float:
     return out
 
 
+@_checks.numbers_first
 def spike_sites(
     t: np.ndarray,
     x: np.ndarray,
@@ -263,7 +315,11 @@ def spike_sites(
             nan, lead is nan, negative or too large for a float, t is
             empty or falls anywhere, or
             x is not one row per time with a column for each compartment
-            of morph. Also
+            of morph: the voltages alone, or a whole state of a run on
+            morph (7, 8 or 9 columns for each compartment). The width is
+            all that is checked: a run on another morphology of a width
+            that fits passes, so give the morph that the run used. If
+            morph has a label for a compartment it does not have. Also
             if a voltage that a slope is read from is not finite. The rest
             of the run is not checked: a run whose reference never rises
             gives no spikes, NaN or not.
@@ -271,7 +327,7 @@ def spike_sites(
     _checks.check_environment()
     morph = morph or multi.LUMPED
     n = morph.n
-    _checks.check_run(t, x, n)
+    _check_columns(x, _checks.check_run(t, x, n), morph)
     _checks.check_finite_or_inf(rise=rise)
     lead = _lead(lead)
     if reference is not None:
@@ -329,8 +385,31 @@ def site_fractions(
     morph = morph or multi.LUMPED
     group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
-    for s in spikes:
-        counts[group(s.compartment)] += 1
+    for i, s in enumerate(spikes):
+        # read once, checked, and counted as checked: a Spike holds what
+        # it was given
+        compartment = s.compartment
+        if type(s) is Spike:
+            # a Spike itself, whole, as it is now (one of a class of the
+            # caller's is used as in 1.x)
+            if type(compartment) is not int:
+                _checks.only_plain(
+                    f"spikes[{i}].compartment",
+                    compartment,
+                    "site_fractions",
+                    whole=True,
+                    single=True,
+                )
+            time, times = s.time, s.times
+            if type(time) is not float:
+                _checks.only_plain(
+                    f"spikes[{i}].time", time, "site_fractions", single=True
+                )
+            if type(times) is not np.ndarray or times.dtype.kind != "f":
+                _checks.only_plain(
+                    f"spikes[{i}].times", times, "site_fractions"
+                )
+        counts[group(compartment)] += 1
     total = len(spikes)
     share = {g: c / total if total else float("nan") for g, c in counts.items()}
     return Fractions(

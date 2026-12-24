@@ -23,7 +23,10 @@ def test_soma_impedance_refuses_a_settle_that_is_not_above_0(settle):
 
 @pytest.mark.parametrize("values", [[["a", "b"]], [[{}, 2]], [[1.0, "x"]]])
 def test_spiking_refuses_what_is_not_numbers(values):
-    with pytest.raises(ValueError, match="x must be numbers"):
+    # (#431: text among numbers is refused by the rule for plain numbers,
+    # in its words: "x must be a number, ...". Still a ValueError, still
+    # about x)
+    with pytest.raises(ValueError, match="x must be a number"):
         spiking.spiking(values, 30.0, "two")
 
 

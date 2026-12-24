@@ -237,11 +237,11 @@ text = "fibre_events: an onset before 0 is dropped, not clipped"
 file = "msoaxon/synaptic.py"
 old = '''
 for i in order
-    )'''
+        )'''
 new = '''
 for i in order
-        if times[i] >= 0
-    )'''
+            if times[i] >= 0
+        )'''
 
 [fault.P18]
 text = "a failed task in a pool gives None instead of its error"
