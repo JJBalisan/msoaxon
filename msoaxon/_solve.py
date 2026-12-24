@@ -309,8 +309,10 @@ def integrate(
             capture everything the stimulus-free dynamics depend on.
         stop_event: Optional terminal event, or a list of them
             (spike_event and settled_event); integration ends where one
-            fires, so the returned t ends before t_end. Not applied to
-            the cached quiet prefix, where there is no input to drive it.
+            fires, so the returned t ends before t_end. The cached quiet
+            prefix is solved without it: a run whose prefix reaches the
+            spike event's criterion is solved again from 0 with the
+            event, and stops where a run with no prefix stops.
         decide: Return spike_decision()'s Decision for the spike
             event in stop_event, not (t, y); Rust computes it, and no
             trajectory crosses the binding. "search": return a Search
@@ -372,6 +374,10 @@ def integrate(
         )
         y = prefix[1][:, -1]
         edges = edges[1:]
+        if not decide and _crosses(prefix, stop_event, t_end):
+            # the cell crosses before its input (a cell that is not at
+            # rest): the prefix has no event, so it ran on past it
+            prefix, y, edges = None, np.asarray(y0, dtype=float), [0.0, *edges]
     spike = _spike_stop(stop_event) if decide else None
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
     if decide in ("search", "checked"):
@@ -427,6 +433,20 @@ def integrate(
         t = np.concatenate([prefix[0], t[1:]])
         sol_y = np.vstack([prefix[1].T, sol_y[1:]])
     return t, sol_y
+
+
+def _crosses(
+    prefix: tuple[np.ndarray, np.ndarray],
+    stop_event: Event | list[Event] | None,
+    t_end: float,
+) -> bool:
+    """Whether a quiet prefix reaches the criterion of a run's spike event."""
+    events = stop_event if isinstance(stop_event, list) else [stop_event]
+    return any(
+        _prefix_peak(prefix, event, t_end) >= event.factor
+        for event in events
+        if isinstance(event, SpikeStop)
+    )
 
 
 def _prefix_peak(

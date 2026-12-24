@@ -114,7 +114,9 @@ def test_rheobase_model_kw_reaches_every_run(seen):
 def test_no_model_kw_passes_nothing_extra(seen):
     somatic.step_fires(two_kw({}), 100.0)
     somatic.ap_amplitude(two_kw({}), 100.0)
-    assert seen == [{}, {"stop_on_spike": somatic.FACTOR}]
+    # ap_amplitude's first run asks for the decision (_decide), which is no
+    # model keyword: where the step's spike is, as a search asks (#510)
+    assert seen == [{}, {"stop_on_spike": somatic.FACTOR, "_decide": True}]
 
 
 def test_ap_amplitude_keeps_its_fine_max_step(monkeypatch):

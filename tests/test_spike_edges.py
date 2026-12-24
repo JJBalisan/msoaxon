@@ -3,6 +3,12 @@
 A run stops at that start unless the margin falls there. diffsol only looks
 for a change of sign, so the package once ran on, for good if the margin
 stayed above the criterion.
+
+A run's criterion is watched from t = 0 (the final review's numbers-1): where
+the cell's own start already reaches it before the stimulus, the run stops
+there, and never comes to the segment start that these tests are about. The
+decision of the same call (_decide) reads the stretch before the stimulus
+without the event, as it did, so it still shows the rule at the start.
 """
 
 import against_reference
@@ -21,6 +27,22 @@ def run(model, start, input_node, **stop):
         "EPSGpair", start, start + 0.1, 60.0, 3, "active-full", T_END, -68.0,
         input_node, synaptic.SynParams(t_end=T_END), **stop,
     )  # fmt: skip
+
+
+def stops_before(got, y, t, x, col, factor, start):
+    """Whether a run stopped where the cell first reached the criterion.
+
+    Before `start`, in the stretch that it has without its stimulus: (t, x)
+    is that run without a stop. The rows before the stop are that run's.
+    """
+    margin = x[:, col] - x[:, 0]
+    first = int(np.flatnonzero(margin >= factor)[0])
+    if t[first] >= start:
+        return False
+    assert 0 < t[first - 1] < got[-1] <= t[first] < start
+    assert y[-1, col] - y[-1, 0] == pytest.approx(factor, abs=1e-9)
+    np.testing.assert_array_equal(got[:-1], t[:first])
+    return True
 
 
 def refused(model, start, input_node, factor):
@@ -47,9 +69,9 @@ def test_a_margin_at_zero_at_the_onset(model, start):
         return
     # an EPSG into the axon raises the margin: the run stops on the onset
     got, y = run(model, start, 3, stop_on_spike=factor)
-    assert got[-1] == start
-    np.testing.assert_array_equal(y[-1], x[i])
-    np.testing.assert_array_equal(got, t[: i + 1])
+    # but this cell's margin was above that of the onset before it, at
+    # 0.02 ms: the run stops on its way there
+    assert stops_before(got, y, t, x, AXON[model], factor, start)
     decision = run(model, start, 3, stop_on_spike=factor, _decide=True)
     assert decision.t_last == start
 
@@ -62,8 +84,12 @@ def test_a_margin_that_falls_from_zero_runs_on(model):
     factor = float(x[i, AXON[model]] - x[i, 0])
     if refused(model, 5.0, 1, factor):
         return
-    got, _ = run(model, 5.0, 1, stop_on_spike=factor)
-    assert 5.1 < got[-1] < T_END
+    got, y = run(model, 5.0, 1, stop_on_spike=factor)
+    # the run itself stops before the onset, where the cell's own start
+    # first reached that margin; the decision shows the rule
+    assert stops_before(got, y, t, x, AXON[model], factor, 5.0)
+    decision = run(model, 5.0, 1, stop_on_spike=factor, _decide=True)
+    assert 5.1 < decision.t_last < T_END
 
 
 # --- one step holding a fall and a rise (#262) ------------------------------
@@ -117,8 +143,11 @@ def test_a_fall_hides_no_rise_in_the_same_step(case):
     (at,) = passes[(passes > t[k - 1]) & (passes <= t[k])]
     assert native.t_last == pytest.approx(at, abs=1e-6)
     # the steps before the stop are the event-free run's
-    got, _ = go(**stop)
-    np.testing.assert_array_equal(got[:-1], t[:k])
+    got, y = go(**stop)
+    if not stops_before(got, y, t, x, node - 1, factor, start):
+        np.testing.assert_array_equal(got[:-1], t[:k])
+    else:  # the margin was above the criterion before `start`, going up
+        assert case != "rises-early"
 
 
 def test_a_rise_after_a_skipped_fall_is_in_its_own_step():
