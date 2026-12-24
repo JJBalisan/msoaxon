@@ -122,6 +122,33 @@ def test_the_message_of_a_cell_that_fires_takes_a_fraction(number):
         _bisect.check_quiet_prefix(12.0, 10.5, 5.0)
     assert str(plain.value) == str(e.value)
     assert _bisect.check_quiet_prefix(number(1), number(21, 2), 5.0) is None
+    # a far compartment crossed it: the other message, of the same numbers
+    far = (40, 1.0, 20.0, 15.0)
+    with pytest.raises(_bisect.FiresWithoutInputError) as e:
+        _bisect.check_quiet_prefix(number(1), number(21, 2), number(5), far)
+    assert "the criterion is 10.5 mV" in str(e.value)
+    assert "reached only 1 mV" in str(e.value)
+
+
+@pytest.mark.parametrize("number", [fractions.Fraction, Plain])
+def test_a_criterion_just_above_the_peak_is_not_reached(number):
+    # as a float the criterion is 12.0, the peak: only the message may use
+    # the float, never the comparison (#449)
+    above = number(12) + number(1, 2**60)
+    assert float(above) == 12.0
+    assert _bisect.check_quiet_prefix(12.0, above, 5.0) is None
+    with pytest.raises(_bisect.FiresWithoutInputError, match="reached 12 mV"):
+        _bisect.check_quiet_prefix(above, above, 5.0)
+
+
+def test_rheobase_compares_a_fraction_criterion_as_given():
+    # v0 = -80 mV is not this cell's rest: before the input, axon - soma
+    # reaches the float next below this criterion, and no more
+    criterion = fractions.Fraction("0.02615657380586356")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # it says that -80 mV is no rest
+        got = somatic.rheobase_current(Multi(v0=-80.0), criterion=criterion)
+    assert got == 1982.666015625  # [pA], as before the message's fix
 
 
 # --- smallest_crossing: the predictive (B4) search ----------------------------

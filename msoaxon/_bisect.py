@@ -774,19 +774,21 @@ def check_quiet_prefix(
         no_input: Whether the run has no input at all (no event has a
             conductance): `onset` is then the end of the run.
     """
-    # a Fraction takes no format such as ".4g" before Python 3.12 (#449)
-    peak, criterion, onset = float(peak), float(criterion), float(onset)
-    before = f"before the input starts, at t = {onset:g} ms,"
+    # the message's numbers are floats: a Fraction takes no format such
+    # as ".4g" before Python 3.12. The comparison uses them as given: as
+    # a float, a criterion just above the peak can equal it (#449)
+    at, top, level = float(onset), float(peak), float(criterion)
+    before = f"before the input starts, at t = {at:g} ms,"
     if no_input:
         before = (
             "no event of the input has a conductance, and in the run "
-            f"without input, by t = {onset:g} ms,"
+            f"without input, by t = {at:g} ms,"
         )
     if peak >= criterion:
         raise FiresWithoutInputError(
             f"the cell fires with no input: {before} "
-            f"axon - soma has already reached {peak:.4g} "
-            f"mV (the criterion is {criterion:.4g} mV), so there is no "
+            f"axon - soma has already reached {top:.4g} "
+            f"mV (the criterion is {level:.4g} mV), so there is no "
             "smallest input that fires. v0 is not a resting potential of "
             "this cell, or the cell is spontaneously active. " + REST_HINT
         )
@@ -798,9 +800,9 @@ def check_quiet_prefix(
             f"t = {when:.3g} ms it stood {rise:.4g} mV above its own "
             f"starting voltage, and its voltage less the soma's had grown "
             f"by {over_soma:.4g} mV since the start (the criterion is "
-            f"{criterion:.4g} mV, and both are above it; at the cell's "
+            f"{level:.4g} mV, and both are above it; at the cell's "
             f"node, where a spike is looked for, axon - soma reached only "
-            f"{peak:.4g} mV), so there is no smallest input that fires. v0 "
+            f"{top:.4g} mV), so there is no smallest input that fires. v0 "
             "is not a resting potential of this cell, or the cell is "
             "spontaneously active. " + REST_HINT
         )
