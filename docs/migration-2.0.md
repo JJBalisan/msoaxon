@@ -316,7 +316,11 @@ too, and the error for them says so:
   and 1e-5 ms), and setting one changed nothing: the detector in
   `msoaxon-core` has its own. `initiation.REACH` and `initiation.LEAD` stay;
 - the field `t_end_local` of the stimulus settings (`Stimulus.t_end_local`):
-  nothing replaces it; it was the ramp's `stop` plus 5 ms.
+  nothing replaces it; it was the ramp's `stop` plus 5 ms. The class, an
+  object pickled by an older version and the constructor say so too. It
+  was the 14th field: `two_pi_f` and `events`, which came after it, are
+  given by name now, and a call with more than 13 arguments by position
+  is refused, so that no old call gives one field's value to another.
 
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
