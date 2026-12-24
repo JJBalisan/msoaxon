@@ -35,7 +35,7 @@ import matplotlib.ticker
 import matplotlib.transforms
 import numpy as np
 
-from msoaxon import _common, _version, two
+from msoaxon import _checks, _common, _version, two
 
 STYLE = pathlib.Path(__file__).with_name("msoaxon.mplstyle")
 # figure widths for a two-column paper [in]
@@ -627,6 +627,7 @@ def colour_limits(
     Returns:
         (vmin, vmax).
     """
+    min_span = _checks.double(min_span)
     v = np.asarray(values, dtype=float)
     lo, hi = float(v.min()), float(v.max())
     span = max(hi - lo, min_span * abs(float(np.median(v)))) or 1.0
@@ -647,6 +648,7 @@ def wilson_interval(
     Returns:
         (lower, upper) bounds, one per proportion.
     """
+    z = _checks.double(z)
     p = np.asarray(p, dtype=float)
     z2n = z * z / n
     centre = (p + z2n / 2) / (1 + z2n)
