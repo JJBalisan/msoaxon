@@ -1476,6 +1476,35 @@ def test_labels_cannot_change_the_morphology_of_the_same_call(name):
     assert TOGETHER[name](mem, morph) == want
 
 
+# given a membrane alone: it and the morphology that it holds, together
+ALONE = {
+    "starts_at_rest": lambda mem: shown(multi.starts_at_rest(-68.0, mem)),
+    "rest_jacobian": lambda mem: [
+        shown(part) for part in multi.rest_jacobian(mem)
+    ],
+    "moves_klt": lambda mem: shown(multi.moves_klt(mem)),
+    "check_built_now": lambda mem: shown(multi.check_built_now(mem)),
+}
+
+
+@pytest.mark.parametrize("field", ["g_m", "g_klt"])
+@pytest.mark.parametrize("name", ALONE)
+def test_labels_cannot_change_a_membrane_given_alone(name, field):
+    want = ALONE[name](a_pair()[0])
+    mem, morph = a_pair()
+
+    def labels():
+        value = mem.g_klt if field == "g_m" else mem.g_klt * 0.25
+        object.__setattr__(mem, field, value)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    assert ALONE[name](mem) == want
+    if name == "rest_jacobian":  # (the others' results do not show it)
+        # the next call reads what it is now
+        assert ALONE[name](mem) != want
+
+
 def test_the_fifth_review_s_samples_of_a_shared_morphology():
     mem, morph = a_pair()
     object.__setattr__(morph, "labels", iter(morph.labels))
