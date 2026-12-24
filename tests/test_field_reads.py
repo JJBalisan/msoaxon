@@ -137,7 +137,8 @@ BUNDLE = (
 )
 MADE = (
     "what msoaxon made itself: the densities that membrane() computed of "
-    "a checked morphology, LUMPED, a module's own parameters"
+    "a checked morphology, the membrane that it has just built of them, "
+    "LUMPED, a module's own parameters"
 )
 IS_NONE = (
     "asks only whether a field is None (Membrane.blocks, a property of "
@@ -382,6 +383,9 @@ READS = {
         ["mem.morph", "mem.morph.labels", "mem.morph.n", "mem.v0"],
     ),
     "multi.py::moves_klt": (BUNDLE, ["mem.settings"]),
+    "multi.py::_warns.wrapper": (MADE, ["mem.y0_gates"]),
+    "multi.py::_morphology": (BUNDLE, ["mem.morph"]),
+    "multi.py::_membrane_for": (BUNDLE, ["mem.morph"]),
     "multi.py::membrane": (
         BUNDLE,
         ["d.g_lk", "d.g_m", "morph.labels", "morph.lateral", "morph.n"],
@@ -411,7 +415,6 @@ READS = {
     "multi.py::mso_axon": (
         OWN_SYN,
         [
-            "mem.morph",
             "morph.labels",
             "morph.n",
             "morph.sa",
