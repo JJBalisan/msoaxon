@@ -542,6 +542,7 @@ def taum(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     return (0.141 + (-0.0826 / (1 + np.exp((-20.5 - V) / 10.8)))) / (3 * q)
 
 
@@ -555,6 +556,7 @@ def tauh(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     return (4 + (-3.74 / (1 + np.exp((-40.6 - V) / 5.05)))) / (3 * q)
 
 
@@ -571,6 +573,8 @@ def taup(
     Returns:
         The time constant [ms].
     """
+    # a float16 or float32 factor or constant: its double
+    q, tau = _checks.double(q), _checks.double(tau)
     if tau:
         return tau / q
     return (_P_TEMP / q) * (
@@ -588,6 +592,7 @@ def tauw(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     return (21.5 / q) / (
         6 * np.exp((V + 60) / 7) + 24 * np.exp(-(V + 60) / 50.6)
     ) + 0.35 / q
@@ -603,6 +608,7 @@ def tauz(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     return (170 / q) / (
         5 * np.exp((V + 60) / 10) + np.exp(-(V + 70) / 8)
     ) + 10.7 / q
@@ -627,6 +633,7 @@ def taua(
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     c, a, v, w = fit
     return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
 
@@ -661,6 +668,7 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     return (tau.num / q) / (
         tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
         + tau.b * np.exp(np.minimum(-(V - tau.v_b) / tau.k_b, _MAX_EXP))
@@ -678,6 +686,7 @@ def h_open(
     No run calls this: Rust has the same expression of its own. It is a
     public function, and tests check its behaviour directly (#439).
     """
+    fast_share = _checks.double(fast_share)  # one number: its double
     return b + fast_share * (a - b)
 
 
@@ -735,6 +744,7 @@ def tauu(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms] (11.76 at -58 mV, 20.0 at -30).
     """
+    q = _checks.double(q)  # a float16 or float32 factor: its double
     x = np.abs(V + 30.0)
     d = -np.expm1(-x / 9.0)
     scale = _U_TEMP / q

@@ -919,7 +919,9 @@ def epsg_near(rise: Any, decay: Any) -> Any:
     for name, value in (("rise", rise), ("decay", decay)):
         _checks.only_plain(name, value, "epsg_near")
         _checks.all_finite(name, value, "epsg_near")
-    return _near(rise, decay)
+    # one number that is no double is the double of its value, as at the
+    # entry of every public function; an array keeps its type
+    return _near(_checks.double(rise), _checks.double(decay))
 
 
 def _near(rise: Any, decay: Any) -> Any:
@@ -943,7 +945,8 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
     for name, value in (("rise", rise), ("decay", decay)):
         _checks.only_plain(name, value, "epsg_floor")
         _checks.all_finite(name, value, "epsg_floor")
-    return _floor(rise, decay)
+    # as epsg_near: one number that is no double is used as its double
+    return _floor(_checks.double(rise), _checks.double(decay))
 
 
 def _floor(rise: Any, decay: Any) -> Any:
@@ -1000,7 +1003,10 @@ def _inv_peak(tau: Any, finite: bool = False) -> float:
     # as a tuple, as a run reads them (tuple(epsg_tau)): a list or an
     # array of the default kinetics is the default kinetics
     pair = tuple(tau)
-    if pair == EPSG_TAU:
+    # two numbers: an array of one element is "equal" to a number too, so
+    # a column of the default kinetics would pass for them, where a
+    # column of other kinetics is refused below
+    if pair == EPSG_TAU and not (np.ndim(pair[0]) or np.ndim(pair[1])):
         return 1 / EPSG_NORM
     rise, decay = map(float, pair)
     if finite:
