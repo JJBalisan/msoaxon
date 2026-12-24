@@ -545,7 +545,10 @@ is given one, because a field can be set on the object afterwards. Each
 public operation captures its membrane and morphology together before
 consuming labels or events. A morphology supplied both directly and through a
 membrane is read once. A nested operation captures its own arguments
-independently. Numeric arrays are copied by value in C order, preserving their
+independently. A run captures its cell with them: a `Multi` or a `Two` itself is
+computed with as its fields are when the run starts. An executor that you
+pass is given copies of its own, never an object that msoaxon keeps or
+computes with later. Numeric arrays are copied by value in C order, preserving their
 dtype, shape and values. So are a 0-d array, the numbers in a list and
 inside gate fits, and the three arrays of a scipy `csc_array`: the operation
 computes with its own checked copy, and its cache keys use the copy's values,
