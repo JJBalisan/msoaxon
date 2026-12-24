@@ -683,6 +683,7 @@ def bilateral_events(
             (delay, rng, n, nodes, t0),
             _checks.NO_KEYWORDS,
         )
+        delay, t0 = _checks.double(delay), _checks.double(t0)
         _checks.check_finite(delay=delay)
         if np.shape(nodes) != (2,):
             raise ValueError(f"nodes must be two compartments, got {nodes!r}")
@@ -918,7 +919,9 @@ def epsg_near(rise: Any, decay: Any) -> Any:
     for name, value in (("rise", rise), ("decay", decay)):
         _checks.only_plain(name, value, "epsg_near")
         _checks.all_finite(name, value, "epsg_near")
-    return _near(rise, decay)
+    # one number that is no double is the double of its value, as at the
+    # entry of every public function; an array keeps its type
+    return _near(_checks.double(rise), _checks.double(decay))
 
 
 def _near(rise: Any, decay: Any) -> Any:
@@ -942,7 +945,8 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
     for name, value in (("rise", rise), ("decay", decay)):
         _checks.only_plain(name, value, "epsg_floor")
         _checks.all_finite(name, value, "epsg_floor")
-    return _floor(rise, decay)
+    # as epsg_near: one number that is no double is used as its double
+    return _floor(_checks.double(rise), _checks.double(decay))
 
 
 def _floor(rise: Any, decay: Any) -> Any:
@@ -971,7 +975,11 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
 
     The default kinetics keep the MATLAB expression, 1 / EPSG_NORM, so
     results are unchanged; other (rise, decay) pairs are normalised
-    exactly.
+    exactly. The default kinetics are 0.1 and 0.18 in a tuple, a list or
+    an array. Before 2.0.0 only the tuple took the MATLAB expression: a
+    list of them took the exact peak, 1.76e-6 lower in proportion, and
+    an array raised. So for the list this result, epsg_unitary's and
+    measure.train_resistance's (as probe_tau) changed with 2.0.0.
 
     Args:
         tau: The (rise, decay) time constants [ms].
@@ -996,9 +1004,15 @@ def _inv_peak(tau: Any, finite: bool = False) -> float:
     runs (nan is its factor). With `finite`, for the public function,
     the two that were read must be finite.
     """
-    if tau == EPSG_TAU:
+    # as a tuple, as a run reads them (tuple(epsg_tau)): a list or an
+    # array of the default kinetics is the default kinetics
+    pair = tuple(tau)
+    # two numbers: an array of one element is "equal" to a number too, so
+    # a column of the default kinetics would pass for them, where a
+    # column of other kinetics is refused below
+    if pair == EPSG_TAU and not (np.ndim(pair[0]) or np.ndim(pair[1])):
         return 1 / EPSG_NORM
-    rise, decay = map(float, tau)
+    rise, decay = map(float, pair)
     if finite:
         _checks.all_finite("tau", (rise, decay))
     if _near(rise, decay):
