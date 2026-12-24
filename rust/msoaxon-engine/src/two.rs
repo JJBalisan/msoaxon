@@ -673,7 +673,8 @@ impl TwoCptRhs {
             ..
         }) = self.stim
         {
-            // synaptic.event_currents, then i[soma].sum(), i[~soma].sum()
+            // as Python's synaptic.event_currents did (removed, #438), then
+            // i[soma].sum(), i[~soma].sum()
             let (mut i1, mut i2) = (Vec::new(), Vec::new());
             for e in 0..onset.len() {
                 let soma = k[e] == 0;
