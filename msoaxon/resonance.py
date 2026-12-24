@@ -851,7 +851,17 @@ def _scan_refusal(
     None for any other error, which stays as it was.
     """
     found = _keywords.refused_by(error, fn)
-    if found is None or found not in kw:
+    if found is None:
+        return None
+    # The old name of fn's frequency (#438) is looked for among the keys
+    # that are plain strs, found by their type alone, and never in the
+    # caller's dict: a lookup there asks any key of the same hash whether
+    # it is that name. Any other refusal is looked up as it always was.
+    old = found in _OLD_FREQUENCY.get(fn, ())
+    if old:
+        if found not in [k for k in kw if type(k) is str]:
+            return None
+    elif found not in kw:
         return None
     own = _keywords.keywords(globals()[name])
     # not fn's cell and frequency or rate, which the scan sets
@@ -861,8 +871,7 @@ def _scan_refusal(
     removed = _removed.keyword(globals()[name], found)
     if removed is not None:
         valid = f"{removed} {valid}"
-    plain = [k for k in kw if type(k) is str]  # no key of a caller's own
-    if found in _OLD_FREQUENCY.get(fn, ()) and found in plain:
+    if old:
         # 2.0.0 named fn's frequency anew (#438): no scan ever took it
         new = _FIRST[fn][1]
         valid = (
