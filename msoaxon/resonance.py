@@ -686,6 +686,16 @@ def best_frequency(
                 raise TypeError(
                     f"{fn.__name__}() got multiple values for argument {k!r}"
                 )
+            # the name 2.0.0 took from fn's frequency (#438): refused here
+            # too, in the words of fn's own refusal, as it was under its
+            # old name
+            renamed = _removed.KEYWORDS.get(f"resonance.{fn.__name__}", {})
+            if k in renamed and renamed[k].startswith("use "):
+                valid = _keywords.describe(k, _keywords.keywords(fn))
+                raise TypeError(
+                    f"{fn.__name__}() got an unexpected keyword argument "
+                    f"{k!r}. {_removed.keyword(fn, k)} {valid}"
+                )
         if fn is soma_impedance and "cycles" in kw:
             # each run would refuse it, but only once the pool is up
             _checks.count("cycles", kw["cycles"], MIN_CYCLES)
