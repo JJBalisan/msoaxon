@@ -542,13 +542,34 @@ values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
 `with_dendrites()` and `with_axon()`), and again by each public function that
 is given one, because a field can be set on the object afterwards. Each
-public operation captures its membrane and morphology together before
-consuming labels or events. A morphology supplied both directly and through a
-membrane is read once. A nested operation captures its own arguments
-independently. A run captures its cell with them: a `Multi` or a `Two` itself is
-computed with as its fields are when the run starts. An executor that you
-pass is given copies of its own, never an object that msoaxon keeps or
-computes with later. Numeric arrays are copied by value in C order, preserving their
+public operation captures its inputs first: a `Multi` or a `Two` itself as
+its fields are when the function is entered, with the cell's `Morphology`
+itself, and an explicit membrane and morphology together. That is before the
+cell's settings are looked at again, before the names of a run's keywords are
+compared and before labels or events are consumed, so nothing that a
+setting's name or value, a keyword's name, labels or an event source do when
+they are read changes what the operation computes with.
+A morphology supplied both directly and through a membrane is read once. A
+nested operation captures its own arguments independently.
+
+Tasks that go to an executor that you pass (a thread pool, a process pool or
+a class of your own) hold a membrane and a morphology that were made for that
+call, before the executor is handed anything. The membrane that msoaxon keeps
+for a cell between calls never leaves msoaxon this way, and changing what an
+executor was handed changes no later result. These objects are made without
+copying or pickling anything of yours: an object in a morphology's `key`
+stays the object that it is. A function of your own that `best_frequency`
+calls is given your cell and your `kw` values as they are, the same objects
+for every run, as in 1.x; so is an event source.
+
+*Proposed limit, not yet decided by the owner.* The two paragraphs above
+cover what msoaxon is given and what it hands on as arguments. They do not
+cover a change to an object while a run that was given it is in flight; code
+that runs while Python itself binds a call's arguments, before msoaxon is
+entered; objects reached through a traceback or a frame; or a change to
+msoaxon's own module values, such as `multi.LUMPED`.
+
+Numeric arrays are copied by value in C order, preserving their
 dtype, shape and values. So are a 0-d array, the numbers in a list and
 inside gate fits, and the three arrays of a scipy `csc_array`: the operation
 computes with its own checked copy, and its cache keys use the copy's values,
@@ -560,10 +581,13 @@ define hashing and equality of its own (in a metaclass), and the cache calls
 neither, so no such method can receive the cached copy. A list, a tuple or a
 named tuple nested more than 64 deep in a field (`fits`, `y0_gates`,
 `settings`, `key`) is refused by name, when the object is made and when it is
-read: none is used without being examined and copied. Every
-numeric field, of a
-membrane's morphology too, is read and checked before anything is
-converted. A number given as a 0-d array is copied when the object is made:
+read: none is used without being examined and copied. Every number, the
+depth of nesting and the dtype of every array, of all the objects of a call
+(a membrane's morphology too), are checked before anything is converted, and
+so before any labels are read: an array of another dtype is refused by its
+name whatever the labels do. A sparsity pattern is converted after these
+checks, and that can follow the labels of another object of the same call.
+A number given as a 0-d array is copied when the object is made:
 the object holds an equal 0-d array of its own, not the one that was given.
 The error names the field and the class (`rate of Membrane()`):
 
