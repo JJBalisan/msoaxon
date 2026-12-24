@@ -30,6 +30,7 @@ from msoaxon import (
     Multi,
     Two,
     _fast,
+    _pages,
     _parallel,
     _solve,
     _watch,
@@ -83,6 +84,11 @@ def test_a_refused_constant_says_why_and_keeps_its_value(full):
     )
     if full in _watch.USE:
         assert _watch.USE[full] in str(e.value)
+    assert str(e.value).endswith(
+        ". The constants that can be rebound are listed in "
+        f"{_pages.named('models.md')}"
+    )
+    assert _pages.url("models.md") in str(e.value)
     with pytest.raises(AttributeError, match="cannot be rebound"):
         delattr(module, name)
     assert getattr(module, name) is value

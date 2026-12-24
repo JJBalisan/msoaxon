@@ -15,8 +15,10 @@ import sys
 from collections.abc import Callable
 from typing import NoReturn
 
+from msoaxon import _pages
+
 # where the old names and their new calls are listed
-GUIDE = "the migration guide, docs/migration-2.0.md"
+GUIDE = f"the migration guide, {_pages.named('migration-2.0.md')}"
 
 # old name, as "module.name" -> its new name, as a user calls it
 REMOVED: dict[str, str] = {
