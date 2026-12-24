@@ -157,9 +157,20 @@ SAMPLES = [
 FIELDS = sorted({**vars(SynParams()), **vars(Inhibition())})
 
 
+def numpy_scalar(kind):
+    """One scalar of the kind, made in a way no NumPy deprecates."""
+    if kind is np.void:
+        return kind(b"a")
+    if kind in (np.datetime64, np.timedelta64):
+        # with no unit they are of the "generic" one, which NumPy
+        # deprecates (a DeprecationWarning from 2.5)
+        return kind(0, "s")
+    return kind()
+
+
 def numpy_scalars():
     kinds = {k for k in np.sctypeDict.values() if k is not np.object_}
-    made = [k(b"a") if k is np.void else k() for k in sorted(kinds, key=str)]
+    made = [numpy_scalar(k) for k in sorted(kinds, key=str)]
     return [*made, np.zeros(1, [("f", float), ("g", float)])[0]]
 
 

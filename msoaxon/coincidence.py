@@ -979,8 +979,7 @@ def _calibrate_gna2(
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
     _check_pair_delay(delay)
-    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
-        raise ValueError(f"samples must be an int >= 2, got {samples!r}")
+    samples = _checks.count("samples", samples, 2)
     model_kw = dict(model_kw or {})
     if "gNa2" in model_kw:
         raise ValueError(
@@ -1608,13 +1607,18 @@ def _window_edges(
         source=source,
         named=named,
     )
-    best, th0 = reference or _best_delay(
-        models._Resolved(model, v0, node, model_kw),
-        epsg_tau,
-        rel_tol,
-        events=source,
-        criterion=factor,
-        named=named,
+    # `is None`, not its truth: a NumPy array of two has none
+    best, th0 = (
+        reference
+        if reference is not None
+        else _best_delay(
+            models._Resolved(model, v0, node, model_kw),
+            epsg_tau,
+            rel_tol,
+            events=source,
+            criterion=factor,
+            named=named,
+        )
     )
     nan = float("nan")
     if not np.isfinite(th0):
@@ -1924,7 +1928,7 @@ def _probability_trials(
         input_node2=input_node2,
     )
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     draws = []
     two_sites = _swapped(site) is not None
     for given in delays:
@@ -1977,7 +1981,7 @@ def _probability_events(
     without and 0.50 with a coincident IPSG of 0 nS).
     """
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     trials = []
     for d in delays:
         _check_delay(source, float(d))
@@ -2648,7 +2652,7 @@ def _bilateral_probability(
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = []
     # loops: on Python 3.11 a comprehension is a function of its own, and
@@ -2934,7 +2938,15 @@ def coincident_threshold(
             the warning gives mostly ends the search with inf and no
             warning, but where the solver fails at an amplitude that
             search tries inside the range, it raises (see Raises).
-        input_node: Where the (first) EPSG enters, 1-indexed.
+        input_node: Where the (first) EPSG enters, 1-indexed. A spike
+            is counted at the cell's node, compared with the soma. An
+            input beyond that compartment can fire the axon further down
+            without meeting the criterion there. With the default cell
+            (node 3): at delay 0 ms, with the other arguments at their
+            defaults, input_node=3 gives 3.5310 nS and input_node=4
+            gives inf without a warning. With Multi(node=10),
+            input_node=4 gives 0.9897 nS. For an input in the axon, give
+            the cell a node beyond the input.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
@@ -2963,7 +2975,9 @@ def coincident_threshold(
         search steps up from `guess` to `ceiling`, then halves down from
         `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
-        reference fired at.
+        reference fired at. inf means that none of the amplitudes tried
+        met the criterion at the cell's node. The axon may still have
+        fired further down (see input_node).
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
@@ -3577,7 +3591,8 @@ def calibrated_gna2(
             or delay or the bracket is not finite, delay is below -5 ms
             (see coincident_threshold()), ceiling is
             not above target, the bracket is not 0 < low < high, samples
-            is not an int >= 2, the cell's params set gNa2, the threshold at the
+            is not a whole number >= 2 (3.0 and np.int64(3) are whole
+            numbers), the cell's params set gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
             threshold does not cross the target between any two
             neighbouring samples, or the threshold at the gNa2 found

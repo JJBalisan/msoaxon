@@ -568,6 +568,18 @@ def floats(items):
 
 
 # What holds numbers and is plain: taken, and read as a for loop reads it.
+def matrix(items):
+    """np.asmatrix(items), without NumPy's warning about the class.
+
+    Making one gives a PendingDeprecationWarning on every NumPy, which is
+    an error in the pre-release job (dependencies.yml). Only the making is
+    kept quiet: what msoaxon does with the matrix is not.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PendingDeprecationWarning)
+        return np.asmatrix(items)
+
+
 PLAIN_HOLDERS = {
     "list": list,
     "tuple": tuple,
@@ -598,7 +610,7 @@ OTHER_HOLDERS = {
         "Mine", [f"item{at}" for at in range(len(items))]
     )(*items),
     "array subclass": lambda items: np.array(floats(items)).view(OwnArray),
-    "matrix": lambda items: np.asmatrix(floats(items)),
+    "matrix": lambda items: matrix(floats(items)),
     "masked array": lambda items: np.ma.array(floats(items)),
     "record array": lambda items: np.array(
         [(i,) for i in floats(items)], dtype=[("value", "f8")]
@@ -3322,18 +3334,12 @@ def advised(text):
     return found[0]
 
 
-# Where the advice gives a plain array and main computes with a list or a
-# tuple only: an array there fails on main as well, without the argument's
-# name. Reported, not changed here (plain inputs do what they did).
-AS_ON_MAIN = {
-    (f"{name}", "array giver of numbers")
-    for name in (
-        "train_resistance-probe_tau",
-        "coincidence_window_edges-reference",
-        "epsg_inv_peak-tau",
-        "epsg_unitary-tau",
-    )
-}
+# Where the advice gives a plain array and main computed with a list or
+# a tuple only. None is left: the four that were here (an array as
+# train_resistance's probe_tau, coincidence_window_edges' reference and
+# the tau of epsg_inv_peak and epsg_unitary) are taken since the final
+# review's fixes.
+AS_ON_MAIN: set[tuple[str, str]] = set()
 
 
 def same_outcome(got, usual):

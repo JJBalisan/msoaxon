@@ -21,6 +21,11 @@ and Fractions (its functions are in msoaxon.initiation), the new API's model
 objects, Multi and Two (msoaxon.models), run, one model run
 (msoaxon._dispatch.run), and batch, which computes one quantity over many
 cells.
+
+The pages that messages and docstrings name as docs/... are not in the
+installed package. They are in the repository,
+https://github.com/JJBalisan/msoaxon, in the folder docs: at the tag of a
+released version, and on the branch main for a development version.
 """
 
 from typing import NoReturn as _NoReturn

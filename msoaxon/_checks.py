@@ -94,6 +94,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     def checked(*args: Any, **kw: Any) -> Any:
         refuse_mode(kw)
         plain_arguments(found, args, kw)
+        args, kw = doubles(found, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1202,6 +1203,83 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
     error.msoaxon_fault = found  # type: ignore[attr-defined]
 
 
+# NumPy's real scalar classes that are not a double. Python's arithmetic
+# with one stays in its type: 5.0 + np.float16(0.1) is a float16
+_NOT_DOUBLE = frozenset(
+    id(kind)
+    for kind in _NUMPY
+    if issubclass(kind, np.floating) and kind is not np.float64
+)
+_ARRAY_ID = id(np.ndarray)
+_MAY_NOT_BE_DOUBLE = _NOT_DOUBLE | {_ARRAY_ID}
+
+
+def double(value: Any) -> Any:
+    """Returns a real NumPy scalar that is not a double as a float.
+
+    The number that was given, exactly (a longdouble: the nearest
+    double), so that what is computed with it is computed in double
+    precision. Also for a 0-d array of such a type. Anything else is
+    returned as it is, and so is nan or inf: a refusal shows what was
+    given.
+    """
+    key = id(type(value))
+    if key in _NOT_DOUBLE or (
+        key == _ARRAY_ID
+        and value.ndim == 0
+        and id(value.dtype.type) in _NOT_DOUBLE
+    ):
+        number = float(value)
+        return number if math.isfinite(number) else value
+    return value
+
+
+def doubles(
+    numbers: Numbers, args: Sequence[Any], kw: dict[str, Any]
+) -> tuple[Any, dict[str, Any]]:
+    """Returns a call's arguments with its real numbers as doubles.
+
+    A delay given as np.float16(0.1) was added to an onset in its own
+    type, so a search ran at another delay than the one given. Every
+    number of the function that is not whole by its annotation, and
+    every such number that its **kw hands on, goes through double().
+    A usual call has no such value and gets its arguments back as they
+    are, for one look at each type.
+
+    Args:
+        numbers: The function's numbers (numeric_arguments).
+        args: The call's positional arguments.
+        kw: Its keywords.
+    """
+    seen = _MAY_NOT_BE_DOUBLE
+    if seen.isdisjoint(map(id, map(type, args))) and (
+        not kw or seen.isdisjoint(map(id, map(type, kw.values())))
+    ):
+        return args, kw
+    names = numbers.names
+    real = numbers.numeric - numbers.whole
+    handed = numbers.open
+    takes = numbers.takes
+    return (
+        tuple(
+            double(value) if at < len(names) and names[at] in real else value
+            for at, value in enumerate(args)
+        ),
+        {
+            name: double(value)
+            if name in real
+            or (
+                handed
+                and name in HANDED_ON
+                and name not in takes
+                and name not in _HANDED_WHOLE
+            )
+            else value
+            for name, value in kw.items()
+        },
+    )
+
+
 def numbers_first(
     fn: Callable[..., Any], where: str | None = None, *, own: bool = False
 ) -> Callable[..., Any]:
@@ -1224,7 +1302,8 @@ def numbers_first(
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        plain_arguments(looked, args[1:] if own else args, kw)
+        plain_arguments(looked, args, kw)
+        args, kw = doubles(looked, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1242,6 +1321,8 @@ def numbers_first(
             and not kw
         ):
             plain_arguments(looked, args[1:], kw)
+            rest, kw = doubles(looked, args[1:], kw)
+            args = (*args[:1], *rest)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -1732,6 +1813,22 @@ def check_resolved(
             "one more)"
         )
     )
+
+
+def default_rng(seed: Any) -> np.random.Generator:
+    """np.random.default_rng(seed), with a RandomState on every NumPy.
+
+    NumPy takes a RandomState there from 2.2.0 and makes a Generator over
+    the RandomState's own bit generator. NumPy 2.0 and 2.1 raise a
+    TypeError ("SeedSequence expects int or sequence of ints for entropy
+    not RandomState(MT19937)"); for them this makes the same Generator.
+    """
+    try:
+        return np.random.default_rng(seed)
+    except TypeError:
+        if isinstance(seed, np.random.RandomState):
+            return np.random.Generator(seed._bit_generator)
+        raise
 
 
 def check_seed(

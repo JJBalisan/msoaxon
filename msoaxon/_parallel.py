@@ -18,7 +18,7 @@ from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-from msoaxon import _checks, _common, _warn, _watch
+from msoaxon import _checks, _common, _pages, _warn, _watch
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -182,7 +182,8 @@ _NO_WORKER = (
     "no worker process could start; the errors above say why. If this script "
     'has no `if __name__ == "__main__":` guard, that is the usual cause: each '
     "worker loads the script again, so all its code but the imports must be "
-    'under that line (docs/quickstart.md, "Many runs at once", shows how). '
+    'under that line ("Many runs at once" shows how, in '
+    f"{_pages.named('quickstart.md')}). "
     "workers=1 needs no worker process"
 )
 
