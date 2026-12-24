@@ -28,10 +28,15 @@ pre-stimulus runs and spike heights follow (#321), and so does every run: in
 this process, in the workers of `batch` and `map_tasks`, and in a pool from
 `process_pool` that you use with `submit` or `map` (each task carries the
 constants that differ from the import, and the worker puts them back after it,
-also when the task fails). A membrane that you built with `multi.membrane()`
-before a change of `V_NA`, `V_K` or `V_H` has its leak and its rest for the old
-potentials: `multi.mso_axon(mem=...)` refuses it with an error. Build it again,
-or give the cell `membrane=` settings, which it builds for the run.
+also when the task fails). A membrane that you built with
+`multi.membrane(rebalance_rest=True)` or with `klt_to_leak=` before a change of
+`V_NA`, `V_K` or `V_H` has its leak and its rest for the old potentials:
+`multi.mso_axon(mem=...)` refuses it with an error. Build it again, or give the
+cell `membrane=` settings, which it builds for the run. A membrane built
+without these two settings holds nothing that was computed from the three
+potentials: it is accepted, and its run is the run of one built after the
+change. A membrane that was given its own `ih_reversal` does not follow `V_H`,
+so a change of `V_H` does not refuse it.
 
 Any other constant is refused with an error that says why and what to use
 instead, or that no argument replaces it. The import has put its value into a
@@ -500,3 +505,13 @@ time constants and compartments, with its pre-pulses and inhibition; for a
 tuple of events the pair read from its excitatory events; a source that is a
 function of your own keeps the call's pair (#428; the table in
 [literature.md](literature.md)).
+
+A spike is counted at the cell's `node`, compared with the soma. An input that
+enters the axon beyond that compartment can fire the axon further down without
+meeting the criterion there, and the search then returns `inf` with no warning.
+With the default cell, whose `node` is 3,
+`coincident_threshold(Multi(), 0.0, input_node=3)` is 3.5310 nS and
+`input_node=4` gives `inf`; `coincident_threshold(Multi(node=10), 0.0,
+input_node=4)` is 0.9897 nS. For an input in the axon, give the cell a `node`
+beyond the input. The same spike test is used by the other searches and by
+`spike_probability`.

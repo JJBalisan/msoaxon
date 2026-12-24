@@ -143,8 +143,10 @@ to use. Setting the very same object is still allowed.
 **Still work, and are followed everywhere** (one process, `batch`,
 `map_tasks`, a `process_pool()` that you use with `submit` or `map`): the
 reversal potentials `multi.V_NA`, `V_K` and `V_H`, and the Q10 factors
-`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. A membrane that you built before
-changing a reversal potential is refused by `mso_axon(mem=...)`: build it again.
+`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. A membrane that you built with
+`rebalance_rest=True` or `klt_to_leak=` before changing a reversal potential is
+refused by `mso_axon(mem=...)`: build it again. Any other membrane built before
+the change is accepted and runs as one built after it.
 
 **Refused**, with the replacement. Each line ran in 1.14.0 (the constant set,
 then the fresh builder `multi.with_axon()`, since `multi.LUMPED` was built at the

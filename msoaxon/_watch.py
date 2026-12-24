@@ -35,6 +35,8 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
+from msoaxon import _pages
+
 WATCHED = (
     "msoaxon.constants",
     "msoaxon.multi",
@@ -199,7 +201,7 @@ _SOMA = (
 _SOMA_AREA = (
     _NONE + ": the soma's area also fixes its axial coupling. "
     "`dataclasses.replace(morph, sa=...)` changes the membrane area only, "
-    "which is not the same model (docs/migration-2.0.md)"
+    f"which is not the same model ({_pages.named('migration-2.0.md')})"
 )
 _NA_VHALF = "give `Two(params={'soma_na_vhalf': ..., 'axon_na_vhalf': ...})`"
 # What to use in place of a refused constant, by name. A name that is not here
@@ -299,7 +301,8 @@ def _check(module: str, name: str, same: bool) -> None:
     raise AttributeError(
         f"{module}.{name} cannot be rebound: {reason}. "
         + (f"Instead: {use}" if not use.startswith(_NONE) else use)
-        + ". The constants that can be rebound are listed in docs/models.md"
+        + ". The constants that can be rebound are listed in "
+        + _pages.named("models.md")
     )
 
 
