@@ -1484,7 +1484,7 @@ BUNDLE_NUMBERS = (
 # what marks msoaxon's own checked copy of one (multi._read_once)
 BUNDLE_READ = object()
 # what msoaxon keeps on such an object, and a copy or a pickle does not
-BUNDLE_NOT_KEPT = ("_known_contents", "_read", "_source")
+BUNDLE_NOT_KEPT = ("_known_contents", "_read")
 
 
 def own_copy(obj: Any) -> Any:

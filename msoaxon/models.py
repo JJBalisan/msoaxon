@@ -392,7 +392,7 @@ def _membrane(
     mem = multi._silent_membrane(v0, morph=morph, **dict(knobs))
     if _watch.key() != constants:
         raise _ConstantChangedError
-    return mem
+    return multi._read_once(mem)  # msoaxon's own: read once here (#487)
 
 
 def _own_cell(cell: Any) -> Any:
