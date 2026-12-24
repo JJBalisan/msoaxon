@@ -108,6 +108,19 @@ for _where, _old, _new in (
 ):
     KEYWORDS.setdefault(_where, {})[_old] = f"use {_new}="
 
+# the spike criterion is criterion in every public function (#438)
+KEYWORDS.update(
+    {
+        where: {"factor": "use criterion="}
+        for where in (
+            "threshold.halving_threshold",
+            "spiking.spiking",
+            "spiking.spike_indices",
+            "spiking.count_spikes",
+        )
+    }
+)
+
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)
 CELL_KEYWORDS: dict[str, str] = {

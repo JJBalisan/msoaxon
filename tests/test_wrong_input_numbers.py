@@ -62,7 +62,7 @@ def test_spike_counters_refuse_values_that_are_not_finite(bad):
         spiking.count_spikes([0, 0], [0, 11], bad)
     with pytest.raises(ValueError, match="axon must be finite"):
         spiking.spike_indices([0.0, 0.0], [0.0, bad], 10.0)
-    with pytest.raises(ValueError, match="factor"):
+    with pytest.raises(ValueError, match="criterion"):
         spiking.spiking(np.zeros((3, 2)), bad, "two")
 
 
