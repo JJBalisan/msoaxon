@@ -237,11 +237,10 @@ BASE = {
     "n_points": 2,
     "node": 3,
     "factor": 10.0,
-    "max_I": 100.0,
+    "max_amp": 100.0,
     "p": [0.1, 0.5, 0.1],
     "start": 5.0,
     "stop": 10.0,
-    "I": 100.0,
     "model_type": "active-full",
     "t_end": 12.0,
     "input_node": 1,
@@ -967,7 +966,7 @@ BY_HAND = [
         lambda: msoaxon.mso_axon(
             "step", 5.0, 10.0, True, 3, "active-full", 12.0, -68.0, 1
         ),
-        "I",
+        "amp",
         "mso_axon",
     ),
     (
@@ -1561,7 +1560,7 @@ def test_an_amp_that_is_not_finite_is_named_for_every_kind_of_number(
     with pytest.raises(ValueError) as e:
         measure.passive_response(Two(), amp=amp)
     assert str(e.value) == (
-        f"I must be finite, got {amp!r} (amp of passive_response())"
+        f"amp must be finite, got {amp!r} (amp of passive_response())"
     )
 
 
@@ -1723,11 +1722,11 @@ def test_an_error_about_another_name_keeps_its_function():
     _checks.settle(own)
     _checks.name_caller(own, numbers)
     assert str(own) == "b must be >= 0 (b of Inner())"
-    # the models call the amplitude I
+    # and one whose text names the argument already
     amp = _checks.numeric_arguments(lambda cell, amp: amp, "outer")
-    current = ValueError("I must be finite, got nan")
+    current = ValueError("amp must be finite, got nan")
     _checks.name_caller(current, amp)
-    assert str(current) == "I must be finite, got nan (amp of outer())"
+    assert str(current) == "amp must be finite, got nan (amp of outer())"
 
 
 def test_an_array_of_bools_is_refused():
@@ -1800,17 +1799,17 @@ def test_the_bool_refusals_that_lacked_their_function_have_it(call, end):
 
 @pytest.mark.parametrize("amp", [float("nan"), float("inf"), np.float32("nan")])
 def test_a_run_names_its_amp_and_not_the_models_i(amp, no_run):
-    # the caller of run gave amp; the model calls it I
+    # the caller of run gave amp, and so does a model's own caller
     for cell in (Two(), Multi()):
-        with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+        with pytest.raises(ValueError, match="^amp must be finite, got ") as e:
             msoaxon.run(cell, "step", 0.0, 1.0, amp, 0.1)
         assert str(e.value).endswith(" (amp of msoaxon.run())")
-    with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+    with pytest.raises(ValueError, match="^amp must be finite, got ") as e:
         msoaxon.two_cpt("step", 0.0, 1.0, amp, 3, "active-full", 0.1, -68.0, 1)
-    assert str(e.value).endswith(" (I of two_cpt())")
-    with pytest.raises(ValueError, match="^I must be finite, got ") as e:
+    assert str(e.value).endswith(" (amp of two_cpt())")
+    with pytest.raises(ValueError, match="^amp must be finite, got ") as e:
         msoaxon.mso_axon("step", 0.0, 1.0, amp, 3, "active-full", 0.1, -68.0, 1)
-    assert str(e.value).endswith(" (I of mso_axon())")
+    assert str(e.value).endswith(" (amp of mso_axon())")
 
 
 @pytest.mark.parametrize("workers", [float("inf"), -float("inf"), NAN])
@@ -1998,7 +1997,7 @@ def kept(case_id, fn, arg, label):
 
 # What a refusal may say where it does not begin with the argument's name.
 # Each is the text of the check that refuses, which names what it read.
-CURRENT = r"^I must be finite, got .* \(amp of "
+CURRENT = r"^amp must be finite, got .* \(amp of "
 WHOLE = "^n must be a whole number, got "
 RELEASE = "^fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
 T_END = r"^t_end must be finite, got inf \((settle|dur) of "
@@ -2190,8 +2189,8 @@ def test_the_width_of_a_given_curve_keeps_any_margin():
 
 @pytest.mark.parametrize("amp", [float("nan"), float("inf"), -float("inf")])
 def test_passive_response_refuses_an_amp_that_is_not_finite(amp, no_run):
-    # by the model, which calls it I (tests/test_search_validation.py)
-    with pytest.raises(ValueError, match="I must be finite"):
+    # by the model's check (tests/test_search_validation.py)
+    with pytest.raises(ValueError, match="amp must be finite"):
         measure.passive_response(Two(), amp=amp)
 
 
@@ -2378,7 +2377,7 @@ def test_soma_voltage_takes_no_bool_for_t0():
         ),
         (
             lambda: measure.passive_response(Two(), amp=np.inf),
-            "I must be finite, got inf (amp of passive_response())",
+            "amp must be finite, got inf (amp of passive_response())",
         ),
     ],
     ids=["node", "v0 high", "v0 low", "multi none", "two none", "model", "amp"],

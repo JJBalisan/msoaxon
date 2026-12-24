@@ -175,11 +175,11 @@ SEARCHES = [
     (somatic.rheobase_current, (), {"guess": INF}, "guess"),
     (somatic.rheobase_current, (), {"rel_tol": INF}, "rel_tol"),
     (somatic.rheobase_current, (), {"criterion": INF}, "criterion"),
-    (somatic.step_fires, (NAN,), {}, "I"),
-    (somatic.step_fires, (NAN,), {"criterion": HALF}, "I"),
-    (somatic.step_response, (INF,), {"criterion": HALF}, "I"),
-    (somatic.ap_amplitude, (NAN,), {"criterion": HALF}, "I"),
-    (measure.passive_response, (), {"amp": NAN}, "I"),
+    (somatic.step_fires, (NAN,), {}, "amp"),
+    (somatic.step_fires, (NAN,), {"criterion": HALF}, "amp"),
+    (somatic.step_response, (INF,), {"criterion": HALF}, "amp"),
+    (somatic.ap_amplitude, (NAN,), {"criterion": HALF}, "amp"),
+    (measure.passive_response, (), {"amp": NAN}, "amp"),
     (measure.train_resistance, (), {"rate": NAN}, "rate"),
     (measure.train_resistance, (), {"amp": NAN}, "amp"),
     (measure.train_resistance, (), {"probe": NAN}, "probe"),
@@ -299,9 +299,9 @@ def test_a_max_delay_of_zero_still_runs():
     assert math.isnan(width)  # it still spikes there: documented
 
 
-@pytest.mark.parametrize("name", ["factor", "max_I", "epsg_pair_dt"])
+@pytest.mark.parametrize("name", ["factor", "max_amp", "epsg_pair_dt"])
 def test_halving_threshold_names_a_bad_argument(no_solver, name):
-    args = {"factor": 10.0, "max_I": 100.0, name: NAN}
+    args = {"factor": 10.0, "max_amp": 100.0, name: NAN}
     with pytest.raises(ValueError, match=f"^{name} must be finite, got nan"):
         threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
 
@@ -410,10 +410,10 @@ def test_a_search_over_a_pair_of_epsgs_needs_one(no_solver, cell, stim):
             call()
 
 
-@pytest.mark.parametrize("name", ["factor", "max_I", "zoom"])
+@pytest.mark.parametrize("name", ["factor", "max_amp", "zoom"])
 @pytest.mark.parametrize("bad", [0.0, -1.0])
 def test_halving_threshold_needs_positive_numbers(no_solver, name, bad):
-    args = {"factor": 10.0, "max_I": 100.0, name: bad}
+    args = {"factor": 10.0, "max_amp": 100.0, name: bad}
     with pytest.raises(ValueError, match=f"^{name} must be > 0"):
         threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
     with pytest.raises(ValueError, match="^n_points must be >= 0"):
