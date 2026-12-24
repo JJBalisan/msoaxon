@@ -149,6 +149,44 @@ def test_run_names_the_new_keyword_for_an_old_one():
         )
 
 
+# Every public way that hands keywords on to a model: msoaxon.run (and so
+# scripts/checked_run.py, which calls it), a row of batch, and model_kw of
+# halving_threshold. The functions that take a cell bind their own keywords
+# and never took I, stim_type or max_I.
+
+
+@pytest.mark.parametrize("cell", [msoaxon.Two(), msoaxon.Multi()], ids=repr)
+@pytest.mark.parametrize(("old", "new"), [("I", "amp"), ("stim_type", "stim")])
+def test_a_row_of_batch_gives_the_new_keyword_for_an_old_one(cell, old, new):
+    run = {"stim": "EPSG", "start": 5.0, "stop": 6.0, "amp": 30.0, "t_end": 8.0}
+    (row,) = msoaxon.batch(msoaxon.run, [cell], **run, **{old: 1})
+    assert row["error"].startswith(
+        f"TypeError: msoaxon.run() got an unexpected keyword argument {old!r}. "
+        f"{old}= was removed in msoaxon 2.0; use {new} (see "
+    )
+
+
+@pytest.mark.parametrize(("old", "new"), [("I", "amp"), ("stim_type", "stim")])
+def test_model_kw_of_the_sweep_gives_the_new_keyword_for_an_old_one(old, new):
+    with pytest.raises(TypeError, match=gone(old, new)):
+        threshold.halving_threshold(
+            "EPSGpair", 1, 3, 10.0, 100.0, model_kw={old: 1}
+        )
+
+
+@pytest.mark.parametrize("name", ["stim", "start", "stop", "amp"])
+def test_model_kw_cannot_give_what_the_sweep_sets(name):
+    """As any keyword a run does not take: named, with those it takes."""
+    text = (
+        f"^msoaxon.run\\(\\) got an unexpected keyword argument {name!r}. "
+        "The keywords are: "
+    )
+    with pytest.raises(TypeError, match=text):
+        threshold.halving_threshold(
+            "EPSGpair", 1, 3, 10.0, 100.0, model_kw={name: 1}
+        )
+
+
 def test_the_renamed_keywords_are_listed_with_what_replaces_them():
     for where in ("multi.mso_axon", "two.two_cpt"):
         assert _removed.KEYWORDS[where] == {
