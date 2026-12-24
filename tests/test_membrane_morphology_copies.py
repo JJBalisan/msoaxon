@@ -1053,11 +1053,17 @@ def test_an_operation_in_a_callback_reads_its_cell_anew(name, settings):
     assert got == want
 
 
-def test_a_threshold_search_in_a_callback_is_main_s():
-    # the fourth review's own numbers, of main: 26.279192884298734
+def test_a_threshold_search_in_a_callback_is_a_new_cell_s():
+    # the fourth review's sample. The nested search gives what a new cell
+    # with the changed morphology gives on this machine (main: 26.2792 on
+    # every platform, the last digits differ between them), and not the
+    # threshold of the cell as it was, 49.43
     morph = dataclasses.replace(multi.LUMPED)
     mem = multi.membrane(-68.0, morph=morph)
     cell = Multi(morph=morph)
+    was = coincidence.coincident_threshold(
+        Multi(morph=dataclasses.replace(morph)), 0.1
+    )
     seen = []
 
     def change():
@@ -1072,7 +1078,10 @@ def test_a_threshold_search_in_a_callback_is_main_s():
         del seen[:]
         object.__setattr__(morph, "g_klt", multi.LUMPED.g_klt)
         trial(mem, change)
-        assert seen == [26.279192884298734, 26.279192884298734]
+        nested, fresh = seen
+        assert nested == fresh
+        assert nested == pytest.approx(26.2792, abs=1e-4)
+        assert was == pytest.approx(49.4302, abs=1e-4)
 
 
 def test_nothing_of_a_run_is_kept_where_another_call_can_find_it():
