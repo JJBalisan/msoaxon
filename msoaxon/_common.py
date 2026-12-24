@@ -1091,7 +1091,7 @@ def short_input_is_error() -> bool:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Stimulus:
+class Stimulus(metaclass=_removed.Fields):
     """The stimulus settings of one run (what TwoCpt.m stored on P).
 
     eq=False keeps identity equality and hashing, so the ndarray fields
@@ -1143,12 +1143,19 @@ class Stimulus:
     inv_peak: float | None = None
     slope: float | None = None
     t_top: float | None = None
+    # by name only: t_end_local was the 14th until 2.0.0, and an old call
+    # by position must not give its value to two_pi_f (_removed.POSITIONAL)
+    _: dataclasses.KW_ONLY
     two_pi_f: float | None = None
     events: dict[str, np.ndarray] | None = None
 
     def __getattr__(self, name: str) -> Any:
         """Says what became of a removed field (msoaxon._removed)."""
         _removed.field(self, name)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Loads a pickle or copy, without a field that was removed."""
+        _removed.kept(self, state)
 
 
 def stimulus(
