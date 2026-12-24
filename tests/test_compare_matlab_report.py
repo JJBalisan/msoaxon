@@ -354,7 +354,7 @@ ANY_LENGTH = ("requires", "tried")
 SCH = report.schemas(CJ)
 EMPTY_IS_VALID = ("last_warning", "toolboxes", "matlab_path")
 EMPTY_IS_VALID += ("synaptic_error", "extra_error")
-PARTS = 8  # the damaged files are shared out, so that each test stays short
+PARTS = 16  # the damaged files are shared out, so that each test stays short
 
 
 @pytest.mark.parametrize("part", range(PARTS))
