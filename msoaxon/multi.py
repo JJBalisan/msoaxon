@@ -654,18 +654,32 @@ def _own_array(name: str, value: Any) -> np.ndarray:
             does not hold float64: 1.x computed with float32 or integer
             densities in their own type, and 2.0 would in double (#322).
     """
+    a = _array_of(name, value)
+    return _fixed(a, np.int64) if name in _INDICES else _fixed(a)
+
+
+def _array_of(name: str, value: Any) -> np.ndarray:
+    """Returns one of those arrays as numpy takes it, its dtype checked.
+
+    _own_array's check without its copy: for _examined, which checks
+    the dtype of every array of a call before the labels of any object
+    are read. Nothing of the caller's code runs: the value is a
+    numpy.ndarray itself, or a list or a tuple that was checked as plain.
+
+    Raises:
+        TypeError: As _own_array.
+    """
     a = value if isinstance(value, np.ndarray) else np.asarray(value)
     if name in _INDICES:
         if a.dtype.kind not in "iu":
             raise TypeError(f"{name} must hold integers, got {a.dtype}")
-        return _fixed(a, np.int64)
-    if a.dtype != np.float64:
+    elif a.dtype != np.float64:
         raise TypeError(
             f"{name} must hold float64 values, got {a.dtype}: msoaxon 1.x "
             "computed with these in their own type, 2.0 would in double. "
             f"Pass np.asarray({name}, dtype=float)"
         )
-    return _fixed(a)
+    return a
 
 
 def _whole(value: Any) -> bool:
@@ -1025,19 +1039,23 @@ def _checked(
 def _examined(
     own: type, values: dict[str, Any], inner: Any, stops: list[Any]
 ) -> None:
-    """_checked's first half: the numbers and the depth, nothing converted.
+    """_checked's first half: numbers, depth and dtypes, nothing converted.
 
     No code of the caller's runs here: the values are in msoaxon's own
-    storage (_snapshot), and the labels are not read.
+    storage (_snapshot), and the labels are not read. The dtype of
+    every array comes last (_array_of), after the numbers and the depth
+    of both objects, and so still before any labels: an array of
+    another dtype is refused by its name whatever the labels do.
 
     Raises:
-        TypeError: As _check_numbers, not yet settled (_checked, _examine).
+        TypeError: As _check_numbers and _own_array, not yet settled
+            (_checked, _examine).
         ValueError: _checks.TooDeepError, for a value nested too deep.
     """
-    for bunch, kind in ((inner, Morphology), (values, own)):
-        if bunch is None:
-            continue
-        fields = bunch.__dict__ if bunch is inner else bunch
+    bunches = [(values, own)]
+    if inner is not None:  # the morphology's first, as it is converted
+        bunches.insert(0, (inner.__dict__, Morphology))
+    for fields, kind in bunches:
         for field in _fields_of(kind):
             if field.name in fields:
                 _check_numbers(field, fields[field.name], kind.__name__)
@@ -1048,6 +1066,16 @@ def _examined(
             f"more than {_checks._DEEPEST} deep",
             *stops[0],
         )
+    for fields, kind in bunches:
+        for field in _fields_of(kind):
+            value = fields.get(field.name)
+            if value is None:
+                continue
+            if field.name == "y0_gates":
+                for part in value:
+                    _array_of(field.name, part)
+            elif "ndarray" in str(field.type):
+                _array_of(field.name, value)
 
 
 def _freeze_fields(
@@ -1383,6 +1411,31 @@ def _read_once(bundle: Any, seen: dict[int, list[Any]] | None = None) -> Any:
     elif entry[2] is not True:
         raise entry[2]
     return entry[1]
+
+
+def _handed(bundle: Any, made: dict[int, Any]) -> Any:
+    """Returns a Membrane or a Morphology itself as a new object to hand on.
+
+    For what leaves msoaxon with a task (models._handed). An object of
+    one of the two classes itself is made again with every value in
+    storage of its own (_snapshot), a membrane's morphology too, and
+    nothing of the caller's code runs: no copy.deepcopy and no pickle,
+    which ask an object in a `key` how it is copied. The new object has
+    no mark, so whoever is given it reads and checks it as a caller's
+    own. `made` holds the new objects of one call by the id of the old,
+    so that a morphology and the membrane that holds it stay one pair.
+    Anything else comes back as it is: None, and an object of a class
+    of the caller's, which is the caller's to begin with.
+    """
+    kind = type(bundle)
+    if kind is not Membrane and kind is not Morphology:
+        return bundle
+    own = made.get(id(bundle))
+    if own is None:
+        own = made[id(bundle)] = _snapshot(bundle, kind, True, [])
+        if kind is Membrane:
+            own.__dict__["morph"] = _handed(own.__dict__["morph"], made)
+    return own
 
 
 def _read_both(first: Any, second: Any) -> tuple[Any, Any]:

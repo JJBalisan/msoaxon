@@ -8,6 +8,7 @@ cell, the form msoaxon's own functions pass on (_dispatch takes either),
 so each new entry point computes what the old function does.
 """
 
+import contextlib
 import dataclasses
 import decimal
 import fractions
@@ -405,21 +406,67 @@ def _membrane(
     return mem
 
 
+def _captured(cell: Any, seen: dict[int, list[Any]], *first: Any) -> Any:
+    """Returns the cell that a function computes with, captured first.
+
+    A Multi or a Two itself as msoaxon's own copy of its fields as they
+    are now (_checks.own_copy), and a Multi's Morphology itself taken
+    into `seen` (multi._take): before the settings, a keyword or any
+    labels are looked at. Their names and values can be objects of the
+    caller's, whose code runs when they are hashed, compared or read,
+    and finds nothing of the cell left to change. `first` are a run's
+    own `mem=` and `morph=`, taken before the cell's morphology, in the
+    order in which _dispatch._run checks them. Nothing is checked here
+    and nothing is raised: an object that cannot be read (a field of it
+    deleted) is left to the function, which says so where it always
+    did. A cell of a class of the caller's is returned as it is.
+    """
+    exact = type(cell) is Multi
+    if exact or type(cell) is Two:
+        cell = _checks.own_copy(cell)
+    for bundle in (*first, cell.__dict__.get("morph") if exact else None):
+        with contextlib.suppress(AttributeError):
+            multi._take(bundle, seen)
+    return cell
+
+
+def _handed(kw: dict[str, Any], executor: Any) -> dict[str, Any]:
+    """Returns a resolved cell's keywords for the tasks of `executor`.
+
+    A call in place and a pool of msoaxon's own (None) get them as they
+    are. An executor of the caller's is another matter: its map is
+    handed the tasks before anything is pickled, and can keep and
+    change what they hold. So the membrane, which msoaxon keeps between
+    calls (_membrane), and the morphology go to it as new objects of
+    this call (multi._handed), which its tasks read and check as their
+    own. Nothing that a later run computes with leaves msoaxon this
+    way, and nothing else in the keywords is looked at.
+    """
+    if executor is None:
+        return kw
+    made: dict[int, Any] = {}
+    return {
+        name: multi._handed(value, made) if name in ("mem", "morph") else value
+        for name, value in kw.items()
+    }
+
+
 def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     """Returns the cell that _resolve reads.
 
     A Multi or a Two itself is frozen and was checked when it was made.
-    It is read here once, into msoaxon's own copy (_checks.own_copy),
-    the copy is checked as a new cell is, and _resolve reads the copy: a
-    field that was changed all the same is refused as it is now, before
-    anything is done with it. A cell of a class of the caller's is
-    returned as it is, and read as in 1.x. With `taken` the cell is
-    that copy already (_dispatch._run makes it before anything else).
+    It is read here once, into msoaxon's own copy with its morphology
+    (_captured), the copy is checked as a new cell is, and _resolve
+    reads the copy: a field that was changed all the same is refused as
+    it is now, before anything is done with it. A cell of a class of
+    the caller's is returned as it is, and read as in 1.x. With `taken`
+    the cell is that copy already (_dispatch._run makes it before
+    anything else).
     """
     if type(cell) is not Multi and type(cell) is not Two:
         return cell
     if not taken:
-        cell = _checks.own_copy(cell)
+        cell = _captured(cell, seen)
     # every field as it is now, by the checks of a new cell: before the
     # cache of membranes is asked, whose key hashes v0, morph and the
     # settings, and takes 1 for True and for whatever says it equals 1

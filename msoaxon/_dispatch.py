@@ -285,6 +285,7 @@ def _run(
     *,
     input_node: Any = _UNSET,
     syn: Any = _UNSET,
+    _seen: dict[int, list[Any]] | None = None,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """One run of cell, the one every function here makes.
@@ -315,7 +316,8 @@ def _run(
     # this run's copies of a Membrane and a Morphology themselves, each
     # read once and checked (#487): its own, handed on as an argument,
     # so that a call from a callback of this run finds none of them
-    seen: dict[int, list[Any]] = {}
+    # (_seen: msoaxon.run's, which captured its cell before its keywords)
+    seen: dict[int, list[Any]] = {} if _seen is None else _seen
     # everything that the run is given, captured together before any of
     # it is checked or converted: first the cell, a Multi or a Two
     # itself, as the fields that it has now (the copy is what is checked
@@ -377,6 +379,19 @@ def _run(
         )
     finally:
         _held.reset(token)
+
+
+def _keyword(kw: dict[str, Any], wanted: str) -> Any:
+    """Returns the value that kw holds for the keyword `wanted`, or None.
+
+    Without running anything of the caller's: a keyword's name can be of
+    a class derived from str, whose == and hash kw.get would call, so
+    each name is compared as the text that it is.
+    """
+    for name, value in kw.items():
+        if str.__eq__(name, wanted) is True:
+            return value
+    return None
 
 
 def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
@@ -523,6 +538,13 @@ def run(
             one than its arguments say (see mso_axon), as a current in a
             Multi at an input_node other than 1 does.
     """
+    # the cell, a mem= and a morph= of the run, and the cell's morphology
+    # first, as they are now: a keyword's name can be of a class of the
+    # caller's, whose == runs in the checks below
+    seen: dict[int, list[Any]] = {}
+    cell = models._captured(
+        cell, seen, _keyword(kw, "mem"), _keyword(kw, "morph")
+    )
     if kw:
         _removed_keyword(cell, kw)
         _cells_own(cell, kw)
@@ -545,6 +567,7 @@ def run(
             input_node=input_node,
             syn=syn,
             input_node2=input_node2,
+            _seen=seen,
             **kw,
         )
     except (TypeError, ValueError) as error:

@@ -1141,9 +1141,10 @@ def _threshold_curve(
     )
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
+    sent = cell._replace(kw=models._handed(cell.kw, executor))
     tasks = [
         (
-            (cell, float(d), tuple(epsg_tau), rel_tol),
+            (sent, float(d), tuple(epsg_tau), rel_tol),
             {
                 **site,
                 # a message shows the curve's call with this delay alone,
@@ -1157,7 +1158,7 @@ def _threshold_curve(
         for d in delays
     ]
     return np.array(
-        _parallel._map_own(_threshold_task, tasks, workers, executor)
+        _parallel.map_tasks(_threshold_task, tasks, workers, executor)
     )
 
 
@@ -1699,11 +1700,12 @@ def _trial_spikes(
         source=source,
         named=named,
     )
+    sent = models._handed(model_kw, executor)
     tasks = [
-        (model, lists[i : i + 16], node, v0, model_kw, factor)
+        (model, lists[i : i + 16], node, v0, sent, factor)
         for i in range(0, len(lists), 16)
     ]
-    hits = _parallel._map_own(_event_chunk, tasks, workers, executor)
+    hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
     return np.array([hit for chunk in hits for hit in chunk], bool)
 
 
@@ -1941,11 +1943,12 @@ def _probability_trials(
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
             draws.append((amp, t1, t2))
-    run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
+    sent = models._handed(model_kw or {}, executor)
+    run = (node, v0, tuple(epsg_tau), site, sent, factor)
     # up to 16 trials a task, all in Rust: one pair run's setup, or two
     # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
-    done = _parallel._map_own(_trial_chunk, tasks, workers, executor)
+    done = _parallel.map_tasks(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
     return np.array(hits, float).reshape(len(delays), n_trials).mean(axis=1)
 
@@ -2849,10 +2852,11 @@ def _prepulse_thresholds(
         )
         for src in sources
     ]
+    sent = models._handed(model_kw or {}, executor)
     tasks = [
         (
             (
-                models._Resolved(model, v0, node, model_kw or {}),
+                models._Resolved(model, v0, node, sent),
                 delay,
                 tuple(epsg_tau),
                 rel_tol,
@@ -2865,7 +2869,7 @@ def _prepulse_thresholds(
         )
         for src, factor in zip(sources, factors, strict=True)
     ]
-    th = _parallel._map_own(_threshold_task, tasks, workers, executor)
+    th = _parallel.map_tasks(_threshold_task, tasks, workers, executor)
     return th[0], np.array(th[1:])
 
 

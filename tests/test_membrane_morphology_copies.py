@@ -2067,7 +2067,7 @@ def test_both_passes_of_a_scan_are_handed_copies():
         resonance.best_frequency(
             resonance.soma_impedance,
             cell,
-            (100.0, 200.0, 400.0),
+            (50.0, 200.0, 800.0),  # (the largest is between them)
             maximum=True,
             executor=pool,
             key=abs,
@@ -2293,10 +2293,11 @@ def test_the_keywords_of_best_frequency_cannot_change_its_cell():
     assert best(Multi(morph=changed), {}) != want
 
 
-@pytest.mark.parametrize("what", ["v0", "morph"])
+@pytest.mark.parametrize("what", ["v0", "morph", "mem"])
 def test_a_keyword_s_name_cannot_change_the_cell_of_a_run(what):
     # a name of the caller's own class is compared when msoaxon looks
-    # for the keywords that it knows: the cell was captured before
+    # for the keywords that it knows: the cell, its morphology and the
+    # membrane of the run were captured before
     mem, morph = a_pair()
     cell = Multi(morph=morph)
     want = together(Multi(morph=lumped()), a_pair()[0])
@@ -2312,15 +2313,23 @@ def test_a_keyword_s_name_cannot_change_the_cell_of_a_run(what):
                 used.append(True)
                 if what == "v0":
                     object.__setattr__(cell, "v0", -62.0)
-                else:
+                elif what == "morph":
                     object.__setattr__(morph, "g_ax", morph.g_ax * 0.5)
+                else:
+                    object.__setattr__(mem, "g_klt", mem.g_klt * 0.25)
             return str.__eq__(self, other)
 
     name = Name("mem")
     t, x = msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, **{name: mem})
     assert used
     assert shown((t, x)) == want
-    assert together(Multi(morph=lumped(g_ax=morph.g_ax)), mem) != want
+    if what == "morph":  # (the change is one that shows)
+        other = lumped(g_ax=morph.g_ax)
+        again = multi.membrane(-68.0, morph=other)
+        assert together(Multi(morph=other), again) != want
+    if what == "mem":
+        again = dataclasses.replace(a_pair()[0], g_klt=mem.g_klt)
+        assert together(Multi(morph=again.morph), again) != want
     assert len(t) == 119
     assert x[0, 0] == -68.0
 
@@ -2337,6 +2346,9 @@ def test_a_parameter_s_name_cannot_change_a_two():
 
 
 CAPTURES = {"_enter", "_resolve", "_captured", "_scan_on"}
+# what may be called for an argument of the capturing call: neither
+# reads a value of the caller's (_dispatch._keyword, resonance._given)
+ARGUMENTS = {"_keyword", "_given"}
 # what a function does before it captures its cell, and why that runs
 # nothing of the caller's
 BEFORE = {
@@ -2382,13 +2394,16 @@ def before_capture(fn):
             if not binds:
                 early.append(ast.unparse(stmt).splitlines()[0])
             continue
-        # in the capturing statement: what is evaluated before the call
+        # in the capturing statement: what is evaluated before the call,
+        # to its left or among its own arguments
+        inside = {id(node) for node in ast.walk(capture)} - {id(capture)}
         early += [
             ast.unparse(node)
             for node in ast.walk(stmt)
             if isinstance(node, ACTS)
-            and place(node) < place(capture)
+            and (place(node) < place(capture) or id(node) in inside)
             and not any(sub is capture for sub in ast.walk(node))
+            and getattr(getattr(node, "func", None), "id", "") not in ARGUMENTS
         ]
         return early
     return [*early, "(no capture)"]
