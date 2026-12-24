@@ -454,8 +454,9 @@ for `criterion`. Of those 278, 61 ran in 1.x. A further 22 calls with both
 `TypeError`. These are counted among the 169 differences in text. In all,
 300 calls receive a named refusal for these three arguments. Every call in
 which it is the cell or one of the events has the same outcome as in 1.x,
-and so has every call with a function, a `functools.partial`, a module, a
-class or an iterator as the `syn` or the `inh`; as the `criterion` each of
+and so has every call with a Python-defined function, a
+`functools.partial`, a module, a class or a list iterator as the `syn` or
+the `inh`; as the `criterion` each of
 these is refused by the rule for plain arguments above, with a
 `NotPlainError` where 1.x raised a `ValueError`.
 

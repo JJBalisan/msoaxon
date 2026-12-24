@@ -1,10 +1,11 @@
 """The fifteenth review of #465: no look at a caller's object before 1.x's.
 
-What is given as `syn` or `inh` is refused by name only if its class is,
-itself, one of a written list of built-in kinds whose objects can hold no
-attribute (a number, text, a list). A generator is refused by name. Other
-iterators follow 1.x's behaviour (the sixteenth review). Nothing of the
-object is asked for that, so no code of the caller's runs. All
+A run or search refuses `syn` or `inh` by name when its class is one of
+the listed built-in kinds (whose objects can hold no attribute: a number,
+text, a list) or one of msoaxon's six input classes given in the wrong
+role. A generator is refused by name. Other iterators follow 1.x's
+behaviour (the sixteenth review). The decision uses the class itself and
+asks nothing of the object, so no code of the caller's runs. All
 else goes down 1.x's code as it is: a function, a partial, a module or a
 class that was given the fields, a proxy whose __getattr__ supplies them,
 an object whose __dict__ is a property.
