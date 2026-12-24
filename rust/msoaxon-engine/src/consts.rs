@@ -120,7 +120,7 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 34] = [
+pub const ALL: [(&str, f64); 35] = [
     ("_common.START", START),
     ("_common.T_END", T_END),
     ("_common.FACTOR", FACTOR),
@@ -147,6 +147,7 @@ pub const ALL: [(&str, f64); 34] = [
     ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
     ("_bisect.LOG_SLOPE", LOG_SLOPE),
     ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
+    ("_bisect.BELOW_STEPS", BELOW_STEPS as f64),
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
     ("_solve._QUIET_CACHE_BYTES", QUIET_CACHE_BYTES as f64),
     ("initiation.REACH", REACH),
