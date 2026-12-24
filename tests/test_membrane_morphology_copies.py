@@ -16,7 +16,14 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Event, Multi, coincidence, initiation, multi
+from msoaxon import (
+    Event,
+    Multi,
+    coincidence,
+    constants,
+    initiation,
+    multi,
+)
 from msoaxon.synaptic import SynParams
 
 
@@ -112,11 +119,19 @@ def test_a_0d_array_changed_in_a_call_is_not_computed_with():
 
 def test_the_copy_shares_no_object_that_can_be_changed():
     morph = multi.with_dendrites()
-    base = multi.membrane(-60.0, morph=morph, rebalance_rest=True)
-    tau = list(base.fits.ih_tau)
-    mem = dataclasses.replace(
-        base, fits=base.fits._replace(ih_tau=tau), rate=np.array(1.0)
+    base = multi.membrane(
+        -60.0,
+        morph=morph,
+        rebalance_rest=True,
+        ih_two_gate=constants.IH_TWO_GATE_KHURANA_2011,
     )
+    tau = list(base.fits.ih_tau)
+    gates = base.fits.two_gate
+    slow = gates.slow._replace(b=np.array(gates.slow.b))
+    fits = base.fits._replace(
+        ih_tau=tau, two_gate=gates._replace(slow=slow)
+    )
+    mem = dataclasses.replace(base, fits=fits, rate=np.array(1.0))
     own = multi._read_once(mem)
     shared = []
 
@@ -365,3 +380,240 @@ def test_moves_klt_checks_its_membrane():
     object.__setattr__(mem, "rate", "2")
     with pytest.raises(TypeError, match=r"rate must be .*\(rate of Membrane"):
         multi.moves_klt(mem)
+
+
+# === the second review ========================================================
+
+# --- 1: every number of a two-gate fit is the copy's own ----------------------
+
+
+def two_gate():
+    z = multi.membrane(-68.0, ih_two_gate=constants.IH_TWO_GATE_KHURANA_2011)
+    gates = z.fits.two_gate
+    a = np.array(gates.fast.a)
+    fits = z.fits._replace(
+        two_gate=gates._replace(fast=gates.fast._replace(a=a))
+    )
+    return dataclasses.replace(z, fits=fits), a
+
+
+def test_the_copy_holds_its_own_numbers_of_a_two_gate_fit():
+    mem, a = two_gate()
+    own = multi._read_once(mem)
+    assert own.fits.two_gate.fast.a is not a
+    assert own.fits.two_gate.fast.a == a
+    a[()] = 2 * a
+    assert own.fits.two_gate.fast.a != a
+
+
+def test_a_two_gate_number_changed_in_a_call_is_not_computed_with():
+    mem, a = two_gate()
+    was = float(a)
+    want = trial(mem, lambda: None)
+    for _ in range(2):  # a first run of it, and one with every cache warm
+        a[()] = was
+        assert same(trial(mem, lambda: a.__setitem__((), 2 * was)), want)
+
+
+# --- 2: what is checked is what is converted ----------------------------------
+
+
+class ArrayLike:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def __array__(self, dtype=None, copy=None):
+        self.calls.append("array")
+        return np.array(4)
+
+    def __int__(self):
+        self.calls.append("int")
+        return 4
+
+
+def swapping(base, seq, calls):
+    # labels that put an object in the place of a number as they are read
+    calls.append("labels")
+    seq[0] = ArrayLike(calls)
+    yield from base.labels
+
+
+def test_a_morphology_is_made_of_the_numbers_that_were_checked():
+    base = multi.with_dendrites()
+    seq, calls = list(base.lateral), []
+    made = dataclasses.replace(
+        base, labels=swapping(base, seq, calls), lateral=seq
+    )
+    assert calls == ["labels"]
+    assert np.array_equal(made.lateral, base.lateral)
+
+
+def test_a_morphology_is_read_as_the_numbers_that_were_checked():
+    base = multi.with_dendrites()
+    seq, calls = list(base.lateral), []
+    morph = dataclasses.replace(base)
+    object.__setattr__(morph, "labels", swapping(base, seq, calls))
+    object.__setattr__(morph, "lateral", seq)
+    mem = multi.membrane(-68.0, morph=morph)
+    assert calls == ["labels"]
+    assert np.array_equal(mem.g_klt, multi.membrane(-68.0, morph=base).g_klt)
+
+
+def test_the_labels_of_its_morphology_change_no_number_of_a_membrane():
+    morph = dataclasses.replace(multi.LUMPED)
+    made = multi.membrane(-68.0, morph=morph)
+    want = run(dataclasses.replace(made, rate=np.array(1.0)))
+    rate = np.array(1.0)
+
+    def labels():
+        rate[()] = 2.0
+        yield from multi.LUMPED.labels
+
+    mem = dataclasses.replace(made, rate=rate)
+    object.__setattr__(morph, "labels", labels())
+    assert same(run(mem), want)
+    assert rate == 2.0  # they were read, after the numbers
+
+
+def raising():
+    raise LookupError("the labels were read")
+    yield
+
+
+def test_a_number_is_refused_before_the_labels_of_a_morphology_are_read():
+    morph = dataclasses.replace(multi.LUMPED)
+    mem = dataclasses.replace(multi.membrane(-68.0, morph=morph))
+    object.__setattr__(morph, "labels", raising())
+    with pytest.raises(TypeError, match=r"rate must be .*\(rate of Membrane"):
+        dataclasses.replace(mem, rate="bad")
+    object.__setattr__(mem, "rate", "bad")
+    with pytest.raises(TypeError, match=r"rate must be .*\(rate of Membrane"):
+        run(mem)
+
+
+# --- 3: msoaxon's own float ---------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["rate", "ih_rate", "na_act_k"])
+def test_msoaxon_s_own_float_is_one_plain_number(name):
+    value = SynParams().t_end
+    base = multi.membrane(-68.0)
+    mem = dataclasses.replace(base, **{name: value})
+    assert getattr(mem, name) is value
+    want = run(dataclasses.replace(base, **{name: float(value)}))
+    assert same(run(mem), want)
+
+
+# --- 4: None is a value only where it is a marker or the default --------------
+
+
+@pytest.mark.parametrize("name", ["cap", "g_klt", "na_vhalf", "vlk"])
+def test_none_is_no_array_of_a_membrane(name):
+    text = rf"{name} must be .*\({name} of Membrane\(\)\)"
+    with pytest.raises(TypeError, match=text):
+        dataclasses.replace(multi.membrane(-68.0), **{name: None})
+
+
+@pytest.mark.parametrize("name", ["cap", "parent", "jac", "sa"])
+def test_none_is_no_array_of_a_morphology(name):
+    text = rf"{name} must be .*\({name} of Morphology\(\)\)"
+    with pytest.raises(TypeError, match=text):
+        dataclasses.replace(multi.LUMPED, **{name: None})
+
+
+def test_none_stays_where_it_is_the_default_or_a_marker():
+    mem = multi.membrane(-68.0)
+    for name in ("y0_gates", "v_rest", "g_m"):
+        assert getattr(dataclasses.replace(mem, **{name: None}), name) is None
+    for name in ("lateral", "medial"):
+        made = dataclasses.replace(multi.with_dendrites(), **{name: None})
+        assert getattr(made, name) is None
+    for name in ("two_gate", "e_h", "ih_axon"):
+        fits = mem.fits._replace(**{name: None})
+        assert dataclasses.replace(mem, fits=fits).fits is fits
+
+
+@pytest.mark.parametrize("name", ["ih_k", "ih_tau", "kht_power"])
+def test_none_is_no_number_of_the_fits(name):
+    mem = multi.membrane(-68.0)
+    with pytest.raises(TypeError, match=r"fits must .*\(fits of Membrane"):
+        dataclasses.replace(mem, fits=mem.fits._replace(**{name: None}))
+
+
+@pytest.mark.parametrize("value", [0, "", False, [], None, 1.5], ids=repr)
+def test_what_is_no_morphology_is_no_morph_of_a_membrane(value):
+    text = r"morph must be a Morphology, got .*\(morph of Membrane\(\)\)"
+    with pytest.raises(TypeError, match=text):
+        dataclasses.replace(multi.membrane(-68.0), morph=value)
+
+
+# --- 5: the shapes of reversals in an array -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "value", [np.array(5.0), np.array([[1.0, 2.0, 3.0]])], ids=repr
+)
+def test_reversals_in_an_array_are_one_number_each(value):
+    text = r"reversals must .*\(reversals of Membrane\(\)\)"
+    with pytest.raises(TypeError, match=text):
+        dataclasses.replace(multi.membrane(-68.0), reversals=value)
+
+
+def test_reversals_in_a_column_run_as_before():
+    base = multi.membrane(-68.0)
+    column = np.array([multi.V_NA, multi.V_K, multi.V_H])[:, None]
+    mem = dataclasses.replace(base, reversals=column)
+    assert same(run(mem), run(base))
+    row = np.array([multi.V_NA, multi.V_K, multi.V_H])
+    assert same(run(dataclasses.replace(base, reversals=row)), run(base))
+
+
+# --- 6: a whole number in its own kind ----------------------------------------
+
+
+def test_a_whole_n_too_big_for_a_float_is_kept():
+    n = 10**321
+    assert dataclasses.replace(multi.LUMPED, n=n).n is n
+
+
+def test_a_whole_n_is_judged_in_its_own_precision():
+    whole = np.longdouble(45)
+    assert dataclasses.replace(multi.LUMPED, n=whole).n is whole
+    more = whole + np.spacing(whole)  # 45.0 as a float, where that is shorter
+    with pytest.raises(TypeError, match=r"n must be a whole number"):
+        dataclasses.replace(multi.LUMPED, n=more)
+
+
+@pytest.mark.parametrize(
+    "value", [float("inf"), float("nan"), np.float64("inf"), np.array(np.nan)]
+)
+def test_n_that_is_not_finite_is_no_whole_number(value):
+    with pytest.raises(TypeError, match=r"n must be a whole number"):
+        dataclasses.replace(multi.LUMPED, n=value)
+
+
+# --- one copy of an object in a run -------------------------------------------
+
+
+def test_a_run_reads_a_membrane_and_a_morphology_once(monkeypatch):
+    cell = Multi(membrane={"ais_cap_scale": 1.0})
+    run(None, cell)  # the cell's membrane is kept from here on
+    read = []
+    freeze = multi._freeze
+
+    def counted(bundle, *args):
+        if type(bundle) in (multi.Membrane, multi.Morphology):
+            read.append(type(bundle).__name__)
+        return freeze(bundle, *args)
+
+    monkeypatch.setattr(multi, "_freeze", counted)
+    run(None, cell)
+    assert sorted(read) == ["Membrane", "Morphology"]
+
+
+def test_a_run_leaves_no_mark_and_no_copy_behind():
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    run(mem)
+    assert "_read" not in vars(mem)
+    assert "_read" not in vars(multi.LUMPED)
+    assert multi._read_once(mem) is not multi._read_once(mem)
