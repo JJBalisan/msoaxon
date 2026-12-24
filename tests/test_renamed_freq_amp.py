@@ -8,6 +8,7 @@ the numbers below are those of the commit before the rename.
 """
 
 import dataclasses
+import enum
 import functools
 import inspect
 import pathlib
@@ -396,3 +397,67 @@ def test_batch_rows_by_the_new_keyword_are_the_same_at_two_workers():
     )
     assert one == two
     assert [row["error"] for row in one] == [None, None]
+
+
+# --- a keyword that equals an old name but is not a plain str ---------------
+# Only a plain str is taken for the old name. Any other key, a NumPy string
+# or an enum's member or a class of the caller's, gets what it got before
+# the rename, when "f" was the function's own argument: that text.
+
+
+class Header(enum.StrEnum):
+    F = "f"
+
+
+class Odd(str):
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        return str.__eq__(self, other)
+
+    def __repr__(self):
+        return "<odd>"
+
+    def __format__(self, spec):
+        return "<formatted>"
+
+
+class Raising(str):
+    def lower(self):
+        raise RuntimeError("lower called")
+
+
+NOT_PLAIN = [np.str_("f"), Header.F, Odd("f"), Raising("f")]
+NOT_PLAIN_IDS = ["numpy", "enum", "odd", "raising"]
+SCANS = {
+    resonance.subthreshold_resonance_scan: resonance.soma_impedance,
+    resonance.spike_resonance_scan: resonance.sine_threshold_current,
+}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("scan", SCANS)
+@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
+def test_a_scan_leaves_a_key_that_is_not_a_plain_str_as_it_was(
+    scan, workers, key
+):
+    text = f"{SCANS[scan].__name__}() got multiple values for argument {key!r}"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        scan(Two(), workers=workers, **{key: 350.0})
+
+
+@pytest.mark.parametrize("fn", SCANS.values())
+@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
+def test_best_frequency_leaves_a_key_that_is_not_a_plain_str_as_it_was(fn, key):
+    text = f"{fn.__name__}() got multiple values for argument {key!r}"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.best_frequency(
+            fn, Two(), (280.0, 350.0), maximum=False, kw={key: 1.0}
+        )
+
+
+@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
+def test_impedance_times_gives_its_hint_for_a_plain_str_only(key):
+    text = "impedance_times() got an unexpected keyword argument 'f'"
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        resonance.impedance_times(**{key: 350.0})
