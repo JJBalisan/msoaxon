@@ -109,9 +109,23 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
 # NumPy's whole and real scalar types, as the type objects themselves: a
 # class of the caller's that calls itself numpy.float64 is none of them. Not
 # a time span, which is an integer to NumPy.
+# NumPy's own scalar classes, each by its name in numpy: never read from
+# numpy.sctypeDict, a registry that a caller can add a class to. Some
+# names are one class on one machine and two on another (intc and int32)
+_NUMPY_SCALARS = tuple(
+    {
+        *(np.bool_, np.int8, np.int16, np.int32, np.int64),
+        *(np.uint8, np.uint16, np.uint32, np.uint64),
+        *(np.byte, np.short, np.intc, np.long, np.longlong, np.intp),
+        *(np.ubyte, np.ushort, np.uintc, np.ulong, np.ulonglong, np.uintp),
+        *(np.float16, np.float32, np.float64, np.longdouble),
+        *(np.complex64, np.complex128, np.clongdouble),
+        *(np.str_, np.bytes_, np.void, np.datetime64, np.timedelta64),
+    }
+)
 _NUMPY = frozenset(
     kind
-    for kind in set(np.sctypeDict.values())
+    for kind in _NUMPY_SCALARS
     if issubclass(kind, np.floating | np.integer)
     and np.dtype(kind).kind in "fiu"
 )
@@ -149,14 +163,10 @@ def is_numpy_integer(kind: type) -> bool:
 # NumPy's own scalar classes whose text NumPy writes (not numpy.void and
 # numpy.object_, which can hold an object of the caller's)
 _NUMPY_SHOWN = frozenset(
-    id(kind)
-    for kind in {*np.sctypeDict.values(), np.bool_, np.str_, np.bytes_}
-    if kind is not np.void and kind is not np.object_
+    id(kind) for kind in _NUMPY_SCALARS if kind is not np.void
 )
 _NUMPY_COMPLEX = frozenset(
-    id(kind)
-    for kind in set(np.sctypeDict.values())
-    if issubclass(kind, np.complexfloating)
+    id(kind) for kind in _NUMPY_SCALARS if issubclass(kind, np.complexfloating)
 )
 
 # A class's own base classes, name, module and attributes, read from the
@@ -1053,23 +1063,20 @@ def is_input(value: Any) -> bool:
 # What is refused by name as a syn or an inh: an object whose class is,
 # itself, one of these kinds of Python's and NumPy's own. An object of
 # such a class can hold no attribute (tests/test_unusual_inputs_fifteenth
-# sets one on each), so it never ran in 1.x but as a false value. A class
-# derived from one of them is a class of the caller's, and so is every
-# other class: a function, a partial, a module and a class can be given
-# the fields, and a __getattr__ can supply them
+# sets one on each) and none of the fields can be read through it, so it
+# never ran in 1.x but as a false value. A class derived from one of them
+# is a class of the caller's, and so is every other class: a function, a
+# partial, a module and a class can be given the fields, a bound method
+# hands out its function's, and a __getattr__ can supply them. No
+# iterator is here but a generator: Python has many kinds of them
 _NO_OBJECT = (
     *(bool, int, float, complex, decimal.Decimal, fractions.Fraction),
     *(str, bytes, bytearray, memoryview),
     *(list, tuple, dict, set, frozenset, collections.deque, array.array),
     *(range, slice, type({}.keys()), type({}.values()), type({}.items())),
-    *(types.BuiltinFunctionType, types.MethodType, object),
+    *(types.BuiltinFunctionType, object),
     *(np.ndarray, types.GeneratorType),
-    *(type(iter([])), type(iter(())), type(iter("")), type(iter(b""))),
-    *(type(iter(set())), type(iter({})), type(iter({}.values()))),
-    *(type(iter({}.items())), type(iter(range(0))), type(reversed([]))),
-    *(map, filter, zip, enumerate),
-    # NumPy's own scalars (object_ is no class of any object)
-    *(set(np.sctypeDict.values()) - {np.object_}),
+    *_NUMPY_SCALARS,
 )
 _NO_OBJECT_IDS = frozenset(id(kind) for kind in _NO_OBJECT)
 
@@ -1082,8 +1089,7 @@ def callers_own(value: Any) -> bool:
     kinds of Python's and NumPy's own whose objects can hold no
     attribute (docs/port.md has the list): a number of any kind, text
     and bytes, a list, a tuple, a dict, a set, a deque, an array, a
-    range, a built-in function, a bound method, a bare object(), a
-    generator and the iterators of Python's own.
+    range, a built-in function, a bare object() and a generator.
 
     Told by type(value) alone: nothing of the object is asked, so no
     code of the caller's runs before 1.x's own first read (no property,

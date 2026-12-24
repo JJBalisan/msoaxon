@@ -446,11 +446,12 @@ the call ends earlier. In 482 more calls only the text of the error differs:
 it ends with the function that you called, `... (events[0] of step_fires())`.
 Its class is the same.
 
-Of the 817 calls with what is no object, 534 end as in 1.x (170 of them with
+Of the 817 calls with what is no object, 539 end as in 1.x (169 of them with
 another text), among them all in which it is the cell or one of the events,
-and all with a function, a `functools.partial`, a module or a class.
-283 are refused by name here: as the `criterion` (96; the rule for plain
-arguments above), as the `syn` (105) and as the `inh` (82), see below.
+and all with a function, a `functools.partial`, a module, a class or an
+iterator.
+278 are refused by name here: as the `criterion` (96; the rule for plain
+arguments above), as the `syn` (102) and as the `inh` (80), see below.
 
 `tests/test_field_read_counts.py` holds each of these calls against a record
 of that comparison; for a run it also holds where the trace spikes, exactly.
@@ -471,24 +472,29 @@ run (`msoaxon.run`, `mso_axon`, `two_cpt`) with "syn must be a SynParams",
 and as the `inh` of `coincidence_window` and `spike_probability` with
 "inh must be an Inhibition", is an object whose class is itself (not a
 class derived from it, and not what a class says of itself) one of a
-written list of kinds of Python's and NumPy's own, whose objects can hold
-no attribute, so that none could ever have had the fields: a number of any
-kind (a bool, an int, a float, a complex number, a `Decimal`, a `Fraction`,
-a NumPy scalar), text, bytes, a bytearray and a memoryview, a list, a
-tuple, a dict and its views, a set, a frozenset, a `deque`, an
-`array.array`, a NumPy array, a range, a slice, a built-in function, a
-bound method, a bare `object()`, a generator, and the iterators of
-Python's own (of a list, a tuple, text, bytes, a set, a dict, a range;
-`map`, `filter`, `zip`, `enumerate`, `reversed`).
-Everything else is an object of a class of your own and is used as in 1.x:
+written list of kinds of Python's and NumPy's own. An object of such a
+kind can hold no attribute and none can be read through it, so that none
+could ever have had the fields: a number of any kind (a bool, an int, a
+float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar), text,
+bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
+views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
+range, a slice, a built-in function, a bare `object()` and a generator.
+That is the whole list.
+Everything else is used as in 1.x, whether it has the fields or not:
 `syn or SynParams(...)`, then its fields are read. msoaxon asks nothing of
 such an object before that, so none of your code runs earlier than in 1.x.
 That includes every class derived from `SynParams` or `Inhibition`, a
-function, a `functools.partial`, a module and a class (each can be given
-the fields), a NumPy ufunc, an iterator or an array class of your own, an
-object whose `__getattr__` supplies the fields, a class of yours derived
-from `list` or `tuple` (a named tuple) and what pandas hands out; without
-the fields these fail as in 1.x, with Python's `AttributeError`. The
+function, a `functools.partial`, a module, a class and a bound method
+(each can have the fields), a NumPy ufunc, every iterator but a generator
+(of a list, a `map`, a `reversed`, one of your own), an array class of
+your own, an object whose `__getattr__` supplies the fields, a class of
+yours derived from `list` or `tuple` (a named tuple) and what pandas hands
+out. Without the fields such an object does what it did in 1.x, which
+depends on the object: most fail with Python's `AttributeError` for the
+field that is missing (`iter([1.0])`, a function); one that says it is
+false is replaced by the default and runs (an array class of yours with
+one zero in it); an array class with two elements fails with NumPy's
+`ValueError`, because it cannot say whether it is true. The
 refusal by name is for these arguments only: `synaptic.synaptic(0)`
 and a `PairSource(inh=0)` that is called fail as in 1.x, with Python's
 `AttributeError` for the field that is missing.
