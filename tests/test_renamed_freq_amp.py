@@ -7,6 +7,7 @@ gives the new one. A call that gives the argument by position is as it was:
 the numbers below are those of the commit before the rename.
 """
 
+import dataclasses
 import inspect
 import pathlib
 import re
@@ -15,6 +16,7 @@ from concurrent import futures
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Multi, Two, _removed, coincidence, resonance
 
 GUIDE = pathlib.Path(__file__).parent.parent / "docs" / "migration-2.0.md"
@@ -174,6 +176,55 @@ def test_an_old_f_given_to_a_scan_is_refused_before_any_run(scan):
     text = f"{scan.__name__}() got an unexpected keyword argument 'f'. "
     with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
         scan(Two(), f=1.0, executor=Pool())
+
+
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED[1:], ids=IDS[1:]
+)
+def test_batch_gives_the_new_keyword_for_the_old_one(
+    fn, before, old, new, value
+):
+    # batch binds the keywords itself, before any row runs
+    text = (
+        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
+        f"{old}= was removed in msoaxon 2.0; use {new}= "
+        f"(see {_removed.GUIDE}). The keywords are: "
+    )
+    given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}
+    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
+        msoaxon.batch(fn, [Two()], executor=Pool(), **given, **{old: value})
+
+
+def test_batch_takes_the_new_keyword():
+    rows = msoaxon.batch(
+        resonance.soma_impedance, [Two(), Multi()], workers=1, freq=350.0
+    )
+    assert [r["error"] for r in rows] == [None, None]
+    z = [(r["value"].real.hex(), r["value"].imag.hex()) for r in rows]
+    assert z == [Z_TWO, Z_MULTI]
+    rows = msoaxon.batch(
+        coincidence.spike_probability,
+        [Two()],
+        workers=1,
+        seed=5,
+        delays=DELAYS,
+        amp=60.0,
+        n_trials=4,
+    )
+    again = coincidence.spike_probability(
+        Two(), DELAYS, 60.0, n_trials=4, seed=rows[0]["seed"], workers=1
+    )
+    assert rows[0]["error"] is None
+    assert np.array_equal(rows[0]["value"], again)
+    # a row's columns are the cell's fields and the result's: none is named
+    # after an argument, so none changes with the rename
+    assert set(rows[0]) == {
+        "model",
+        *(f.name for f in dataclasses.fields(Two())),
+        "seed",
+        "value",
+        "error",
+    }
 
 
 def test_the_names_this_leaves_are_as_they_were():
