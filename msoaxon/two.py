@@ -1206,8 +1206,9 @@ def get_params(
 
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
 # can be checked against the table above.
+@_checks.renamed
 def applied_current(  # noqa: PLR0911
-    t: float, V1: float, stim_type: str, s: _common.Stimulus
+    t: float, V1: float, stim: str, s: _common.Stimulus
 ) -> float:
     """Returns the input current at time t (the Iapp branch of TwoCptODE).
 
@@ -1217,22 +1218,22 @@ def applied_current(  # noqa: PLR0911
     Args:
         t: Time [ms].
         V1: Soma voltage [mV].
-        stim_type: The stimulus name; "none" means no stimulus.
+        stim: The stimulus name; "none" means no stimulus.
         s: The stimulus settings (_common.stimulus).
 
     Returns:
         The current [pA]; positive depolarises.
 
     Raises:
-        ValueError: For an unknown stim_type.
+        ValueError: For an unknown stim.
     """
-    if stim_type == "none":
+    if stim == "none":
         return 0.0
-    if stim_type == "step":
+    if stim == "step":
         return s.I if s.start <= t < s.stop else 0.0
-    if stim_type == "ramp":
+    if stim == "ramp":
         return float(s.start <= t <= s.t_top) * s.I * (t - s.start) * s.slope
-    if stim_type == "ramp2":
+    if stim == "ramp2":
         # a negative ramp falls to I and holds there (deep review A3)
         return (max if s.I < 0 else min)(
             s.I,
@@ -1241,13 +1242,13 @@ def applied_current(  # noqa: PLR0911
             * (t - _solve.RAMP_RISE)
             * s.slope,
         )  # start hardcoded to 5
-    if stim_type == "sine":
+    if stim == "sine":
         wave = np.sin(s.two_pi_f * (t - s.start) / 1000)
         return float(s.start <= t <= s.stop) * s.I * wave * (wave > 0)
-    if stim_type == "Synaptic":
+    if stim == "Synaptic":
         g = synaptic._interp_g(s.t_syn, s.g_syn, t)
         return -float(s.start <= t <= s.stop) * g * (V1 - s.VsynE)
-    if stim_type == "SynapticPair":
+    if stim == "SynapticPair":
         g1 = synaptic._interp_g(s.t_syn, s.g_syn, t)
         g2 = (
             synaptic._interp_g(s.t_syn, s.g_syn, t + s.diff)
@@ -1255,7 +1256,7 @@ def applied_current(  # noqa: PLR0911
             else 0.0
         )
         return -float(s.start <= t <= s.stop) * (g1 + g2) * (V1 - s.VsynE)
-    if stim_type == "EPSG":
+    if stim == "EPSG":
         te = t - s.start
         return (
             s.I
@@ -1263,7 +1264,7 @@ def applied_current(  # noqa: PLR0911
             * float(te >= 0)
             * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
         )
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         te = t - s.start
         td = s.stop - s.start
         return (
@@ -1275,7 +1276,7 @@ def applied_current(  # noqa: PLR0911
                 * synaptic._unitary(te - td, s.epsg_tau, s.inv_peak)
             )
         )
-    raise ValueError(f"unknown stimType {stim_type!r}")
+    raise ValueError(f"unknown stim {stim!r}")
 
 
 def initial_state(P: TwoCptParams) -> np.ndarray:

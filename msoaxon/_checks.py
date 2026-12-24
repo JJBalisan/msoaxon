@@ -1291,6 +1291,41 @@ def doubles(
     )
 
 
+def _renamed(error: TypeError, fn: Callable[..., Any]) -> TypeError | None:
+    """The error for a keyword of fn that 2.0.0 renamed, or None.
+
+    Only such a keyword changes what fn says (_removed.KEYWORDS): the
+    refusal of any other one stays Python's.
+    """
+    # here, after the error: _keywords imports this module
+    from msoaxon import _keywords, _removed  # noqa: PLC0415
+
+    bad = _keywords.unexpected(error)
+    if bad is None or _removed.keyword(fn, bad[1]) is None:
+        return None
+    return _keywords.explain(error, fn)
+
+
+def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Makes fn give the new name for a keyword that 2.0.0 renamed.
+
+    For a public function that has no other wrapper and needs none:
+    nothing else about it changes.
+    """
+
+    @functools.wraps(fn)
+    def named(*args: Any, **kw: Any) -> Any:
+        try:
+            return fn(*args, **kw)
+        except TypeError as error:
+            better = _renamed(error, named)
+            if better is None:
+                raise
+            raise better from None
+
+    return named
+
+
 def numbers_first(
     fn: Callable[..., Any], where: str | None = None, *, own: bool = False
 ) -> Callable[..., Any]:
@@ -1317,7 +1352,13 @@ def numbers_first(
         args, kw = doubles(looked, args, kw)
         try:
             return fn(*args, **kw)
-        except (TypeError, ValueError) as error:
+        except TypeError as error:
+            better = _renamed(error, checked)
+            if better is None:
+                name_caller(error, found)
+                raise
+            raise better from None
+        except ValueError as error:
             name_caller(error, found)
             raise
 
