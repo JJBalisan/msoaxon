@@ -1113,7 +1113,7 @@ def test_none_is_still_taken_where_it_is_the_default(no_run):
                 tol=None,
             )  # fmt: skip
     with pytest.raises(RunReachedError):
-        coincidence.coincidence_window(Two(), 0.1, threshold0=None)
+        coincidence.coincidence_window(Two(), 0.1, threshold=None)
 
 
 def test_a_two_needs_a_number_for_max_step(no_run):
@@ -1950,10 +1950,10 @@ KEPT = {
         "with_dendrites-klt_lambda",
         "+inf",
     ): "a flat KLT gradient (a stored test)",
-    ("coincidence_window-threshold0", "nan"): (
+    ("coincidence_window-threshold", "nan"): (
         "a threshold that was not found: a nan width (documented, stored tests)"
     ),
-    ("coincidence_window-threshold0", "+inf"): (
+    ("coincidence_window-threshold", "+inf"): (
         "a threshold that was not found: a nan width (documented, stored tests)"
     ),
     ("coincidence_window_edges-reference", "nan"): (
@@ -2164,7 +2164,7 @@ def test_every_window_search_refuses_it(call, no_run):
         lambda: coincidence.coincidence_window(Two(), 1e-4),  # equal to it
         lambda: coincidence.coincidence_window(Two(), 1e-9, rel_tol=1e-10),
         # a given threshold has no tolerance to compare with
-        lambda: coincidence.coincidence_window(Two(), 1e-9, threshold0=40.0),
+        lambda: coincidence.coincidence_window(Two(), 1e-9, threshold=40.0),
         lambda: coincidence.coincidence_window_edges(
             Two(), 1e-9, events=synaptic.PairSource(), reference=(0.0, 40.0)
         ),
@@ -2578,9 +2578,9 @@ def test_the_default_calls_of_the_changed_functions_run():
     assert measure.passive_response(cell).tau == pytest.approx(0.1187, abs=1e-3)
     assert abs(resonance.soma_impedance(cell, 300.0)) > 0
     window = coincidence.coincidence_window(cell, 0.1)
-    assert window.width > 0 and window.th0 > 0
+    assert window.width > 0 and window.threshold > 0
     pre = coincidence.prepulse_coincident_thresholds(cell, workers=1)
-    assert pre.th0 == pytest.approx(window.th0, rel=1e-3)
+    assert pre.baseline == pytest.approx(window.threshold, rel=1e-3)
     assert len(pre.thresholds) == 3
     assert somatic.step_fires(cell, 3000.0) in (True, False)
 

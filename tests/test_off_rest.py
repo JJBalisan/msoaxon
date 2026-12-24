@@ -291,14 +291,14 @@ def test_an_input_in_the_first_fifth_of_a_ms_is_not_checked():
 @pytest.mark.parametrize("threshold0", [1.0, 40.0, 47.0])
 def test_a_window_with_a_given_threshold_checks_the_start_too(threshold0):
     with pytest.raises(_bisect.FiresWithoutInputError, match="compartment 45"):
-        coincidence.coincidence_window(OFF, 0.03, threshold0=threshold0)
+        coincidence.coincidence_window(OFF, 0.03, threshold=threshold0)
 
 
 def test_a_window_with_a_given_threshold_of_a_cell_at_rest_is_unchanged():
-    low = coincidence.coincidence_window(Multi(), 0.03, threshold0=40.0)
+    low = coincidence.coincidence_window(Multi(), 0.03, threshold=40.0)
     assert np.isnan(low.width)
-    assert low.th0 == 40.0
-    found = coincidence.coincidence_window(Multi(), 0.03, threshold0=49.5)
+    assert low.threshold == 40.0
+    found = coincidence.coincidence_window(Multi(), 0.03, threshold=49.5)
     assert found.width == pytest.approx(0.285394, abs=1e-5)
 
 

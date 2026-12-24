@@ -126,7 +126,7 @@ def test_window_with_dt_inh_returns_the_window_edges_width():
             tau=MYOGA, inh=synaptic.Inhibition(-0.2, 40.0)
         ),
     )
-    assert (width, th0) == pytest.approx((edges.width, edges.th0))
+    assert (width, th0) == pytest.approx((edges.width, edges.threshold))
     assert 0.15 < width < 0.3
 
 

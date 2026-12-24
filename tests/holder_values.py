@@ -375,7 +375,7 @@ CALLS = {
         )
     ),
     "coincidence_window epsg_tau": lambda h: coincidence.coincidence_window(
-        _cell(), 0.5, epsg_tau=h([0.1, 0.3]), threshold0=60.0, delay_tol=0.05
+        _cell(), 0.5, epsg_tau=h([0.1, 0.3]), threshold=60.0, delay_tol=0.05
     ),
     "lowest_threshold epsg_tau": lambda h: coincidence.lowest_threshold(
         _cell(), epsg_tau=h([0.1, 0.3]), delay_tol=0.2, **FAST
@@ -683,7 +683,7 @@ NUMBERS = {
         [0.0, 0.1, 0.2], [80.0, 90.0, 120.0], k(1.0)
     ),
     "coincidence_window margin": lambda k: coincidence.coincidence_window(
-        _cell(), k(1.0), threshold0=60.0, delay_tol=0.05
+        _cell(), k(1.0), threshold=60.0, delay_tol=0.05
     ),
     "sweep_x": lambda k: threshold.sweep_x("ramp", k(2)),
     "sweep_setting dt": lambda k: threshold.sweep_setting(
@@ -1206,7 +1206,7 @@ FORMS = {
     "coincidence_window threshold0": (
         NANS,
         lambda x: coincidence.coincidence_window(
-            _cell(), 0.5, threshold0=x, delay_tol=0.05
+            _cell(), 0.5, threshold=x, delay_tol=0.05
         ),
     ),
     "coincidence_window_edges reference": (
@@ -1247,7 +1247,7 @@ FORMS = {
         lambda x: coincidence.coincidence_window(
             _cell(),
             0.5,
-            threshold0=x,
+            threshold=x,
             input_node2=x,
             events=x,
             dt_inh=x,
