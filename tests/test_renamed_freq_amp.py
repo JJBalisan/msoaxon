@@ -534,3 +534,28 @@ def test_best_frequency_asks_of_a_callers_key_what_it_asked_before(fn):
         ("repr",),
     ]
     assert ("eq", "freq") not in Recording.seen
+
+
+class Separate(str):
+    """A key that is no plain str's equal but has the hash of one."""
+
+    log: list = []
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        Separate.log.append(other)
+        return type(other) is Separate and str.__eq__(self, other)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("scan", SCANS)
+def test_a_scan_looks_up_no_name_among_the_callers_keys(scan, workers):
+    # a lookup of "f" in the caller's dict would ask the other key, which
+    # has the same hash, whether it is "f": once more than before the
+    # rename, when the last things it was asked were these three
+    given = {Separate("f"): 1.0, "f": 350.0}
+    assert len(given) == 2
+    Separate.log = []
+    with pytest.raises(TypeError, match="freqs="):
+        scan(Two(), workers=workers, **given)
+    assert Separate.log[-3:] == ["model", "cell", "f"]
