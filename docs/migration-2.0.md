@@ -122,7 +122,9 @@ does.
   `initiation_fractions`. 1.x took it in `model_kw` and returned a wrong number
   without a word for a run it ended early: with `model_kw={"stop_on_spike":
   0.01}`, the impedance of `Two` at −55 mV and 350 Hz came out near 0 MΩ instead
-  of 6.729−1.761j, and with `stop_on_spike` 5.0 the initiation sites of
+  of 6.729−1.761j (its last digit can differ between platforms, see
+  [Somatic spike and resonance](spike-and-resonance.md#resonance)), and with
+  `stop_on_spike` 5.0 the initiation sites of
   `Multi()` counted 0 spikes instead of 25. Now `stop_on_spike=` is a
   `TypeError` that says why. Leave it out.
 
@@ -460,7 +462,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.sample_times(f)` | `resonance.impedance_times(f)` |
 | `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
 | `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
-| `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j |
+| `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j. The last two digits of these can differ between platforms, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on, `abs(Z)` of `Two()` is within 4% of the 10-cycle value from 50 to 1000 Hz (3.4% at 285 Hz) |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
@@ -532,7 +534,7 @@ number:
 | coincident threshold of `Multi()`, delay 0, `rel_tol=1e-3`, `MSOAXON_MODE=exact` or `fast` | 48.007661 nS | 48.007855 nS |
 | `resonance.sine_threshold("two", 300, dur=20, rel_tol=1e-2)` | 4518.60 pA | 4484.92 pA |
 | `resonance.epsg_train_threshold("two", 400, dur=20, rel_tol=1e-2)` | 84.666 nS | 84.140 nS |
-| `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA |
+| `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA; the last digit of each can differ on another platform, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.677 µs, 3.2838 nS |
