@@ -1746,6 +1746,14 @@ def bundles_in(value, found, seen):
 
 # every public function that takes a cell and an executor, quick
 EXECUTORS = {
+    "fibre_window": lambda c, pool: coincidence.fibre_window(
+        c, [0.0], executor=pool
+    ),
+    "itd_tuning": lambda c, pool: (
+        coincidence.itd_tuning(
+            c, [0.0], n_trials=6, g=0.5, executor=pool
+        ).probability
+    ),
     "coincident_threshold_curve": lambda c, pool: (
         coincidence.coincident_threshold_curve(c, [0.0, 0.1], executor=pool)
     ),
@@ -1791,7 +1799,12 @@ def test_every_function_with_a_cell_and_an_executor_is_in_the_list():
                 continue
             if fn.__module__ != module.__name__:
                 continue
-            if {"cell", "executor"} <= set(inspect.signature(fn).parameters):
+            given = inspect.signature(fn).parameters
+            # by name, or among further keywords that are handed on
+            takes = "executor" in given or any(
+                p.kind is p.VAR_KEYWORD for p in given.values()
+            )
+            if "cell" in given and takes:
                 found.add(name)
     assert found == set(EXECUTORS)
 
