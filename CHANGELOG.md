@@ -101,9 +101,10 @@ instead:
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
 - `workers=0` and a negative `workers`, in `map_tasks`, `batch` and every
-  function with `workers` (`ValueError`). `0` was all CPUs: write
-  `workers=None`. A negative number ran in the calling process: write
-  `workers=1` (#434).
+  function with `workers` (`ValueError`). Without an executor, `0` selected
+  the default number of workers and a negative integer ran in the calling
+  process: write `None` and `1`. With an `executor=`, `workers` was ignored
+  and is now checked (#434).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
@@ -289,11 +290,26 @@ tables; the nightly check accepts either set as a whole (#318).
 - A 1.x keyword that the functions taking a cell lost (`mem=`, `model_kw=`,
   `model=`, `v0=`, `node=`, `mode=`) gets an error that says what to write
   instead.
-- A repeatable comparison with the original 2020 MATLAB code (#329):
-  `scripts/compare_matlab/` and the hand-started `compare-matlab` workflow run
-  the unchanged MATLAB files (taken from tag v1.14.0) and msoaxon on one machine.
-  They write a Markdown page of results, speed and accuracy. The page gives no
-  cause of a difference: causes are examined by hand from the raw files.
+- A repeatable comparison with the original 2020 MATLAB code, run for run on
+  one machine (#329). `scripts/compare_matlab/` and the hand-started
+  `compare-matlab` workflow run the unchanged MATLAB files (taken from tag
+  v1.14.0) and msoaxon on one machine. They write a Markdown page of
+  results, speed and accuracy: `docs/compare-matlab-run.md` is that page for
+  one run, as `scripts/compare_matlab/report.py` wrote it. The generated
+  page gives no cause of a difference: causes are examined by hand from the
+  raw files. [docs/compare-matlab.md](docs/compare-matlab.md), written by
+  hand, gives results, speed, accuracy, start-up, memory and the size of
+  both projects,
+  with the cause of each difference. Its main comparison comes from that one
+  run of the workflow. A later check on Windows reused the run's MATLAB data
+  and ran msoaxon again to explain the remaining differences at a tight
+  tolerance: `docs/compare-matlab-residuals.md`, written by
+  `scripts/compare_matlab/residuals.py`. In the run, the 45-compartment
+  model's thresholds are equal at all 25 delays and at all 100 delays of the
+  larger job, and one run of that model takes 141–556 ms in MATLAB and
+  4.09–19.9 ms in msoaxon over the eight inputs. These are new published
+  numbers. The workflow no longer sets `MSOAXON_MODE`, which 1.x used to
+  select the mode (#440).
 - A `v*` tag attaches the five `msoaxon-core` wheels, the two source packages
   and msoaxon's own wheel to a draft release of the tag; a release candidate
   is marked as a pre-release. Uploads to PyPI are prepared, in two jobs that
@@ -384,22 +400,6 @@ tables; the nightly check accepts either set as a whole (#318).
     the published 40 nS table, to the bit. The nightly check of the published
     numbers reads the new tables, and `tests/test_text_numbers.py` checks 24
     numbers of the text in the full test suite.
-- A comparison of msoaxon with the original 2020 MATLAB code, run for run on
-  one machine (#329). [docs/compare-matlab.md](docs/compare-matlab.md) gives
-  results, speed, accuracy, start-up, memory and the size of both projects,
-  with the cause of each difference, from one named run of the
-  `compare-matlab` workflow, which is started by hand. The MATLAB files are
-  the unchanged ones of tag v1.14.0. In that run the 45-compartment model's
-  thresholds are equal at all 25 delays and at all 100 delays of the larger
-  job, and one run of that model takes 141–556 ms in MATLAB and
-  4.09–19.9 ms in msoaxon over the eight inputs. These are new published
-  numbers. `docs/compare-matlab-run.md` is that run's page as
-  `scripts/compare_matlab/report.py` wrote it.
-  `docs/compare-matlab-residuals.md`, written by
-  `scripts/compare_matlab/residuals.py` from the same files, shows the cause
-  of what remains between the two codes at a tight tolerance. The scripts
-  are in `scripts/compare_matlab/`. The workflow no longer sets
-  `MSOAXON_MODE`, which only 1.x read (#440).
 
 ### Changed
 
@@ -564,10 +564,12 @@ tables; the nightly check accepts either set as a whole (#318).
   name. [The migration guide](docs/migration-2.0.md) has the rest.
 - `map_tasks`, `batch` and every function with `workers`: `workers` must be a
   whole number of at least 1 (an int, or a float or NumPy number that is
-  whole: `2.0` is 2), or None for all CPUs. `workers=0` and negative numbers
-  now raise a `ValueError` that says what to write (before, `0` was all CPUs
-  and `-1` ran in the calling process). `1.5` and `"2"` are refused too, with
-  "workers must be a whole number" (#434).
+  whole: `2.0` is 2), or None for all CPUs. `workers=0` and a negative whole
+  number now raise a `ValueError` that says what to write. Without an
+  executor, `0` previously selected the default worker count and a negative
+  integer ran in the calling process: use `None` and `1`. With an executor,
+  `workers` was ignored and is now checked. `1.5`, `-1.5` and `"2"` are
+  refused with "workers must be a whole number" (#434).
 - `scripts/random_sweep.py` prints one line for the `NotAtRestWarning`s of
   the cells it draws away from their rest, with the number of distinct
   warnings and the first text. Every other warning is shown as before (#440).
@@ -905,15 +907,17 @@ tables; the nightly check accepts either set as a whole (#318).
 - `map_tasks` and `batch` take a generator of tasks or cells with a pool too
   (before: "object of type 'generator' has no len()" with more than one
   worker). For a pool that `map_tasks` makes itself, a generator is read whole
-  before the first task runs, so it must end; with `workers=1` each task is
-  read at its turn, as before, and a pool of your own (`executor=`) gets the
-  iterable as it is. A lambda, or a function defined inside another, that
-  would be sent to worker processes is refused with a `TypeError` that says
+  before the first task runs, so it must end; with `workers=1` and no
+  executor `map_tasks` reads each task at its turn, as before, and a pool of
+  your own (`executor=`) gets the iterable as it is. `batch` reads all cells
+  before it runs a quantity. A lambda, or a function defined inside another,
+  that would be sent to worker processes is refused with a `TypeError` that says
   "a function at the top level of a module", before any worker process
   starts (before: an error from pickle, after the pool had started). Only
   these two are refused early: any other callable goes to the pool as
-  before, and `workers=1`, a single task and a thread pool run any function
-  (#434).
+  before. Without `executor=`, one task or `workers=1` runs in the calling
+  process, with any function. A supplied thread pool accepts both kinds of
+  function. A supplied process pool refuses them even for one task (#434).
 - Threads and pools (#433; no wrong number was known from any of these):
   - A quantity that makes a pool of its own by default, run through
     `batch(..., executor=ThreadPoolExecutor(n))` or `map_tasks` with such an
