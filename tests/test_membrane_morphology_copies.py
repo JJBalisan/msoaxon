@@ -1324,3 +1324,306 @@ def test_what_a_copy_remembers_is_not_kept_by_a_copy_of_it():
     for made in (copy.copy(own.morph), again):
         assert "_of" not in vars(made)
         assert "_read" not in vars(made)
+
+
+# === the fifth review of #498 =================================================
+
+# --- P1a: no key of the cache of membranes calls a caller's == or hash --------
+
+
+class Match(type):
+    def __hash__(cls):
+        return hash(multi.Morphology)
+
+    def __eq__(cls, other):
+        return other is multi.Morphology or cls is other
+
+
+class Matched(multi.Morphology, metaclass=Match):
+    stored = []
+    __hash__ = multi.Morphology.__hash__
+
+    def __eq__(self, other):
+        if type(other) is multi.Morphology:
+            Matched.stored.append(other)
+        return False
+
+
+@pytest.mark.parametrize("theirs_first", [True, False])
+@pytest.mark.parametrize("name", KEPT)
+def test_a_class_that_says_it_is_morphology_gets_no_kept_copy(
+    name, theirs_first
+):
+    models._membrane.cache_clear()
+    morph = dataclasses.replace(multi.LUMPED)
+    cells = [
+        Multi(morph=of_class(Matched), membrane=SETTINGS),
+        Multi(morph=morph, membrane=SETTINGS),
+    ]
+    if not theirs_first:
+        cells.reverse()
+    del Matched.stored[:]
+    for cell in cells * 2:
+        KEPT[name](cell)
+    exact = cells[theirs_first]
+    want = shown(KEPT[name](exact))
+    assert not [m for m in Matched.stored if "_read" in vars(m)]
+    for leaked in Matched.stored:
+        if leaked is not morph:
+            object.__setattr__(leaked, "g_ax", leaked.g_ax * 0.5)
+    assert shown(KEPT[name](exact)) == want
+
+
+def test_the_key_of_a_kept_membrane_begins_with_a_plain_whole_number():
+    # what tells a Morphology itself from a class of the caller's in the
+    # key is an int, which no code of the caller's compares or hashes
+    models._membrane.cache_clear()
+    seen = []
+    real = models._membrane
+
+    def spy(*args):
+        seen.append(args)
+        return real(*args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(models, "_membrane", spy)
+        run_cell(Multi(morph=of_class(Matched), membrane=SETTINGS))
+        run_cell(Multi(morph=multi.LUMPED, membrane=SETTINGS))
+    firsts = [args[0] for args in seen]
+    assert [type(first) for first in firsts] == [int, int]
+    assert firsts[0] != firsts[1]
+
+
+# --- P1b: what is given together is captured together -------------------------
+
+
+def as_text(pattern):
+    return repr(
+        (pattern.shape, pattern.indptr.tolist(), pattern.indices.tolist())
+    )
+
+
+# every public function that can be given a membrane and a morphology
+TOGETHER = {
+    "mso_axon": lambda mem, morph: shown(direct(mem, morph)),
+    "run mem= morph=": lambda mem, morph: shown(
+        msoaxon.run(
+            Multi(), "step", 0.0, 1.0, 1000.0, 1.0, mem=mem, morph=morph
+        )
+    ),
+    "run cell's morph, mem=": lambda mem, morph: shown(
+        msoaxon.run(Multi(morph=morph), "step", 0.0, 1.0, 1000.0, 1.0, mem=mem)
+    ),
+    "initial_state": lambda mem, morph: shown(
+        multi.initial_state(morph, mem, -68.0)
+    ),
+    "jac_sparsity": lambda mem, morph: as_text(multi.jac_sparsity(morph, mem)),
+}
+
+
+class Once(tuple):
+    """Labels that refuse to be read a second time."""
+
+    def __iter__(self):
+        if vars(self).get("read"):
+            raise RuntimeError("the labels were read twice")
+        self.read = True
+        return tuple.__iter__(self)
+
+
+def a_pair():
+    morph = dataclasses.replace(multi.LUMPED)
+    return multi.membrane(-68.0, morph=morph), morph
+
+
+@pytest.mark.parametrize("name", TOGETHER)
+def test_a_morphology_given_twice_is_read_once(name):
+    want = TOGETHER[name](*a_pair())
+    mem, morph = a_pair()
+    object.__setattr__(morph, "labels", iter(morph.labels))
+    assert TOGETHER[name](mem, morph) == want
+    mem, morph = a_pair()
+    object.__setattr__(morph, "labels", Once(morph.labels))
+    assert TOGETHER[name](mem, morph) == want
+
+
+@pytest.mark.parametrize("field", ["g_m", "g_klt"])
+@pytest.mark.parametrize("name", TOGETHER)
+def test_labels_cannot_change_the_membrane_of_the_same_call(name, field):
+    want = TOGETHER[name](*a_pair())
+    mem, morph = a_pair()
+
+    def labels():
+        value = mem.g_klt if field == "g_m" else mem.g_klt * 0.25
+        object.__setattr__(mem, field, value)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    assert TOGETHER[name](mem, morph) == want
+
+
+@pytest.mark.parametrize("name", TOGETHER)
+def test_labels_cannot_change_the_morphology_of_the_same_call(name):
+    want = TOGETHER[name](*a_pair())
+    mem, morph = a_pair()
+
+    def labels():
+        object.__setattr__(morph, "g_klt", morph.g_klt * 0.25)
+        object.__setattr__(morph, "cap", morph.cap * 2.0)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    assert TOGETHER[name](mem, morph) == want
+
+
+def test_the_fifth_review_s_samples_of_a_shared_morphology():
+    mem, morph = a_pair()
+    object.__setattr__(morph, "labels", iter(morph.labels))
+    t, _ = msoaxon.run(
+        Multi(), "step", 0.0, 1.0, 1000.0, 1.0, mem=mem, morph=morph
+    )
+    assert len(t) == 119  # main's
+    mem, morph = a_pair()
+
+    def labels():
+        object.__setattr__(mem, "g_m", mem.g_klt)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    assert multi.initial_state(morph, mem, -68.0).shape == (315,)  # main's
+
+
+# --- P2a: where the copy stops, the object is refused -------------------------
+
+LEAVES = {
+    "float": lambda: 1.5,
+    "int": lambda: 2,
+    "numpy.float64": lambda: np.float64(1.5),
+    "0-d array": lambda: np.array(1.5),
+}
+
+
+def tree_of(deep, leaf):
+    inner = [leaf]
+    tree = inner
+    for _ in range(deep - 1):
+        tree = [tree]
+    return tree, inner
+
+
+def in_tau(tree):
+    base = multi.membrane(-68.0)
+    made = dataclasses.replace(base, fits=base.fits._replace(ih_tau=tree))
+    return made, lambda m: m.fits.ih_tau
+
+
+def in_settings(tree):
+    base = multi.membrane(-68.0)
+    made = dataclasses.replace(base, settings=(("mine", tree),))
+    return made, lambda m: m.settings[0][1]
+
+
+def in_key(tree):
+    made = dataclasses.replace(multi.LUMPED, key=("mine", tree))
+    return made, lambda m: m.key[1]
+
+
+@pytest.mark.parametrize("place", [in_tau, in_settings, in_key])
+@pytest.mark.parametrize("leaf", LEAVES)
+@pytest.mark.parametrize("deep", range(62, 69))
+def test_a_list_as_deep_as_is_taken_is_never_shared(place, leaf, deep):
+    tree, inner = tree_of(deep, LEAVES[leaf]())
+    try:
+        made, part = place(tree)
+        own = multi._read_once(made)
+    except (TypeError, ValueError):
+        return  # refused: nothing is shared
+    held = part(own)
+    for _ in range(deep - 1):
+        (held,) = held
+    assert held is not inner
+    inner[0] = 1234.0
+    assert held[0] != 1234.0
+
+
+@pytest.mark.parametrize("leaf", LEAVES)
+def test_the_fifth_review_s_tree_of_plain_numbers(leaf):
+    # 64 lists are taken and the copy is its own; 65 are refused as too
+    # deep, when the object is made
+    tree, inner = tree_of(64, LEAVES[leaf]())
+    made, part = in_tau(tree)
+    held = part(multi._read_once(made))
+    for _ in range(63):
+        (held,) = held
+    inner[0] = 1234.0
+    assert held[0] != 1234.0
+    tree, inner = tree_of(65, LEAVES[leaf]())
+    with pytest.raises(_checks.TooDeepError, match="fits"):
+        in_tau(tree)
+
+
+def test_a_list_set_too_deep_after_the_object_was_made_is_refused_when_read():
+    tree, _ = tree_of(65, 1.5)
+    base = multi.membrane(-68.0)
+    mem = dataclasses.replace(base)
+    object.__setattr__(mem, "fits", base.fits._replace(ih_tau=tree))
+    with pytest.raises(_checks.TooDeepError, match="fits"):
+        multi.starts_at_rest(-68.0, mem)
+    with pytest.raises(_checks.TooDeepError, match="fits"):
+        run(mem)
+
+
+# --- P2b: a sparse pattern is made again when the object is made, too ---------
+
+
+def unfitting():
+    morph = dataclasses.replace(
+        multi.LUMPED, jac=sparse.eye_array(315, format="csc")
+    )
+    jac = morph.jac
+    jac.indptr = np.frombuffer(jac.indptr[1:].tobytes(), dtype=jac.indptr.dtype)
+    return morph, jac
+
+
+def test_a_pattern_that_cannot_be_made_again_makes_no_morphology():
+    _, jac = unfitting()
+    with pytest.raises(_checks.NotPlainError, match="jac") as caught:
+        dataclasses.replace(multi.LUMPED, jac=jac)
+    assert "Morphology" in str(caught.value)
+
+
+def test_a_morphology_with_such_a_pattern_makes_no_membrane():
+    morph, _ = unfitting()
+    mem = multi.membrane(-68.0)
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        dataclasses.replace(mem, morph=morph)
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        multi.membrane(-68.0, morph=morph)
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        Multi(morph=morph)
+
+
+def test_a_pattern_of_another_shape_object_makes_no_morphology():
+    class Shape(tuple):
+        calls = 0
+
+        def __iter__(self):
+            Shape.calls += 1
+            return tuple.__iter__(self)
+
+    jac = sparse.csc_array(multi.LUMPED.jac)
+    jac._shape = Shape(jac._shape)
+    Shape.calls = 0
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        dataclasses.replace(multi.LUMPED, jac=jac)
+    assert Shape.calls == 0
+
+
+def test_a_morphology_made_of_a_good_pattern_keeps_it_as_before():
+    # (what the check makes again is not what the object then holds)
+    made = dataclasses.replace(multi.LUMPED)
+    assert made.jac is multi.LUMPED.jac
+    again = dataclasses.replace(
+        multi.LUMPED, jac=sparse.csc_array(multi.LUMPED.jac.toarray())
+    )
+    assert (again.jac != multi.LUMPED.jac).nnz == 0
