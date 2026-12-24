@@ -302,9 +302,9 @@ too, and the error for them says so:
 - `multi.Applied` and `multi.warn_if_unknown`, and the fields `key` and
   `morph_key` of a membrane and `applied` of a morphology: see "Membranes".
 
-Some names of the results changed after the first pre-releases of 2.0, and
-one keyword of 1.x with them. An old one raises an error that names the new
-one and this page:
+Four fields of the results that 1.13 and 1.14 had under the new function
+names, and one keyword, have a new name in 2.0. An old one raises an error
+that names the new one and this page:
 
 | Old | New |
 |---|---|
