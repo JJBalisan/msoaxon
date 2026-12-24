@@ -217,6 +217,29 @@ def test_a_default_max_step_that_rounds_to_zero_still_runs(t_end):
     assert x.shape == (2, 315)
 
 
+def test_a_float16_t_end_takes_the_default_step_of_its_double():
+    """np.float16(1e-7) as t_end: its default max_step is not 0 any more.
+
+    0.1 times it was 0 in float16, and the run was the one with no limit
+    on its step. The run is now the one of the same number as a float,
+    whose default step is a tenth of it.
+    """
+    narrow = np.float16(1e-7)
+    assert 0.1 * narrow == 0.0 and 0.1 * float(narrow) > 0.0
+    args = ("EPSG", 5.0, 6.0, 30.0, 3, "active-full")
+    rest = (-68.0, 1)
+    want = msoaxon.mso_axon(*args, float(narrow), *rest)
+    for t_end in (narrow, np.array(narrow)):
+        t, x = msoaxon.mso_axon(*args, t_end, *rest)
+        assert t.tobytes() == want[0].tobytes()
+        assert x.tobytes() == want[1].tobytes()
+    assert want[0][-1] == float(narrow) and want[1].shape[1] == 315
+    stepped = msoaxon.mso_axon(
+        *args, float(narrow), *rest, max_step=0.1 * float(narrow)
+    )
+    assert stepped[0].tobytes() == want[0].tobytes()
+
+
 def test_a_nan_event_level_is_refused(run):
     it, y0 = run
     message = "^the spike factor must be a number, got nan$"

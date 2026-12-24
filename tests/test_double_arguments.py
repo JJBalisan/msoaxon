@@ -7,6 +7,7 @@ here with each such argument as np.float16 and np.float32, and must
 give what it gives for the same value as a Python float.
 """
 
+import collections
 import dataclasses
 import importlib
 import inspect
@@ -20,13 +21,17 @@ from msoaxon import (
     Multi,
     Two,
     coincidence as co,
+    constants,
     initiation,
     measure,
+    multi,
+    plotting,
     resonance,
     somatic,
     spiking,
     synaptic as syn,
     threshold,
+    two,
 )
 
 TWO = Two()
@@ -207,7 +212,11 @@ ROWS = {
         {"rate": 300.3, "duration": 10.3},
     ),
     "ipsg": (syn.ipsg, (5.1,), {}),
-    "epsg_unitary": (syn.epsg_unitary, (np.linspace(0, 1, 5),), {}),
+    "epsg_unitary": (
+        syn.epsg_unitary,
+        (np.linspace(0, 1, 5),),
+        {"inv_peak": 4.7},
+    ),
     "event_currents": (
         syn.event_currents,
         (5.1, np.array([-58.0]), EV, 1.3),
@@ -217,9 +226,29 @@ ROWS = {
     "first_input": (syn.first_input, (EV, 15.3), {}),
     "interp_g": (syn.interp_g, ([0.0, 1.0], [0.0, 2.0], 0.3), {}),
     "spiking": (spiking.spiking, (X, 10.3, "two"), {}),
-    "spike_indices": (spiking.spike_indices, (X, 10.3, "two"), {}),
-    "count_spikes": (spiking.count_spikes, (X, 10.3, "two"), {}),
+    "spike_indices": (spiking.spike_indices, (X[:, 0], X[:, 1], 10.3), {}),
+    "count_spikes": (spiking.count_spikes, (X[:, 0], X[:, 1], 10.3), {}),
     "matlab_round": (spiking.matlab_round, (2.5,), {}),
+    "with_dendrites": (
+        multi.with_dendrites,
+        (),
+        {"length": 200.3, "diameter": 5.1, "klt_lambda": 74.3},
+    ),
+    "with_axon": (
+        multi.with_axon,
+        (),
+        {"internode_length": 100.3, "diameter": 0.66, "ais_start": 0.3},
+    ),
+    "membrane": (
+        multi.membrane,
+        (-58.3,),
+        {"soma_klt_scale": 1.1, "ih_vhalf": -80.4, "na_act_vhalf": -46.3},
+    ),
+    "get_params": (
+        two.get_params,
+        (-58.3, 3, 1, "active-full"),
+        {"r1": 10.3, "gh": 70.3, "ih_vhalf": -80.4},
+    ),
 }
 # soma_voltage has a rule of its own for its grid: a float32 0.01 is
 # the 0.01 that it prints as, so that 100 steps of it end at 1
@@ -233,6 +262,10 @@ MODULES = (
     "initiation",
     "synaptic",
     "spiking",
+    "constants",
+    "multi",
+    "two",
+    "plotting",
 )
 
 
@@ -303,8 +336,103 @@ def test_a_narrow_scalar_is_the_double_of_its_value(kind, name, arg, given):
     assert results[2] == results[0]  # a 0-d array of the type
 
 
+def test_every_row_gives_a_case():
+    # three rows gave none (the review of #509): two with arguments that
+    # the function refuses, one with no real number among its arguments
+    counted = collections.Counter(case.values[0] for case in cases())
+    assert [name for name in ROWS if not counted[name]] == []
+
+
+def test_the_spike_rows_have_a_spike():
+    # so that a criterion that moved would move the result
+    _, args, _ = ROWS["count_spikes"]
+    assert spiking.count_spikes(*args) > 0
+
+
+# --- functions that check their numbers themselves, or not at all ------------
+
+V = np.linspace(-80.0, -40.0, 5)
+GATE = 0.3 * np.ones(2)
+# name: (function, positional arguments, the index of the real number)
+UNWRAPPED = {
+    "soma_voltage: v0": (measure.soma_voltage, (T, X, -58.3, 0.1, 7.9, 0.1), 2),
+    "epsg_near: rise": (syn.epsg_near, (0.1, 0.125000002), 0),
+    "epsg_near: decay": (syn.epsg_near, (0.1, 0.125000002), 1),
+    "epsg_floor: rise": (syn.epsg_floor, (0.1, 0.3), 0),
+    "epsg_floor: decay": (syn.epsg_floor, (0.1, 0.3), 1),
+    "epsg_floor: decay, long": (syn.epsg_floor, (0.7, 1.3), 1),
+    "minf: vhalf": (constants.minf, (V, -38.3, 7.1), 1),
+    "minf: k": (constants.minf, (V, -38.3, 7.1), 2),
+    "hinf: vhalf": (constants.hinf, (V, -65.3), 1),
+    "pinf: vhalf": (constants.pinf, (V, -23.3, 6.1), 1),
+    "pinf: k": (constants.pinf, (V, -23.3, 6.1), 2),
+    "p_open: power": (constants.p_open, (GATE, 1.3), 1),
+    "ainf: vhalf": (constants.ainf, (V, -77.3, 10.1), 1),
+    "ainf: k": (constants.ainf, (V, -77.3, 10.1), 2),
+    "taum: q": (constants.taum, (V, 1.3), 1),
+    "tauh: q": (constants.tauh, (V, 1.3), 1),
+    "taup: q": (constants.taup, (V, 1.3, 0.7), 1),
+    "taup: tau": (constants.taup, (V, 1.3, 0.7), 2),
+    "tauw: q": (constants.tauw, (V, 1.3), 1),
+    "tauz: q": (constants.tauz, (V, 1.3), 1),
+    "taua: q": (constants.taua, (V, 1.3), 1),
+    "tauu: q": (constants.tauu, (V, 1.3), 1),
+    "tau_ih: q": (
+        constants.tau_ih,
+        (V, 1.3, constants.IH_TWO_GATE_KHURANA_2011.fast),
+        1,
+    ),
+    "h_open: fast_share": (constants.h_open, (GATE, 0.2 * np.ones(2), 0.7), 2),
+    "colour_limits: min_span": (plotting.colour_limits, ([1.0, 1.05], 0.1), 1),
+    "wilson_interval: z": (plotting.wilson_interval, ([0.3], 4, 1.3), 2),
+    "ceiling_mask: ceiling": (plotting.ceiling_mask, ([1.0, 2.3, 5.0], 2.3), 1),
+    "event_window: t_end": (plotting.event_window, (T, X[:, :2], 7.7, 5.1), 2),
+    "event_window: start": (plotting.event_window, (T, X[:, :2], 7.7, 5.1), 3),
+}
+# The public functions with a real number that are in neither table: each
+# checks the arguments of a public function that has a row, which has made
+# doubles of them before it calls this one
+INNER = {
+    "h_reversal",  # membrane, get_params
+    "gate_fits",
+    "two_gate_h",
+    "starts_at_rest",  # mso_axon
+    "initial_state",
+    "applied_current",  # two_cpt's reference current, at a solver's t
+    "warn_rest",  # two_cpt
+}
+
+
+def typed(value):
+    """A result with its numbers and their types."""
+    if isinstance(value, np.ndarray):
+        return (value.dtype.char, value.shape, value.tobytes())
+    if isinstance(value, tuple | list):
+        return [typed(v) for v in value]
+    if isinstance(value, float | np.floating):
+        return (type(value).__name__, float(value).hex())
+    return (type(value).__name__, repr(value))
+
+
+@pytest.mark.parametrize("row", UNWRAPPED)
+@pytest.mark.parametrize("kind", [np.float16, np.float32, np.longdouble])
+def test_a_narrow_scalar_is_a_double_without_a_wrapper_too(kind, row):
+    # the review of #509: soma_voltage's v0 as a longdouble gave longdouble
+    # samples, and epsg_near(np.float32(0.1), 0.125000002) another answer
+    # than for the same value as a float
+    fn, args, at = UNWRAPPED[row]
+    narrow = kind(args[at])
+    results = [
+        typed(fn(*args[:at], value, *args[at + 1 :]))
+        for value in (float(narrow), narrow, np.array(narrow))
+    ]
+    assert results[1] == results[0]
+    assert results[2] == results[0]  # a 0-d array of the type
+
+
 def test_every_public_function_with_a_real_number_has_a_row():
     rows = {fn for fn, _, _ in ROWS.values()}
+    rows |= {fn for fn, _, _ in UNWRAPPED.values()}
     public = [msoaxon.run, msoaxon.two_cpt, msoaxon.mso_axon]
     for module in MODULES:
         mod = importlib.import_module("msoaxon." + module)
@@ -315,5 +443,9 @@ def test_every_public_function_with_a_real_number_has_a_row():
             and inspect.isfunction(fn)
             and fn.__module__ == mod.__name__
         ]
-    missing = [fn.__name__ for fn in public if real(fn) and fn not in rows]
+    missing = [
+        fn.__name__
+        for fn in public
+        if real(fn) and fn not in rows and fn.__name__ not in INNER
+    ]
     assert missing == []

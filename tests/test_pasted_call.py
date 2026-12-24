@@ -848,8 +848,10 @@ def test_the_printed_call_is_the_call_that_was_made(
         made["delays"] = [delay]
     assert shown_as.keys() == made.keys()
     for name, value in made.items():
-        # a narrow real number is used, and shown, as the double it is
-        value = _checks.double(value)  # noqa: PLW2901
+        if value is PARTS["NARROW"]:
+            # a narrow real number is used, and shown, as the double it
+            # is: the float32 nearest 1e-4, written out here
+            value = 9.999999747378752e-05  # noqa: PLW2901
         assert same(shown_as[name], value), (name, shown_as[name], value)
 
     # and it is refused as the original was

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from msoaxon import Two, coincidence, synaptic
+from msoaxon import Two, coincidence, measure, synaptic
 
 QUICK = {"rel_tol": 0.011, "delay_tol": 0.011}
 
@@ -51,3 +51,45 @@ def test_the_default_kinetics_are_the_default_in_any_container(fn):
     # other kinetics: the exact peak, whatever holds them
     other = synaptic.epsg_inv_peak((0.2, 0.6))
     assert synaptic.epsg_inv_peak(fn((0.2, 0.6))) == other != 1 / 0.21317
+
+
+def test_a_probe_of_the_default_kinetics_is_one_probe_in_any_container():
+    # numbers-2 reaches one measurement: train_resistance hands probe_tau
+    # to epsg_unitary as it was given, so a list of (0.1, 0.18) took the
+    # exact peak (rin_rest 3.099959696165849 for this call) and the tuple
+    # MATLAB's (3.0999542334432113). An array raised.
+    want = measure.train_resistance(Two(), n=3, probe_tau=(0.1, 0.18))
+    assert want.rin_rest == 3.0999542334432113
+    for holder in (list, np.array):
+        got = measure.train_resistance(
+            Two(), n=3, probe_tau=holder((0.1, 0.18))
+        )
+        assert got == want
+
+
+def outcome(call):
+    try:
+        call()
+    except (TypeError, ValueError) as error:
+        return type(error).__name__, str(error)
+    return "taken"
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [synaptic.epsg_inv_peak, lambda tau: synaptic.epsg_unitary(0.13, tau)],
+    ids=["epsg_inv_peak", "epsg_unitary"],
+)
+@pytest.mark.parametrize("shape", [(2, 1), (1, 2), (2, 1, 1)])
+def test_the_default_kinetics_are_taken_in_no_other_shape(fn, shape):
+    # the review of #509: a column of (0.1, 0.18) was taken as the default
+    # kinetics (its two one-element rows are "equal" to 0.1 and 0.18),
+    # where a column of any other kinetics is refused
+    def column(tau):
+        return np.array(tau).reshape(shape)
+
+    default = outcome(lambda: fn(column(synaptic.EPSG_TAU)))
+    assert default == outcome(lambda: fn(column((0.2, 0.6))))
+    if np.lib.NumpyVersion(np.__version__) >= "2.4.0":
+        # an older NumPy makes a number of a one-element array, and warns
+        assert default[0] in ("TypeError", "ValueError")
