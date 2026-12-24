@@ -364,7 +364,7 @@ MODELS = pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])
 
 def _run(model, stim="step", **change):
     """One 10 ms run of a model with some arguments changed."""
-    args = {"start": 2.0, "stop": 8.0, "I": 50.0, "node": 3, "t_end": 10.0}
+    args = {"start": 2.0, "stop": 8.0, "amp": 50.0, "node": 3, "t_end": 10.0}
     args |= {"v0": -68.0, "input_node": 1, "model_type": "active-full"}
     return model(stim, **(args | change))
 
@@ -376,8 +376,8 @@ def _run(model, stim="step", **change):
         ({"start": -math.inf}, "start must be finite, got -inf"),
         ({"stop": NAN}, "stop must be finite or inf, got nan"),
         ({"stop": -math.inf}, "stop must be finite or inf, got -inf"),
-        ({"I": NAN}, "I must be finite, got nan"),
-        ({"I": math.inf}, "I must be finite, got inf"),
+        ({"amp": NAN}, "amp must be finite, got nan"),
+        ({"amp": math.inf}, "amp must be finite, got inf"),
         ({"v0": NAN}, "v0 must be finite, got nan"),
         ({"stop_on_spike": NAN}, "stop_on_spike must be finite or inf"),
         ({"node": 2.5}, "node must be a whole number, got 2.5"),
@@ -459,7 +459,7 @@ WHOLE = [3.0, np.int64(3), np.float32(3), np.array(3), np.array(3.0)]
 def test_any_whole_number_names_a_compartment(model, three):
     """They passed the range check, and could fail after it."""
     one = three - 2
-    spike = {"I": 60.0, "stop": 2.0, "stop_on_spike": 10.0, "t_end": 6.0}
+    spike = {"amp": 60.0, "stop": 2.0, "stop_on_spike": 10.0, "t_end": 6.0}
     want = _run(model, "EPSGpair", **spike)[1]
     got = _run(model, "EPSGpair", **spike, node=three, input_node=one)[1]
     np.testing.assert_array_equal(got, want)
