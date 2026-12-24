@@ -105,6 +105,19 @@ instead:
   the default number of workers and a negative integer ran in the calling
   process: write `None` and `1`. With an `executor=`, `workers` was ignored
   and is now checked (#434).
+- What is no plain number where a number is expected: a `range`, a
+  generator, a `Fraction`, a `Decimal`, text such as `"0.2"`, `True` and
+  `False`. Some of these ran in 1.x: a `range` as `delays`, a `Fraction` as
+  a delay, `criterion=True`, which was 1 mV. Write `list(...)` or
+  `float(...)` of it, or the number (#431).
+- A false value as `syn` or `inh`, which ran a default: `0`, `""`, `False`,
+  `[]` and `{}`. Only `None` is the default now. Leave the argument out, or
+  pass `synaptic.Inhibition()` for the result that `inh=0` gave (#431).
+- `Multi(v0=60.0)` and any `v0` outside -150 to 50 mV, `stop_on_spike=0`
+  or below in `msoaxon.run`, a negative `g_pre`, a `margin` below `rel_tol`
+  where a window searches its own threshold, `passive_response` with
+  `n_grid` below 400, and `Multi(morph=0)`, which ran the default
+  morphology. "Changed" below has each of them (#431).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
@@ -568,8 +581,9 @@ tables; the nightly check accepts either set as a whole (#318).
   number now raise a `ValueError` that says what to write. Without an
   executor, `0` previously selected the default worker count and a negative
   integer ran in the calling process: use `None` and `1`. With an executor,
-  `workers` was ignored and is now checked. `1.5`, `-1.5` and `"2"` are
-  refused with "workers must be a whole number" (#434).
+  `workers` was ignored and is now checked. `1.5` and `-1.5` are refused
+  with "workers must be a whole number" (#434). `"2"` and `True` are
+  refused as no plain number (#431).
 - `scripts/random_sweep.py` prints one line for the `NotAtRestWarning`s of
   the cells it draws away from their rest, with the number of distinct
   warnings and the first text. Every other warning is shown as before (#440).
@@ -591,6 +605,114 @@ tables; the nightly check accepts either set as a whole (#318).
 - Tests: `BELOW_STEPS` is now in the list that holds Rust's constants against
   Python's, with a test that only Rust's own constants are outside it;
   `itd_tuning` has a value test with a curve that is not zero (#449).
+- Unusual inputs that ran before are refused now, each before any run
+  (#431). [The notes on the port](docs/port.md) have the whole rule, and
+  [the migration guide](docs/migration-2.0.md) says what to write instead.
+  - `Multi(v0=...)` and `Two(v0=...)` take a `v0` from -150 to 50 mV, both
+    ends included. Outside it, or not finite, is a `ValueError` when the
+    cell is made; `Multi(v0=60.0)` and `Multi(v0=-1e6)` made a cell before.
+    `multi.mso_axon` and `two.two_cpt` refuse `v0=60.0` in the same words.
+  - `stop_on_spike` must be above 0 in `msoaxon.run`, for both models. With
+    0, a run of a `Two` ended at 0 ms, before its input. The message says to
+    give a positive criterion, such as 10. `inf` is still taken.
+  - `prepulse_coincident_thresholds(Two(), g_pre=-1.0)` is a `ValueError`,
+    "g_pre must be >= 0"; it returned thresholds.
+  - **Only plain numbers are taken.** Where a number or numbers are
+    expected, msoaxon takes a Python `int` or `float`, a NumPy integer or
+    floating scalar, a NumPy array (`numpy.ndarray` itself) of a whole or
+    real dtype, and a list or a tuple of these. Anything else is a
+    `msoaxon._checks.NotPlainError`, which is a `TypeError` and also a
+    `ValueError`. It names the argument and the function and, for most
+    kinds, says what to write: "delays must be a number, or a list, a tuple
+    or an array of numbers, got range(0, 3): range is not taken. Pass
+    list(...) of it (delays of coincident_threshold_curve())". `True` and
+    `False`, NumPy's too, and an array of bools give a plain `TypeError`
+    that is no `ValueError`: "node must be a number, not a bool, got True
+    (node of Multi())". Refused are a `range`, a generator, an iterator, a
+    set, a dict and its views, a `deque`, a `UserList`, a memoryview, an
+    `array.array`, a sequence class of your own, an object that only has
+    `__float__`, `__index__` or `__array__`, a `Fraction`, a `Decimal`, a
+    complex number, text and bytes, a date or a time span, an object of a
+    class derived from `list`, `tuple`, `int` or `float` (a named tuple, an
+    `IntEnum`), a masked array, a record array, a matrix, and an array of
+    objects, complex numbers, dates, text or records. `None` inside a list
+    of numbers is refused too: write `float("nan")` where a `nan` is a
+    documented marker. Some of these ran before: `delays=range(3)`, a
+    `Fraction` as a delay, and `criterion=True`, which was 1 mV.
+    `measure.soma_voltage` no longer takes `t0=False` as 0.
+  - The numbers in an object of msoaxon's own input classes (`Event`,
+    `Inhibition`, `Relative`, `PairSource`, `Fixed`, `SynParams`) follow
+    the same rule. `Event(1.0, g=True)` is refused when it is made. A field
+    set after the object was made is refused by the function that is given
+    the object, by name: "criterion.fraction must be a number, got
+    Fraction(1, 2): ... (criterion.fraction of spike_criterion())",
+    "events[0].g must be a number, ... (events[0].g of
+    coincident_threshold())". That is for objects of exactly these
+    classes. **An object of a class of your own**, derived from one of them
+    or only with the same fields, **is used as in 1.x**: its fields are not
+    checked. With `class MyEvent(Event)`,
+    `coincident_threshold(Two(), 0.0, events=(MyEvent(5.0, 2,
+    Fraction(30)),))` still returns a threshold. A check of such objects is
+    planned for 2.1 (issue #493).
+  - Two limits, both in `docs/port.md`. The fields of a `Membrane` and of a
+    `Morphology` are not checked as plain numbers, as in 1.x (issue #487).
+    And in a few places the text of a refusal can still run code of the
+    caller's, such as the `repr()` of a value (issue #486).
+  - **Only `None` is the default `syn` and the default `inh`.** `0`, `""`,
+    `False`, `[]` and `{}` ran a default before: `msoaxon.run(...,
+    syn=0)` ran as with no `syn`, and `coincidence_window(Two(), 0.03,
+    inh=0)` gave the result of `inh=synaptic.Inhibition()`, not that of no
+    inhibition. They are a `TypeError` now: "syn must be a SynParams, got 0.
+    Pass synaptic.SynParams(...) (syn of msoaxon.run())", "inh must be an
+    Inhibition, got 0. Pass synaptic.Inhibition(...) (inh of
+    coincidence_window())". Refused by name are the kinds of Python's and
+    NumPy's own that `docs/port.md` lists (among them a number, text, a
+    list, a dict, a `deque`, a generator and a built-in function) and an
+    object of one of msoaxon's six input classes in the wrong role: a
+    `SynParams` as `inh`, an `Event` as `syn`. A `SynParams` as `inh`
+    failed before too, with "'SynParams' object has no attribute 'dt'".
+    Any other object is used as in 1.x: `syn=iter([1.0])` fails with
+    Python's `AttributeError` for the field that is missing. The refusal by
+    name is for the arguments `syn` and `inh`: `synaptic.synaptic(0)` and a
+    `PairSource(inh=0)` that is called fail as in 1.x, with Python's
+    `AttributeError`.
+  - `Multi(morph=0)` is a `TypeError` when the cell is made; it ran the
+    default morphology.
+  - `coincidence_window` and `coincidence_window_edges` refuse a `margin`
+    below `rel_tol` when they search for the threshold themselves: the
+    input would be inside that threshold's own tolerance. The message names
+    both numbers. With `threshold0=` given to `coincidence_window`, a
+    margin below `rel_tol` is taken as before.
+  - `measure.passive_response` needs `n_grid >= 400` (`measure.MIN_GRID`);
+    it took 2.
+  - `initiation.spike_sites` refuses a state `x` that is no run on `morph`.
+    For 45 compartments it takes 45 columns (the voltages alone) or 315,
+    360 or 405, and it says to pass the `morph` that the run used.
+  - `t_end=None` and a `t_end` that is an array are a `ValueError` that
+    names the argument ("t_end must be a number", "t_end must be one
+    number") in `msoaxon.run`. They were Python's `TypeError` about a
+    comparison and NumPy's `ValueError` about the truth value of an array.
+    The same holds for a `max_step` or a cell's `tol` that is an array, for
+    `v0=None`, and for `max_step=None` given to a `Two`, which needs a
+    number. `tol=None` and a `Multi`'s `max_step=None` still run.
+  - `batch(..., seed=-1)` says "seed must be >= 0, got -1 (seed of
+    batch())"; it said "expected non-negative integer". A seed that is a
+    float is a `TypeError` that names the argument and what `batch` takes;
+    it was NumPy's, about `SeedSequence`.
+  - `nan` and `inf` are a `ValueError` in more places: in `current_event`,
+    `epsc_train`, `ipsg`, `event_syn`, a `PairSource` or a `Fixed` that is
+    called, `synaptic.synaptic`, `interp_g`, `epsg_inv_peak`,
+    `epsg_unitary`, `epsg_near` and `epsg_floor`; for an infinite number of
+    workers in `batch` and `process_pool`; and for a `chunksize` of
+    `map_tasks` that is not finite. `current_event(nan, 1.0)`,
+    `epsg_unitary(nan)` and `PairSource()(nan, 1.0)` returned a result with
+    the `nan` in it. Documented markers are kept: `inf` as `stop_on_spike`,
+    as `ceiling` and as the `t_end` of `event_syn`, and a `nan`
+    `threshold0` given to `coincidence_window`, which gives a `nan` window.
+  - A list that holds itself is a `ValueError` that names the argument:
+    "delays must not contain itself, nor be nested more than 64 deep
+    (delays of coincident_threshold_curve())". For `delays` it was NumPy's
+    error about an inhomogeneous shape.
 
 ### Fixed
 
@@ -831,17 +953,11 @@ tables; the nightly check accepts either set as a whole (#318).
     it shows that delay alone.
 
   Only the texts of these errors change, except where making the message
-  could itself raise an unrelated error, or use up an argument. For a cell
-  that fires with no input, `coincident_threshold` with `guess=10**5000` or
+  could itself raise an unrelated error. For a cell that fires with no
+  input, `coincident_threshold` with `guess=10**5000` or
   `rel_tol=10**5000` raised Python's `ValueError` about the length of the
   integer; it now raises `FiresWithoutInputError`, with the value shown as
-  `<a int>`. A NumPy time span in `epsg_tau` that an event source ignores
-  can now give the intended `FiresWithoutInputError` where printing it
-  raised `TypeError`. And
-  `coincident_threshold_curve(Two(), [0.0], epsg_tau=iter((0.1, 0.18)))`
-  returns its threshold, where making the text used the iterator up and the
-  call raised an unpacking `ValueError`; with two or more delays it still
-  raises.
+  `<a int>`.
 - Scripts and plotting, small faults (#448):
   - `scripts/benchmark_search.py` printed "runs 0, sim 0.0 ms" for all 20
     searches, which run whole in Rust. It now times each search as msoaxon
@@ -941,16 +1057,33 @@ tables; the nightly check accepts either set as a whole (#318).
   comment with only a word like "permission" above the real block is passed
   by, and a source file without such a block is an error. The notice itself
   is unchanged (#463).
-- A search of a cell that fires with no input now gives that error on Python
-  3.11 also when the criterion is a `fractions.Fraction`: it gave a
-  `TypeError` about a format string there, since a Fraction takes a format
-  such as `.4g` only from Python 3.12. The criterion is still compared as it
-  was given, not as a float (#449).
 - A pool no longer takes a task for one of its own process by the process id
   alone. In containers or on a cluster two processes can have the same id,
   and such a task then ran on the worker's constants, not on the ones its
   sender had changed. A process is now known by its id and a random mark of
   its own. Where no two processes share an id, nothing changes (#449).
+- Four errors say what the caller gave (#431):
+  - `msoaxon.run(Multi(), ..., tol=1e-6)` said "_simulate() got multiple
+    values for keyword argument 'tol'". It now says that `tol` belongs to
+    the cell, as in `Multi(tol=1e-06)`; the same for `model_type`.
+  - `Multi(morph="lumped")` failed at the first run with "'str' object has
+    no attribute 'labels'". It is a `TypeError` when the cell is made, and
+    says what a morph is.
+  - A solver failure names the stimulus and its amplitude: "... Step size
+    is too small at time = 5 (stimulus 'step', amplitude 1e+30)".
+  - A run of a `Multi` with `t_end=1e-20` said "max_step is too short to
+    step at 0", though no `max_step` was given. It now names `t_end`:
+    "t_end=1e-20 ms is too short for a run". A `max_step` that is too
+    short is named with its value.
+- An error about an argument ends with the function that the caller used
+  (#431): "(stop_on_spike of msoaxon.run())", "I must be finite, got nan
+  (amp of step_response())", "delays must be finite, got nan (itds of
+  itd_tuning())". `passive_response` names an `amp` that is not finite for
+  a `np.float32` and a 0-d array too.
+- The docstrings of `run`, `mso_axon` and `two_cpt`, and `docs/port.md`,
+  say that the cost of a run grows about as `t_end / max_step` and that
+  nothing limits it. That of `passive_response` says that the result holds
+  for small amplitudes only (#431).
 
 ### Removed
 

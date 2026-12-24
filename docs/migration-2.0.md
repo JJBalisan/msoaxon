@@ -243,6 +243,30 @@ derived from them, or one with the same fields) is used as in 1.x, its fields
 are not checked and may be read more than once. The whole rule, with what is
 refused and what stays as it is, is in [the notes on the port](port.md).
 
+**Calls that ran in 1.x and are refused now**, besides the numbers above:
+
+| 1.x | 2.0 |
+|---|---|
+| `syn=0`, `""`, `False`, `[]` or `{}`: `msoaxon.run(..., syn=0)` ran as with no `syn` | a `TypeError`, "syn must be a SynParams, got 0. Pass synaptic.SynParams(...)". Leave `syn` out, or pass `None` |
+| the same values as `inh`: `coincidence_window(Two(), 0.03, inh=0)` ran the default `synaptic.Inhibition()`, not the pair without inhibition | a `TypeError`, "inh must be an Inhibition, got 0. Pass synaptic.Inhibition(...)". Pass `synaptic.Inhibition()` for the result 1.x gave, or leave `inh` out for no inhibition |
+| `criterion=True` (it was 1 mV) | `criterion=1`; `True` is a `TypeError` |
+| `criterion=Fraction(10)` (it was 10 mV) | `criterion=10`, or `float(...)` of it |
+| `Multi(morph=0)`, which ran the default morphology | `Multi()`; `morph=0` is a `TypeError` when the cell is made |
+| `Multi(v0=60.0)`, `Two(v0=60.0)`: a `v0` outside -150 to 50 mV | a `ValueError` when the cell is made |
+| `prepulse_coincident_thresholds(..., g_pre=-1.0)` | a `ValueError`, "g_pre must be >= 0" |
+| `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold0=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
+| `measure.passive_response(Two(), n_grid=2)` | `n_grid` of at least 400 (`measure.MIN_GRID`) |
+| `synaptic.current_event(nan, 1.0)`, `synaptic.epsg_unitary(nan)`, `PairSource()(nan, 1.0)`: a result with the `nan` in it | a `ValueError` that names the argument |
+
+Only `None` is the default `syn` and the default `inh`. A `SynParams` given as
+`inh` did not run in 1.x either (`AttributeError: 'SynParams' object has no
+attribute 'dt'`); 2.0 refuses it by name, "inh must be an Inhibition", as it
+does each of msoaxon's six input classes in the wrong role. A `Decimal` as
+`criterion` did not run in 1.14.0 either, in `coincident_threshold` and in
+`somatic.rheobase_current` (Python's `TypeError`); 2.0 refuses it by name and
+says to pass `float(...)` of it. An object of a class of your own as `syn` or
+`inh` is used as in 1.x.
+
 Six more, in the coincidence searches, the cells and the pools:
 
 | 1.x | 2.0 |
