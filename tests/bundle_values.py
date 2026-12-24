@@ -442,6 +442,10 @@ def cases():
             out[f"nothing | {kind} | {fn}"] = lambda make=make, call=call: call(
                 make()
             )
+    for how, again in SHARED.items():
+        out[f"membrane(-68) on the cell's morphology | {how} | msoaxon.run"] = (
+            _shared(again)
+        )
     for label, (base, calls) in _bases().items():
         for how, again in COPIES.items():
             for fn, call in calls.items():
@@ -464,6 +468,26 @@ COPIES = {
     "a proxy": Proxy,
     "a proxy of a derived": lambda base: Proxy(as_derived(base)),
 }
+
+
+# a membrane whose morphology is the object that the cell holds too
+SHARED = {
+    "as made": lambda base: base,
+    "derived": as_derived,
+    "a proxy": Proxy,
+    "a proxy of a derived": lambda base: Proxy(as_derived(base)),
+}
+
+
+def _shared(again):
+    def run():
+        morph = dataclasses.replace(multi.LUMPED)
+        mem = again(multi.membrane(-68.0, morph=morph))
+        return msoaxon.run(
+            Multi(morph=morph), "step", 0.0, 1.0, 1000.0, 1.0, mem=mem
+        )
+
+    return run
 
 
 def _case(base, field, make, build, call):

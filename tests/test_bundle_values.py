@@ -1,6 +1,6 @@
 """The fields of a Membrane and a Morphology, held against `main` (#487).
 
-The table is tests/bundle_values.py: 24,323 calls, each with one field
+The table is tests/bundle_values.py: 24,327 calls, each with one field
 of a membrane or a morphology given a value of some kind, by one way of
 making the object, in one function that takes it; and what is no
 membrane or morphology where one is expected.
@@ -16,7 +16,7 @@ Three things are held:
   and run; the calls that ran on `main` and are refused now are
   counted, by the way the object was made; and the fields of an
   object of a class of the caller's and of a proxy were read as often
-  on `main` as here, each one, in every one of the 11,991 calls that
+  on `main` as here, each one, in every one of the 11,994 calls that
   read any (found by the script on one machine, each call starting
   with msoaxon's caches empty);
 - a membrane or a morphology itself with a plain value gives, to the
@@ -68,7 +68,7 @@ def moved(name):
 
 def test_the_record_is_of_this_table():
     assert sorted(CASES) == NAMES
-    assert len(NAMES) == 24323
+    assert len(NAMES) == 24327
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -87,16 +87,17 @@ def test_a_class_of_the_caller_s_ends_as_on_main():
         for name in NAMES
         if family(name) != "nothing" and not table.is_exact(name)
     ]
-    # 11,928 with a field given, 64 copies and proxies
-    assert len(theirs) == 11992
+    # 11,928 with a field given, 64 copies and proxies, 3 on the
+    # morphology that the cell holds too
+    assert len(theirs) == 11995
     assert [name for name in theirs if moved(name)] == []
     # and each field of theirs was read as often as on main
-    assert RECORD["reads"] == [11991, []]
+    assert RECORD["reads"] == [11994, []]
 
 
 def test_a_plain_value_ends_as_on_main_or_runs_now():
     plain = [name for name in NAMES if family(name) == ("itself", "plain")]
-    assert len(plain) == 2912  # 2,832 with a field given, 80 copies
+    assert len(plain) == 2913  # 2,832 with a field given, 81 copies
     other = {name: moved(name) for name in plain if moved(name)}
     # a list or a tuple set on the object after it was made: main never
     # made its array of it, and failed further on

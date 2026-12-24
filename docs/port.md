@@ -542,15 +542,18 @@ values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
 `with_dendrites()` and `with_axon()`), and again by each public function that
 is given one, because a field can be set on the object afterwards. Each
-public call checks the numeric fields of an exact `Membrane` or `Morphology`
-and takes its own copy of mutable numeric values, including those inside gate
-fits. The computation and its cache keys use those checked values. Changing
-the original object after an earlier use can therefore change a result that
-1.x reused from the earlier state. Every numeric field, of a membrane's
-morphology too, is read once and checked before anything is converted, so
-what your own code does while the call runs (labels that are a generator, a
-source of events) changes no number of it. Within one run an object is read
-once. The error names the field and the class (`rate of Membrane()`):
+public call takes a checked copy of the mutable numeric values of an exact
+`Membrane` or `Morphology`, including the numbers inside gate fits. A nested
+public call takes a new reading of its arguments. Changes made by caller
+callbacks cannot alter an enclosing call's checked values. The copy holds
+every number by value, in memory of its own (an array, a 0-d array, a list,
+a scipy `csc_array`), and the computation and its cache keys use those
+values, so changing the original object after an earlier use can change a
+result that 1.x reused from the earlier state. Every numeric field, of a
+membrane's morphology too, is read and checked before anything is
+converted. A number given as a 0-d array is copied when the object is made:
+the object holds an equal 0-d array of its own, not the one that was given.
+The error names the field and the class (`rate of Membrane()`):
 
 - a number field (`rate`, `ih_rate`, `v0`, `na_act_vhalf`, `na_act_k`,
   `ih_vhalf`, and `n` of a morphology) must be one plain number: a Python
@@ -569,7 +572,9 @@ once. The error names the field and the class (`rate of Membrane()`):
   also for an array set on the object after it was made. A masked array, an
   array of a class derived from `numpy.ndarray`, a generator, text, and a list
   that holds `True` or a `Fraction` are refused. So is a `jac` that is no
-  scipy sparse array or matrix and no plain array or list of numbers or bools.
+  scipy sparse array or matrix and no plain array or list of numbers or bools,
+  and a scipy `csc_array` whose `data`, `indices` or `indptr` is no plain
+  array (a masked one).
   `None` is taken only where it is the field's default (`lateral`, `medial`,
   `g_m`, `v_rest`, `y0_gates`): a required array and the `jac` are refused as
   `None`;
@@ -577,10 +582,9 @@ once. The error names the field and the class (`rate of Membrane()`):
   `numpy.ndarray` itself of numbers: each of the reversals `None` (the marker
   of a reversal that was given) or one plain number, each of `y0_gates` as an
   array field. A deque, a generator, a masked array, an array of objects and
-  a holder of a class of your own are refused before they are read. The
-  supported shapes of `reversals` in an array are `(3,)` and a column,
-  `(3, 1)`, which 1.x ran too: one number for each reversal. An array without
-  a dimension and one row of three, `(1, 3)`, never ran and are refused;
+  a holder of a class of your own are refused before they are read. An
+  array of reversals must have at least one dimension and one element per
+  entry along its first axis. The number of reversals is not checked here;
 - the numbers in `fits`, when it is a `constants.GateFits` itself, are plain
   numbers, with `None` only where the default fits hold it (`two_gate`, `e_h`,
   `ih_axon`). The `morph` of a membrane must be an object that can be a
