@@ -75,10 +75,10 @@ def test_the_probability_is_the_share_of_trials_that_fire(monkeypatch, n):
     assert got.summary["peak"] == max(fired) / n
 
 
-def test_each_decision_is_that_of_the_trial_run_alone(monkeypatch):
+@pytest.mark.parametrize("n", sorted(FIRED))
+def test_each_decision_is_that_of_the_trial_run_alone(monkeypatch, n):
     # the decisions the count above trusts: a trial run by itself, through
     # another call, fires or not as it did in the sweep
-    n = min(FIRED)
     _, lists, hits = sweep(monkeypatch, n)
     alone = [
         bool(coincidence.spiking_trials(Two(), [events], workers=1)[0])

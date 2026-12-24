@@ -141,6 +141,21 @@ def test_a_criterion_just_above_the_peak_is_not_reached(number):
         _bisect.check_quiet_prefix(above, above, 5.0)
 
 
+def test_a_number_too_large_for_a_float_is_no_error_of_its_own():
+    huge = fractions.Fraction(10**400)  # float(huge): OverflowError
+    # no message, so no float is made
+    assert _bisect.check_quiet_prefix(12.0, huge, 5.0) is None
+    # a message: the number as it is written, where it has no float
+    with pytest.raises(_bisect.FiresWithoutInputError) as e:
+        _bisect.check_quiet_prefix(huge, 10.5, 5.0)
+    assert f"reached {huge} mV (the criterion is 10.5 mV)" in str(e.value)
+    with pytest.raises(_bisect.FiresWithoutInputError) as e:
+        _bisect.check_quiet_prefix(1.0, huge, huge, (40, 1.0, 20.0, 15.0))
+    assert f"at t = {huge} ms," in str(e.value)
+    assert f"(the criterion is {huge} mV, and both" in str(e.value)
+    assert "reached only 1 mV" in str(e.value)
+
+
 def test_rheobase_compares_a_fraction_criterion_as_given():
     # v0 = -80 mV is not this cell's rest: before the input, axon - soma
     # reaches the float next below this criterion, and no more
