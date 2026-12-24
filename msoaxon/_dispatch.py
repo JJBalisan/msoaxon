@@ -531,7 +531,10 @@ def settled_stop() -> bool:
 
     For pool workers, which _parallel.process_pool hands the parent's
     value at start (a forkserver worker would otherwise keep the import
-    default), and for tests of that hand-over.
+    default), and for tests of that hand-over. Only tests call it: a
+    worker's own code reads STOP_WHEN_SETTLED itself. It stays because a
+    test can only read a worker's value through a function it can send
+    there (#439).
     """
     return STOP_WHEN_SETTLED
 
@@ -954,6 +957,12 @@ def spikes(
     )[0]
 
 
+# synaptic.event_arrays' columns in the order of msoaxon_core's Columns
+# (rust/src/lib.rs), which takes a table by position: named here, so the
+# order of the dictionary does not matter (#439)
+_EVENT_COLUMNS = ("t", "k", "g", "rise", "decay", "inv_peak", "e_rev")
+
+
 def event_trials(
     cell: models.AnyCell,
     first: Sequence[synaptic.Event],
@@ -995,7 +1004,10 @@ def event_trials(
         for ev in event_lists:
             synaptic.check_events(tuple(ev), n_max, t_end)
         arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
-        return run(STOP_WHEN_SETTLED, [tuple(a.values()) for a in arrays])
+        return run(
+            STOP_WHEN_SETTLED,
+            [tuple(a[name] for name in _EVENT_COLUMNS) for a in arrays],
+        )
 
     return trials
 

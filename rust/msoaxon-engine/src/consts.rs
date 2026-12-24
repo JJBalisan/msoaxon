@@ -5,13 +5,9 @@
 //! the whole-run driver and spike decision (PRs 5, 7) and the searches
 //! (PR 8) read them from here as they move into the crate.
 
-/// `_common.START`: the stimulus onset of the EPSG sweeps [ms].
-pub const START: f64 = 5.0;
-/// `_common.T_END`: the run length of the EPSG sweeps [ms].
-pub const T_END: f64 = 20.0;
-/// `_common.FACTOR`: the spike criterion, a compartment's rise above the
-/// soma [mV].
-pub const FACTOR: f64 = 10.0;
+// `_common.START`, `T_END` and `FACTOR` are not here (#439): the crate
+// takes each run's onset, length and criterion from the call, so their
+// copies were read by the equality test only.
 
 /// `synaptic.EPSG_T_FLOOR`: the unitary EPSG's exponentials see t no lower
 /// than this, or than minus the shorter time constant if that is higher [ms].
@@ -120,10 +116,7 @@ pub const SPACING: f64 = 1e-5;
 
 /// Every constant above as (Python's module.name, value), for the binding's
 /// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 35] = [
-    ("_common.START", START),
-    ("_common.T_END", T_END),
-    ("_common.FACTOR", FACTOR),
+pub const ALL: [(&str, f64); 32] = [
     ("synaptic.EPSG_T_FLOOR", EPSG_T_FLOOR),
     ("synaptic.EPSG_NEAR", EPSG_NEAR),
     ("_solve.RAMP_RISE", RAMP_RISE),

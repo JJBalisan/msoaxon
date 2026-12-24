@@ -389,6 +389,10 @@ def _check_site(
     their own compartments; the site is then only that of the spike a
     Relative criterion is measured against.
 
+    Public calls can reach only the two site checks for events with a
+    non-relative criterion. The three checks involving an incompatible
+    stimulus guard the private implementations (#439).
+
     Args:
         stim: The call's.
         input_node2: The call's.

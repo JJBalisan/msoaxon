@@ -78,9 +78,12 @@ from msoaxon import (
     synaptic,
 )
 
-# REACH, LAG, PEAK_FRAC, PAD, STAND_OUT and SPACING are copies, to read here:
-# the detector is in Rust and uses the same numbers of its own (consts.rs), so
-# setting one of these changes nothing.
+# LAG, PEAK_FRAC, PAD, STAND_OUT and SPACING are copies, to read here: the
+# detector is in Rust and uses the same numbers of its own (consts.rs), so
+# setting one of these changes nothing. So is REACH for the detector, but
+# this module reads it too (_window_starts and a message), so
+# setting it moves those and not the detector. They are public names and
+# tests/test_fast.py holds each equal to Rust's (#439).
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # A spike's wide window reaches this far [ms] either side of the reference's

@@ -861,6 +861,9 @@ def event_currents(
     epsg_unitary's expression with the same float order (the mask
     (t > 0), the clamp at epsg_floor and near pairs' _near_diff included).
 
+    No run calls this: the events' currents are worked out in Rust. It
+    is a public function, and tests check its behaviour directly (#439).
+
     Args:
         t: Time [ms].
         v: The voltage [mV] of each event's compartment, one per event.

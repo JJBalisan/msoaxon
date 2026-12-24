@@ -674,6 +674,9 @@ def h_open(
 
     In a form that is exactly a when the slow gate b equals the fast gate a,
     so at rest the two-gate current is the steady state's to the last bit.
+
+    No run calls this: Rust has the same expression of its own. It is a
+    public function, and tests check its behaviour directly (#439).
     """
     return b + fast_share * (a - b)
 

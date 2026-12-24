@@ -594,8 +594,8 @@ impl<T> DerefMut for Held<'_, T> {
 
 /// `f(t, x)` of either right-hand side, as a new array.
 ///
-/// A contiguous x is read in place; a strided view (scipy's num_jac passes
-/// columns of a 2-D array) is copied first.
+/// A contiguous x is read in place; a strided view (a column of a 2-D
+/// array, say) is copied first.
 fn call<'py, R: integrate::Model>(
     rhs: &R,
     py: Python<'py>,

@@ -513,7 +513,6 @@ SPIKE_TABLES = (
     "axon diameter",
     "detector margin",
 )
-RERUNS = ("axon_geometry", "axon_geometry_0.5", "axon_geometry_0.7")
 
 
 def saved_runs(side):

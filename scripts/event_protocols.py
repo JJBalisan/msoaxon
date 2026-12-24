@@ -36,7 +36,6 @@ from msoaxon import coincidence, measure
 MODELS = {"45-compartment": "multi", "2-cpt, TwoCpt.m": "two"}
 CELLS = {"multi": msoaxon.Multi(), "two": msoaxon.Two()}
 PRE_DTS = (-1.0, -0.75, -0.5)
-FRANKEN_NS = {-1.0: 7.2, -0.75: 6.6}  # Franken et al 2015: the rise [nS]
 
 
 def main() -> None:

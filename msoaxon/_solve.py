@@ -17,7 +17,10 @@ if TYPE_CHECKING:  # _fast imports this module
 # how many stimulus-free prefixes msoaxon_core keeps (consts.rs)
 _QUIET_CACHE_SIZE = 64
 # and how many bytes of them at most, 256 MiB (consts.rs): those used
-# longest ago go first, and a prefix larger than this is not kept (#432)
+# longest ago go first, and a prefix larger than this is not kept (#432).
+# Both are copies that no run reads: the cache is Rust's, with its own
+# numbers, so setting one here changes nothing. Tests read them, and
+# tests/test_fast.py holds each equal to Rust's (#439)
 _QUIET_CACHE_BYTES = 256 * 2**20
 
 
