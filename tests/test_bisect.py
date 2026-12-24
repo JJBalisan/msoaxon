@@ -19,6 +19,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _checks,
     _dispatch,
     coincidence,
     models,
@@ -156,14 +157,31 @@ def test_a_number_too_large_for_a_float_is_no_error_of_its_own():
     assert "reached only 1 mV" in str(e.value)
 
 
-def test_rheobase_compares_a_fraction_criterion_as_given():
+def test_rheobase_takes_the_float_next_above_the_quiet_peak():
     # v0 = -80 mV is not this cell's rest: before the input, axon - soma
-    # reaches the float next below this criterion, and no more
-    criterion = fractions.Fraction("0.02615657380586356")
+    # reaches the float next below this number, and no more. The public
+    # function takes plain numbers only (#431), so the regression of #449
+    # is held with the two floats on either side; the comparison of a
+    # Fraction as given is held on check_quiet_prefix, above
+    exact = fractions.Fraction("0.02615657380586356")
+    peak = float(exact)
+    assert peak < exact < math.nextafter(peak, math.inf)
+    cell = Multi(v0=-80.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # it says that -80 mV is no rest
-        got = somatic.rheobase_current(Multi(v0=-80.0), criterion=criterion)
+        with pytest.raises(_bisect.FiresWithoutInputError):
+            somatic.rheobase_current(cell, criterion=peak)
+        got = somatic.rheobase_current(
+            cell, criterion=math.nextafter(peak, math.inf)
+        )
     assert got == 1982.666015625  # [pA], as before the message's fix
+
+
+def test_rheobase_refuses_a_fraction_criterion():
+    # #431: where a number is expected, only a plain one is taken
+    criterion = fractions.Fraction("0.02615657380586356")
+    with pytest.raises(_checks.NotPlainError, match="criterion"):
+        somatic.rheobase_current(Multi(v0=-80.0), criterion=criterion)
 
 
 # --- smallest_crossing: the predictive (B4) search ----------------------------
