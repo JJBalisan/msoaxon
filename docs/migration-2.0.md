@@ -530,10 +530,13 @@ number:
   the cases measured. A float32 or float16 delay at two different sites is
   now computed in double precision, which can change results at positive
   delays too, also at mirror-image sites (the last row). At one site an
-  array of float32 or float16 delays is still computed in its own type: a
-  float16 array of the delay 0.1 at 49.23 nS gives probability 0, the same
-  delays as doubles 1. Only a single number is made a double (see "Narrow
-  NumPy numbers" below). Changing from 1.x's
+  array of float32 or float16 delays is still computed in its own type. In
+  one trial without noise, `spike_probability(Two(), np.array([0.1],
+  dtype=np.float16), 49.23, n_trials=1, amp_cv=0, jitter=0)` gives
+  probability 0, and the same delay in a float64 array gives 1. With the
+  default noise and 200 trials the two give 0.47 and 0.485. Only a single
+  number is made a double (see "Narrow NumPy numbers" below). Changing from
+  1.x's
   exact mode can move a threshold further, as for any call (see the mode
   rows).
 - The `synaptic` row: the noise table of `Synaptic` and `SynapticPair` keeps

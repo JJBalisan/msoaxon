@@ -437,16 +437,21 @@ for _fn, _args in SCALAR.items():
         if type(_value) is float:
             _row = f"{_fn.__name__}: {_names[_at]}, all single"
             UNWRAPPED[_row] = (_fn, _args, _at)
-# The public functions with a real number that are in neither table: each
-# checks the arguments of a public function that has a row, which has made
-# doubles of them before it calls this one
+# The public functions with a real number that are in neither table. All
+# but applied_current check the arguments of a public function that has a
+# row, which has made doubles of them before it calls this one.
+# applied_current is not like that: plotting.input_trace calls it with each
+# time and soma voltage of the arrays it is given, and passes those on as
+# they are. With the arrays of a run they are doubles. An array of several
+# narrow numbers is outside what this file covers, here as everywhere, so
+# input_trace with a float16 time array still computes in float16
 INNER = {
     "h_reversal",  # membrane, get_params
     "gate_fits",
     "two_gate_h",
     "starts_at_rest",  # mso_axon
     "initial_state",
-    "applied_current",  # two_cpt's reference current, at a solver's t
+    "applied_current",  # see above: by plotting.input_trace
     "warn_rest",  # two_cpt
 }
 
