@@ -7,6 +7,7 @@ two-compartment model, which runs in tens of milliseconds.
 
 from typing import Any
 
+import event_current
 import numpy as np
 import pytest
 
@@ -100,9 +101,14 @@ def test_bilateral_events_offset_the_second_side():
 def test_current_event_injects_its_amplitude_whatever_the_voltage():
     ev = synaptic.event_arrays((synaptic.current_event(5.0, 2000.0),))
     peak = 5.0 + 0.2  # near the peak of the default waveform
+    # what is expected is written out here: the onset 5.0 and the default
+    # time constants, 0.1 and 0.18 ms, in the test's own formula
+    w = float(event_current.wave(0.2, 0.1, 0.18))
+    assert 0.9 < w < 1.0
+    assert ev["t"].tolist() == [5.0]
+    assert ev["k"].tolist() == [0]  # the soma
     for v in (-90.0, -68.0, -20.0):
-        i = synaptic.event_currents(peak, np.array([v]), ev, 1.0)[0]
-        w = synaptic.epsg_unitary(peak - 5.0)
+        i = event_current.currents(ev, peak, [v])[0]
         assert i == pytest.approx(2000.0 * w, rel=1e-3)
 
 
@@ -266,8 +272,8 @@ def test_window_of_an_event_pair_matches_the_symmetric_window():
         events=synaptic.PairSource(tau=(0.1, 0.3)),
     )
     assert edges.width == pytest.approx(width, abs=4e-3)  # 4 us
-    assert abs(edges.centre) < 3e-3 and abs(edges.best) < 5e-3
-    assert edges.th0 == pytest.approx(th0, rel=5e-3)
+    assert abs(edges.centre) < 3e-3 and abs(edges.delay) < 5e-3
+    assert edges.threshold == pytest.approx(th0, rel=5e-3)
     via_window = coincidence._window(
         models._Resolved("two", -68.0, 3, {}),
         0.03,
@@ -276,7 +282,7 @@ def test_window_of_an_event_pair_matches_the_symmetric_window():
         delay_tol=1e-3,
         events=synaptic.PairSource(tau=(0.1, 0.3)),
     )
-    assert via_window == pytest.approx((edges.width, edges.th0))
+    assert via_window == pytest.approx((edges.width, edges.threshold))
 
 
 def test_window_edges_follow_an_asymmetric_source():
@@ -289,7 +295,7 @@ def test_window_edges_follow_an_asymmetric_source():
         delay_tol=1e-3,
         events=synaptic.PairSource(pre=((-0.4, 37.0),)),
     )
-    assert edges.lo < edges.best < edges.hi
+    assert edges.lo < edges.delay < edges.hi
     assert edges.width > 0.05 and abs(edges.centre) > 5e-3
 
 
@@ -308,15 +314,15 @@ def test_window_edges_with_a_reference_too_low_to_spike_are_nan():
         events=synaptic.PairSource(),
     )
     assert np.isnan([edges.lo, edges.hi, edges.width]).all()
-    assert edges.best == 0.0 and edges.th0 == 30.0
+    assert edges.delay == 0.0 and edges.threshold == 30.0
 
 
 def test_window_rejects_threshold0_with_events():
-    with pytest.raises(ValueError, match="threshold0"):
+    with pytest.raises(ValueError, match="threshold"):
         coincidence._window(
             models._Resolved("two", -68.0, 3, {}),
             0.03,
-            threshold0=48.0,
+            threshold=48.0,
             events=synaptic.PairSource(),
         )
 

@@ -47,9 +47,9 @@ def caught(fn, action="always"):
             "removes 5.3%",
         ),
         (Multi(), ("ramp", 1, 3, 8000.0, 10), {}, "ramp gives no input"),
-        (Multi(), ("ramp", 3, 7, 8000.0, 10), {}, "jumps on to 50% of I"),
-        (Two(), ("ramp2", 10, 11, 3000.0, 15), {}, "reaches I at 6 ms"),
-        (Two(), ("ramp2", 3, 4, 3000.0, 15), {}, "reaches I at 6 ms"),
+        (Multi(), ("ramp", 3, 7, 8000.0, 10), {}, "jumps on to 50% of amp"),
+        (Two(), ("ramp2", 10, 11, 3000.0, 15), {}, "reaches amp at 6 ms"),
+        (Two(), ("ramp2", 3, 4, 3000.0, 15), {}, "reaches amp at 6 ms"),
         (Multi(), ("sine", 5, 10, 3000.0, 12), {"syn": F0}, "f = 0"),
         (Two(), ("sine", 5, 10, 3000.0, 12), {"syn": F0}, "f = 0"),
     ],
@@ -212,10 +212,10 @@ T8 = SynParams(t_end=8.0)
     ("stim", "k", "says"),
     [
         ("step", 3, "the step enters the soma, not compartment 3"),
-        ("ramp", 3, "the ramp puts 0.00237 times I into compartment 3"),
-        ("ramp2", 3, "(I / 422)"),
-        ("sine", 3, "Multiply I by 422 for I pA there"),
-        ("sine", 5, "(I / 4220)"),  # a node of Ranvier
+        ("ramp", 3, "the ramp puts 0.00237 times amp into compartment 3"),
+        ("ramp2", 3, "(amp / 422)"),
+        ("sine", 3, "Multiply amp by 422 for amp pA there"),
+        ("sine", 5, "(amp / 4220)"),  # a node of Ranvier
         ("Synaptic", 3, "Multiply SynParams' gE by 422"),
         ("SynapticPair", 3, "is 0.00237 times the one SynParams gives"),
     ],
@@ -269,7 +269,7 @@ def test_the_factor_in_the_text_is_the_one_the_cell_gets():
     assert _charge("ramp2", 3, 1000.0) == pytest.approx(AIS * whole, rel=0.03)
     # and the amplitude the text recommends gives the whole current there
     text = _common.site_quirk("ramp2", 3, AIS)
-    times = float(text.split("Multiply I by ")[1].split(" ")[0])
+    times = float(text.split("Multiply amp by ")[1].split(" ")[0])
     assert times == pytest.approx(1 / AIS, rel=1e-3)
     assert _charge("ramp2", 3, 1000.0 * times) == pytest.approx(whole, rel=0.03)
 
@@ -288,8 +288,8 @@ def test_the_site_and_the_timing_are_both_told():
         lambda: msoaxon.run(Multi(), "ramp", 3, 7, 8000.0, 10, input_node=3)
     )
     text = str(w.message)
-    assert "jumps on to 50% of I" in text
-    assert "Also: the ramp puts 0.00237 times I" in text
+    assert "jumps on to 50% of amp" in text
+    assert "Also: the ramp puts 0.00237 times amp" in text
 
 
 def test_the_factor_is_that_of_the_cells_own_morphology():
@@ -300,7 +300,7 @@ def test_the_factor_is_that_of_the_cells_own_morphology():
     (w,) = caught(
         lambda: msoaxon.run(cell, "sine", 5, 7, 100.0, 8, input_node=k)
     )
-    assert f"puts {share:.4g} times I into compartment {k}" in str(w.message)
+    assert f"puts {share:.4g} times amp into compartment {k}" in str(w.message)
     assert _common.site_quirk("sine", k, 1.0) is None  # an equal area
 
 
@@ -312,7 +312,7 @@ def test_the_factor_is_that_of_the_cells_own_morphology():
     ],
 )
 def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
-    """Found in review of #452: "gives no input" and "puts 0.00237 times I"."""
+    """Review of #452: "gives no input" and "puts 0.00237 times amp"."""
     text = _common.stimulus_quirk("multi", stim, *times, syn, 3, 1 / 422)
     assert "gives no input" in text
     assert " Also, once it gives an input: the " in text

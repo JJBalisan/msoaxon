@@ -2230,10 +2230,10 @@ def _cut_at_stretch(
 
 @_checks.no_mode
 def mso_axon(
-    stim_type: str,
+    stim: str,
     start: float,
     stop: float,
-    I: float,
+    amp: float,
     node: int,
     model_type: str,
     t_end: float,
@@ -2257,36 +2257,36 @@ def mso_axon(
     Compartments are 1-indexed and times in ms, as in msoAxon.m.
 
     Args:
-        stim_type: One of MSO_STIM_TYPES. What `start`, `stop` and `I`
+        stim: One of MSO_STIM_TYPES. What `start`, `stop` and `amp`
             mean depends on it:
 
-            - step: current I [pA] on from start to stop, always into the
+            - step: current amp [pA] on from start to stop, always into the
               soma, whatever input_node is;
-            - sine: I max(0, sin(2 pi f (t - start) / 1000)) [pA] from
+            - sine: amp max(0, sin(2 pi f (t - start) / 1000)) [pA] from
               start to stop (t in ms, f = syn.f in Hz): half-wave
-              rectified, so its mean over a whole cycle is I/pi;
-            - ramp: rises from 0 at start to I [pA] at stop, then off,
+              rectified, so its mean over a whole cycle is amp/pi;
+            - ramp: rises from 0 at start to amp [pA] at stop, then off,
               and only after t = 5 ms (msoAxon.m's hardcoded 5): one that
               starts earlier is off until 5 ms and then jumps on, and one
               that ends by 5 ms gives no input (StimulusWarning);
-            - ramp2: rises with slope I/(stop - start) from start, then
-              holds at I [pA] (a negative I falls to I and holds there);
+            - ramp2: rises with slope amp/(stop - start) from start, then
+              holds at amp [pA] (a negative amp falls to amp and holds there);
             - EPSG: peak conductance [nS] of the unitary EPSG waveform,
               onset at start (in this model it is also cut off at
               stop);
             - EPSGpair: two EPSGs at input_node, onsets at start and stop;
             - EPSGbilateral: first EPSG at input_node at start, second at
               input_node2 at stop;
-            - Synaptic, SynapticPair: I is ignored; the conductance comes
+            - Synaptic, SynapticPair: amp is ignored; the conductance comes
               from `syn`, applied from start to stop;
             - Events: the event list in `syn.events` (synaptic.Event: any
               number of EPSG-shaped conductances, each with its own
               onset, compartment, peak, kinetics and reversal, never
-              cut off); I scales every peak (1.0 uses them as given);
+              cut off); amp scales every peak (1.0 uses them as given);
               start, stop and input_node are ignored.
-        start: See stim_type [ms].
-        stop: See stim_type [ms].
-        I: See stim_type.
+        start: See stim [ms].
+        stop: See stim [ms].
+        amp: See stim.
         node: The compartment stop_on_spike compares with the soma
             (msoAxon.m itself ignores it). node=1 is the soma, so
             stop_on_spike would never fire.
@@ -2297,7 +2297,7 @@ def mso_axon(
         input_node: Where the stimulus enters. Only the EPSGs do so as
             their arguments say. A ramp, ramp2, sine, Synaptic or
             SynapticPair at another compartment than the soma is that
-            compartment's area over the soma's of what I or syn says
+            compartment's area over the soma's of what amp or syn says
             (in the default morphology 1/422 at compartment 3 and 1/4220
             at a node of Ranvier), and a step enters the soma (msoAxon.m's,
             kept; StimulusWarning).
@@ -2381,7 +2381,7 @@ def mso_axon(
     if mem is not None:
         check_built_now(mem)
     node, input_node = _common.check_args(
-        stim_type,
+        stim,
         model_type,
         node,
         input_node,
@@ -2395,40 +2395,38 @@ def mso_axon(
     _common.check_times(t_end, max_step, tol)
     if input_node2 is not None:
         input_node2 = _checks.whole("input_node2", input_node2)
-    if stim_type == "EPSGbilateral" and not (
+    if stim == "EPSGbilateral" and not (
         input_node2 and 1 <= input_node2 <= morph.n
     ):
         raise ValueError(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
             f"got {input_node2}"
         )
-    if stim_type != "EPSGbilateral" and input_node2 is not None:
+    if stim != "EPSGbilateral" and input_node2 is not None:
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral", got '
-            f"input_node2={input_node2} with {stim_type!r}"
+            f"input_node2={input_node2} with {stim!r}"
         )
     if model_type not in ACTIVE_GATES:
         raise ValueError(f"unknown model type {model_type!r}")
-    syn = _common.own_syn(syn, stim_type, t_end)
+    syn = _common.own_syn(syn, stim, t_end)
     _common.check_stimulus(
-        stim_type, start, stop, I, v0, stop_on_spike, syn, "mso_axon"
+        stim, start, stop, amp, v0, stop_on_spike, syn, "mso_axon"
     )
-    if stim_type == "EPSG":  # it ends at stop here; two_cpt ignores stop
+    if stim == "EPSG":  # it ends at stop here; two_cpt ignores stop
         _common.check_span(start, stop)
-    if stim_type == "Events":
+    if stim == "Events":
         synaptic.check_events(tuple(syn.events), morph.n, t_end)
 
-    _common.warn_short_input(stim_type, stop, t_end, syn)
+    _common.warn_short_input(stim, stop, t_end, syn)
     share = float(morph.sa[input_node - 1] / morph.sa[0])
-    _common.warn_stimulus(
-        "multi", stim_type, start, stop, syn, input_node, share
-    )
+    _common.warn_stimulus("multi", stim, start, stop, syn, input_node, share)
     # frame 1 is no_mode's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):
         _warn_not_at_rest(v0, mem, morph)
-    s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
-    if stim_type == "Events":
+    s = _common.stimulus(stim, start, stop, amp, t_end, syn)
+    if stim == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
     mem = mem or membrane(v0, morph=morph)
@@ -2438,13 +2436,13 @@ def mso_axon(
             "membrane(), and mem alone or with morph=mem.morph here"
         )
     y0 = initial_state(morph, mem, v0)
-    until = _first_input(stim_type, _decide, s, t_end, _until)
+    until = _first_input(stim, _decide, s, t_end, _until)
     onsets, start = _cut_at_stretch(
         () if s.events is None else s.events["t"], start, until, t_end
     )
-    cuts = _solve.breakpoints(stim_type, start, stop, t_end, onsets=onsets)
+    cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
     build = _fast.build_native
-    rhs = build(stim_type, s, input_node, active, mem, morph, input_node2)
+    rhs = build(stim, s, input_node, active, mem, morph, input_node2)
     quiet_rhs = build("none", s, input_node, active, mem, morph)
     key = ("mso", model_type, float(v0), _contents(mem))
     quiet = None
@@ -2455,7 +2453,7 @@ def mso_axon(
     if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
         quiet = key, quiet_rhs
     return _common.integrate(
-        (stim_type, I, max_step, syn),
+        (stim, amp, max_step, syn),
         rhs,
         y0,
         t_end,
@@ -2465,7 +2463,7 @@ def mso_axon(
         max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
         quiet=quiet,
         stop_event=_common._stops(
-            node - 1, stop_on_spike, stop_when_settled, stim_type, s
+            node - 1, stop_on_spike, stop_when_settled, stim, s
         ),
         decide=_decide,
         n_volt=morph.n,

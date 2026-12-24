@@ -232,7 +232,7 @@ def check(answers, wanted, rel_tol):
 
 def amplitudes(found):
     """The amplitudes in a search's result."""
-    named = ("th0", "thresholds", "threshold")
+    named = ("baseline", "thresholds", "threshold")
     fields = [getattr(found, k) for k in named if hasattr(found, k)]
     return np.hstack(fields or [found])
 
@@ -359,8 +359,8 @@ def test_every_number_of_a_window_with_two_dips(replace):
     # at 1.5 times 48 nS the two dips make one window
     replace(by_delay(two_best(50, 48)))
     got = C.coincidence_window_edges(CELL, 0.5, events=source, delay_tol=1e-6)
-    assert got.th0 == pytest.approx(48, rel=2e-4)
-    assert got.best == pytest.approx(0.217, abs=5e-3)
+    assert got.threshold == pytest.approx(48, rel=2e-4)
+    assert got.delay == pytest.approx(0.217, abs=5e-3)
     assert got.lo == pytest.approx(-0.233 - (22 / 400) ** 0.5, abs=5e-5)
     assert got.hi == pytest.approx(0.217 + (24 / 400) ** 0.5, abs=5e-5)
 
@@ -383,7 +383,7 @@ def test_a_curve_over_the_prepulse(monkeypatch):
 
     monkeypatch.setattr(_dispatch, "search", search)
     got = C.prepulse_coincident_thresholds(CELL, (-1.0, -0.4), workers=1)
-    assert got.th0 == pytest.approx(40, rel=1e-4)
+    assert got.baseline == pytest.approx(40, rel=1e-4)
     assert got.thresholds == pytest.approx([50, 44], rel=1e-4)
 
 

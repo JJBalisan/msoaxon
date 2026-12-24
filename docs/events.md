@@ -2,12 +2,12 @@
 
 ## Event-list input
 
-`stim_type="Events"` drives either model with any number of synaptic
+`stim="Events"` drives either model with any number of synaptic
 conductance events, each an `msoaxon.Event(t, node, g, tau, e_rev)`: an
 EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
 entering compartment `node` with reversal `e_rev` and its own `(rise, decay)`.
-Events add, never end, and may share a compartment or an onset. The run's `I`
-scales every peak, so `I=1.0` uses them as given; `start`, `stop` and
+Events add, never end, and may share a compartment or an onset. The run's `amp`
+scales every peak, so `amp=1.0` uses them as given; `start`, `stop` and
 `input_node` are ignored. Pass them in `SynParams(events=(...))`, and run them
 with `msoaxon.run`:
 
@@ -59,7 +59,7 @@ cell with the `"Events"` stimulus instead of a pair or a step. `events` is
 either
 
 - a tuple of `Event`s, whose peaks the search scales. The searched amplitude
-  plays the role of `I`: it is a multiplier, not a conductance, and `I=1` uses
+  plays the role of `amp`: it is a multiplier, not a conductance, and `amp=1` uses
   the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
   two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
   `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
@@ -71,12 +71,12 @@ either
   `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
   its delay, a second compartment and fixed-peak pre-pulses.
 
-The search runs a source with `I = 1` and the amplitude it is looking for, so
+The search runs a source with `amp = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and
 `scripts/benchmark_search.py --check` do not move), and `coincident_threshold`
 of a `PairSource`, or of two events with a peak of 1 nS, agrees with the
 `EPSGpair` threshold within the search tolerance. The results
-`LowestThreshold.threshold` and `Window.th0` are in the same unit as `amp`.
+`LowestThreshold.threshold` and `Window.threshold` are in the same unit as `amp`.
 `coincidence_window(events=...)` measures a window on a *signed* delay,
 `coincidence_window_edges` returns both edges and the centre: the reference is
 the lowest threshold over delay (`lowest_threshold`), and with a plain identical
@@ -93,7 +93,7 @@ cell that is not at rest at its start the two can then differ slightly:
 0.77043 ms from the edges of `PairSource(node=2, node2=1)`; a rebalanced cell
 gives the same width both ways. Both widths are at a margin of 10% above the
 plain pair's threshold at delay 0: the second is from
-`coincidence_window_edges` with `reference=(0.0, win.th0)`, where `win` is the
+`coincidence_window_edges` with `reference=(0.0, win.threshold)`, where `win` is the
 plain pair's window. At the 3% of the tables on these pages
 `coincidence_window` gives 0.5409 ms.
 

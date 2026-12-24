@@ -87,7 +87,7 @@ ROWS = {
     "coincidence_window": (
         co.coincidence_window,
         (TWO, 1.3),
-        {**QUICK, "max_delay": 0.9, "threshold0": 48.3},
+        {**QUICK, "max_delay": 0.9, "threshold": 48.3},
     ),
     "coincidence_window, inh": (
         co.coincidence_window,
@@ -219,11 +219,6 @@ ROWS = {
         {"inv_peak": 4.7},
     ),
     "epsg_unitary, one time": (syn.epsg_unitary, (0.31,), {"inv_peak": 4.7}),
-    "event_currents": (
-        syn.event_currents,
-        (5.1, np.array([-58.0]), EV, 1.3),
-        {},
-    ),
     "check_events": (syn.check_events, (EVENTS, None, 15.3), {}),
     "first_input": (syn.first_input, (EV, 15.3), {}),
     "interp_g": (syn.interp_g, ([0.0, 1.0], [0.0, 2.0], 0.3), {}),
@@ -401,7 +396,6 @@ UNWRAPPED = {
         (V, 1.3, constants.IH_TWO_GATE_KHURANA_2011.fast),
         1,
     ),
-    "h_open: fast_share": (constants.h_open, (GATE, 0.2 * np.ones(2), 0.7), 2),
     "colour_limits: min_span": (plotting.colour_limits, ([1.0, 1.05], 0.1), 1),
     "wilson_interval: z": (plotting.wilson_interval, ([0.3], 4, 1.3), 2),
     "ceiling_mask: ceiling": (plotting.ceiling_mask, ([1.0, 2.3, 5.0], 2.3), 1),
@@ -427,7 +421,6 @@ SCALAR = {
     constants.tauz: (-60.3, 1.3),
     constants.taua: (-60.3, 1.3),
     constants.tau_ih: (-60.3, 1.3, constants.IH_TWO_GATE_KHURANA_2011.fast),
-    constants.h_open: (0.31, 0.22, 0.7),
     constants.uinf: (-60.3,),
     constants.tauu: (-60.3, 1.3),
 }

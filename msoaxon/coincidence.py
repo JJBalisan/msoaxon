@@ -1245,7 +1245,7 @@ def _window(
     rel_tol: float = 1e-4,
     delay_tol: float = 1e-4,
     max_delay: float = 1.0,
-    threshold0: float | None = None,
+    threshold: float | None = None,
     *,
     stim: str = "EPSGpair",
     input_node: int = 1,
@@ -1277,7 +1277,7 @@ def _window(
         rel_tol=rel_tol,
         delay_tol=delay_tol,
         max_delay=max_delay,
-        threshold0=threshold0,
+        threshold=threshold,
         input_node=input_node,
         input_node2=input_node2,
         criterion=criterion,
@@ -1286,9 +1286,9 @@ def _window(
         inh=inh,
     )
     if source is not None:
-        if threshold0 is not None:
+        if threshold is not None:
             raise ValueError(
-                "threshold0 does not apply to an event source: the "
+                "threshold does not apply to an event source: the "
                 "reference threshold is the lowest over delay"
             )
         edges = _window_edges(
@@ -1304,12 +1304,12 @@ def _window(
             site=(_pair_stim(input_node2), input_node, input_node2),
             named=named,
         )
-        return edges.width, edges.th0
-    if threshold0 is None:
+        return edges.width, edges.threshold
+    if threshold is None:
         _bisect.check_positive("rel_tol", rel_tol)
         _check_margin(margin, rel_tol)
-    elif threshold0 <= 0:
-        raise ValueError(f"threshold0 must be > 0, got {threshold0!r}")
+    elif threshold <= 0:
+        raise ValueError(f"threshold must be > 0, got {threshold!r}")
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
@@ -1321,8 +1321,8 @@ def _window(
         named=named,
     )
     th0 = (
-        threshold0
-        if threshold0 is not None
+        threshold
+        if threshold is not None
         else _threshold(
             models._Resolved(model, v0, node, model_kw),
             0.0,
@@ -1364,7 +1364,7 @@ def _window(
     # on any delay that happens to spike (a firing range need not hold 0)
     # (with a given th0 no search has looked at the cell before its input:
     # this run does, as the searches below do for the others, #430)
-    if threshold0 is not None and not respond(0.0, check_quiet=True)[0]:
+    if threshold is not None and not respond(0.0, check_quiet=True)[0]:
         return np.nan, th0
 
     def twice_edge(at: tuple[str, int, int | None]) -> float:
@@ -1407,6 +1407,7 @@ def _window(
     return twice_edge(site), th0
 
 
+@_removed.renamed_fields
 @_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
@@ -1414,14 +1415,18 @@ class WindowEdges(NamedTuple):
     Attributes:
         lo: The delay below which the input stops spiking [ms].
         hi: The delay above which it stops spiking [ms].
-        best: The delay of the lowest threshold [ms].
-        th0: The lowest threshold, the reference of the margin.
+        delay: The delay of the lowest threshold [ms].
+        threshold: The lowest threshold, the reference of the margin.
     """
 
     lo: float
     hi: float
-    best: float
-    th0: float
+    delay: float
+    threshold: float
+
+    def __getattr__(self, name: str) -> Any:
+        """Says what a field is called now (msoaxon._removed)."""
+        _removed.field(self, name)
 
     @property
     def width(self) -> float:
@@ -3118,13 +3123,18 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
+@_removed.renamed_fields
 @_checks.own
 class Window(NamedTuple):
     """coincidence_window's result."""
 
     width: float  # [ms]; nan if the input still spikes at max_delay
     # the threshold the margin is taken from [nS; with events: amp's unit]
-    th0: float
+    threshold: float
+
+    def __getattr__(self, name: str) -> Any:
+        """Says what a field is called now (msoaxon._removed)."""
+        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -3136,7 +3146,7 @@ def coincidence_window(
     rel_tol: float = 1e-4,
     delay_tol: float = 1e-4,
     max_delay: float = 1.0,
-    threshold0: float | None = None,
+    threshold: float | None = None,
     input_node: int = 1,
     input_node2: int | None = None,
     criterion: Criterion = FACTOR,
@@ -3149,7 +3159,7 @@ def coincidence_window(
 
     Myoga et al held the input size fixed and varied the delay, and this
     does the same: find the coincident threshold th0 (one bisection,
-    skipped if threshold0 is given), fix the amplitude at
+    skipped if threshold is given), fix the amplitude at
     (1 + margin) * th0, and bisect over delay, to delay_tol, for where
     that input stops spiking. The width is twice that delay. With
     input_node2 at another site than input_node, the window need not be
@@ -3163,7 +3173,7 @@ def coincidence_window(
     differ slightly (Multi() with sites 1 and 2: 0.77071 ms here, 0.77043
     from the edges of PairSource(node=2, node2=1)); for a rebalanced cell
     they agree. th0 stays the threshold at delay 0, which need not be the
-    lowest then (see coincidence_window_edges). A given threshold0 is
+    lowest then (see coincidence_window_edges). A given threshold is
     first checked to spike at delay 0.
 
     For one site or mirror-image sites it measures the same thing as
@@ -3194,20 +3204,20 @@ def coincidence_window(
         rel_tol: The relative tolerance of th0.
         delay_tol: The tolerance of the boundary delay [ms].
         max_delay: The largest delay tried [ms].
-        threshold0: th0 if already known, to skip its search.
+        threshold: th0 if already known, to skip its search.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
         criterion: The spike criterion (see coincident_threshold()). A given
-            threshold0 must have been found with the same one. A Relative
+            threshold must have been found with the same one. A Relative
             one's spike is the pair's at input_node and input_node2; with
             dt_inh or inh it is that pair's with the IPSG (see Relative).
         events: An event source (see coincident_threshold()) to measure instead
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
             reference is the lowest threshold over delay, th0 below), and
-            threshold0 may not be given. So a call with events, dt_inh or
+            threshold may not be given. So a call with events, dt_inh or
             inh measures the window about the delay with the lowest
             threshold, and one with a plain pair about delay 0: the two can
             differ slightly.
@@ -3221,11 +3231,11 @@ def coincidence_window(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        (width, th0): the width [ms], nan if the input still spikes at
-        max_delay, if it does not spike at delay 0 (a threshold0 below
+        (width, threshold): the width [ms], nan if the input still spikes at
+        max_delay, if it does not spike at delay 0 (a threshold below
         the real threshold, as coincidence_window_edges gives nan edges
         then) or if th0 is not finite (nothing fires up to the
-        ceiling, or a given threshold0 is inf or nan), and the
+        ceiling, or a given threshold is inf or nan), and the
         coincident threshold (with events: the lowest threshold over
         delay).
 
@@ -3233,7 +3243,7 @@ def coincidence_window(
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
             > 0 or margin is below it when th0 is searched for (the input
             would be inside th0's own tolerance), or max_delay is not finite
-            and >= 0 (checked before any run), if threshold0 is not > 0
+            and >= 0 (checked before any run), if threshold is not > 0
             (inf and nan give a nan width) or is given
             with events, dt_inh or inh, or if input_node (other than 1)
             or input_node2 is given with events, which they would not
@@ -3249,7 +3259,7 @@ def coincidence_window(
             rel_tol,
             delay_tol,
             max_delay,
-            threshold0,
+            threshold,
             stim=_pair_stim(input_node2, dt_inh, inh),
             input_node=input_node,
             input_node2=input_node2,
@@ -3394,7 +3404,7 @@ def coincidence_window_edges(
         The WindowEdges; its edges are nan where the input still spikes
         at max_delay from the best delay, both are nan if it does not
         spike at the best delay (a reference threshold too low), and
-        all of lo, hi and best are nan if nothing fires.
+        all of lo, hi and delay are nan if nothing fires.
 
     Raises:
         ValueError: If margin, delay_tol or rel_tol is not > 0, margin
@@ -4030,12 +4040,18 @@ def itd_tuning(
         raise better from None
 
 
+@_removed.renamed_fields
 @_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result [nS]."""
 
-    th0: float  # the pair's threshold with no pre-pulse
-    thresholds: np.ndarray  # with each pre-pulse; the rise is minus th0
+    baseline: float  # the pair's threshold with no pre-pulse
+    # with each pre-pulse; the rise is minus baseline
+    thresholds: np.ndarray
+
+    def __getattr__(self, name: str) -> Any:
+        """Says what a field is called now (msoaxon._removed)."""
+        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -4076,7 +4092,7 @@ def prepulse_coincident_thresholds(
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker. A Relative one is a
             fraction of the spike under each pre-pulse for its threshold,
-            and of the plain pair's for th0 (see Relative): the pre-pulse
+            and of the plain pair's for baseline (see Relative): the pre-pulse
             lowers the spike (by 6 to 8% in the 45-compartment model), so
             the rise then compares thresholds at different criteria in mV. Give
             the criterion in mV (spike_criterion()) for one criterion
@@ -4084,9 +4100,9 @@ def prepulse_coincident_thresholds(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        (th0, thresholds): the pair's threshold amplitude with no
+        (baseline, thresholds): the pair's threshold amplitude with no
         pre-pulse, and with each pre-pulse (so the rise, in nS, is
-        thresholds - th0).
+        thresholds - baseline).
 
     Raises:
         ValueError: If rel_tol is not > 0 and finite, a pre_dt, g_pre or

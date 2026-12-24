@@ -86,7 +86,7 @@ def test_the_new_keyword_is_the_positional_call(fn, before, old, new, value):
 def test_the_old_keyword_gives_the_new_one(fn, before, old, new, value):
     text = (
         f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was removed in msoaxon 2.0; use {new}= "
+        f"{old}= was renamed in msoaxon 2.0; use {new}= "
         f"(see {_removed.GUIDE}). The keywords are: "
     )
     with pytest.raises(TypeError, match=f"^{re.escape(text)}") as caught:
@@ -169,7 +169,7 @@ def test_an_old_f_in_a_scans_kw_is_refused_before_any_run(fn):
     # as "multiple values for argument 'f'" was, before the rename
     text = (
         f"{fn.__name__}() got an unexpected keyword argument 'f'. "
-        f"f= was removed in msoaxon 2.0; use freq= (see {_removed.GUIDE}). "
+        f"f= was renamed in msoaxon 2.0; use freq= (see {_removed.GUIDE}). "
         "The keywords are: "
     )
     with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
@@ -203,7 +203,7 @@ def test_batch_gives_the_new_keyword_for_the_old_one(
     # the hint is batch's to choose (#513)
     text = (
         f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was removed in msoaxon 2.0; use {new}= "
+        f"{old}= was renamed in msoaxon 2.0; use {new}= "
         f"(see {_removed.GUIDE})."
     )
     given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}

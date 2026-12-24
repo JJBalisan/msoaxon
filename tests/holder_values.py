@@ -198,7 +198,6 @@ X3[1, 44] = 20.0
 X2 = np.ones((3, 2))
 FIT = [70.0, 400.0, -60.0, 700.0]
 GATE = constants.IH_TWO_GATE_KHURANA_2011
-EV = synaptic.event_arrays((Event(5.0), Event(5.5)))
 FAST = {"rel_tol": 1e-2}
 
 
@@ -263,18 +262,6 @@ CALLS = {
     ),
     "bilateral_events nodes": lambda h: synaptic.bilateral_events(
         0.1, 1, nodes=h([1, 2])
-    ),
-    "event_currents v": lambda h: synaptic.event_currents(
-        5.7, h([-68.0, -60.0]), EV, 1.0
-    ),
-    "event_currents ev": lambda h: synaptic.event_currents(
-        5.7,
-        np.array([-68.0, -60.0]),
-        {
-            key: (h(list(value)) if key != "k" else value)
-            for key, value in EV.items()
-        },
-        1.0,
     ),
     "epsg_inv_peak": lambda h: synaptic.epsg_inv_peak(h([0.2, 1.5])),
     "epsg_inv_peak default": lambda h: synaptic.epsg_inv_peak(h([0.1, 0.18])),
@@ -375,7 +362,7 @@ CALLS = {
         )
     ),
     "coincidence_window epsg_tau": lambda h: coincidence.coincidence_window(
-        _cell(), 0.5, epsg_tau=h([0.1, 0.3]), threshold0=60.0, delay_tol=0.05
+        _cell(), 0.5, epsg_tau=h([0.1, 0.3]), threshold=60.0, delay_tol=0.05
     ),
     "lowest_threshold epsg_tau": lambda h: coincidence.lowest_threshold(
         _cell(), epsg_tau=h([0.1, 0.3]), delay_tol=0.2, **FAST
@@ -619,12 +606,6 @@ NUMBERS = {
         2, 1, k(5.0)
     ),
     "bilateral_events delay": lambda k: synaptic.bilateral_events(k(1.0), 1),
-    "event_currents t": lambda k: synaptic.event_currents(
-        k(6.0), np.array([-68.0, -60.0]), EV, 1.0
-    ),
-    "event_currents scale": lambda k: synaptic.event_currents(
-        6.0, np.array([-68.0, -60.0]), EV, scale=k(2.0)
-    ),
     "epsg_unitary t": lambda k: synaptic.epsg_unitary(k(1.0)),
     "epsg_unitary t by name": lambda k: synaptic.epsg_unitary(t=k(1.0)),
     "epsg_unitary inv_peak": lambda k: synaptic.epsg_unitary(
@@ -683,7 +664,7 @@ NUMBERS = {
         [0.0, 0.1, 0.2], [80.0, 90.0, 120.0], k(1.0)
     ),
     "coincidence_window margin": lambda k: coincidence.coincidence_window(
-        _cell(), k(1.0), threshold0=60.0, delay_tol=0.05
+        _cell(), k(1.0), threshold=60.0, delay_tol=0.05
     ),
     "sweep_x": lambda k: threshold.sweep_x("ramp", k(2)),
     "sweep_setting dt": lambda k: threshold.sweep_setting(
@@ -1206,7 +1187,7 @@ FORMS = {
     "coincidence_window threshold0": (
         NANS,
         lambda x: coincidence.coincidence_window(
-            _cell(), 0.5, threshold0=x, delay_tol=0.05
+            _cell(), 0.5, threshold=x, delay_tol=0.05
         ),
     ),
     "coincidence_window_edges reference": (
@@ -1247,7 +1228,7 @@ FORMS = {
         lambda x: coincidence.coincidence_window(
             _cell(),
             0.5,
-            threshold0=x,
+            threshold=x,
             input_node2=x,
             events=x,
             dt_inh=x,

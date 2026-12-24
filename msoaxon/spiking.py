@@ -12,7 +12,9 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _keywords
+from msoaxon import _checks, _keywords, _removed
+
+_removed.register(__name__)  # batch's hints ask this dict
 
 # model name -> number of columns spiking() examines; "Two" and "Mult" are
 # the names Spiking.m's callers used, kept for the scripts that port them

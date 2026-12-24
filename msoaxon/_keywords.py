@@ -123,7 +123,12 @@ def explain(
         by fn's own call (a call of something else of the same name from
         a body or a callback, see _binding), which then stays as it was.
     """
-    found = _UNEXPECTED.match(str(error))
+    text = str(error)
+    if " The keywords are: " in text:
+        # said once already, by fn's own wrapper (a model's, under
+        # msoaxon.run): Python's sentence is its first
+        text = text.split(". ", 1)[0]
+    found = _UNEXPECTED.match(text)
     if found is None or found["fn"].split(".")[-1] != fn.__name__:
         return None
     if not _binding(error, fn):

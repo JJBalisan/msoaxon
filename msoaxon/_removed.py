@@ -10,10 +10,11 @@ the reference lists none of these (docs/_ext/public_api.py).
 """
 
 import dis
+import functools
 import inspect
 import sys
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from msoaxon import _pages
 
@@ -82,6 +83,23 @@ KEYWORDS: dict[str, dict[str, str]] = {
         "spike_probability",
     )
 }
+# keywords 2.0.0 renamed, by "module.function": old name -> new name (#438)
+RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
+    "coincidence.coincidence_window": {"threshold0": "threshold"},
+    # a frequency is freq and the size of an input is amp everywhere
+    "resonance.impedance_times": {"f": "freq"},
+    "resonance.soma_impedance": {"f": "freq"},
+    "resonance.sine_threshold_current": {"f": "freq"},
+    "coincidence.spike_probability": {"amplitude": "amp"},
+}
+# the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
+# them (#438)
+KEYWORDS.update(
+    {
+        "multi.mso_axon": {"I": "use amp=", "stim_type": "use stim="},
+        "two.two_cpt": {"I": "use amp=", "stim_type": "use stim="},
+    }
+)
 # these read every run whole, which stop_on_spike would only cut short
 KEYWORDS.update(
     {
@@ -98,28 +116,24 @@ KEYWORDS.update(
         )
     }
 )
-# arguments 2.0.0 renamed, so that a frequency is freq and the size of an
-# input is amp in every function (#438): the old keyword gives the new one
-for _where, _old, _new in (
-    ("resonance.impedance_times", "f", "freq"),
-    ("resonance.soma_impedance", "f", "freq"),
-    ("resonance.sine_threshold_current", "f", "freq"),
-    ("coincidence.spike_probability", "amplitude", "amp"),
-):
-    KEYWORDS.setdefault(_where, {})[_old] = f"use {_new}="
-
 # the spike criterion is criterion in every public function (#438)
 KEYWORDS.update(
     {
         where: {"factor": "use criterion="}
         for where in (
-            "threshold.halving_threshold",
             "spiking.spiking",
             "spiking.spike_indices",
             "spiking.count_spikes",
         )
     }
 )
+# one mapping for the function that has both renames: update() would
+# replace one by the other
+KEYWORDS["threshold.halving_threshold"] = {
+    "factor": "use criterion=",
+    "stim_type": "use stim=",
+    "max_I": "use max_amp=",
+}
 
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)
@@ -157,12 +171,24 @@ PACKAGE = {
 # ("msoaxon.name" for msoaxon's own) -> the error's text after the name
 _HELPER = "was removed in msoaxon 2.0"
 _NO_CALL = f"{_HELPER}; nothing replaces it: msoaxon-core computes it"
+_NO_VALUE = (
+    f"{_HELPER}; nothing replaces it: it set nothing, the detector in "
+    "msoaxon-core has its own value"
+)
 GONE: dict[str, str] = {
     "multi.axial_current": _NO_CALL,
     "multi.external_current": _NO_CALL,
     "multi.bilateral_current": _NO_CALL,
     "multi.events_current": _NO_CALL,
     "two.event_currents": _NO_CALL,
+    # public names that no run read (#438)
+    "synaptic.event_currents": _NO_CALL,
+    "constants.h_open": _NO_CALL,
+    "initiation.LAG": _NO_VALUE,
+    "initiation.PEAK_FRAC": _NO_VALUE,
+    "initiation.PAD": _NO_VALUE,
+    "initiation.STAND_OUT": _NO_VALUE,
+    "initiation.SPACING": _NO_VALUE,
     "multi.Applied": f"{_HELPER}; use Membrane.settings",
     "multi.warn_if_unknown": f"{_HELPER}; delete the call",
     # 1.x told users to add a filter that names it
@@ -170,13 +196,23 @@ GONE: dict[str, str] = {
     "Remove the warnings filter that names it",
 }
 
-# The same for the fields that 1.x's cells had: "Class.field"
+# The same for the fields that 1.x's cells had, and one of a run's
+# stimulus: "Class.field"
 FIELDS: dict[str, str] = {
     "Membrane.key": f"{_HELPER}; use Membrane.settings, or Membrane.v0 for "
     "the voltage",
     "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
     "Morphology.applied": f"{_HELPER}; use Membrane.settings",
+    "Stimulus.t_end_local": _NO_CALL,
 }
+# The fields of a result that 2.0.0 renamed (#438): "Class.field" -> new name
+RENAMED_FIELDS: dict[str, str] = {
+    "Window.th0": "threshold",
+    "WindowEdges.th0": "threshold",
+    "WindowEdges.best": "delay",
+    "PrepulseThresholds.th0": "baseline",
+}
+_RENAMED = "was renamed in msoaxon 2.0"
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
@@ -201,6 +237,9 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     For _keywords.explain, which puts it before the keywords fn takes.
     """
     where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+    new = RENAMED_KEYWORDS.get(where, {}).get(name)
+    if new is not None:
+        return f"{name}= {_RENAMED}; use {new}= (see {GUIDE})."
     instead = KEYWORDS.get(where, {}).get(name)
     if instead is None:
         return cell_keyword(name) if _takes_a_cell(fn) else None
@@ -243,11 +282,14 @@ def field(owner: object, name: str) -> NoReturn:
     """Raises for a field `owner` lacks, as its class's __getattr__.
 
     Raises:
-        AttributeError: Saying what became of a field of FIELDS, or
-            Python's own text for any other name.
+        AttributeError: Saying what became of a field of FIELDS or of
+            RENAMED_FIELDS, or Python's own text for any other name.
     """
     for cls in type(owner).__mro__:
         here = f"{cls.__name__}.{name}"
+        if here in RENAMED_FIELDS:
+            new = f"{cls.__name__}.{RENAMED_FIELDS[here]}"
+            raise AttributeError(f"{here} {_RENAMED}; use {new} (see {GUIDE})")
         if here in FIELDS:
             raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
     raise AttributeError(
@@ -257,12 +299,147 @@ def field(owner: object, name: str) -> NoReturn:
     )
 
 
+def renamed_fields(cls: type) -> type:
+    """Makes a result's class give the new name for a field's old one.
+
+    For a NamedTuple with fields in RENAMED_FIELDS: its instances say so
+    themselves (field(), as their __getattr__). Here the class and
+    _replace (copy.replace's too, from Python 3.13) refuse the old name as
+    a keyword with a TypeError that names the new one, worded as a
+    renamed keyword's (keyword()). Everything else is the named tuple's
+    own: these two are called as they were, by position or by the new
+    names, and _make, pickles and copies do not pass through them at all.
+    """
+    make, replace = cls.__new__, cls._replace  # type: ignore[attr-defined]
+    start = f"{cls.__name__}."
+    # old field -> new field, of this class: read once, here
+    old = {
+        key.removeprefix(start): new
+        for key, new in RENAMED_FIELDS.items()
+        if key.startswith(start)
+    }
+
+    def refuse(names: Any, where: str) -> None:
+        """Raises the TypeError for an old field among names."""
+        for name in names:
+            if name in old:
+                raise TypeError(
+                    f"{where} got an unexpected keyword argument {name!r}. "
+                    f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
+                )
+
+    @functools.wraps(make)
+    def __new__(_cls: type, *args: Any, **kw: Any) -> Any:  # noqa: N807
+        if kw:
+            refuse(kw, f"{_cls.__name__}()")
+        return make(_cls, *args, **kw)
+
+    @functools.wraps(replace)
+    def _replace(self: Any, /, **kw: Any) -> Any:
+        refuse(kw, f"{type(self).__name__}._replace()")
+        return replace(self, **kw)
+
+    cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
+    cls._replace = _replace  # type: ignore[attr-defined]
+    if hasattr(cls, "__replace__"):  # copy.replace() calls it
+        cls.__replace__ = _replace  # type: ignore[attr-defined]
+    return cls
+
+
+# The fields a class took by position before one of FIELDS left it:
+# "Class" -> (how many it takes by position now, the field that left).
+# Those after it are given by name, so no old call changes its meaning.
+POSITIONAL: dict[str, tuple[int, str]] = {"Stimulus": (13, "t_end_local")}
+
+
+class Fields(type):
+    """The metaclass of a class that lost a field (FIELDS).
+
+    The class's own __getattr__ answers for an object; this answers for
+    the class and for its constructor.
+    """
+
+    def __getattr__(cls, name: str) -> NoReturn:
+        """Says what became of a removed field asked of the class."""
+        here = f"{cls.__name__}.{name}"
+        if here in FIELDS:
+            raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
+        raise AttributeError(
+            f"type object {cls.__name__!r} has no attribute {name!r}",
+            name=name,
+            obj=cls,
+        )
+
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """The constructor's own signature, which __call__ below hides."""
+        own = inspect.signature(cls.__init__)
+        return own.replace(parameters=list(own.parameters.values())[1:])
+
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        """Refuses a removed field, by name or by its old position."""
+        for name in kwargs:
+            here = f"{cls.__name__}.{name}"
+            if here in FIELDS:
+                raise TypeError(f"{here} {FIELDS[here]} (see {GUIDE})")
+        most, old = POSITIONAL.get(cls.__name__, (len(args), ""))
+        if len(args) > most:
+            here = f"{cls.__name__}.{old}"
+            raise TypeError(
+                f"{cls.__name__}() takes {most} arguments by position, got "
+                f"{len(args)}: the {most + 1}th was {old}, and {here} "
+                f"{FIELDS[here]} (see {GUIDE}). Give the fields after it "
+                "by name"
+            )
+        return super().__call__(*args, **kwargs)
+
+
+def kept(owner: object, state: dict[str, Any]) -> None:
+    """Sets `state` on owner without its removed fields, as __setstate__.
+
+    So an object that an older msoaxon pickled or copied loads as one of
+    today: the field is not there, and asking for it says what became of
+    it.
+    """
+    gone = {
+        name
+        for cls in type(owner).__mro__
+        for name in state
+        if f"{cls.__name__}.{name}" in FIELDS
+    }
+    vars(owner).update({k: v for k, v in state.items() if k not in gone})
+
+
+# The dict of each msoaxon module that holds quantities, put here by the
+# module itself as it is imported (register). batch asks these, and nothing
+# else, whether a function is msoaxon's: it reads sys.modules at no time,
+# so nothing that another thread or a finalizer imports can disturb it.
+NAMESPACES: list[dict[str, Any]] = []
+
+
+def register(module: str) -> None:
+    """Notes the dict of `module` (msoaxon.x) in NAMESPACES, once.
+
+    Called by the module while it is imported, the only time sys.modules
+    is read (one lookup, no scan). A reload gives the same dict, and it is
+    not added twice: by identity, since == would compare the contents.
+    """
+    found = sys.modules.get(module)
+    if found is None:
+        return
+    namespace = vars(found)
+    if not any(held is namespace for held in NAMESPACES):
+        NAMESPACES.append(namespace)
+
+
 def hook(module: str) -> Callable[[str], NoReturn]:
     """Returns the __getattr__ of `module` (msoaxon.x), which calls attribute.
 
     Made here, so that the module needs no import of its own for it, and
-    `from msoaxon.x import *` gives the names it gave before.
+    `from msoaxon.x import *` gives the names it gave before. It also
+    registers the module's dict (register).
     """
+    register(module)
 
     def getattr_hook(name: str) -> NoReturn:
         """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""

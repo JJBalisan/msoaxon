@@ -367,7 +367,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     # A, B and D are computed here. Each search is deterministic, so the results
     # don't depend on this. The delay-0 threshold of each configuration is
     # searched once and shared: C's bilateral and soma entries, the first point
-    # of the E and F curves, and (as threshold0=) E's windows all use it. The
+    # of the E and F curves, and (as threshold=) E's windows all use it. The
     # windows wait for it, so it is submitted first and the windows go in
     # before the curve points.
     def th_job(
@@ -423,7 +423,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
             epsg_tau=tau,
             rel_tol=tol,
             delay_tol=1e-3 if a.quick else 1e-4,
-            threshold0=th0_vals[kname],
+            threshold=th0_vals[kname],
             **{k: v for k, v in bil.items() if k != "cell"},
         )
         for kname, tau in kinetics

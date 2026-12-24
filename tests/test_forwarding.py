@@ -209,12 +209,12 @@ TABLE = {
     ),
     "coincidence.coincidence_window": Row(
         "coincidence._window",
-        "cell margin * epsg_tau rel_tol delay_tol max_delay threshold0 "
+        "cell margin * epsg_tau rel_tol delay_tol max_delay threshold "
         "input_node input_node2 criterion events dt_inh inh max_step",
         cell_kw="max_step",
         derived=PAIR_INH,
         result=co.Window,
-        fields="width th0",
+        fields="width threshold",
     ),
     "coincidence.lowest_threshold": Row(
         "coincidence._best_delay",
@@ -293,7 +293,7 @@ TABLE = {
         "criterion max_step",
         cell_kw="max_step",
         result=co.PrepulseThresholds,
-        fields="th0 thresholds",
+        fields="baseline thresholds",
     ),
 }
 CASES = [
@@ -765,7 +765,7 @@ CHEAP = {
     ),
     "coincident_threshold": lambda: co.coincident_threshold(TWO, rel_tol=0.1),
     "coincidence_window": lambda: co.coincidence_window(
-        TWO, 0.1, threshold0=48.0, delay_tol=0.1
+        TWO, 0.1, threshold=48.0, delay_tol=0.1
     ),
     "coincidence_window_edges": lambda: co.coincidence_window_edges(
         TWO, 0.1, events=PAIR, reference=(0.0, 48.0), delay_tol=0.1

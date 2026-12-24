@@ -116,13 +116,13 @@ trace only with `with_trace=True`), `passive_response` (was
 `measure.passive_step`; `Passive(rin_steady, rin_peak, tau)`). In
 `coincidence`: `coincident_threshold`,
 `coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
-`coincidence_window` (`Window(width, th0)`), `lowest_threshold`
+`coincidence_window` (`Window(width, threshold)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
 `coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
 (`resolve_criterion`) and `calibrated_gna2(Two(...), target)`; for
 trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
 `fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
-`prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
+`prepulse_coincident_thresholds` (`PrepulseThresholds(baseline, thresholds)`).
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
 the model's `(t, x)`. Also gone: `somatic.fires` (now `step_fires`),
 `somatic.response` (`step_response`; `Response(spiked, peak)`),
@@ -139,8 +139,10 @@ In `resonance` the old names are gone too: `impedance` → `soma_impedance`,
 `spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
 `epsg_resonance_scan` (both `ThresholdResonance`), `sample_times` →
 `impedance_times`, `epsg_train` → `epsg_train_events`. `threshold.binary_search`
-(`BinarySearch.m`) is `halving_threshold`, with its old arguments, `model_kw`
-included: it runs both models, so it takes no cell. None of the new names
+(`BinarySearch.m`) is `halving_threshold`, with its old arguments in the
+same places (by name, `stim_type` is `stim`, `factor` is `criterion` and
+`max_I` is `max_amp`), `model_kw` included: it runs both models, so it takes
+no cell. None of the new names
 takes `mode`. 1.x kept the old names for
 one release with a `DeprecationWarning`; before they went, each new name gave
 what its old one did, to the bit, as a NamedTuple where the old one gave a

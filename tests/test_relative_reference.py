@@ -614,7 +614,7 @@ def test_the_inhibited_windows_of_the_table(name, width, th0):
         rel_tol=1e-3,
     )
     assert got.width == pytest.approx(width, abs=2e-9)
-    assert got.th0 == pytest.approx(th0, abs=2e-6)
+    assert got.threshold == pytest.approx(th0, abs=2e-6)
 
 
 @pytest.mark.parametrize(
@@ -628,7 +628,7 @@ def test_the_pre_pulse_thresholds_of_the_table(name, th0, th):
     got = coincidence.prepulse_coincident_thresholds(
         CELLS[name], criterion=R, workers=1
     )
-    assert got.th0 == pytest.approx(th0, abs=2e-6)
+    assert got.baseline == pytest.approx(th0, abs=2e-6)
     assert tuple(got.thresholds) == pytest.approx(th, abs=2e-6)
 
 
