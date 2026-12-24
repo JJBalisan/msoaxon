@@ -2135,13 +2135,14 @@ def _spike_height(
         if name != "stim" and value is not None
     }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
-    # the cell's tol, as the model checks it, before the key is looked
-    # up: one that only equals a float has the float's key, and found a
-    # plain cell's height (#522). After the key is made: a tol that
-    # cannot be hashed is refused there, as it was
-    _dispatch.plain_tol(model, model_kw)
     height = _HEIGHTS.get(key)
     if height is not None:
+        # the cell's tol, as the model checks it: one that only equals
+        # a float has the float's key, and found a plain cell's height
+        # where its own first run refuses it (#522). Only here: with
+        # nothing kept the runs below refuse it, after what they refuse
+        # first, and a call that those refuse keeps no height to find
+        _dispatch.plain_tol(model, model_kw)
         _dispatch.warn_again(
             models._Resolved(model, v0, node, model_kw), input_node
         )

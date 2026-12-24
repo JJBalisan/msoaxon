@@ -126,7 +126,7 @@ def plain_tol(model: str, model_kw: dict[str, Any]) -> None:
     """Refuses a resolved cell's tol that is no plain number.
 
     The model's own check of its tol argument, with its message, for a
-    result that is looked up by the cell's keywords and so makes no run:
+    result that was found by the cell's keywords and so makes no run:
     a Fraction or a Decimal that equals a float has the float's hash, and
     would find what was kept for a plain cell (#522).
 
