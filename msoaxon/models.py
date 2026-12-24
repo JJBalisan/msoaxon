@@ -405,7 +405,7 @@ def _membrane(
     return mem
 
 
-def _own_cell(cell: Any, seen: dict[int, list[Any]]) -> Any:
+def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     """Returns the cell that _resolve reads.
 
     A Multi or a Two itself is frozen and was checked when it was made.
@@ -413,11 +413,13 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]]) -> Any:
     the copy is checked as a new cell is, and _resolve reads the copy: a
     field that was changed all the same is refused as it is now, before
     anything is done with it. A cell of a class of the caller's is
-    returned as it is, and read as in 1.x.
+    returned as it is, and read as in 1.x. With `taken` the cell is
+    that copy already (_dispatch._run makes it before anything else).
     """
     if type(cell) is not Multi and type(cell) is not Two:
         return cell
-    cell = _checks.own_copy(cell)
+    if not taken:
+        cell = _checks.own_copy(cell)
     # every field as it is now, by the checks of a new cell: before the
     # cache of membranes is asked, whose key hashes v0, morph and the
     # settings, and takes 1 for True and for whatever says it equals 1
@@ -431,6 +433,7 @@ def _resolve(
     cell: AnyCell,
     mem: multi.Membrane | None = None,
     seen: dict[int, list[Any]] | None = None,
+    taken: bool = False,
 ) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -438,7 +441,7 @@ def _resolve(
     warning is then about that one, not the cell's default (#446). seen
     are the copies of the run that asks (multi._read_once), which the
     cell's morphology and membrane join; without it they are read anew,
-    whatever call this one is in the middle of (#487).
+    whatever call this one is in the middle of (#487). taken: _own_cell.
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -460,13 +463,20 @@ def _resolve(
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
     seen = {} if seen is None else seen
-    cell = _own_cell(cell, seen)
+    cell = _own_cell(cell, seen, taken)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            given = cell.v0, cell.morph, cell.membrane
+            # a Morphology itself as msoaxon's copy of this call, also
+            # where the cell is of a class of the caller's: what is
+            # kept holds no object of that class that the caller has
+            given = (
+                cell.v0,
+                multi._read_once(cell.morph, seen),
+                cell.membrane,
+            )
             # before the cache: its key takes 1 for True (#446)
             _checks.check_flags(
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)

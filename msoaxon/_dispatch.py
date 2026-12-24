@@ -316,22 +316,30 @@ def _run(
     # read once and checked (#487): its own, handed on as an argument,
     # so that a call from a callback of this run finds none of them
     seen: dict[int, list[Any]] = {}
+    # everything that the run is given, captured together before any of
+    # it is checked or converted: first the cell, a Multi or a Two
+    # itself, as the fields that it has now (the copy is what is checked
+    # and resolved below); then mem=, morph= and the morphology of that
+    # Multi (multi._take). What labels do when they are read, to the
+    # cell too, is then not computed with
+    taken = type(cell) is models.Multi or type(cell) is models.Two
+    if taken:
+        cell = _checks.own_copy(cell)
     if not isinstance(cell, models.Two):
         # (a Two takes none and says so below, whatever they hold)
-        # everything that the run is given, captured together before any
-        # of it is checked or converted: mem=, morph= and the morphology
-        # of a Multi itself (multi._take)
         multi._take(kw.get("mem"), seen)
         multi._take(kw.get("morph"), seen)
-        if type(cell) is models.Multi:
+        if taken:
             multi._take(cell.__dict__.get("morph"), seen)
+        # every number of them all, before any labels are read
+        multi._examine(seen)
         if "mem" in kw:
             kw["mem"] = multi._read_once(kw["mem"], seen)
     own = isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
     )
     # (with a membrane of the run's own, it warns for that one)
-    cell = models._resolve(cell, kw["mem"] if own else None, seen)
+    cell = models._resolve(cell, kw["mem"] if own else None, seen, taken)
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)

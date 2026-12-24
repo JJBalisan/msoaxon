@@ -1675,7 +1675,6 @@ CELL_FIELDS = {
     "v0": -62.0,
     "model_type": "passive",
     "tol": 1e-3,
-    "node": 5,
 }
 
 
@@ -1692,9 +1691,13 @@ def test_labels_cannot_change_the_cell_of_the_same_run(field):
 
     object.__setattr__(morph, "labels", labels())
     assert together(cell, mem) == want
-    # (the change is one that shows: the next run is of the changed cell)
+    # (the change is one that shows: a run of such a cell is another)
     if field != "morph":  # (that one no longer fits the membrane)
-        assert together(cell, multi.membrane(-68.0, morph=cell.morph)) != want
+        mem, morph = a_pair()
+        changed = dataclasses.replace(
+            Multi(morph=morph), **{field: CELL_FIELDS[field]}
+        )
+        assert together(changed, mem) != want
 
 
 def test_the_sixth_review_s_samples_of_a_cell_changed_by_labels():

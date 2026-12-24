@@ -2,6 +2,7 @@
 
 import contextlib
 import contextvars
+import copy
 import dataclasses
 import multiprocessing
 import os
@@ -712,3 +713,54 @@ def map_tasks(
         raise
     pool.shutdown(wait=True)
     return done
+
+
+def _is_kept(value: Any) -> bool:
+    """Whether value is a checked copy of msoaxon's own (multi._read_once)."""
+    held = getattr(value, "__dict__", None)
+    return type(held) is dict and held.get("_read") is _checks.BUNDLE_READ
+
+
+def _detached(value: Any, memo: dict[int, Any]) -> Any:
+    """Returns a task's data with no object that msoaxon keeps.
+
+    A checked copy of a Membrane or a Morphology (multi._read_once) is
+    msoaxon's own, and a cell's membrane is kept between calls
+    (models._membrane) and holds such a copy as its morphology. Each
+    is replaced by a deep copy without the mark, as a pickle to a worker
+    process makes one: the task reads and checks it again. Tuples, lists
+    and dicts are made again around them; every other object, the
+    caller's own among them, stays the one it is.
+    """
+    held = getattr(value, "__dict__", None)
+    if type(held) is dict and (_is_kept(value) or _is_kept(held.get("morph"))):
+        return copy.deepcopy(value, memo)
+    if isinstance(value, tuple) and hasattr(value, "_fields"):
+        return type(value)(*(_detached(part, memo) for part in value))
+    if type(value) is tuple or type(value) is list:
+        return type(value)(_detached(part, memo) for part in value)
+    if type(value) is dict:
+        return {key: _detached(part, memo) for key, part in value.items()}
+    return value
+
+
+def map_own(
+    fn: Callable[[Any], Any],
+    tasks: Sequence[Any],
+    workers: int | None,
+    executor: futures.Executor | None,
+) -> list[Any]:
+    """map_tasks, for tasks that msoaxon made of a cell that it resolved.
+
+    An executor of the caller's is a boundary: what it is given, it can
+    keep and change. So it is given no object that msoaxon computes with
+    later (_detached; one copy of each for the whole call). A process
+    pool pickles its tasks, which does the same, and msoaxon's own pool
+    or the call in place hands nothing to the caller.
+    """
+    if executor is not None and not isinstance(
+        executor, futures.ProcessPoolExecutor
+    ):
+        memo: dict[int, Any] = {}
+        tasks = [_detached(task, memo) for task in tasks]
+    return map_tasks(fn, tasks, workers, executor)

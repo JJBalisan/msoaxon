@@ -986,6 +986,7 @@ def _checked(
     inner: Any,
     whole: bool,
     stops: list[Any],
+    examined: bool = False,
 ) -> None:
     """Checks the numbers in `values`, then converts them into bundle.
 
@@ -1002,25 +1003,16 @@ def _checked(
     count otherwise or not at all (a list of plain numbers, `settings`,
     a `key`), and no value that was not made again gets by.
 
+    With `examined` the first half is done already (_examine), for a
+    function that checks several objects before it converts any.
+
     Raises:
         TypeError: As _freeze.
         ValueError: _checks.TooDeepError, for a value nested too deep.
     """
     try:
-        for bunch, kind in ((inner, Morphology), (values, own)):
-            if bunch is None:
-                continue
-            fields = bunch.__dict__ if bunch is inner else bunch
-            for field in _fields_of(kind):
-                if field.name in fields:
-                    _check_numbers(field, fields[field.name], kind.__name__)
-        if stops:
-            raise _checks.fault(
-                _checks.TooDeepError,
-                f"{stops[0][0]} must not contain itself, nor be nested "
-                f"more than {_checks._DEEPEST} deep",
-                *stops[0],
-            )
+        if not examined:
+            _examined(own, values, inner, stops)
         if inner is not None:
             _freeze_fields(inner, Morphology, inner.__dict__, whole, whole)
         _freeze_fields(bundle, own, values, True, whole)
@@ -1028,6 +1020,34 @@ def _checked(
         # "rate of Membrane()": not of the function that was given it
         _checks.settle(error)
         raise
+
+
+def _examined(
+    own: type, values: dict[str, Any], inner: Any, stops: list[Any]
+) -> None:
+    """_checked's first half: the numbers and the depth, nothing converted.
+
+    No code of the caller's runs here: the values are in msoaxon's own
+    storage (_snapshot), and the labels are not read.
+
+    Raises:
+        TypeError: As _check_numbers, not yet settled (_checked, _examine).
+        ValueError: _checks.TooDeepError, for a value nested too deep.
+    """
+    for bunch, kind in ((inner, Morphology), (values, own)):
+        if bunch is None:
+            continue
+        fields = bunch.__dict__ if bunch is inner else bunch
+        for field in _fields_of(kind):
+            if field.name in fields:
+                _check_numbers(field, fields[field.name], kind.__name__)
+    if stops:
+        raise _checks.fault(
+            _checks.TooDeepError,
+            f"{stops[0][0]} must not contain itself, nor be nested "
+            f"more than {_checks._DEEPEST} deep",
+            *stops[0],
+        )
 
 
 def _freeze_fields(
@@ -1210,9 +1230,10 @@ def _take(bundle: Any, seen: dict[int, list[Any]]) -> list[Any] | None:
 
     Returns:
         The entry of `seen`: the object, msoaxon's copy, whether the copy
-        is checked (True; an exception if the check raised), and where
-        the copy stopped (_own_field). None for anything that is not
-        read: None, a class of the caller's, a copy of msoaxon's own.
+        is checked (True; an exception if the check raised), where the
+        copy stopped (_own_field), and whether its numbers are checked
+        (_examine). None for anything that is not read: None, a class
+        of the caller's, a copy of msoaxon's own.
     """
     kind = type(bundle)
     if (kind is not Membrane and kind is not Morphology) or (
@@ -1224,10 +1245,64 @@ def _take(bundle: Any, seen: dict[int, list[Any]]) -> list[Any] | None:
         return known
     stops: list[Any] = []
     own = _snapshot(bundle, kind, True, stops)
-    entry = seen[id(bundle)] = [bundle, own, False, stops]
+    entry = seen[id(bundle)] = [bundle, own, False, stops, False]
     if kind is Membrane:
         _take(own.__dict__.get("morph"), seen)
     return entry
+
+
+def _inner(entry: list[Any], seen: dict[int, list[Any]]) -> Any:
+    """Returns the entry of a captured membrane's morphology, or None.
+
+    None too if that morphology is checked and converted already: the
+    membrane's copy then holds its copy.
+    """
+    held = entry[1].__dict__
+    morph = held.get("morph")
+    if type(entry[1]) is not Membrane or type(morph) is not Morphology:
+        return None
+    known = seen.get(id(morph))
+    if known is None or known[0] is not morph:
+        return None
+    if known[2] is True:
+        held["morph"] = known[1]
+        return None
+    return known
+
+
+def _examine(seen: dict[int, list[Any]]) -> None:
+    """Checks the numbers of every object captured so far, converting none.
+
+    For a function that is given several objects (_take): the numbers
+    of them all are checked before the labels of any are read, in the
+    order in which they were taken, a membrane's morphology with its
+    membrane. What is raised is kept in the entry, as in _finish.
+
+    Raises:
+        TypeError: As _freeze, for a field that is not plain.
+        ValueError: _checks.TooDeepError.
+    """
+    for entry in list(seen.values()):
+        if entry[2] is not False or entry[4]:
+            continue
+        inner = _inner(entry, seen)
+        if inner is not None and inner[2] is not False:
+            continue  # raised before: _finish raises it again
+        try:
+            _examined(
+                type(entry[1]),
+                entry[1].__dict__,
+                None if inner is None or inner[4] else inner[1],
+                entry[3] if inner is None else [*inner[3], *entry[3]],
+            )
+        except BaseException as error:
+            if isinstance(error, TypeError):
+                _checks.settle(error)
+            entry[2] = error
+            raise
+        entry[4] = True
+        if inner is not None:
+            inner[4] = True
 
 
 def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
@@ -1237,16 +1312,10 @@ def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
     check raised is kept in the entry and raised again by a later
     reading: a copy is never checked twice.
     """
-    bundle, own, _, stops = entry
+    bundle, own, _, stops, examined = entry
     kind, held = type(own), own.__dict__
-    morph, inner = held.get("morph"), None
-    if kind is Membrane and type(morph) is Morphology:
-        known = seen.get(id(morph))
-        if known is not None and known[0] is morph:
-            if known[2] is True:
-                held["morph"] = known[1]
-            else:
-                inner = known
+    morph = held.get("morph")
+    inner = _inner(entry, seen)
     try:
         if inner is not None and inner[2] is not False:
             raise inner[2]
@@ -1257,6 +1326,7 @@ def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
             None if inner is None else inner[1],
             True,
             stops if inner is None else [*inner[3], *stops],
+            examined and (inner is None or inner[4]),
         )
     except BaseException as error:
         entry[2] = error
@@ -1325,6 +1395,7 @@ def _read_both(first: Any, second: Any) -> tuple[Any, Any]:
     seen: dict[int, list[Any]] = {}
     _take(first, seen)
     _take(second, seen)
+    _examine(seen)  # the numbers of both, before any labels are read
     return _read_once(first, seen), _read_once(second, seen)
 
 
@@ -2929,6 +3000,7 @@ def _morphology(mem: Any, morph: Any) -> tuple[Any, Any, Any]:
     seen: dict[int, list[Any]] = {}
     _take(mem, seen)  # both, before either is checked or converted
     _take(morph, seen)
+    _examine(seen)  # the numbers of both, before any labels are read
     mem, own = _given("mem", mem, seen), _given("morph", morph, seen)
     if own is not morph:  # a Morphology itself: read and checked
         return mem, morph, own
