@@ -14,14 +14,18 @@ import pickle
 
 import numpy as np
 import pytest
+from scipy import sparse
 
 import msoaxon
 from msoaxon import (
     Event,
     Multi,
+    Two,
+    _checks,
     coincidence,
     constants,
     initiation,
+    models,
     multi,
 )
 from msoaxon.synaptic import SynParams
@@ -619,3 +623,287 @@ def test_a_run_leaves_no_mark_and_no_copy_behind():
     assert "_read" not in vars(mem)
     assert "_read" not in vars(multi.LUMPED)
     assert multi._read_once(mem) is not multi._read_once(mem)
+
+
+# === the third review =========================================================
+
+# --- P1a: a public run inside a run reads its arguments anew ------------------
+
+
+def test_a_run_inside_a_run_reads_the_object_as_it_is_then():
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    fresh = dataclasses.replace(mem, g_klt=mem.g_klt * 0.25)
+    want_outer = trial(dataclasses.replace(mem), lambda: None)
+    seen = []
+
+    def change():
+        object.__setattr__(mem, "g_klt", fresh.g_klt)
+        seen.append(run(mem))
+
+    outer = trial(mem, change)
+    assert same(seen[0], run(fresh))
+    assert same(outer, want_outer)  # the outer run keeps its own reading
+
+
+def test_a_run_that_fails_leaves_the_enclosing_run_its_copies():
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    bad = dataclasses.replace(mem)
+    object.__setattr__(bad, "rate", "no")
+    want = trial(dataclasses.replace(mem), lambda: None)
+
+    def fail():
+        with pytest.raises(TypeError, match="rate"):
+            run(bad)
+        object.__setattr__(mem, "g_klt", mem.g_klt * 0.25)
+
+    assert same(trial(mem, fail), want)
+    assert _checks.copies() is None
+
+
+# --- P1b: an array is the copy's own by value ---------------------------------
+
+
+def test_a_read_only_view_of_writable_memory_is_copied():
+    mem = multi.membrane(-68.0)
+    a = pickle.loads(  # noqa: S301
+        pickle.dumps(np.tile(mem.g_klt, 8), protocol=4)
+    )
+    view = a[: mem.g_klt.size]
+    view.flags.writeable = False
+    held = dataclasses.replace(mem, g_klt=view)
+    want = trial(mem, lambda: None)
+    for _ in range(2):  # cold, and with every cache warm
+        np.copyto(a[: len(view)], mem.g_klt)
+        got = trial(held, lambda: np.copyto(a[: len(view)], mem.g_klt * 0.25))
+        assert same(got, want)
+
+
+def arrays_of(value, found):
+    """Every array that can be reached from a field's value."""
+    if isinstance(value, np.ndarray):
+        found.append(value)
+        if isinstance(value, np.ma.MaskedArray):
+            found.append(np.ma.getmaskarray(value))
+    elif sparse.issparse(value):
+        found += [value.data, value.indices, value.indptr]
+    elif isinstance(value, multi.Morphology | multi.Membrane):
+        for field in dataclasses.fields(value):
+            arrays_of(getattr(value, field.name), found)
+    elif isinstance(value, tuple | list):
+        for part in value:
+            arrays_of(part, found)
+    return found
+
+
+def every_field_changeable():
+    """A membrane on a morphology, each numeric field in a form that the
+    caller can change: writable arrays, lists, 0-d arrays, a list in the
+    fits and 0-d arrays in its two-gate part."""
+    base = multi.with_dendrites()
+    morph = dataclasses.replace(base)
+    for field in dataclasses.fields(morph):
+        value = getattr(base, field.name)
+        if isinstance(value, np.ndarray):
+            object.__setattr__(morph, field.name, np.array(value))
+    jac = sparse.csc_array(base.jac, copy=True)
+    object.__setattr__(morph, "jac", jac)
+    object.__setattr__(morph, "n", np.array(base.n))
+    made = multi.membrane(
+        -60.0,
+        morph=base,
+        rebalance_rest=True,
+        ih_two_gate=constants.IH_TWO_GATE_KHURANA_2011,
+    )
+    mem = dataclasses.replace(made)
+    for field in dataclasses.fields(mem):
+        value = getattr(made, field.name)
+        if isinstance(value, np.ndarray) or type(value) is float:
+            object.__setattr__(mem, field.name, np.array(value))
+    gates = made.fits.two_gate
+    fast = type(gates.fast)(*(np.array(x) for x in gates.fast))
+    slow = type(gates.slow)(*(np.array(x) for x in gates.slow))
+    fits = made.fits._replace(
+        ih_tau=[np.array(x) for x in made.fits.ih_tau],
+        two_gate=gates._replace(fast=fast, slow=slow),
+    )
+    object.__setattr__(mem, "fits", fits)
+    object.__setattr__(mem, "y0_gates", [np.array(a) for a in made.y0_gates])
+    object.__setattr__(mem, "reversals", np.array(made.reversals))
+    object.__setattr__(mem, "morph", morph)
+    return mem
+
+
+def test_the_copy_shares_no_memory_with_the_object_in_any_field():
+    mem = every_field_changeable()
+    others = {"key", "chain", "labels", "settings"}
+    # every field of both classes holds something that can be changed
+    for bundle in (mem, mem.morph):
+        for field in dataclasses.fields(bundle):
+            value = getattr(bundle, field.name)
+            assert (
+                field.name in numeric or value is None or arrays_of(value, [])
+            ), field.name
+    own = multi._read_once(mem)
+    for mine, theirs in ((own, mem), (own.morph, mem.morph)):
+        for field in dataclasses.fields(theirs):
+            given = arrays_of(getattr(theirs, field.name), [])
+            for a in arrays_of(getattr(mine, field.name), []):
+                assert not a.flags.writeable, field.name
+                for b in given:
+                    assert not np.shares_memory(a, b), field.name
+    lists = []
+
+    def walk(mine, theirs):
+        if isinstance(mine, list) and mine is theirs:
+            lists.append(mine)
+        if isinstance(mine, tuple | list):
+            for a, b in zip(mine, theirs, strict=True):
+                walk(a, b)
+
+    for field in dataclasses.fields(mem):
+        walk(getattr(own, field.name), getattr(mem, field.name))
+    assert lists == []
+    assert same(run(mem), run(dataclasses.replace(mem)))
+
+
+# --- P2a: a derived membrane on the cell's morphology -------------------------
+
+
+def test_a_derived_membrane_on_the_cell_s_morphology_is_read_as_on_main():
+    # 3 readings of morph on main (d469ade5) in this run; a fourth fails
+    h = dataclasses.replace(multi.LUMPED)
+    base = multi.membrane(-68.0, morph=h)
+    reads = []
+
+    class Mine(multi.Membrane):
+        def __getattribute__(self, name):
+            if name == "morph":
+                reads.append(name)
+                if len(reads) > 3:
+                    raise RuntimeError("a fourth reading of morph")
+            return super().__getattribute__(name)
+
+    mem = Mine(**vars(base))
+    reads.clear()
+    t, _ = run(mem, Multi(morph=h))
+    assert len(t) == 274
+    assert len(reads) == 3
+
+
+# --- P2b: a sparse pattern is the copy's own ----------------------------------
+
+
+class Pattern(sparse.csc_array):
+    pass
+
+
+def test_a_pattern_of_a_class_of_the_caller_s_is_not_shared():
+    jac = multi.LUMPED.jac
+    mine = Pattern((jac.data, jac.indices, jac.indptr), shape=jac.shape)
+    h = dataclasses.replace(multi.LUMPED, jac=mine)
+
+    def labels():
+        mine.data = np.zeros_like(jac.data)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(h, "labels", labels())
+    got = multi.jac_sparsity(h, multi.membrane(-68.0))
+    assert got.count_nonzero() == jac.count_nonzero()
+
+
+def test_a_pattern_with_a_masked_array_is_refused():
+    jac = sparse.csc_array(multi.LUMPED.jac, copy=True)
+    jac.data = np.ma.masked_array(jac.data, mask=True)
+    h = dataclasses.replace(multi.LUMPED)
+    object.__setattr__(h, "jac", jac)
+    with pytest.raises(TypeError, match=r"jac must .*\(jac of Morphology"):
+        multi.jac_sparsity(h, multi.membrane(-68.0))
+    with pytest.raises(TypeError, match=r"jac must .*\(jac of Morphology"):
+        dataclasses.replace(multi.LUMPED, jac=jac)
+
+
+def test_an_object_is_not_copied_by_its_own_code_before_it_is_refused():
+    asked = []
+    jac = sparse.csc_array(multi.LUMPED.jac, copy=True)
+
+    def reduce(*args):
+        asked.append(args)
+        raise RuntimeError("asked to copy itself")
+
+    jac.__reduce_ex__ = reduce
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    object.__setattr__(mem, "rate", jac)
+    with pytest.raises(TypeError, match=r"rate must be .*\(rate of Membrane"):
+        multi.starts_at_rest(-68.0, mem)
+    assert asked == []
+
+
+# --- P2c: what is made holds the numbers that were checked --------------------
+
+
+def test_a_0d_n_changed_by_the_labels_is_not_what_is_made():
+    n = np.array(45.0)
+
+    def labels():
+        n[()] = 45.5
+        yield from multi.LUMPED.labels
+
+    made = dataclasses.replace(multi.LUMPED, n=n, labels=labels())
+    assert made.n == 45.0
+    assert type(made.n) is np.ndarray
+    assert made.n.ndim == 0
+
+
+@pytest.mark.parametrize("name", ["rate", "v0", "ih_vhalf"])
+def test_a_0d_number_of_a_membrane_is_its_own_when_it_is_made(name):
+    base = multi.membrane(-68.0)
+    value = np.array(float(getattr(base, name)))
+    made = dataclasses.replace(base, **{name: value})
+    held = getattr(made, name)
+    assert held is not value
+    assert type(held) is np.ndarray
+    assert held.ndim == 0
+    assert held == value
+    assert not held.flags.writeable
+    assert not np.shares_memory(held, value)
+
+
+# --- P2d: what a cell's kept membrane holds -----------------------------------
+
+
+def test_a_kept_membrane_holds_a_copy_that_the_caller_cannot_reach():
+    # the morphology in a cell's kept membrane is msoaxon's checked copy,
+    # with its mark: every array of it is its own, by value
+    morph = dataclasses.replace(multi.with_dendrites())
+    for field in dataclasses.fields(morph):
+        value = getattr(morph, field.name)
+        if isinstance(value, np.ndarray):
+            object.__setattr__(morph, field.name, np.array(value))
+    cell = Multi(morph=morph, membrane={"ais_cap_scale": 1.0})
+    run_cell(cell)
+    kept = models._resolve(cell).kw["mem"]
+    assert kept.morph is not morph
+    given = arrays_of(morph, [])
+    for a in arrays_of(kept, []):
+        assert not a.flags.writeable
+        assert not any(np.shares_memory(a, b) for b in given)
+    assert "_read" not in vars(morph)
+    # and the caller's object is read again by the next run
+    first = run_cell(cell)
+    morph.g_klt[:] = morph.g_klt * 0.25
+    fresh = Multi(
+        morph=dataclasses.replace(morph), membrane=dict(cell.membrane)
+    )
+    assert not same(run_cell(fresh), first)
+    assert same(run_cell(cell), run_cell(fresh))
+
+
+# --- P3: a membrane is read only where a Multi runs ---------------------------
+
+
+def test_a_two_refuses_mem_as_before_whatever_the_membrane_holds():
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    object.__setattr__(mem, "rate", "no")
+    with pytest.raises(ValueError, match="mem") as caught:
+        msoaxon.run(Two(), "step", 1.0, 1.6, 500.0, 2.0, mem=mem)
+    assert not isinstance(caught.value, TypeError)
