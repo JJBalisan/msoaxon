@@ -108,23 +108,6 @@ def test_no_nan_before_onset(tau):
         assert synaptic.epsg_unitary(float(x), tau) == 0
 
 
-def test_no_nan_in_event_currents_before_onset():
-    ev = synaptic.event_arrays(
-        (
-            synaptic.Event(5.0, 1, 10.0, (0.001, 0.2)),
-            synaptic.Event(5.0, 2, 10.0, NEAR),
-            synaptic.Event(5.0, 3, 10.0),
-        )
-    )
-    for t in (0.0, 3.9, 5.0, 5.05):
-        i = synaptic.event_currents(t, np.full(3, -60.0), ev, 1.0)
-        assert np.all(np.isfinite(i))
-    i = synaptic.event_currents(5.1, np.full(3, -60.0), ev, 1.0)
-    # g (e_rev - v) at the alpha function's peak
-    w = (60.0 * 10.0) * alpha(0.1, 0.1)
-    assert i[1] == pytest.approx(w, rel=1e-14)
-
-
 @pytest.mark.parametrize("cell", [msoaxon.Two(), msoaxon.Multi()])
 def test_a_1_us_rise_runs(cell):
     # failed after 51 Newton failures at 5 ms: NaN from the first EPSG at

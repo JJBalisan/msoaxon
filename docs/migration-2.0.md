@@ -212,8 +212,8 @@ threshold curve for `threshold_curve_width` starts at delay 0 and has no
 negative threshold; `tuning_summary` takes probabilities in [0, 1].
 `measure.soma_voltage` refuses a grid outside the run's times (a run that
 stopped on a spike has no later voltage) and leaves `t1` out, as documented.
-`synaptic.interp_g`, `synaptic.event_currents` and `plotting.threshold_residual`
-need arrays of matching shape, increasing times, and one voltage per event.
+`synaptic.interp_g` and `plotting.threshold_residual` need arrays of matching
+shape and increasing times.
 `passive_response` and `soma_impedance` refuse a test current whose response
 is below what the solver resolves (1e-9 mV and 1e-6 mV), and say what amp to
 use; below 1 pA `soma_impedance` also runs the membrane's drift without the
@@ -265,7 +265,7 @@ refused and what stays as it is, is in [the notes on the port](port.md).
 | `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
 | `measure.passive_response(Two(), n_grid=2)` | `n_grid` of at least 400 (`measure.MIN_GRID`) |
 | `synaptic.current_event(nan, 1.0)`, `synaptic.epsg_unitary(nan)`, `PairSource()(nan, 1.0)`: a result with the `nan` in it | a `ValueError` that names the argument |
-| `threshold.sweep_setting("EPSGpair", 2, nan)[0]`, `threshold.sweep_x("EPSGpair", 2, nan)`, `multi.initial_state(multi.LUMPED, multi.membrane(-68.0), nan)[0]`, `spiking.matlab_round(1.1, -inf)`: `nan`; `synaptic.event_currents` with a `nan` voltage: `[nan]`; `measure.soma_voltage` with `nan` soma samples: a grid with `nan` | a `ValueError` that names the argument |
+| `threshold.sweep_setting("EPSGpair", 2, nan)[0]`, `threshold.sweep_x("EPSGpair", 2, nan)`, `multi.initial_state(multi.LUMPED, multi.membrane(-68.0), nan)[0]`, `spiking.matlab_round(1.1, -inf)`: `nan`; `measure.soma_voltage` with `nan` soma samples: a grid with `nan` | a `ValueError` that names the argument |
 
 For the built-in kinds listed in the port notes, only `None` selects the
 default. An object of your own class that says it is false can still select
@@ -307,7 +307,23 @@ too, and the error for them says so:
   `multi.events_current` and `two.event_currents`: nothing replaces them. The
   compiled package `msoaxon-core` computes these currents inside a run;
 - `multi.Applied` and `multi.warn_if_unknown`, and the fields `key` and
-  `morph_key` of a membrane and `applied` of a morphology: see "Membranes".
+  `morph_key` of a membrane and `applied` of a morphology: see "Membranes";
+- `synaptic.event_currents` and `constants.h_open`: nothing replaces them.
+  No run called either: `msoaxon-core` computes an event's current and the
+  open fraction of the two-gate h current inside a run. An event's current
+  at time `t` is `scale * g * (e_rev - v) * synaptic.epsg_unitary(t - onset,
+  tau)`, and the open fraction is `b + fast_share * (a - b)`;
+- `initiation.LAG`, `initiation.PEAK_FRAC`, `initiation.PAD`,
+  `initiation.STAND_OUT` and `initiation.SPACING`: nothing replaces them.
+  They were copies of the detector's numbers (0.1 ms, 0.5, 8 samples, 1e-7
+  and 1e-5 ms), and setting one changed nothing: the detector in
+  `msoaxon-core` has its own. `initiation.REACH` and `initiation.LEAD` stay;
+- the field `t_end_local` of the stimulus settings (`Stimulus.t_end_local`):
+  nothing replaces it; it was the ramp's `stop` plus 5 ms. The class, an
+  object pickled by an older version and the constructor say so too. It
+  was the 14th field: `two_pi_f` and `events`, which came after it, are
+  given by name now, and a call with more than 13 arguments by position
+  is refused, so that no old call gives one field's value to another.
 
 Four fields of the results that 1.13 and 1.14 had under the new function
 names, and one keyword, have a new name in 2.0. An old one raises an error
