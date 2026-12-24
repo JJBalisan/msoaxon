@@ -282,10 +282,11 @@ def _run(
     stop: float,
     amp: float,
     t_end: float,
+    _seen: dict[int, list[Any]] | None = None,
+    /,
     *,
     input_node: Any = _UNSET,
     syn: Any = _UNSET,
-    _seen: dict[int, list[Any]] | None = None,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search:
     """One run of cell, the one every function here makes.
@@ -316,7 +317,9 @@ def _run(
     # this run's copies of a Membrane and a Morphology themselves, each
     # read once and checked (#487): its own, handed on as an argument,
     # so that a call from a callback of this run finds none of them
-    # (_seen: msoaxon.run's, which captured its cell before its keywords)
+    # (_seen: msoaxon.run's, which captured its cell before its keywords;
+    # by position only, so that a keyword _seen of a caller's is the
+    # model's to refuse, as any that it does not know)
     seen: dict[int, list[Any]] = {} if _seen is None else _seen
     # everything that the run is given, captured together before any of
     # it is checked or converted: first the cell, a Multi or a Two
@@ -566,10 +569,10 @@ def run(
             stop,
             amp,
             t_end,
+            seen,
             input_node=input_node,
             syn=syn,
             input_node2=input_node2,
-            _seen=seen,
             **kw,
         )
     except (TypeError, ValueError) as error:
