@@ -6,6 +6,7 @@ one task per cell through _parallel.map_tasks.
 """
 
 import dataclasses
+import functools
 import inspect
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -38,6 +39,38 @@ def _row(
     if fields.keys() & {*row, "error"}:  # one would replace the other
         fields = {"value": r}
     return {**row, **fields, "error": None}
+
+
+def _hint(quantity: Callable[..., Any], kw: dict[str, Any]) -> TypeError | None:
+    """The error for a keyword that 2.0.0 removed or renamed, or None.
+
+    As the quantity itself would say it: no call of it gets that far. Only
+    for one of msoaxon's own functions, given as it is or under partials
+    (functools.partial, nested too), whose own keywords count as given.
+    Any other callable (the caller's function, method, lambda or object
+    with __call__, or a partial of one) may have such a keyword of its
+    own, and has no name to ask for: None.
+
+    Args:
+        quantity: batch's.
+        kw: The keywords batch hands on.
+    """
+    given = dict(kw)
+    while isinstance(quantity, functools.partial):
+        given.update(quantity.keywords)
+        quantity = quantity.func
+    module = getattr(quantity, "__module__", None)
+    if not (inspect.isfunction(quantity) and _checks.internal(module or "")):
+        return None
+    taken = inspect.signature(quantity).parameters
+    for name in given:
+        said = None if name in taken else _removed.keyword(quantity, name)
+        if said is not None:
+            return TypeError(
+                f"{quantity.__name__}() got an unexpected keyword argument "
+                f"{name!r}. {said}"
+            )
+    return None
 
 
 def batch(
@@ -101,23 +134,16 @@ def batch(
     _checks.only_plain("workers", workers, "batch", whole=True, single=True)
     if isinstance(workers, float | np.floating):
         _checks.finite("batch", workers=workers)  # as map_tasks
-    sig = inspect.signature(quantity)
-    seeded = "seed" in sig.parameters
     try:
+        # ValueError: a partial that holds a keyword its function lacks
+        sig = inspect.signature(quantity)
+        seeded = "seed" in sig.parameters
         sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
-    except TypeError as error:
-        # a keyword that 2.0.0 removed or renamed: what to give instead, as
-        # the quantity itself would say (no call of it gets that far)
-        for name in kw:
-            hint = (
-                None
-                if name in sig.parameters
-                else _removed.keyword(quantity, name)
-            )
-            if hint is not None:
-                where = getattr(quantity, "__name__", "quantity")
-                raise TypeError(f"{where}() {error}. {hint}") from None
-        raise
+    except (TypeError, ValueError):
+        hint = _hint(quantity, kw)
+        if hint is None:
+            raise  # Python's own refusal, as for any quantity not msoaxon's
+        raise hint from None
     spawned = np.random.SeedSequence(seed).spawn(len(cells))
     tasks = [
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)
