@@ -180,10 +180,10 @@ def _simulate(
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
 
-    The stimulus is taken by position only, so that a keyword of the
-    caller's with one of its names (model_kw={"amp": ...}) is refused as
-    any keyword a run does not take, and not as a second value of an
-    argument of this function.
+    The stimulus is taken by position only, so that amp among the
+    caller's keywords (model_kw={"amp": ...}) is refused as any keyword a
+    run does not take, as it was when this function called the amplitude
+    I. stim, start and stop there get the text they always had.
 
     Args:
         model: "multi" or "two".
@@ -218,15 +218,18 @@ def _simulate(
     node = _checks.whole_1x("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     fn = two.two_cpt if model == "two" else multi.mso_axon
-    for name in ("stim", "start", "stop", "amp"):
+    for name in ("stim", "start", "stop"):
         if name in kw:
-            _unknown_keyword(
-                TypeError(
-                    f"{fn.__name__}() got an unexpected keyword argument "
-                    f"{name!r}"
-                ),
-                fn,
+            raise TypeError(
+                f"_simulate() got multiple values for argument {name!r}"
             )
+    if "amp" in kw:
+        _unknown_keyword(
+            TypeError(
+                f"{fn.__name__}() got an unexpected keyword argument 'amp'"
+            ),
+            fn,
+        )
     if model == "multi":
         try:
             return multi.mso_axon(

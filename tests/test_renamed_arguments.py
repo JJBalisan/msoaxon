@@ -174,13 +174,21 @@ def test_model_kw_of_the_sweep_gives_the_new_keyword_for_an_old_one(old, new):
         )
 
 
-@pytest.mark.parametrize("name", ["stim", "start", "stop", "amp"])
-def test_model_kw_cannot_give_what_the_sweep_sets(name):
-    """As any keyword a run does not take: named, with those it takes."""
+def test_model_kw_cannot_give_the_amplitude_the_sweep_sets():
+    """As main said it, when the dispatch layer called the amplitude I."""
     text = (
-        f"^msoaxon.run\\(\\) got an unexpected keyword argument {name!r}. "
+        r"^msoaxon.run\(\) got an unexpected keyword argument 'amp'. "
         "The keywords are: "
     )
+    with pytest.raises(TypeError, match=text):
+        threshold.halving_threshold(
+            "EPSGpair", 1, 3, 10.0, 100.0, model_kw={"amp": 1}
+        )
+
+
+@pytest.mark.parametrize("name", ["stim", "start", "stop"])
+def test_model_kw_with_another_argument_of_the_run_says_what_it_said(name):
+    text = f"^_simulate\\(\\) got multiple values for argument {name!r}$"
     with pytest.raises(TypeError, match=text):
         threshold.halving_threshold(
             "EPSGpair", 1, 3, 10.0, 100.0, model_kw={name: 1}
