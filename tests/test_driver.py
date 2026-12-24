@@ -491,11 +491,11 @@ def test_the_rust_halving_is_pythons_to_the_bit(stim, monkeypatch):
 
 
 def test_a_halving_that_would_test_nothing_is_refused(monkeypatch):
-    # zoom >= max_I: the loop would never run and give 0 as the threshold
+    # zoom >= max_amp: the loop would never run and give 0 as the threshold
     # (deep review B4); refused before any run
     monkeypatch.setattr(_dispatch, "search", None)  # calling it would fail
     for zoom in (5.0, 6.0):
-        with pytest.raises(ValueError, match="zoom must be below max_I"):
+        with pytest.raises(ValueError, match="zoom must be below max_amp"):
             threshold.halving_threshold(
                 "step", 1, 3, 10.0, 5.0, zoom, workers=1
             )

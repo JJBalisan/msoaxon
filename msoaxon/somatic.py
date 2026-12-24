@@ -78,7 +78,7 @@ def _run_args(
         ValueError: If I is not finite, or the models would refuse the
             events (here, before a Relative criterion's runs).
     """
-    _checks.check_finite(I=I)
+    _checks.check_finite(amp=I)
     if events is None:
         return ("step", START, STOP), I, None
     syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
@@ -535,7 +535,7 @@ def ap_amplitude(
     # would cut the sampled run short and give a wrong amplitude
     cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
     _checks.refuse_mode(cell.kw)
-    _checks.check_finite(I=amp)
+    _checks.check_finite(amp=amp)
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
     # where the step's spike is: asked as a search asks, so that a crossing

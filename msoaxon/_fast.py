@@ -972,7 +972,7 @@ def _build(
             diff=float(s.diff),
         )
     if stim_type == "Events":
-        # "amp" is the run's I, which scales every event's peak
+        # "amp" is the run's amp, which scales every event's peak
         stim.update(
             {
                 f"ev_{name}": (

@@ -189,7 +189,7 @@ SIGNATURES = {
     "max_step **",
     R.spike_resonance_scan: "cell * freqs workers executor n_fine max_step **",
     R.epsg_resonance_scan: "cell * freqs workers executor n_fine max_step **",
-    threshold.halving_threshold: "stim_type n_points node criterion max_I zoom "
+    threshold.halving_threshold: "stim n_points node criterion max_amp zoom "
     "epsg_pair_dt rounded workers executor * model_kw",
 }
 DEFAULTS = {

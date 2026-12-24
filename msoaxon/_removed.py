@@ -87,6 +87,14 @@ KEYWORDS: dict[str, dict[str, str]] = {
 RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
     "coincidence.coincidence_window": {"threshold0": "threshold"},
 }
+# the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
+# them (#438)
+KEYWORDS.update(
+    {
+        "multi.mso_axon": {"I": "use amp=", "stim_type": "use stim="},
+        "two.two_cpt": {"I": "use amp=", "stim_type": "use stim="},
+    }
+)
 # these read every run whole, which stop_on_spike would only cut short
 KEYWORDS.update(
     {
@@ -109,13 +117,19 @@ KEYWORDS.update(
     {
         where: {"factor": "use criterion="}
         for where in (
-            "threshold.halving_threshold",
             "spiking.spiking",
             "spiking.spike_indices",
             "spiking.count_spikes",
         )
     }
 )
+# one mapping for the function that has both renames: update() would
+# replace one by the other
+KEYWORDS["threshold.halving_threshold"] = {
+    "factor": "use criterion=",
+    "stim_type": "use stim=",
+    "max_I": "use max_amp=",
+}
 
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)

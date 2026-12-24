@@ -139,8 +139,10 @@ In `resonance` the old names are gone too: `impedance` → `soma_impedance`,
 `spike_resonance` → `spike_resonance_scan` and `epsg_resonance` →
 `epsg_resonance_scan` (both `ThresholdResonance`), `sample_times` →
 `impedance_times`, `epsg_train` → `epsg_train_events`. `threshold.binary_search`
-(`BinarySearch.m`) is `halving_threshold`, with its old arguments, `model_kw`
-included: it runs both models, so it takes no cell. None of the new names
+(`BinarySearch.m`) is `halving_threshold`, with its old arguments in the
+same places (by name, `stim_type` is `stim`, `factor` is `criterion` and
+`max_I` is `max_amp`), `model_kw` included: it runs both models, so it takes
+no cell. None of the new names
 takes `mode`. 1.x kept the old names for
 one release with a `DeprecationWarning`; before they went, each new name gave
 what its old one did, to the bit, as a NamedTuple where the old one gave a
