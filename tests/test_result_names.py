@@ -120,10 +120,12 @@ def test_the_class_refuses_an_old_name_with_the_new_one(result, old, new):
         type(result)(**values)
     assert renamed(caught, old, new)
     assert str(caught.value).startswith(f"{type(result).__name__}() got ")
-    first, *rest = result
-    del values[result._fields[0]]
-    with pytest.raises(TypeError) as caught:  # the first one by position
-        type(result)(first, **values)
+    with pytest.raises(TypeError) as caught:  # also with the others missing
+        type(result)(**{old: 1.0})
+    assert renamed(caught, old, new)
+    place = result._fields.index(new)
+    with pytest.raises(TypeError) as caught:  # and with some by position
+        type(result)(*result[:place], **{old: 1.0})
     assert renamed(caught, old, new)
 
 

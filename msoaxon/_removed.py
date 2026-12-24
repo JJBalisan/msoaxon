@@ -10,10 +10,11 @@ the reference lists none of these (docs/_ext/public_api.py).
 """
 
 import dis
+import functools
 import inspect
 import sys
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from msoaxon import _pages
 
@@ -251,6 +252,53 @@ def field(owner: object, name: str) -> NoReturn:
         name=name,
         obj=owner,
     )
+
+
+def renamed_fields(cls: type) -> type:
+    """Makes a result's class give the new name for a field's old one.
+
+    For a NamedTuple with fields in RENAMED_FIELDS: its instances say so
+    themselves (field(), as their __getattr__). Here the class and
+    _replace (copy.replace's too, from Python 3.13) refuse the old name as
+    a keyword with a TypeError that names the new one, worded as a
+    renamed keyword's (keyword()). Everything else is the named tuple's
+    own: these two are called as they were, by position or by the new
+    names, and _make, pickles and copies do not pass through them at all.
+    """
+    make, replace = cls.__new__, cls._replace  # type: ignore[attr-defined]
+    start = f"{cls.__name__}."
+    # old field -> new field, of this class: read once, here
+    old = {
+        key.removeprefix(start): new
+        for key, new in RENAMED_FIELDS.items()
+        if key.startswith(start)
+    }
+
+    def refuse(names: Any, where: str) -> None:
+        """Raises the TypeError for an old field among names."""
+        for name in names:
+            if name in old:
+                raise TypeError(
+                    f"{where} got an unexpected keyword argument {name!r}. "
+                    f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
+                )
+
+    @functools.wraps(make)
+    def __new__(_cls: type, *args: Any, **kw: Any) -> Any:  # noqa: N807
+        if kw:
+            refuse(kw, f"{_cls.__name__}()")
+        return make(_cls, *args, **kw)
+
+    @functools.wraps(replace)
+    def _replace(self: Any, /, **kw: Any) -> Any:
+        refuse(kw, f"{type(self).__name__}._replace()")
+        return replace(self, **kw)
+
+    cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
+    cls._replace = _replace  # type: ignore[attr-defined]
+    if hasattr(cls, "__replace__"):  # copy.replace() calls it
+        cls.__replace__ = _replace  # type: ignore[attr-defined]
+    return cls
 
 
 def hook(module: str) -> Callable[[str], NoReturn]:

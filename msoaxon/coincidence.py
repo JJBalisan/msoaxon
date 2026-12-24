@@ -1407,6 +1407,7 @@ def _window(
     return twice_edge(site), th0
 
 
+@_removed.renamed_fields
 @_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
@@ -3122,6 +3123,7 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
+@_removed.renamed_fields
 @_checks.own
 class Window(NamedTuple):
     """coincidence_window's result."""
@@ -3402,7 +3404,7 @@ def coincidence_window_edges(
         The WindowEdges; its edges are nan where the input still spikes
         at max_delay from the best delay, both are nan if it does not
         spike at the best delay (a reference threshold too low), and
-        all of lo, hi and best are nan if nothing fires.
+        all of lo, hi and delay are nan if nothing fires.
 
     Raises:
         ValueError: If margin, delay_tol or rel_tol is not > 0, margin
@@ -4038,6 +4040,7 @@ def itd_tuning(
         raise better from None
 
 
+@_removed.renamed_fields
 @_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result [nS]."""
@@ -4089,7 +4092,7 @@ def prepulse_coincident_thresholds(
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker. A Relative one is a
             fraction of the spike under each pre-pulse for its threshold,
-            and of the plain pair's for th0 (see Relative): the pre-pulse
+            and of the plain pair's for baseline (see Relative): the pre-pulse
             lowers the spike (by 6 to 8% in the 45-compartment model), so
             the rise then compares thresholds at different criteria in mV. Give
             the criterion in mV (spike_criterion()) for one criterion

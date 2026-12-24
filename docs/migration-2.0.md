@@ -326,7 +326,20 @@ AttributeError: Window.th0 was renamed in msoaxon 2.0; use Window.threshold (see
 ```
 
 The values and their order are as they were, so a result still unpacks and
-indexes as before; `_asdict()` and `_replace()` use the new names.
+indexes as before; `_asdict()` and `_replace()` use the new names. So do the
+rows of `msoaxon.batch`, whose columns are the result's fields: a row of
+`coincidence_window` has `threshold` where it had `th0`.
+
+An old name as a keyword is a `TypeError` that names the new one too: in
+`Window(width=..., th0=...)`, in `win._replace(th0=...)` and `copy.replace(win,
+th0=...)`, and in `msoaxon.batch(coincidence_window, cells, threshold0=...)`.
+
+One use fails without an error. A `match` statement with a keyword pattern,
+`case Window(width=w, th0=t)`, does not match any more, and Python goes on to
+the next `case`: it treats a missing attribute as no match. Write
+`case Window(width=w, threshold=t)`, or the pattern by position, `case Window(w,
+t)`, which is unchanged. `Window.th0` on the class itself, not on a result, gives
+Python's own `AttributeError`.
 
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and

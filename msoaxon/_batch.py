@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _parallel, models
+from msoaxon import _checks, _parallel, _removed, models
 
 
 def _row(
@@ -103,7 +103,21 @@ def batch(
         _checks.finite("batch", workers=workers)  # as map_tasks
     sig = inspect.signature(quantity)
     seeded = "seed" in sig.parameters
-    sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
+    try:
+        sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
+    except TypeError as error:
+        # a keyword that 2.0.0 removed or renamed: what to give instead, as
+        # the quantity itself would say (no call of it gets that far)
+        for name in kw:
+            hint = (
+                None
+                if name in sig.parameters
+                else _removed.keyword(quantity, name)
+            )
+            if hint is not None:
+                where = getattr(quantity, "__name__", "quantity")
+                raise TypeError(f"{where}() {error}. {hint}") from None
+        raise
     spawned = np.random.SeedSequence(seed).spawn(len(cells))
     tasks = [
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)
