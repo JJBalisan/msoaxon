@@ -5,6 +5,7 @@ and refuses to run more than MAX_CALLS times, so a search that would never end
 fails instead of hanging.
 """
 
+import fractions
 import math
 import subprocess
 import sys
@@ -98,6 +99,29 @@ def test_smallest_firing_fails_when_the_cell_fires_at_rest():
 
 def test_fires_without_input_error_is_a_value_error():
     assert issubclass(_bisect.FiresWithoutInputError, ValueError)
+
+
+class Plain(fractions.Fraction):
+    """A Fraction as Python 3.11 has it: it takes no format but the empty."""
+
+    def __format__(self, spec):
+        if spec:
+            raise TypeError("unsupported format string passed to Fraction")
+        return str(self)
+
+
+@pytest.mark.parametrize("number", [fractions.Fraction, Plain])
+def test_the_message_of_a_cell_that_fires_takes_a_fraction(number):
+    # Python 3.11: TypeError from the message's ":.4g" (#449), so the caller
+    # saw that and not that the cell fires
+    as_float = "reached 12 mV (the criterion is 10.5 mV)"
+    with pytest.raises(_bisect.FiresWithoutInputError, match="t = 5 ms") as e:
+        _bisect.check_quiet_prefix(number(12), number(21, 2), number(5))
+    assert as_float in str(e.value)
+    with pytest.raises(_bisect.FiresWithoutInputError) as plain:
+        _bisect.check_quiet_prefix(12.0, 10.5, 5.0)
+    assert str(plain.value) == str(e.value)
+    assert _bisect.check_quiet_prefix(number(1), number(21, 2), 5.0) is None
 
 
 # --- smallest_crossing: the predictive (B4) search ----------------------------

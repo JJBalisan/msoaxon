@@ -774,6 +774,8 @@ def check_quiet_prefix(
         no_input: Whether the run has no input at all (no event has a
             conductance): `onset` is then the end of the run.
     """
+    # a Fraction takes no format such as ".4g" before Python 3.12 (#449)
+    peak, criterion, onset = float(peak), float(criterion), float(onset)
     before = f"before the input starts, at t = {onset:g} ms,"
     if no_input:
         before = (
