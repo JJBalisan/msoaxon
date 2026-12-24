@@ -2720,6 +2720,18 @@ def event_with(field, bad):
     return event
 
 
+def syn_with(event):
+    """A SynParams that was given the event after it was made.
+
+    (A SynParams that is made with such an event in a list or a tuple
+    refuses it there, since the twelfth review: tests/test_event_holders.py.
+    These tests are about the run's own check.)
+    """
+    syn = msoaxon.SynParams(t_end=12.0)
+    syn.events = (event,)
+    return syn
+
+
 LATER = ["Fraction", "complex", "text", "float subclass", "only __float__"]
 
 
@@ -2731,7 +2743,7 @@ def test_a_run_refuses_what_is_not_plain_in_an_event_changed_later(
 ):
     # an Event checks itself when it is made; the run checks what it reads
     event = event_with(field, OTHER_NUMBERS[kind](1.0))
-    syn = msoaxon.SynParams(t_end=12.0, events=(event,))
+    syn = syn_with(event)
     name = "tau" if field in ("rise", "decay") else field
     told = rf"^syn\.events\[0\]\.{name} must be .* of msoaxon\.run\(\)\)$"
     with pytest.raises(TypeError, match=told) as e:
@@ -2747,7 +2759,7 @@ def test_a_run_refuses_another_holder_in_an_event_changed_later(
 ):
     event = Event(5.0)
     object.__setattr__(event, "tau", OTHER_HOLDERS[holder]([0.1, 0.18]))
-    syn = msoaxon.SynParams(t_end=12.0, events=(event,))
+    syn = syn_with(event)
     with pytest.raises(
         TypeError, match=r"^syn\.events\[0\]\.tau must be "
     ) as e:
@@ -2846,7 +2858,7 @@ def test_what_is_not_plain_is_refused_beside_the_table_too(name, kind, no_run):
 def test_a_run_refuses_a_bool_as_the_node_of_an_event_changed_later(
     cell, flag, no_run
 ):
-    syn = msoaxon.SynParams(t_end=12.0, events=(event_with("node", flag),))
+    syn = syn_with(event_with("node", flag))
     told = r"^syn\.events\[0\]\.node must be a number"
     with pytest.raises(TypeError, match=told):
         msoaxon.run(cell, "Events", 0.0, 10.0, 1.0, 12.0, syn=syn)

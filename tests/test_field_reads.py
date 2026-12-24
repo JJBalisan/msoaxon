@@ -61,6 +61,11 @@ AS_1X = (
     "code statement for statement; or an object of msoaxon's own class "
     "after its check in the same function"
 )
+OWN_EVENT = (
+    "an Event of the class itself (the caller asks type(e) first): read "
+    "once here, checked here if a field is no float or int, and computed "
+    "with as checked, whatever holds the events"
+)
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
     "a PairSource or a Fixed of the class itself (the functions that read "
@@ -108,8 +113,11 @@ READS = {
     ),
     "_dispatch.py::_removed_keyword": (TEXT, ["cell.params"]),
     "_dispatch.py::_warn_if_proximal_ais": (BUNDLE, ["mem.morph"]),
-    "_dispatch.py::axon_column": (ONCE, ["cell.node"]),
-    "_dispatch.py::check_spike_site": (ONCE, ["cell.node"]),
+    "_dispatch.py::Stretch._read": (
+        OWN_EVENT,
+        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
+    ),
+    "_dispatch.py::_node": (CELL, ["cell.node"]),
     "_dispatch.py::describe": (
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
@@ -170,7 +178,9 @@ READS = {
         AS_1X,
         ["e.e_rev", "e.g", "e.node", "e.tau"],
     ),
-    "coincidence.py::_probability_events": (AS_1X, ["e.e_rev", "e.t"]),
+    "coincidence.py::_jittered": (AS_1X, ["e.e_rev", "e.t"]),
+    "coincidence.py::_onset": (OWN_EVENT, ["e.e_rev", "e.t"]),
+    "coincidence.py::_probability_events": (AS_1X, ["e.t"]),
     "coincidence.py::_resolve_criterion": (
         AS_1X,
         ["criterion.fraction", "ref.node", "ref.node2", "ref.tau"],
@@ -219,7 +229,10 @@ READS = {
         ["np.diff", "s.time", "s.times"],
     ),
     "initiation.py::initiation_fractions": (BUNDLE, ["mem.morph"]),
-    "initiation.py::site_fractions": (AS_1X, ["s.compartment"]),
+    "initiation.py::site_fractions": (
+        AS_1X,
+        ["s.compartment", "s.time", "s.times"],
+    ),
     "measure.py::train_resistance": (RESOLVED, ["cell.node", "cell.v0"]),
     "models.py::<module>": (OTHER, ["multi.membrane"]),
     "models.py::Multi.__post_init__": (
@@ -307,9 +320,16 @@ READS = {
         ],
     ),
     "synaptic.py::SynParams.__post_init__": (OWN_SYN, ["self.epsg_tau"]),
+    "synaptic.py::Fixed.__post_init__": (SELF_CHECK, ["self.events"]),
+    "synaptic.py::_own_events": (
+        OWN_EVENT,
+        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
+    ),
+    "synaptic.py::_synaptic_1x": (AS_1X, ["syn.random_in"]),
     "synaptic.py::SynParams.only_plain": (
         OWN_SYN,
         [
+            "self.events",
             "self.VsynE",
             "self.diff",
             "self.epsg_tau",
@@ -386,7 +406,8 @@ def test_every_read_of_a_field_is_in_the_table_with_its_reason():
 
 def test_every_reason_is_one_of_the_table_s():
     reasons = {
-        *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENTS, OWN_SOURCE, REFERENCE),
+        *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENT, OWN_EVENTS, OWN_SOURCE),
+        REFERENCE,
         *(STIMULUS, RESOLVED, OWN_SPIKES, SELF_CHECK, TEXT, BUNDLE, OTHER),
     }
     assert {why for why, _ in READS.values()} <= reasons

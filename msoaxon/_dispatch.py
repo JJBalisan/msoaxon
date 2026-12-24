@@ -208,7 +208,9 @@ def _simulate(
             only in the multi-compartment model, so they are not
             silently dropped).
     """
-    node = _checks.whole("node", node)
+    # the cell's (_run): a Multi or a Two itself was checked when it was
+    # made, and one of a class of the caller's is taken as in 1.x
+    node = _checks.whole_1x("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -540,8 +542,20 @@ def axon_column(cell: models.AnyCell) -> int:
         model.
     """
     if models._kind(cell) == "multi":
-        return _checks.whole("node", cell.node) - 1
+        return _node(cell) - 1
     return 1
+
+
+def _node(cell: models.AnyCell) -> int:
+    """A cell's node as a Python int.
+
+    A Multi itself is checked as it is now. The node of a cell of a class
+    of the caller's, and of a _Resolved (which holds what its cell held),
+    is taken as in 1.x.
+    """
+    if type(cell) is models.Multi:
+        return _checks.whole("node", cell.node)
+    return _checks.whole_1x("node", cell.node)
 
 
 def check_spike_site(cell: models.AnyCell) -> None:
@@ -556,7 +570,7 @@ def check_spike_site(cell: models.AnyCell) -> None:
     Raises:
         ValueError: For a 45-compartment cell whose node is 1.
     """
-    if models._kind(cell) == "multi" and _checks.whole("node", cell.node) == 1:
+    if models._kind(cell) == "multi" and _node(cell) == 1:
         raise ValueError(
             "Multi(node=1) has no spike test: a spike is compartment `node` "
             "rising above the soma by the criterion, and node 1 is the soma "
@@ -636,29 +650,55 @@ class Stretch:
             kept = Kept(self.until)
             kept.inert = self.inert
             return kept
-        if type(events) is tuple or type(events) is list:
-            # An Event itself is checked here as it is now, before the
-            # fallback below: a number that is not plain is refused, and
-            # never taken for an event that the run will refuse. An event
-            # of a class of the caller's is read as in 1.x
-            for i, e in enumerate(events):
-                if type(e) is synaptic.Event and not (
-                    type(e.t) is float and type(e.g) is float
-                ):
-                    _checks.fields_read(
-                        e, ("t", "g"), f"events[{i}]", "", synaptic.Event
-                    )
         try:  # synaptic.first_input, without the arrays
-            real = [float(e.t) for e in events if e.g != 0]
+            real = [
+                float(t)
+                for t, g in (
+                    self._read(e, i)
+                    if type(e) is synaptic.Event
+                    else (e.t, e.g)
+                    for i, e in enumerate(events)
+                )
+                if g != 0
+            ]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
                     dataclasses.replace(e, g=0.0) for e in events
                 )
                 self.until = own
-        except (AttributeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError) as error:
+            if isinstance(error, _checks.NotPlainError) or _checks.is_bool(
+                error
+            ):
+                # an Event itself with a number that is not plain (any of
+                # its five, _read and Event's own check in replace): that
+                # is refused, and never taken for an event that the run
+                # will refuse
+                raise
             return True  # the run refuses such events itself
         return own
+
+    @staticmethod
+    def _read(e: synaptic.Event, i: int) -> tuple[Any, Any]:
+        """An Event's (t, g), checked whole as it is now, in any holder."""
+        t, g = e.t, e.g
+        if (
+            type(t) is float
+            and type(g) is float
+            and type(e.node) is int
+            and type(e.e_rev) is float
+            and e.tau is synaptic.EPSG_TAU
+        ):
+            return t, g
+        read = _checks.fields_read(
+            e,
+            ("t", "node", "g", "tau", "e_rev"),
+            f"events[{i}]",
+            "",
+            synaptic.Event,
+        )
+        return read[0], read[2]
 
 
 def _margin_run(

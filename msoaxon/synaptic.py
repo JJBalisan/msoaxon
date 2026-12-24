@@ -76,7 +76,7 @@ class Event:
             # an object of a class of the caller's: as in 1.x
             if type(self.node) is not int:
                 object.__setattr__(
-                    self, "node", _checks.whole("node", self.node)
+                    self, "node", _checks.whole_1x("node", self.node)
                 )
             return
         tau = self.tau
@@ -273,6 +273,15 @@ class Fixed:
 
     events: tuple[Event, ...]
 
+    def __post_init__(self) -> None:
+        """Refuses an Event in a list or tuple with a number not plain.
+
+        Of a Fixed itself. Its call checks every Event again, in whatever
+        holds them.
+        """
+        if type(self) is Fixed:
+            _own_events(self.events, "Fixed")
+
     @functools.partial(_checks.numbers_first, own=True)
     def __call__(self, _delay: float, amp: float) -> tuple[Event, ...]:
         """Returns the events with every peak multiplied by amp.
@@ -395,9 +404,19 @@ class PairSource:
             )
             tau = _pair("tau", tau)
         out = [Event(start + dt, node, g, tau) for dt, g in pre]
-        if inh is not None:
-            # (read in the order of 1.x: one of a class of the caller's
-            # is read as it was there)
+        if inh is not None and type(inh) is not Inhibition:
+            # of a class of the caller's: as in 1.x, statement for
+            # statement (ipsg(self.start + i.dt, i.g, i.node, i.tau,
+            # i.e_rev) there). The Event that is made checks its numbers
+            t, g, inh_node, inh_tau, e_rev = (
+                start + inh.dt,
+                inh.g,
+                inh.node,
+                inh.tau,
+                inh.e_rev,
+            )
+            out.append(Event(t, inh_node, g, tuple(inh_tau), e_rev))
+        elif inh is not None:
             dt, g, inh_node, inh_tau, e_rev = (
                 inh.dt,
                 inh.g,
@@ -405,7 +424,7 @@ class PairSource:
                 inh.tau,
                 inh.e_rev,
             )
-            if type(inh) is Inhibition and not (
+            if not (
                 type(dt) is float
                 and type(g) is float
                 and type(inh_node) is int
@@ -1041,9 +1060,11 @@ class SynParams:
         """
         if type(self) is SynParams:
             self.only_plain()
-        # (an object of a class of the caller's is not read here but for
-        # its epsg_tau, as in 1.x)
-        check_epsg_tau(self.epsg_tau, "SynParams")
+            check_epsg_tau(self.epsg_tau, "SynParams")
+        else:
+            # an object of a class of the caller's is not read here but
+            # for its epsg_tau, as in 1.x
+            _epsg_tau_1x(self.epsg_tau)
 
     def only_plain(self) -> None:
         """Raises TypeError for one of its numbers that is not plain (#431).
@@ -1060,6 +1081,7 @@ class SynParams:
             and type(self.f) is float
         ):  # what nearly every one is
             _checks.plain_fields(self)
+        _own_events(self.events, "SynParams")
         if self.epsg_tau is not EPSG_TAU:
             # looked at for every run, also one that does not read it
             try:
@@ -1073,6 +1095,51 @@ class SynParams:
 
 # a run uses only the fields of its stimulus (_checks._fields_of)
 _checks.PARTLY_USED.add(id(SynParams))
+
+
+def _own_events(events: Any, where: str) -> None:
+    """Raises for a number that is not plain in an Event of a list or tuple.
+
+    For what holds events when it is made (a SynParams, a Fixed): each
+    Event itself is checked as it is now, all five fields. Events in
+    another holder (a deque, an iterator, which this must not use up)
+    and events of a class of the caller's are not looked at here: every
+    function that computes with events checks each Event itself where it
+    reads it, whatever holds them.
+    """
+    if type(events) is not tuple and type(events) is not list:
+        return
+    for i, e in enumerate(events):
+        if type(e) is Event and not (
+            type(e.t) is float
+            and type(e.g) is float
+            and type(e.e_rev) is float
+            and type(e.node) is int
+            and e.tau is EPSG_TAU
+        ):
+            try:
+                _checks.fields_read(
+                    e,
+                    ("t", "node", "g", "tau", "e_rev"),
+                    f"events[{i}]",
+                    where,
+                    Event,
+                )
+            except (TypeError, ValueError) as error:
+                _checks.settle(error)  # the holder's, not a later caller's
+                raise
+
+
+def _epsg_tau_1x(epsg_tau: Any) -> None:
+    """check_epsg_tau as in 1.x: for a syn of a class of the caller's."""
+    rise, decay = epsg_tau
+    if not (rise > 0 and decay > 0 and rise != decay):
+        raise ValueError(
+            "epsg_tau needs two different positive time constants, "
+            f"got {epsg_tau!r}"
+        )
+    if not np.isfinite(rise + decay):
+        raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
 
 
 def check_epsg_tau(
@@ -1145,6 +1212,19 @@ def event_syn(
 _blas_lock = threading.RLock()
 
 
+def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
+    """synaptic() for a syn of a class of the caller's: as in 1.x."""
+    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    _checks.number_1x(**given)
+    t_end = float(given["syn.t_end"])
+    if not 0 <= t_end < float("inf"):
+        raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
+    return _table(
+        *map(float, given.values()),
+        _checks.count_1x("syn.random_in", syn.random_in, 0),
+    )
+
+
 def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     """Makes the synaptic conductance: filtered noise convolved with an EPSG.
 
@@ -1167,6 +1247,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         ValueError: If t_end, freq or gE is not a number, t_end is not finite
             and >= 0, or random_in not a whole number >= 0.
     """
+    if type(syn) is not SynParams:
+        return _synaptic_1x(syn)
     _checks.held("syn", syn, "synaptic")  # a field may have been set since
     given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
     _checks.check_number(**given)

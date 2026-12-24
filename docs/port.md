@@ -319,12 +319,29 @@ the class otherwise: `got a mypackage.Volts object`.
 
 An object that holds numbers is checked if it is an object of one of msoaxon's
 own classes, the class itself: `Event`, `Inhibition`, `PairSource`, `Fixed`,
-`SynParams`, `Relative`, `Spike`, `Multi` and `Two`. Such an object is checked
-whole when a function is given it, also a field that was set after the object
-was made (a cell cannot be changed, and is checked when it is made). It is
-checked again where a function reads its fields, because a source that a
-search calls may have changed it in between. msoaxon makes no copy of it: what
-you gave is what a source hands out and what a run reads.
+`SynParams`, `Relative`, `Spike`, `Multi` and `Two`. A number in it that is not
+plain is refused before anything is computed with it, also one that was set
+after the object was made. What is checked, and where:
+
+- An `Event`: all five fields, by every function that computes with it, where
+  it reads it, whatever holds the events: a list, a tuple, a deque, a named
+  tuple, an iterator, an array of objects, or what a source of your own hands
+  back. A `SynParams` and a `Fixed` also check the `Event`s that they are
+  given when they are made, if a list or a tuple holds them (another holder
+  may be an iterator, which a look would use up: its events are checked by
+  the run or the call that reads them).
+- A `SynParams`: its numbers when it is made, and again by every run.
+- An `Inhibition`, a `PairSource` and a `Relative`: when made, when a
+  function is given one, and where its fields are read (a `PairSource` at
+  each call of it: a search calls it many times, and a function of yours may
+  have changed it in between).
+- A `Spike`: all three fields, by `site_fractions`.
+- A `Multi` and a `Two`: when made. A cell cannot be changed afterwards.
+
+msoaxon computes with the object that you gave and makes no copy of it, with
+one exception: a run of a `SynParams` whose `events` are no tuple (a list, an
+iterator) reads them once into a tuple, in a copy of the `SynParams`. The
+events in it are your objects.
 
 **An object of a class of your own is outside this promise in 2.0.** That is
 an object of a class derived from one of these classes (`class
@@ -356,25 +373,48 @@ e.g, e.tau, e.e_rev)` for each of your events. A check of objects of your own
 classes is planned for 2.1.
 
 That such an object is used as in 1.x is tested, not only said.
-`tests/field_read_counts.py` makes 416 calls with such objects: derived
-classes whose fields count their readings, look-alike classes and
-dataclasses (frozen and not), classes with a `__call__` of their own, one
-object given twice, cells and spikes of a derived class, and pools of threads
-and of processes. Each call is made four times (as it is; with every unused
-field raising; with every unused field changing the object; with dunder
-methods that raise), on 2.0 before #431 and after it. The result, the class of
-the error and the number of readings of each field are the same in every
-call, also in the 104 that fail on both. Two things differ:
+`tests/field_read_counts.py` makes 3,792 calls with such objects, on 2.0
+before #431 and after it:
 
+- 416 calls with derived classes whose fields count their readings,
+  look-alike classes and dataclasses (frozen and not), classes with a
+  `__call__` of their own, one object given twice, cells and spikes of a
+  derived class, and pools of threads and of processes. 409 of them are made
+  four times: as they are; with every unused field raising; with every unused
+  field changing the object; with dunder methods that raise. The 7 with a
+  pool of processes are made once.
+- 3,376 calls, each made once, with one field set after the object was made:
+  every field of every class, in a derived class and in a look-alike, set to
+  a `Fraction`, `True`, text and a masked array, in every function that takes
+  such an object.
+
+The result, the class of the error and the number of readings of each field
+are the same before and after, also in the 2,092 calls that fail on both,
+except in 550 calls, which end where "as in 1.x" ends:
+
+- A value of your object goes into an `Event` that msoaxon makes. A
+  `PairSource` makes its EPSGs and its IPSG as `Event`s, of its own fields
+  and of its `Inhibition`'s, and an `Event` refuses a number that is not
+  plain: `(g of Event())`.
+- A value of your object goes into a public function as a plain argument: a
+  cell's `v0` and `tol` are the model's arguments of those names, and the
+  criterion that a `Relative`'s `fraction` gives is the runs' criterion:
+  `(tol of two_cpt())`.
 - Where a number or a `Relative` is expected (`criterion`), an object that
   only looks like a `Relative` is refused when the call is entered, like any
   other value that is no plain number, with a `NotPlainError`. 1.x refused it
   too, with a `ValueError`, after it had called the object's `repr()`.
-- The text of an error may end with the function that you called: `...
-  (events[0] of step_fires())`. Its class is the same.
+
+In each of the 550 the error is the refusal of a value that is no plain
+number, and it names that argument; the comparison fails for a difference
+anywhere else. In 482 more calls only the text of the error differs: it ends
+with the function that you called, `... (events[0] of step_fires())`. Its
+class is the same.
 
 `tests/test_field_read_counts.py` holds each of these calls against a record
-of that comparison. A second test reads msoaxon's source for every read of a
+of that comparison. `tests/test_event_holders.py` gives an `Event` with a
+number that is not plain to every function that takes events, in every kind
+of holder, and wants the refusal each time. A second test reads msoaxon's source for every read of a
 field of an input object and fails on one that is not listed with its reason
 (`tests/test_field_reads.py`).
 

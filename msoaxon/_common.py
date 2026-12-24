@@ -367,11 +367,13 @@ def check_stimulus(
         _checks.check_finite(stop=stop)
     if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
         check_span(start, stop)
-    if type(syn) is synaptic.SynParams:
+    own = type(syn) is synaptic.SynParams
+    if own:
         syn.only_plain()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
-        # it may have been set since
-        synaptic.check_epsg_tau(syn.epsg_tau, "SynParams")
+        # it may have been set since (of a class of the caller's: as in 1.x)
+        check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
+        check(syn.epsg_tau, *(("SynParams",) if own else ()))
     fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
         fields = ("t_end", "freq", "gE", "VsynE")
@@ -383,7 +385,8 @@ def check_stimulus(
         except ValueError as error:
             # the caller of msoaxon.run gave it as amp (_dispatch.run)
             raise _checks.fault(ValueError, str(error), "I", where) from None
-    _checks.check_finite(
+    # (the fields of a syn of a class of the caller's: as in 1.x)
+    (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": getattr(syn, name) for name in fields}
     )
 

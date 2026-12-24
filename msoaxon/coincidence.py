@@ -322,11 +322,18 @@ def _source(
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
-    _checks.check_finite(
-        **{f"inh.{name}": getattr(inh, name) for name in ("dt", "g", "e_rev")}
-    )
-    _checks.check_all_finite("inh.tau", inh.tau)
-    _checks.whole("inh.node", inh.node)
+    if type(inh) is synaptic.Inhibition:
+        _checks.check_finite(
+            **{f"inh.{k}": getattr(inh, k) for k in ("dt", "g", "e_rev")}
+        )
+        _checks.check_all_finite("inh.tau", inh.tau)
+        _checks.whole("inh.node", inh.node)
+    else:  # of a class of the caller's: 1.x's checks, as in 1.x
+        _checks.finite_1x(
+            **{f"inh.{k}": getattr(inh, k) for k in ("dt", "g", "e_rev")}
+        )
+        _checks.all_finite_1x("inh.tau", inh.tau)
+        _checks.whole_1x("inh.node", inh.node)
     node = _checks.whole("input_node", node)
     if node2 is not None:
         node2 = _checks.whole("input_node2", node2)
@@ -1952,37 +1959,21 @@ def _probability_events(
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             events = source(float(d), amp)
-            if type(events) is tuple or type(events) is list:
-                # an Event itself, as it is now: its onset is computed
-                # with below. One of a class of the caller's is read as
-                # in 1.x
-                for i, e in enumerate(events):
-                    if type(e) is synaptic.Event:
-                        _checks.fields_read(
-                            e,
-                            ("t", "e_rev"),
-                            f"events[{i}]",
-                            "",
-                            synaptic.Event,
-                        )
-            # before the clip at 0, which makes an onset at -inf valid
-            _checks.check_all_finite("event onsets", [e.t for e in events])
+            # before the clip at 0, which makes an onset at -inf valid.
+            # (An Event itself is checked where it is read, _onset: in
+            # whatever holds the events. The onsets of events of a class
+            # of the caller's: 1.x's check, as in 1.x)
+            _checks.all_finite_1x(
+                "event onsets",
+                [
+                    _onset(e, i)[0] if type(e) is synaptic.Event else e.t
+                    for i, e in enumerate(events)
+                ],
+            )
             trials.append(
                 tuple(
-                    dataclasses.replace(
-                        e,
-                        t=max(
-                            e.t
-                            + rng.normal(
-                                0,
-                                jitter
-                                if e.e_rev >= 0 or inh_jitter is None
-                                else inh_jitter,
-                            ),
-                            0.0,
-                        ),
-                    )
-                    for e in events
+                    _jittered(e, i, rng, jitter, inh_jitter)
+                    for i, e in enumerate(events)
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -1998,6 +1989,38 @@ def _probability_events(
         named=named,
     )
     return hits.reshape(len(delays), n_trials).mean(axis=1)
+
+
+def _onset(e: Any, i: int) -> tuple[Any, Any]:
+    """An Event's (t, e_rev), read once and checked as it is now."""
+    t, e_rev = e.t, e.e_rev
+    if type(t) is float and type(e_rev) is float:
+        return t, e_rev
+    return _checks.fields_read(
+        e, ("t", "e_rev"), f"events[{i}]", "", synaptic.Event
+    )
+
+
+def _jittered(
+    e: Any, i: int, rng: Any, jitter: float, inh_jitter: float | None
+) -> Any:
+    """One event of a trial, with its onset drawn (_probability_events)."""
+    if type(e) is synaptic.Event:
+        t, e_rev = _onset(e, i)
+        width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
+        return dataclasses.replace(e, t=max(t + rng.normal(0, width), 0.0))
+    # of a class of the caller's: as in 1.x, statement for statement
+    return dataclasses.replace(
+        e,
+        t=max(
+            e.t
+            + rng.normal(
+                0,
+                jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter,
+            ),
+            0.0,
+        ),
+    )
 
 
 # --- the spike height, for a relative criterion -------------------------------
@@ -2070,7 +2093,9 @@ def _spike_height(
     # key of its double, and in float32 the runs give another height
     _checks.only_plain("epsg_tau", epsg_tau)
     v0, epsg_tau = float(v0), tuple(float(x) for x in epsg_tau)
-    node = _checks.whole("node", node)
+    # (a cell's: checked when a Multi or a Two itself was made, and as
+    # in 1.x for a cell of a class of the caller's)
+    node = _checks.whole_1x("node", node)
     site |= {
         name: _checks.whole(name, value)
         for name, value in site.items()
@@ -2450,7 +2475,7 @@ def _source_height(
     """
     model, v0, node, model_kw = cell
     model_kw = model_kw or {}
-    v0, node = float(v0), _checks.whole("node", node)
+    v0, node = float(v0), _checks.whole_1x("node", node)
     cell = models._Resolved(model, v0, node, model_kw)
 
     def key() -> tuple[Any, ...]:

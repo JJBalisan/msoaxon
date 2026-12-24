@@ -389,15 +389,26 @@ def site_fractions(
         # read once, checked, and counted as checked: a Spike holds what
         # it was given
         compartment = s.compartment
-        if type(compartment) is not int and type(s) is Spike:
-            # (a Spike of a class of the caller's is used as in 1.x)
-            _checks.only_plain(
-                f"spikes[{i}].compartment",
-                compartment,
-                "site_fractions",
-                whole=True,
-                single=True,
-            )
+        if type(s) is Spike:
+            # a Spike itself, whole, as it is now (one of a class of the
+            # caller's is used as in 1.x)
+            if type(compartment) is not int:
+                _checks.only_plain(
+                    f"spikes[{i}].compartment",
+                    compartment,
+                    "site_fractions",
+                    whole=True,
+                    single=True,
+                )
+            time, times = s.time, s.times
+            if type(time) is not float:
+                _checks.only_plain(
+                    f"spikes[{i}].time", time, "site_fractions", single=True
+                )
+            if type(times) is not np.ndarray or times.dtype.kind != "f":
+                _checks.only_plain(
+                    f"spikes[{i}].times", times, "site_fractions"
+                )
         counts[group(compartment)] += 1
     total = len(spikes)
     share = {g: c / total if total else float("nan") for g, c in counts.items()}

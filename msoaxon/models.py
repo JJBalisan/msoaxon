@@ -211,7 +211,8 @@ class Multi:
             object.__setattr__(self, "membrane", mem)
             object.__setattr__(self, "v0", _checks.scalar(self.v0))
             object.__setattr__(self, "tol", _checks.scalar(self.tol))
-            object.__setattr__(self, "node", _checks.whole("node", self.node))
+            node = _checks.whole_1x("node", self.node)
+            object.__setattr__(self, "node", node)
             return
         v0 = self.v0
         usual = (
@@ -288,7 +289,8 @@ class Two:
             object.__setattr__(self, "params", params)
             object.__setattr__(self, "v0", _checks.scalar(self.v0))
             object.__setattr__(self, "tol", _checks.scalar(self.tol))
-            object.__setattr__(self, "node", _checks.whole("node", self.node))
+            node = _checks.whole_1x("node", self.node)
+            object.__setattr__(self, "node", node)
             return
         v0 = self.v0
         usual = (
@@ -418,6 +420,13 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    if (type(cell) is Multi or type(cell) is Two) and type(
+        cell.node
+    ) is not int:
+        # a cell itself is frozen and was checked when it was made; one
+        # that was changed all the same is refused here, as it is now (a
+        # cell of a class of the caller's is taken as in 1.x)
+        _checks.whole("node", cell.node, type(cell).__name__)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:

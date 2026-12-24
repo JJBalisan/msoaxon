@@ -7,18 +7,23 @@ caller's, derived from one of these or only like one, is outside that
 promise (the eleventh review of #465): it is used as in 1.x. Its fields
 are not checked as plain, and a call may read one more than once.
 
-The table is tests/field_read_counts.py. tests/field_read_counts_main.json
+The table is tests/field_read_counts.py. field_read_counts_main.json.gz
 is what that script found on `main`, reduced to what is the same on every
 machine (field_read_counts.pinned): whether the call ran, the class of
-its error, its result to six digits, the fields that it read, and, for a
-call that makes no search, how often it read each. Each case is held
-against it here, in four passes. The full comparison, with every result
-to the last bit, every error's text and every count, is the script run on
-both checkouts on one machine.
+its error, its result, the fields that it read, and, for a call that
+makes no search, how often it read each. Each case is held against it
+here, in each pass that it has. A bool, a whole number, a name and a
+shape must be the same; a float within the tolerance of its kind of call
+(field_read_counts.tolerance); an array element by element (a long trace
+by 16 of its elements). The calls named in field_read_counts_boundary.json
+end where "as in 1.x" ends, and must end there in the stated way. The
+full comparison, with every result to the last bit, every error's text
+and every count, is the script run on both checkouts on one machine.
 """
 
 import collections
 import fractions
+import gzip
 import json
 import math
 import pathlib
@@ -32,17 +37,24 @@ from msoaxon import Event, Multi, Two, _checks, _dispatch, coincidence, synaptic
 from msoaxon.coincidence import Relative
 from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
 
-MAIN = json.loads(
-    pathlib.Path(__file__)
-    .with_name("field_read_counts_main.json")
-    .read_text(encoding="utf-8")
-)
+HERE = pathlib.Path(__file__).parent
+with gzip.open(
+    HERE / "field_read_counts_main.json.gz", "rt", encoding="utf-8"
+) as f:
+    MAIN = json.load(f)
 COUNT = MAIN["count"]
-# Where a number or a Relative is expected (criterion), an object that is
-# neither is refused when the call is entered, as any argument that is no
-# plain number: also one that is only like a Relative. `main` refused it
-# too, with a ValueError and after it had asked for the object's repr;
-# NotPlainError is a ValueError as well, and reads nothing of the object.
+# The calls that do not end as on `main`: each is refused where a value of
+# the caller's object goes into one of msoaxon's own objects (an Event that
+# a PairSource makes) or into a public function as a plain argument (a
+# cell's v0 and tol, the criterion that a Relative gives), or is what is
+# only like a Relative where a number or a Relative is expected. Found by
+# the comparison on one machine (field_read_counts.py --boundary), which
+# fails for a difference anywhere else.
+BOUNDARY = set(
+    json.loads(
+        (HERE / "field_read_counts_boundary.json").read_text(encoding="utf-8")
+    )
+)
 REFUSED_AT_ENTRY = {
     f"{fn} | a {kind}"
     for fn in ("step_fires", "coincident_threshold", "spike_probability")
@@ -60,7 +72,8 @@ def test_the_table_is_the_one_that_was_run_on_main():
 
 def test_what_main_did_in_the_table():
     # what the comparison is against: not a claim about this version
-    assert len(COUNT) == 416
+    assert len(COUNT) == 3792
+    assert len(table.CHANGED) == 3376
     assert {mode: len(MAIN[mode]) for mode in table.MODES[1:]} == {
         "raise": 409,
         "effect": 409,
@@ -69,37 +82,94 @@ def test_what_main_did_in_the_table():
     failed = collections.Counter(
         mode for mode in MAIN for c in MAIN[mode].values() if "error" in c
     )
-    assert failed == {"count": 104, "raise": 103, "effect": 103, "dunder": 150}
-    assert set(COUNT) >= REFUSED_AT_ENTRY
+    assert failed == {"count": 2092, "raise": 103, "effect": 103, "dunder": 150}
+    assert set(COUNT) >= BOUNDARY >= REFUSED_AT_ENTRY
+    assert len(BOUNDARY) == 550
+    by_kind = collections.Counter(table.kind_of(name) for name in BOUNDARY)
+    assert set(by_kind) <= set(table.ENTERS)
     assert all(
         COUNT[name]["error"] == "ValueError" for name in REFUSED_AT_ENTRY
     )
     assert issubclass(_checks.NotPlainError, ValueError)
 
 
-def close(got, want):
+def _near(a, b, tol):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, int) and isinstance(b, int):
+        return a == b
+    a, b = float(a), float(b)
+    return (a != a and b != b) or math.isclose(
+        a, b, rel_tol=tol[0], abs_tol=tol[1]
+    )
+
+
+def close(got, want, tol):
     """Whether two rounded results are one, on any machine.
 
-    A run's last bits are not the same on every processor, and a search
-    ends within its rel_tol (1e-4) of the threshold: where one run's
-    decision falls the other way, the result moves by up to that. So a
-    number is compared to 5e-4 here. The comparison to the bit is the
-    table's own, made on one machine (tests/field_read_counts.py).
+    Only a float is compared to a tolerance (table.tolerance says which,
+    and why), each element of an array by itself. A bool, a whole number,
+    a name, a class, a shape and a dtype must be the same.
     """
     if isinstance(want, list) and isinstance(got, list):
         if want[:1] == ["float"] and got[:1] == ["float"] and len(want) == 2:
-            a, b = float(got[1]), float(want[1])
-            return (a != a and b != b) or math.isclose(
-                a, b, rel_tol=5e-4, abs_tol=1e-9
+            return _near(float(got[1]), float(want[1]), tol)
+        if want[:1] == ["array"] and got[:1] == ["array"] and len(want) == 5:
+            return (
+                len(got) == 5
+                and got[:4] == want[:4]
+                and len(got[4]) == len(want[4])
+                and all(
+                    _near(g, w, tol)
+                    for g, w in zip(got[4], want[4], strict=True)
+                )
             )
         return len(got) == len(want) and all(
-            close(g, w) for g, w in zip(got, want, strict=True)
+            close(g, w, tol) for g, w in zip(got, want, strict=True)
         )
     if isinstance(want, dict) and isinstance(got, dict):
         return sorted(got) == sorted(want) and all(
-            close(got[key], want[key]) for key in want
+            close(got[key], want[key], tol) for key in want
         )
     return got == want
+
+
+def test_only_a_float_is_compared_to_a_tolerance():
+    search, solved, exact = (5e-4, 1e-9), (1e-5, 1e-7), (1e-12, 0.0)
+    assert table.tolerance("coincident_threshold | a Fixed") == search
+    assert table.tolerance("run Two step | a syn") == solved
+    assert table.tolerance("event_arrays | a tuple of events") == exact
+
+    def rounded(value):
+        return table._rounded(table.digest(value))
+
+    assert not close(rounded(100.0), rounded(100.04), solved)
+    assert not close(rounded(3.0), rounded(3.001), solved)
+    assert not close(rounded(3.0), rounded(3.0 + 1e-9), exact)
+    assert close(rounded(100.0), rounded(100.04), search)
+    assert not close(rounded(100.0), rounded(100.1), search)
+    for tol in (search, solved, exact):
+        assert close(rounded(np.nan), rounded(np.nan), tol)
+        assert not close(rounded(True), rounded(False), tol)
+        assert not close(rounded(3), rounded(4), tol)
+        assert not close(rounded(1), rounded(True), tol)
+        assert not close(
+            rounded(np.array([True, False])),
+            rounded(np.array([False, True])),
+            tol,
+        )
+        assert not close(
+            rounded(np.array([1.0, 3.0])), rounded(np.array([3.0, 1.0])), tol
+        )
+        assert not close(
+            rounded(np.array([1, 2])), rounded(np.array([1.0, 2.0])), tol
+        )
+        assert not close(rounded(np.zeros(3)), rounded(np.zeros((3, 1))), tol)
+        assert not close(rounded([True, False]), rounded([False, True]), tol)
+        long = np.linspace(0.0, 1.0, 1000)
+        other = long.copy()
+        other[-1] = 2.0
+        assert not close(rounded(long), rounded(other), tol)
 
 
 @pytest.mark.parametrize(
@@ -114,15 +184,19 @@ def test_a_call_does_with_a_caller_s_object_what_main_does(mode, name):
     # which raise. In each, the call does what it does on main, also
     # where it fails there
     unused = table.unused_in(COUNT[name])
-    found = table.pinned(table.outcome(name, mode, unused), name)
+    raw = table.outcome(name, mode, unused)
+    found = table.pinned(raw, name)
     main = MAIN[mode][name]
-    if name in REFUSED_AT_ENTRY:
-        assert found == {"error": "NotPlainError", "fields": []}
+    if name in BOUNDARY:
+        # as in 1.x up to where the value enters an object of msoaxon's
+        # own or a public function: refused there, by that argument's name
+        assert table.at_boundary(name, raw), raw.get("error")
         return
     assert found.get("error") == main.get("error")
     assert found["fields"] == main["fields"]
     assert found.get("reads") == main.get("reads")
-    assert close(found.get("result"), main.get("result"))
+    tol = table.tolerance(name)
+    assert close(found.get("result"), main.get("result"), tol)
 
 
 # --- what "as in 1.x" means, case by case -----------------------------------

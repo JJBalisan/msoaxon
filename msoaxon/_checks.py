@@ -162,6 +162,8 @@ _mro = type.__dict__["__mro__"].__get__
 _name_of = type.__dict__["__name__"].__get__
 _module_of = type.__dict__["__module__"].__get__
 _dict_of = type.__dict__["__dict__"].__get__
+_flags_of = type.__dict__["__flags__"].__get__
+_HEAP_TYPE = 1 << 9  # Py_TPFLAGS_HEAPTYPE: a class made by a class statement
 
 
 def is_a(value: Any, *classes: type) -> bool:
@@ -1049,15 +1051,17 @@ def is_input(value: Any) -> bool:
 def callers_own(value: Any) -> bool:
     """Whether value is an object of a class of the caller's own.
 
-    Not None, not an object of a class of Python's or NumPy's (text, a
-    dict, a number, an array) and not one of an input class itself. Told
-    by the class alone: the object is not read.
+    Not None, not one of an input class itself, and not an object of a
+    class that Python or NumPy has built in (text, a dict, a number, an
+    array). Told by the class alone, and by nothing that the class says
+    of itself (its name, its module): a class written in Python, which
+    every class derived from an input class is, has a flag that only
+    the interpreter sets. The object is not read.
     """
     kind = type(value)
     if value is None or id(kind) in _HELD_IDS:
         return False
-    module = _module_of(kind)
-    return not (type(module) is str and module in ("builtins", "numpy"))
+    return bool(_flags_of(kind) & _HEAP_TYPE)
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
@@ -1444,6 +1448,73 @@ def _field_kind(like: type | None, field: str) -> tuple[bool, bool]:
             if name == field:
                 return whole, single
     return False, False
+
+
+# --- as in 1.x -------------------------------------------------------------
+# For the numbers of an object of a class of the caller's (derived from an
+# input class, or only like one): 2.0 uses such an object as 1.x did, so
+# these are 1.x's checks, statement for statement, without only_plain.
+# Nothing else may call them.
+
+
+def number_1x(**values: Any) -> None:
+    """check_number as in 1.x: for a value of a caller's own object."""
+    for name, value in values.items():
+        try:
+            held = scalar(value)
+            if isinstance(held, str | bytes):
+                raise TypeError
+            if not isinstance(held, np.ndarray):
+                float(held)
+        except OverflowError:  # an int past any float: a number
+            pass
+        except TypeError:
+            raise ValueError(
+                f"{name} must be a number, got {value!r}"
+            ) from None
+
+
+def finite_1x(**values: Any) -> None:
+    """check_finite as in 1.x: for a value of a caller's own object."""
+    for name, value in values.items():
+        if value is None:
+            continue
+        number_1x(**{name: value})
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {value!r}")
+
+
+def all_finite_1x(name: str, values: Any) -> None:
+    """check_all_finite as in 1.x: for values of a caller's own object."""
+    for value in np.ravel(values):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {float(value)!r}")
+
+
+def whole_1x(name: str, value: Any) -> int:
+    """Returns what whole returned in 1.x: for a caller's own object."""
+    if type(value) is int:
+        return value
+    number = (
+        value.item()
+        if np.shape(value) == () and hasattr(value, "item")
+        else value
+    )
+    if (
+        np.ma.is_masked(value)
+        or not isinstance(number, numbers.Real)
+        or number % 1 != 0
+    ):
+        raise ValueError(f"{name} must be a whole number, got {value!r}")
+    return int(number)
+
+
+def count_1x(name: str, value: Any, least: int = 1) -> int:
+    """Returns what count returned in 1.x: for a caller's own object."""
+    number = whole_1x(name, value)
+    if number < least:
+        raise ValueError(f"{name} must be >= {least}, got {value!r}")
+    return number
 
 
 def check_number(**values: Any) -> None:

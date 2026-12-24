@@ -5,23 +5,30 @@ Event, an Inhibition, a PairSource, a Fixed, a SynParams, a Relative, a
 Spike, a Multi, a Two). An object of a class of the caller's, derived
 from one of these or only like one, is outside that promise: it is to
 be used exactly as on `main`, with the same result, the same error, and
-each field read as often as there.
+each field read as often as there, up to where one of its values goes
+into an object of msoaxon's own or into a public function as a plain
+argument (ENTERS): there it is checked as any value is.
 
 This is the table for that: every public function that takes such an
 object, given objects of classes derived from msoaxon's (their fields
 properties that count their readings), objects that are only like one
 (a class of its own with the same fields, and dataclasses, frozen and
 not), classes with a __call__ of their own, one object given twice, and
-thread and process pools.
+thread and process pools; and (CHANGED) every field of every input
+class, in a derived class and in a look-alike, set after the object was
+made to a Fraction, True, text and a masked array.
 
 Run as a script, it writes what it found as JSON, for a comparison
 between two checkouts on one machine:
 
     python tests/field_read_counts.py out.json [record-of-main.json]
 
-tests/field_read_counts_main.json is what the record of `main` gives
-when it is reduced to what does not depend on the machine (pinned), and
-tests/test_field_read_counts.py asserts against it. Four passes:
+tests/field_read_counts_main.json.gz is what the record of `main` gives
+when it is reduced to what does not depend on the machine (--pin), and
+tests/field_read_counts_boundary.json names the calls that end at a
+boundary (--boundary, which fails for a difference anywhere else).
+tests/test_field_read_counts.py asserts against both. Four passes (the
+calls with a pool of processes and those of CHANGED: the first only):
 
 count: the readings of each field, with the result or the error.
 raise: a field that `main` does not read in that call raises when it is
@@ -37,9 +44,11 @@ fails there.
 import collections
 import dataclasses
 import fractions
+import gzip
 import hashlib
 import itertools
 import json
+import re
 import sys
 import time
 import types
@@ -1158,6 +1167,246 @@ PROCESSES = {
 }
 CASES.update(PROCESSES)
 
+# --- the twelfth review: a field changed after the object was made -------
+# Every field of every input class, in an object of a class derived from
+# it and in a dataclass that is only like it, set to a Fraction, True,
+# text and a masked array after the object was made, in every function
+# that is given such an object. Only the count pass runs these.
+HOWS = ("a Fraction", "True", "text", "a masked array")
+
+
+def changed(value, how):
+    """value as a caller could have set it: no plain number."""
+    if how == "True":
+        return True
+    if how == "text":
+        return "3"
+    try:
+        numbers = np.atleast_1d(np.asarray(value, dtype=float))
+        if not numbers.size or not np.isfinite(numbers).all():
+            raise ValueError
+    except (TypeError, ValueError):
+        numbers = np.array([3.0, 4.0])
+    if how == "a masked array":
+        return np.ma.masked_array(
+            numbers, mask=[True] + [False] * (numbers.size - 1)
+        )
+    made = [fractions.Fraction(float(x)) for x in numbers.ravel()]
+    return tuple(made) if isinstance(value, tuple | list) else made[0]
+
+
+def _changed(make, field, how):
+    """make()'s object with one field set after it was made."""
+
+    def maker():
+        obj = make()
+        object.__setattr__(obj, field, changed(getattr(obj, field), how))
+        return obj
+
+    return maker
+
+
+def _threshold_of(cell):
+    return coincidence.coincident_threshold(cell, 0.25, guess=150.0)
+
+
+_ONE = Event(0.1, 1, 30.0)
+# (class's short name, the kinds of class, what makes one, the calls)
+_GIVEN = {
+    "Event": (
+        Event,
+        ("CEvent", "DuckEvent"),
+        lambda kind: getattr(C, kind)(5.0, 1, 30.0, SLOW, 0.0),
+        {
+            **{
+                name: (lambda e, call=call: call([e], None))
+                for name, call in SEARCHES.items()
+            },
+            "coincident_threshold, a Relative": lambda e: SEARCHES[
+                "coincident_threshold"
+            ]([e], Relative(0.5)),
+            "spiking_trials": lambda e: _trials([[e]]),
+            "run Two Events": lambda e: run(
+                Two, "Events", SynParams(t_end=8.0, events=(e,))
+            ),
+            "run Multi Events": lambda e: run(
+                Multi, "Events", SynParams(t_end=8.0, events=(e,))
+            ),
+            "run Two Events, set later": lambda e: run(
+                Two, "Events", _set_events(e)
+            ),
+            "as_source": lambda e: synaptic.as_source([e]),
+            "check_events": lambda e: synaptic.check_events((e,), 2, 8.0),
+            "event_arrays": lambda e: synaptic.event_arrays((e,)),
+            "event_syn": lambda e: synaptic.event_syn(
+                lambda d, a: (e,), 0.1, 30.0, 8.0
+            ),
+            "Fixed()": lambda e: Fixed((e,))(0.0, 2.0),
+        },
+    ),
+    "SynParams": (
+        SynParams,
+        ("CSyn", "DuckSynParams"),
+        lambda kind: getattr(C, kind)(t_end=2.0, events=(_ONE,)),
+        {
+            **{
+                f"run {cell.__name__} {stim}": (
+                    lambda syn, cell=cell, stim=stim: run(cell, stim, syn)
+                )
+                for cell in (Two, Multi)
+                for stim in (
+                    "step",
+                    "ramp",
+                    "sine",
+                    "Synaptic",
+                    "SynapticPair",
+                    "EPSG",
+                    "Events",
+                )
+            },
+            "two_cpt": lambda syn: model(Two, syn),
+            "mso_axon": lambda syn: model(Multi, syn),
+            "synaptic": synaptic.synaptic,
+        },
+    ),
+    "Inhibition": (
+        Inhibition,
+        ("CInh", "DuckInhibition"),
+        lambda kind: getattr(C, kind)(g=20.0),
+        {
+            **{
+                name: (lambda i, call=call: call(PairSource(inh=i), None))
+                for name, call in SEARCHES.items()
+            },
+            "coincidence_window, inh": lambda i: coincidence.coincidence_window(
+                Two(), 0.1, inh=i
+            ),
+            "PairSource()": lambda i: PairSource(inh=i)(0.1, 30.0),
+            "event_syn": lambda i: synaptic.event_syn(
+                PairSource(inh=i), 0.1, 30.0, 8.0
+            ),
+        },
+    ),
+    "PairSource": (
+        PairSource,
+        ("CPair", "DuckPairSource"),
+        lambda kind: getattr(C, kind)(start=5.0),
+        {
+            **{
+                name: (lambda e, call=call: call(e, None))
+                for name, call in SEARCHES.items()
+            },
+            "as_source": synaptic.as_source,
+            "a PairSource's call": lambda e: e(0.1, 30.0),
+            "event_syn": lambda e: synaptic.event_syn(e, 0.1, 30.0, 8.0),
+        },
+    ),
+    "Fixed": (
+        Fixed,
+        ("CFixed", "DuckFixed"),
+        lambda kind: getattr(C, kind)((Event(5.0, 1, 30.0),)),
+        {
+            **{
+                name: (lambda e, call=call: call(e, None))
+                for name, call in SEARCHES.items()
+            },
+            "as_source": synaptic.as_source,
+            "a Fixed's call": lambda e: e(0.0, 2.0),
+        },
+    ),
+    "Relative": (
+        Relative,
+        ("CRelative", "DuckRelative"),
+        lambda kind: getattr(C, kind)(0.5),
+        {
+            **{
+                name: (lambda c, call=call: call([Event(5.0, 1, 30.0)], c))
+                for name, call in SEARCHES.items()
+            },
+            **CRITERIA,
+        },
+    ),
+    "Spike": (
+        Spike,
+        ("CSpike",),
+        lambda kind: getattr(C, kind)(3, True, np.array([1.0, 0.5])),
+        {"site_fractions": lambda s: initiation.site_fractions([s])},
+    ),
+    "Two": (
+        Two,
+        ("CTwo",),
+        lambda kind: getattr(C, kind)(),
+        {
+            "run, a cell": lambda cell: msoaxon.run(
+                cell, "step", 0.2, 0.6, 50.0, 1.0
+            ),
+            "coincident_threshold, a cell": _threshold_of,
+            "spike_criterion, a cell": lambda cell: coincidence.spike_criterion(
+                cell, Relative(0.5)
+            ),
+        },
+    ),
+    "Multi": (
+        Multi,
+        ("CMulti",),
+        lambda kind: getattr(C, kind)(),
+        {
+            "run, a cell": lambda cell: msoaxon.run(
+                cell, "step", 0.2, 0.6, 50.0, 1.0
+            ),
+            "spike_criterion, a cell": lambda cell: coincidence.spike_criterion(
+                cell, Relative(0.5)
+            ),
+        },
+    ),
+}
+
+
+def _set_events(e):
+    syn = SynParams(t_end=8.0)
+    syn.events = [e]
+    return syn
+
+
+CHANGED = {
+    f"changed | {entry} | {kind}.{field.name} = {how}": (
+        _changed(lambda make=make, kind=kind: make(kind), field.name, how),
+        call,
+    )
+    for cls, kinds, make, calls in _GIVEN.values()
+    for kind in kinds
+    for field in dataclasses.fields(cls)
+    for how in HOWS
+    for entry, call in calls.items()
+}
+# a class that says it is NumPy's or Python's own (the twelfth review): a
+# class derived from an input class is the caller's, whatever it says
+CHANGED.update(
+    {
+        f"changed | run Two {stim} | a syn of a class that says {says}": (
+            lambda says=says: type("Says", (C.CSyn,), {"__module__": says})(
+                t_end=2.0
+            ),
+            lambda syn, stim=stim: run(Two, stim, syn),
+        )
+        for says in ("numpy", "builtins")
+        for stim in ("step", "EPSG")
+    }
+)
+CHANGED.update(
+    {
+        f"changed | run Two {stim} | a syn-like of a class that says {says}": (
+            lambda says=says: type(
+                "Says", (C.DuckSynParams,), {"__module__": says}
+            )(t_end=2.0),
+            lambda syn, stim=stim: run(Two, stim, syn),
+        )
+        for says in ("numpy", "builtins")
+        for stim in ("step", "EPSG")
+    }
+)
+CASES.update(CHANGED)
+
 # The calls that make no search: how often they read a field does not
 # depend on how many runs a search needs, so the numbers are the same on
 # every machine. tests/test_field_read_counts.py pins the numbers of
@@ -1182,7 +1431,11 @@ STEADY = (
 
 def steady(name):
     """Whether a case's readings are the same on every machine."""
-    return name.startswith(STEADY)
+    return name.removeprefix("changed | ").startswith(STEADY)
+
+
+SHOWN = 16  # an array of up to this many elements is recorded whole
+SAMPLES = 16  # of a longer one (the trace of a run): this many
 
 
 def digest(value):
@@ -1193,8 +1446,13 @@ def digest(value):
         if data.dtype == object:
             return ["array", [digest(item) for item in data.ravel().tolist()]]
         code = hashlib.sha256(data.tobytes()).hexdigest()[:16]
-        total = float(np.nansum(data.astype(float))) if data.size else 0.0
-        return ["array", str(data.dtype), list(data.shape), code, total]
+        flat = data.ravel()
+        if flat.size <= SHOWN:
+            held, some = "all", flat.tolist()
+        else:  # a long trace: SAMPLES of its elements, evenly spaced
+            at = np.linspace(0, flat.size - 1, SAMPLES).astype(int)
+            held, some = "sampled", flat[at].tolist()
+        return ["array", str(data.dtype), list(data.shape), code, held, some]
     if isinstance(value, float | np.floating):
         return ["float", float(value).hex(), repr(float(value))]
     if value is None or isinstance(value, bool | int | str | np.integer):
@@ -1244,7 +1502,7 @@ def outcome(name, mode="count", unused=()):
             try:
                 result = call(given)
             except Exception as error:  # noqa: BLE001  (an outcome to compare)
-                found["error"] = [type(error).__name__, str(error)[:300]]
+                found["error"] = [type(error).__name__, str(error)[:2000]]
             finally:
                 _ON[0] = False
             if "error" not in found:
@@ -1266,7 +1524,7 @@ def unused_in(case):
 
 def passes(name):
     """The passes that a case is run in."""
-    return MODES[:1] if name in PROCESSES else MODES
+    return MODES[:1] if name in PROCESSES or name in CHANGED else MODES
 
 
 def every(record=None, names=None):
@@ -1286,19 +1544,41 @@ def every(record=None, names=None):
 def _rounded(value):
     """A digest without what differs from machine to machine.
 
-    A float as its repr and an array as its type, shape and sum, without
-    the exact bits: the last bits of a run are not the same on every
-    processor, so these are compared to a tolerance.
+    A float as its repr and an array as its dtype, its shape and its
+    elements (digest), without the hash of the exact bits: the last bits
+    of a run are not the same on every processor. Everything else, a
+    bool, a count, a name, a class, is kept as it is.
     """
     if isinstance(value, list):
         if value[:1] == ["float"]:
             return ["float", value[2]]
-        if value[:1] == ["array"] and len(value) == 5:
-            return ["array", value[1], value[2], ["float", repr(value[4])]]
+        if value[:1] == ["array"] and len(value) == 6:
+            return ["array", value[1], value[2], value[4], value[5]]
         return [_rounded(item) for item in value]
     if isinstance(value, dict):
         return {key: _rounded(item) for key, item in value.items()}
     return value
+
+
+SOLVED = ("run ", "two_cpt ", "mso_axon ")
+
+
+def tolerance(name):
+    """How far a float of a case's result may be from `main`'s record.
+
+    (relative, absolute). A search ends within its rel_tol (1e-4) of the
+    threshold, and where one run's decision falls the other way on
+    another processor the result moves by up to that: 5e-4. A run's
+    voltages differ by the solver's last bits: 1e-5, and 1e-7 mV. What no
+    solver made (the events of a source, the arrays of event_arrays, a
+    conductance) is arithmetic, with the last bit of exp and log: 1e-12.
+    """
+    name = name.removeprefix("changed | ")
+    if not steady(name):
+        return 5e-4, 1e-9
+    if name.startswith(SOLVED):
+        return 1e-5, 1e-7
+    return 1e-12, 0.0
 
 
 def pinned(case, name):
@@ -1318,6 +1598,80 @@ def pinned(case, name):
     return kept
 
 
+# Where a value of a caller's object goes into one of msoaxon's own
+# objects, or into a public function as a plain argument, it is checked
+# there as any value is: that is where "as in 1.x" ends. By the kind of
+# the caller's object: the arguments that its values go into, and of what.
+ENTERS = {
+    # the IPSG and the EPSGs that a PairSource makes are Events
+    "CInh": (("t", "node", "g", "tau", "e_rev"), ("Event",)),
+    "DuckInhibition": (("t", "node", "g", "tau", "e_rev"), ("Event",)),
+    "CPair": (("t", "node", "tau"), ("Event",)),
+    # a cell's v0 and tol are the model's arguments of those names
+    "CTwo": (("v0", "tol"), None),
+    "CMulti": (("v0", "tol"), None),
+    # fraction * the spike's height is the criterion of the runs
+    "CRelative": (("criterion", "stop_on_spike"), None),
+    # what is only like a Relative is no criterion at all (a number or
+    # a Relative is expected): refused when the call is entered
+    "DuckRelative": (("criterion",), None),
+    "FrozenDuckRelative": (("criterion",), None),
+}
+_REFUSAL = re.compile(r"\((\S+) of ([\w.]+)\(\)\)$")
+
+
+def kind_of(name):
+    """The class of the caller's object in a case's name."""
+    last = name.rsplit(" | ", 1)[-1]
+    return last.removeprefix("a ").split(".")[0].split(" = ")[0]
+
+
+def at_boundary(name, case):
+    """Whether a call was refused where "as in 1.x" ends (ENTERS).
+
+    case is the call's outcome here. True if it raised the refusal of a
+    value that is no plain number, for an argument that a value of this
+    kind of object goes into.
+    """
+    error = case.get("error")
+    enters = ENTERS.get(kind_of(name))
+    if not error or enters is None:
+        return False
+    found = _REFUSAL.search(error[1])
+    if error[0] not in ("NotPlainError", "TypeError") or not found:
+        return False
+    arguments, functions = enters
+    return found[1] in arguments and (
+        functions is None or found[2] in functions
+    )
+
+
+def same(main, here):
+    """Whether two outcomes of one machine are one: all but an error's text."""
+    return (
+        (main.get("error") or [None])[0] == (here.get("error") or [None])[0]
+        and main["reads"] == here["reads"]
+        and json.dumps(main.get("result"), sort_keys=True)
+        == json.dumps(here.get("result"), sort_keys=True)
+    )
+
+
+def boundary_names(main, here):
+    """The cases that differ from `main`: each must be at_boundary.
+
+    Raises:
+        ValueError: For a case that differs anywhere else.
+    """
+    names = set()
+    for mode, cases in main.items():
+        for name, case in cases.items():
+            if not same(case, here[mode][name]):
+                if not at_boundary(name, here[mode][name]):
+                    raise ValueError(f"{mode} | {name} differs from main")
+                names.add(name)
+    return sorted(names)
+
+
 def pin(record):
     """A record of every pass, reduced to what every machine gives."""
     return {
@@ -1330,9 +1684,26 @@ if __name__ == "__main__":
     if sys.argv[1] == "--pin":  # --pin record.json pinned.json
         with open(sys.argv[2], encoding="utf-8") as file:
             kept = pin(json.load(file))
-        with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as out:
-            json.dump(kept, out, sort_keys=True, separators=(",", ":"))
+        text = json.dumps(kept, sort_keys=True, separators=(",", ":"))
+        # packed, and the same bytes for the same record (no time in it)
+        with (
+            open(sys.argv[3], "wb") as out,
+            gzip.GzipFile(
+                fileobj=out, mode="wb", mtime=0, filename=""
+            ) as packed,
+        ):
+            packed.write(text.encode("utf-8"))
+        sys.exit()
+    if sys.argv[1] == "--boundary":  # --boundary main.json here.json out
+        with open(sys.argv[2], encoding="utf-8") as file:
+            on_main = json.load(file)
+        with open(sys.argv[3], encoding="utf-8") as file:
+            on_head = json.load(file)
+        names = boundary_names(on_main, on_head)
+        with open(sys.argv[4], "w", encoding="utf-8", newline="\n") as out:
+            json.dump(names, out, indent=0)
             out.write("\n")
+        print(len(names), "cases at a boundary")
         sys.exit()
     record = None
     if len(sys.argv) > 2:
