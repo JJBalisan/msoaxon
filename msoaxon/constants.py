@@ -53,6 +53,17 @@ G_LK = np.concatenate([[0.0005, 0.0005, 0.0005], _alternating(0.0002, 0.05)])
 # gives them (Lehnert et al 2014 used the same channel models).
 
 
+# The gate and rate functions below have no wrapper, so each makes its own
+# doubles. With a voltage, a gate or a factor given as one np.float16,
+# np.float32 or np.longdouble (or a 0-d array of one), NumPy computed in
+# that type: taum(np.float16(-60.3)) gave 0.0463 where the same value as a
+# float gives 0.04632679. Now each such number is the double of its value
+# (_checks.double); a voltage is then `mv` in the body. An array of several
+# numbers stays as it is. A Python float, the usual argument, costs one
+# look at its type. No run calls these functions: Rust has the gates.
+_d = _checks.double
+
+
 def minf(
     V: np.ndarray | float, vhalf: float = 46.0, k: float = -11.0
 ) -> np.ndarray | float:
@@ -66,7 +77,10 @@ def minf(
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp((V + vhalf) / k))
+    mv = V if type(V) is float else _d(V)
+    vhalf = vhalf if type(vhalf) is float else _d(vhalf)
+    k = k if type(k) is float else _d(k)
+    return 1.0 / (1.0 + np.exp((mv + vhalf) / k))
 
 
 # Na steady-state inactivation (hinf below): its slope [mV] and two
@@ -91,7 +105,9 @@ def hinf(V: np.ndarray | float, vhalf: float = 62.5) -> np.ndarray | float:
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp((V + vhalf) / NA_H_SLOPE))
+    mv = V if type(V) is float else _d(V)
+    vhalf = vhalf if type(vhalf) is float else _d(vhalf)
+    return 1.0 / (1.0 + np.exp((mv + vhalf) / NA_H_SLOPE))
 
 
 def na_open(
@@ -117,6 +133,9 @@ def na_open(
     Returns:
         g times the open fraction, in g's units.
     """
+    m = m if type(m) is float else _d(m)
+    h = h if type(h) is float else _d(h)
+    g = g if type(g) is float else _d(g)
     return g * m**4 * (0.993 * h + 0.007)
 
 
@@ -137,11 +156,16 @@ def pinf(
     Returns:
         The steady state of the gate; the open fraction is p_open of it.
     """
-    return 1.0 / (1.0 + np.exp(-(V + vhalf) / k))
+    mv = V if type(V) is float else _d(V)
+    vhalf = vhalf if type(vhalf) is float else _d(vhalf)
+    k = k if type(k) is float else _d(k)
+    return 1.0 / (1.0 + np.exp(-(mv + vhalf) / k))
 
 
 def p_open(p: np.ndarray | float, power: float = 1.0) -> np.ndarray | float:
     """Returns the KHT open fraction p^power, for power 1 or 2 (gate_fits)."""
+    p = p if type(p) is float else _d(p)
+    power = power if type(power) is float else _d(power)
     return p * p if power == 2.0 else p
 
 
@@ -154,7 +178,8 @@ def winf(V: np.ndarray | float) -> np.ndarray | float:
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp((V + 57.34) / -11.7))
+    mv = V if type(V) is float else _d(V)
+    return 1.0 / (1.0 + np.exp((mv + 57.34) / -11.7))
 
 
 def zinf(V: np.ndarray | float) -> np.ndarray | float:
@@ -167,7 +192,8 @@ def zinf(V: np.ndarray | float) -> np.ndarray | float:
         The steady-state open fraction; never below 0.27 (the
         non-inactivating part).
     """
-    return (1 - 0.27) / (1.0 + np.exp((V + 67.0) / 6.16)) + 0.27
+    mv = V if type(V) is float else _d(V)
+    return (1 - 0.27) / (1.0 + np.exp((mv + 67.0) / 6.16)) + 0.27
 
 
 def ainf(
@@ -183,7 +209,10 @@ def ainf(
     Returns:
         The steady-state open fraction.
     """
-    return 1.0 / (1.0 + np.exp(k * (V + vhalf)))
+    mv = V if type(V) is float else _d(V)
+    vhalf = vhalf if type(vhalf) is float else _d(vhalf)
+    k = k if type(k) is float else _d(k)
+    return 1.0 / (1.0 + np.exp(k * (mv + vhalf)))
 
 
 # Whole-cell h activation curves of gerbil MSO cells, off by default (#246):
@@ -542,8 +571,9 @@ def taum(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
-    return (0.141 + (-0.0826 / (1 + np.exp((-20.5 - V) / 10.8)))) / (3 * q)
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
+    return (0.141 + (-0.0826 / (1 + np.exp((-20.5 - mv) / 10.8)))) / (3 * q)
 
 
 def tauh(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
@@ -556,8 +586,9 @@ def tauh(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
-    return (4 + (-3.74 / (1 + np.exp((-40.6 - V) / 5.05)))) / (3 * q)
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
+    return (4 + (-3.74 / (1 + np.exp((-40.6 - mv) / 5.05)))) / (3 * q)
 
 
 def taup(
@@ -573,12 +604,14 @@ def taup(
     Returns:
         The time constant [ms].
     """
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
+    tau = tau if type(tau) is float else _d(tau)
     # a float16 or float32 factor or constant: its double
-    q, tau = _checks.double(q), _checks.double(tau)
     if tau:
         return tau / q
     return (_P_TEMP / q) * (
-        100 / (4 * np.exp((V + 60) / 32) + 5 * np.exp(-(V + 60) / 22)) + 5
+        100 / (4 * np.exp((mv + 60) / 32) + 5 * np.exp(-(mv + 60) / 22)) + 5
     )
 
 
@@ -592,9 +625,10 @@ def tauw(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
     return (21.5 / q) / (
-        6 * np.exp((V + 60) / 7) + 24 * np.exp(-(V + 60) / 50.6)
+        6 * np.exp((mv + 60) / 7) + 24 * np.exp(-(mv + 60) / 50.6)
     ) + 0.35 / q
 
 
@@ -608,9 +642,10 @@ def tauz(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
     return (170 / q) / (
-        5 * np.exp((V + 60) / 10) + np.exp(-(V + 70) / 8)
+        5 * np.exp((mv + 60) / 10) + np.exp(-(mv + 70) / 8)
     ) + 10.7 / q
 
 
@@ -633,9 +668,10 @@ def taua(
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
     c, a, v, w = fit
-    return (_A_TEMP / q) * (c + a * np.exp(-((V + v) ** 2) / w))
+    return (_A_TEMP / q) * (c + a * np.exp(-((mv + v) ** 2) / w))
 
 
 # Where tau_ih's exponents stop growing: beyond any from -200 to +100 mV
@@ -668,10 +704,11 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     Returns:
         The time constant [ms].
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
     return (tau.num / q) / (
-        tau.a * tau.k_a * _linoid((V - tau.v_a) / tau.k_a)
-        + tau.b * np.exp(np.minimum(-(V - tau.v_b) / tau.k_b, _MAX_EXP))
+        tau.a * tau.k_a * _linoid((mv - tau.v_a) / tau.k_a)
+        + tau.b * np.exp(np.minimum(-(mv - tau.v_b) / tau.k_b, _MAX_EXP))
     )
 
 
@@ -686,7 +723,9 @@ def h_open(
     No run calls this: Rust has the same expression of its own. It is a
     public function, and tests check its behaviour directly (#439).
     """
-    fast_share = _checks.double(fast_share)  # one number: its double
+    a = a if type(a) is float else _d(a)
+    b = b if type(b) is float else _d(b)
+    fast_share = fast_share if type(fast_share) is float else _d(fast_share)
     return b + fast_share * (a - b)
 
 
@@ -725,7 +764,8 @@ def uinf(V: np.ndarray | float) -> np.ndarray | float:
     Returns:
         The steady-state open fraction (0.043 at -58 mV, 0.020 at -65).
     """
-    return 1.0 / (1.0 + np.exp(-(V + 30.0) / 9.0))
+    mv = V if type(V) is float else _d(V)
+    return 1.0 / (1.0 + np.exp(-(mv + 30.0) / 9.0))
 
 
 def tauu(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
@@ -744,8 +784,9 @@ def tauu(V: np.ndarray | float, q: float = 1.0) -> np.ndarray | float:
     Returns:
         The time constant [ms] (11.76 at -58 mV, 20.0 at -30).
     """
-    q = _checks.double(q)  # a float16 or float32 factor: its double
-    x = np.abs(V + 30.0)
+    mv = V if type(V) is float else _d(V)
+    q = q if type(q) is float else _d(q)
+    x = np.abs(mv + 30.0)
     d = -np.expm1(-x / 9.0)
     scale = _U_TEMP / q
     limit = scale / (2.0 * 0.001 * 9.0)
