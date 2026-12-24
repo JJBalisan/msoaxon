@@ -3,48 +3,96 @@
 The other value test in the ordinary suite compared a curve of zeros, so a
 fault that scales the probabilities passed it. Here the curve has trials
 that fire and trials that do not at three of its five ITDs.
+
+Two checks, of two kinds. The exact one holds on every processor: the
+curve is the count, made here, of the same run's own trial decisions. The
+approximate one compares the counts with stored ones, and allows one
+trial either way at each ITD: a trial at its edge may fall the other way
+on another processor. Nothing else here is stricter than that.
 """
 
 import numpy as np
+import pytest
 
-from msoaxon import Two, coincidence, measure
+from msoaxon import Two, coincidence, measure, synaptic
 
 ITDS = [-0.4, -0.2, 0.0, 0.2, 0.4]
-N = 10
-# of Two() at the defaults (125 synapses a side, release 0.45, 1.1 nS,
-# jitter 0.1 ms), seed 3: the trials that fire, of N, at each ITD
-FIRED = [0, 9, 9, 5, 0]
+SEED = 3
+# what itd_tuning draws each trial's events with, at its defaults
+DRIVE = {"n": 125, "release_p": 0.45, "g": 1.1, "jitter": 0.1}
+# of Two() at those defaults and SEED: the trials that fire at each ITD,
+# by the number of trials
+FIRED = {10: [0, 9, 9, 5, 0], 20: [0, 13, 20, 12, 0]}
+EDGE = 1  # the trials at each ITD that may fall the other way
 
 
-def test_the_probability_is_the_share_of_trials_that_fire():
-    got = coincidence.itd_tuning(Two(), ITDS, n_trials=N, seed=3, workers=1)
+def sweep(monkeypatch, n):
+    """Runs itd_tuning: its result, each trial's events and decision."""
+    seen = []
+    real = coincidence._trial_spikes
+
+    def spy(cell, lists, *args, **kw):
+        hits = real(cell, lists, *args, **kw)
+        seen.append(([tuple(events) for events in lists], hits.tolist()))
+        return hits
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", spy)
+    got = coincidence.itd_tuning(Two(), ITDS, n_trials=n, seed=SEED, workers=1)
+    monkeypatch.undo()
+    ((lists, hits),) = seen  # one batch of trials, and no other run
+    return got, lists, hits
+
+
+def by_itd(n):
+    """The events of each trial as the seed gives them, ITD by ITD."""
+    rng = np.random.default_rng(SEED)
+    return [
+        [synaptic.bilateral_events(itd, rng, **DRIVE) for _ in range(n)]
+        for itd in ITDS
+    ]
+
+
+@pytest.mark.parametrize("n", sorted(FIRED))
+def test_the_probability_is_the_share_of_trials_that_fire(monkeypatch, n):
+    got, lists, hits = sweep(monkeypatch, n)
     p = got.probability
     assert p.shape == (len(ITDS),)
-    # a share of N trials: a whole number of tenths, so a curve scaled by
-    # any factor but 1 is not one
-    fired = p * N
-    assert np.allclose(fired, np.round(fired), rtol=0, atol=1e-9)
-    assert p[0] == 0 and p[-1] == 0  # half a millisecond apart: never
-    # one trial either way is allowed: a trial at its edge may fall the
-    # other way on another processor. A factor of 2 or of 1/2 is not
-    assert np.abs(fired - FIRED).max() <= 1 + 1e-9
-    assert 0 < p[3] < 1 and p[3] < p[2]  # a curve, not zeros and ones
+    # the trials are the seed's, n at each ITD, in the ITDs' order
+    drawn = by_itd(n)
+    assert lists == [events for row in drawn for events in row]
+    # exact, on any processor: the curve is the count of this run's own
+    # decisions, taken here trial by trial and not as the function takes it
+    fired = [0] * len(ITDS)
+    for i, hit in enumerate(hits):
+        assert hit is True or hit is False
+        fired[i // n] += hit
+    assert p.tolist() == [count / n for count in fired]
+    # approximate: the stored counts, to EDGE trials at each ITD. A factor
+    # of 2 or of 1/2 is outside it, and so is a curve of zeros
+    assert np.abs(np.subtract(fired, FIRED[n])).max() <= EDGE
     # the summary is the curve's own
     assert got.summary == measure.tuning_summary(ITDS, p)._asdict()
-    assert got.summary["peak"] == p.max() >= 0.8
-    assert abs(got.summary["centre"]) < 0.1
-    assert 0.3 < got.summary["width"] < 0.7
+    assert got.summary["peak"] == max(fired) / n
+
+
+def test_each_decision_is_that_of_the_trial_run_alone(monkeypatch):
+    # the decisions the count above trusts: a trial run by itself, through
+    # another call, fires or not as it did in the sweep
+    n = min(FIRED)
+    _, lists, hits = sweep(monkeypatch, n)
+    alone = [
+        bool(coincidence.spiking_trials(Two(), [events], workers=1)[0])
+        for events in lists
+    ]
+    assert alone == hits
+    assert 0 < sum(hits) < len(hits)
 
 
 def test_the_curve_is_the_seed_s_and_no_other():
-    kw = {"n_trials": N, "workers": 1}
-    one = coincidence.itd_tuning(Two(), ITDS, seed=3, **kw).probability
+    kw = {"n_trials": min(FIRED), "workers": 1}
+    one = coincidence.itd_tuning(Two(), ITDS, seed=SEED, **kw).probability
     assert np.array_equal(
-        one, coincidence.itd_tuning(Two(), ITDS, seed=3, **kw).probability
+        one, coincidence.itd_tuning(Two(), ITDS, seed=SEED, **kw).probability
     )
-    # twice the trials is another curve of the same height, not half of it
-    more = coincidence.itd_tuning(
-        Two(), ITDS, n_trials=2 * N, seed=3, workers=1
-    )
-    assert np.abs(more.probability - one).max() <= 0.3
-    assert more.probability.max() >= 0.8
+    other = coincidence.itd_tuning(Two(), ITDS, seed=SEED + 1, **kw)
+    assert not np.array_equal(one, other.probability)
