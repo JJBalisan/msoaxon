@@ -45,7 +45,8 @@ pub struct TwoGateH {
 }
 
 impl TwoGateH {
-    /// `constants.h_open`: f a + (1 - f) b, and exactly a when b is a.
+    /// f a + (1 - f) b, and exactly a when b is a (Python's
+    /// `constants.h_open` was the same; removed, #438).
     pub(crate) fn open(&self, a: f64, b: f64) -> f64 {
         b + self.fast_share * (a - b)
     }

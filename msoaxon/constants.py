@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _checks, _watch
+from msoaxon import _checks, _removed, _watch
 
 N_CPT = 45  # 1 soma, 2 AIS, 21 internodes, 21 nodes
 V_REST_REF = -68.0  # resting potential used to compute the fractions [mV]
@@ -712,23 +712,6 @@ def tau_ih(V: np.ndarray | float, q: float, tau: HTau) -> np.ndarray | float:
     )
 
 
-def h_open(
-    a: np.ndarray | float, b: np.ndarray | float, fast_share: float
-) -> np.ndarray | float:
-    """The h open fraction: fast_share a + (1 - fast_share) b (#248).
-
-    In a form that is exactly a when the slow gate b equals the fast gate a,
-    so at rest the two-gate current is the steady state's to the last bit.
-
-    No run calls this: Rust has the same expression of its own. It is a
-    public function, and tests check its behaviour directly (#439).
-    """
-    a = a if type(a) is float else _d(a)
-    b = b if type(b) is float else _d(b)
-    fast_share = fast_share if type(fast_share) is float else _d(fast_share)
-    return b + fast_share * (a - b)
-
-
 # --- M-type (Kv7) K current, off by default (#85) ----------------------------
 # Neither MATLAB model has one. The gate u is Jing et al. 2025's (J Comput
 # Neurosci, doi:10.1007/s10827-025-00902-9, Appendix), after Kuba et al. 2015
@@ -867,3 +850,5 @@ for _a in [v for v in list(globals().values()) if isinstance(v, np.ndarray)]:
     _a.flags.writeable = False
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
+
+__getattr__ = _removed.hook(__name__)

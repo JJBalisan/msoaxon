@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _solve, constants as C, synaptic
+from msoaxon import _checks, _removed, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -1091,7 +1091,7 @@ def short_input_is_error() -> bool:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Stimulus:
+class Stimulus(metaclass=_removed.Fields):
     """The stimulus settings of one run (what TwoCpt.m stored on P).
 
     eq=False keeps identity equality and hashing, so the ndarray fields
@@ -1118,9 +1118,6 @@ class Stimulus:
             "ramp2" only.
         t_top: When the "ramp" reaches its peak [ms], start + 1 / slope;
             "ramp" only.
-        t_end_local: When the "ramp" is cut off in multi.py [ms],
-            stop + _solve.RAMP_RISE; "ramp" only. No run reads it: Rust
-            works out its own from stop (#439).
         two_pi_f: Angular frequency of the sine [rad/s], 2 * pi * f;
             "sine" only.
         events: synaptic.event_arrays of the event list; "Events" only.
@@ -1146,9 +1143,19 @@ class Stimulus:
     inv_peak: float | None = None
     slope: float | None = None
     t_top: float | None = None
-    t_end_local: float | None = None
+    # by name only: t_end_local was the 14th until 2.0.0, and an old call
+    # by position must not give its value to two_pi_f (_removed.POSITIONAL)
+    _: dataclasses.KW_ONLY
     two_pi_f: float | None = None
     events: dict[str, np.ndarray] | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        """Says what became of a removed field (msoaxon._removed)."""
+        _removed.field(self, name)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Loads a pickle or copy, without a field that was removed."""
+        _removed.kept(self, state)
 
 
 def stimulus(
@@ -1176,7 +1183,7 @@ def stimulus(
     Returns:
         A Stimulus with start, stop, I, t_end, epsg_tau and inv_peak,
         plus f and two_pi_f for "sine", slope for "ramp" and "ramp2"
-        with t_top and t_end_local for "ramp", t_syn, g_syn, VsynE and
+        with t_top for "ramp", t_syn, g_syn, VsynE and
         diff for the synaptic inputs, and events for "Events" (None for
         the other stimuli).
 
@@ -1192,12 +1199,11 @@ def stimulus(
         start, stop = float(events["t"].min()), float(events["t"].max())
     f = syn.f if stim_type == "sine" else None
     two_pi_f = 2 * np.pi * f if f is not None else None
-    slope = t_top = t_end_local = None
+    slope = t_top = None
     if stim_type in ("ramp", "ramp2"):
         slope = 1 / (stop - start)
     if stim_type == "ramp":
         t_top = start + 1 / slope
-        t_end_local = stop + _solve.RAMP_RISE
     t_syn = g_syn = v_syn = diff = None
     if stim_type in ("Synaptic", "SynapticPair"):
         t_syn, g_syn = synaptic.synaptic(syn)
@@ -1216,7 +1222,6 @@ def stimulus(
         inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau)),
         slope=slope,
         t_top=t_top,
-        t_end_local=t_end_local,
         two_pi_f=two_pi_f,
         events=events,
     )

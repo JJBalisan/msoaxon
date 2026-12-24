@@ -505,7 +505,7 @@ pub(crate) fn line(slope: f64, dx: f64, y: f64) -> f64 {
 
 /// The "Events" stimulus as both models hold it: one EPSG-shaped
 /// conductance per event, each at its own compartment and voltage
-/// (`synaptic.event_currents`).
+/// (what Python's `synaptic.event_currents` computed; removed, #438).
 #[derive(Clone, Debug)]
 pub(crate) struct EventInputs {
     /// The run's `I`.
