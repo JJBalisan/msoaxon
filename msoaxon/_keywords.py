@@ -197,6 +197,8 @@ def renamed(fn: F) -> F:
             found = unexpected(error)
             if found is None or _removed.keyword(fn, found[1]) is None:
                 raise
+            if not any(type(k) is str and k == found[1] for k in kwargs):
+                raise  # a key that is not a plain str: Python's words
             better = explain(error, fn)
             if better is None:
                 raise

@@ -602,6 +602,27 @@ _OLD_FREQUENCY = {soma_impedance: ("f",), sine_threshold_current: ("f",)}
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 
 
+def _old_frequency(fn: Callable[..., Any], k: str) -> TypeError:
+    """The refusal of k, which equals the old name of fn's frequency.
+
+    Only a plain str is taken for that name, and its message is made from
+    the table's own name, never from the caller's object. Any other key
+    that equals it (a numpy.str_, an enum's member) has the text it had
+    when the name was fn's own argument.
+    """
+    if type(k) is not str:
+        return TypeError(
+            f"{fn.__name__}() got multiple values for argument {k!r}"
+        )
+    olds = _OLD_FREQUENCY[fn]
+    old = olds[olds.index(k)]
+    valid = _keywords.describe(old, _keywords.keywords(fn))
+    return TypeError(
+        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
+        f"{_removed.keyword(fn, old)} {valid}"
+    )
+
+
 @_keywords.checked
 def best_frequency(
     fn: Callable[..., float | complex],
@@ -691,14 +712,9 @@ def best_frequency(
                     f"{fn.__name__}() got multiple values for argument {k!r}"
                 )
             # the name 2.0.0 took from fn's frequency (#438): refused here
-            # too, in the words of fn's own refusal, as it was under its
-            # old name
+            # too, as it was under its old name
             if k in _OLD_FREQUENCY.get(fn, ()):
-                valid = _keywords.describe(k, _keywords.keywords(fn))
-                raise TypeError(
-                    f"{fn.__name__}() got an unexpected keyword argument "
-                    f"{k!r}. {_removed.keyword(fn, k)} {valid}"
-                )
+                raise _old_frequency(fn, k)
         if fn is soma_impedance and "cycles" in kw:
             # each run would refuse it, but only once the pool is up
             _checks.count("cycles", kw["cycles"], MIN_CYCLES)
