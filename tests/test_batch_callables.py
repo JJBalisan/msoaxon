@@ -557,6 +557,32 @@ ODD = {
 KEYWORDS = [{"node": 1}, {"other": 1}, {"mode": 1}, {}]
 
 
+def flattened(quantity):
+    """Whether Python itself made quantity a plain partial of msoaxon's.
+
+    functools.partial(p) of a partial p takes p's function and drops p,
+    for a subclass too since Python 3.13 (unless p has attributes of its
+    own): the result is an exact partial of rheobase_current, and calling
+    it calls rheobase_current, not the subclass's __call__. It is then
+    one of msoaxon's own under a partial, and gets the hint.
+    """
+    return type(quantity) is functools.partial and quantity.func is RHEOBASE
+
+
+def test_python_drops_a_partial_subclass_under_a_partial_from_3_13():
+    made = ODD["partial of one"]()
+    assert flattened(made) is (sys.version_info >= (3, 13))
+    assert flattened(ODD["partial of a partial subclass"]())
+    marked = PartialWithCall(RHEOBASE)
+    marked.marker = 1  # attributes of its own: Python keeps it
+    kept = functools.partial(marked)
+    assert not flattened(kept)
+    assert batchs(kept, node=1) == mains(kept, node=1)
+    assert batchs(kept, node=1)[1] == (
+        "got an unexpected keyword argument 'node'"
+    )
+
+
 @pytest.mark.parametrize("workers", [1, 2])
 @pytest.mark.parametrize("kw", KEYWORDS, ids=["node", "other", "mode", "none"])
 @pytest.mark.parametrize("kind", ODD)
@@ -565,6 +591,10 @@ def test_batch_raises_what_main_raises_for_what_the_caller_defines(
 ):
     quantity = ODD[kind]()
     expected = mains(quantity, **kw)
+    if flattened(quantity) and ("node" in kw or "mode" in kw):
+        got = batchs(quantity, workers, **kw)
+        assert got[0] is TypeError and f"{[*kw][0]}= was removed in" in got[1]
+        return
     assert batchs(quantity, workers, **kw) == expected
     if kw and expected is not None:
         assert "node= was removed" not in expected[1]
@@ -599,7 +629,8 @@ def test_a_module_that_no_longer_holds_the_function_gives_no_hint(monkeypatch):
 def test_the_hint_looks_only_at_exact_partials_and_functions():
     # the first wall: none of these reaches a line that could raise
     for kind, make in ODD.items():
-        assert _batch._hint(make(), {"node": 1}) is None, kind
+        if not flattened(make()):
+            assert _batch._hint(make(), {"node": 1}) is None, kind
     assert _batch._hint(RHEOBASE, {"node": 1}) is not None
     held = functools.partial(functools.partial(RHEOBASE, node=1))
     assert _batch._hint(held, {}) is not None

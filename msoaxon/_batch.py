@@ -9,13 +9,14 @@ import dataclasses
 import functools
 import inspect
 import sys
+import types
 from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _parallel, _removed, models
+from msoaxon import _checks, _parallel, _removed, _watch, models
 
 
 def _row(
@@ -42,54 +43,80 @@ def _row(
     return {**row, **fields, "error": None}
 
 
-def _own(quantity: object) -> bool:
-    """Whether quantity is the very function that msoaxon holds by its name.
+# The types of msoaxon's own modules: a plain one, or _watch's counted one
+_MODULES = (types.ModuleType, _watch._Watched)  # noqa: SLF001
 
-    By identity: the object that the msoaxon module named by its
-    __module__ holds under its __name__. A function of the caller's that
-    carries those of one of msoaxon's (functools.wraps copies them, and
-    they can be set by hand) or is a copy of it is not that object, and
-    __wrapped__ is not followed. msoaxon's decorated functions are the
-    wrapper that their module holds, and a name given twice
-    (msoaxon.run and msoaxon._dispatch.run) is one object.
+
+def _owned(
+    quantity: object, kw: dict[str, Any]
+) -> tuple[types.FunctionType, dict[str, Any]] | None:
+    """The function of msoaxon under quantity and the keywords given, or None.
+
+    It runs nothing of the caller's, so it cannot raise for what the
+    caller defines: every step looks at an object only once its exact
+    type says what the step does.
+
+    - Only an exact functools.partial is looked under (its func and
+      keywords are C slots there): a subclass may call something else.
+    - What is under must be an exact function, so its __name__ is a str.
+    - Its __module__ must be an exact str, and name a module of msoaxon's
+      that is an exact module (_MODULES), whose own dict holds this very
+      object under that name. functools.wraps copies the module and the
+      name, and both can be set by hand: neither makes that object.
+      __wrapped__ is not followed. msoaxon's decorated functions are the
+      wrapper that their module holds, and a name given twice
+      (msoaxon.run, msoaxon._dispatch.run) is one object.
+
+    Every quantity of msoaxon's is such a function
+    (tests/test_batch_callables.py holds it).
     """
-    name = getattr(quantity, "__module__", None)
-    if not (isinstance(name, str) and _checks.internal(name)):
-        return False
+    given = dict(kw)
+    while type(quantity) is functools.partial:
+        given.update(quantity.keywords)
+        quantity = quantity.func
+    if type(quantity) is not types.FunctionType:
+        return None
+    name = quantity.__module__
+    if type(name) is not str or not _checks.internal(name):
+        return None
     module = sys.modules.get(name)
-    if module is None:  # a name set by hand that no module has
-        return False
-    return vars(module).get(getattr(quantity, "__name__", None)) is quantity
+    if type(module) not in _MODULES:
+        return None
+    if vars(module).get(quantity.__name__) is not quantity:
+        return None
+    return quantity, given
 
 
-def _hint(quantity: Callable[..., Any], kw: dict[str, Any]) -> TypeError | None:
+def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
     """The error for a keyword that 2.0.0 removed or renamed, or None.
 
     As the quantity itself would say it: no call of it gets that far. Only
     for one of msoaxon's own functions, given as it is or under partials
-    (functools.partial, nested too), whose own keywords count as given.
-    Any other callable (the caller's function, method, lambda or object
-    with __call__, or a partial of one) may have such a keyword of its
-    own, and has no name to ask for: None (_own).
+    (functools.partial, nested too), whose own keywords count as given
+    (_owned). For anything else the caller gets the error of batch's own
+    binding, untouched.
 
     Args:
         quantity: batch's.
         kw: The keywords batch hands on.
     """
-    given = dict(kw)
-    while isinstance(quantity, functools.partial):
-        given.update(quantity.keywords)
-        quantity = quantity.func
-    if not _own(quantity):
+    try:
+        found = _owned(quantity, kw)
+        if found is None:
+            return None
+        fn, given = found
+        taken = inspect.signature(fn).parameters
+        for name in given:
+            said = None if name in taken else _removed.keyword(fn, name)
+            if said is not None:
+                return TypeError(
+                    f"{fn.__name__}() got an unexpected keyword argument "
+                    f"{name!r}. {said}"
+                )
+    except Exception:  # noqa: BLE001
+        # Deliberate: the hint is an aid, and must never take the place of
+        # the real error. _owned should make this unreachable.
         return None
-    taken = inspect.signature(quantity).parameters
-    for name in given:
-        said = None if name in taken else _removed.keyword(quantity, name)
-        if said is not None:
-            return TypeError(
-                f"{quantity.__name__}() got an unexpected keyword argument "
-                f"{name!r}. {said}"
-            )
     return None
 
 
