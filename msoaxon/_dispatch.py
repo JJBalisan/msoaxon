@@ -315,10 +315,18 @@ def _run(
     # this run's copies of a Membrane and a Morphology themselves, each
     # read once and checked (#487): its own, handed on as an argument,
     # so that a call from a callback of this run finds none of them
-    seen: dict[int, tuple[Any, Any]] = {}
-    if "mem" in kw and not isinstance(cell, models.Two):
-        # (a Two takes none and says so below, whatever it holds)
-        kw["mem"] = multi._read_once(kw["mem"], seen)
+    seen: dict[int, list[Any]] = {}
+    if not isinstance(cell, models.Two):
+        # (a Two takes none and says so below, whatever they hold)
+        # everything that the run is given, captured together before any
+        # of it is checked or converted: mem=, morph= and the morphology
+        # of a Multi itself (multi._take)
+        multi._take(kw.get("mem"), seen)
+        multi._take(kw.get("morph"), seen)
+        if type(cell) is models.Multi:
+            multi._take(cell.__dict__.get("morph"), seen)
+        if "mem" in kw:
+            kw["mem"] = multi._read_once(kw["mem"], seen)
     own = isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
     )
@@ -330,7 +338,8 @@ def _run(
     model, v0, node, model_kw = cell
     _checks.refuse_mode(model_kw)
     if model == "multi":
-        # the cell's own, which _resolve has read if it was asked here
+        # the cell's own, which _resolve has read if it was asked here,
+        # and a morph= of the run's: the copies go on to the model
         model_kw = {
             **model_kw,
             **{
@@ -339,6 +348,8 @@ def _run(
                 if name in model_kw
             },
         }
+        if "morph" in kw:
+            kw["morph"] = multi._read_once(kw["morph"], seen)
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     token = _held.set(tuple(model_kw))
     try:

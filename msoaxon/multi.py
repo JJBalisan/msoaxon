@@ -280,7 +280,7 @@ def jac_sparsity(morph: "Morphology", mem: "Membrane") -> sparse.csc_array:
     the same tree with those gates too, built once per morphology. A copy,
     the caller's to change: every later run on morph uses the one kept.
     """
-    morph, mem = _read_once(morph), _read_once(mem)
+    morph, mem = _read_both(morph, mem)
     gates = mem.blocks - 1
     if gates == 6:
         return morph.jac.copy()
@@ -908,14 +908,16 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
     if type(bundle) is not own:
         return _freeze_fields(bundle, own)
     held = bundle.__dict__
+    stops: list[Any] = []
     values = {
-        name: _own_leaf(held[name], False, -(name in _checks.BUNDLE_PARTS))
+        name: _own_field(name, held[name], False, stops, own.__name__)
         for name in own.__dataclass_fields__
         if name in held
     }
-    # a morphology of its own is checked with it, its numbers and their
-    # dtypes, and then left: its labels and its jac are not read
-    _checked(bundle, own, values, _nested(values, False), False)
+    # a morphology of its own is checked with it, its numbers, their
+    # dtypes and its pattern, and then left: its labels are not read
+    inner = _nested(values, stops)
+    _checked(bundle, own, values, inner, False, stops)
     for name in _checks.BUNDLE_NUMBERS:
         # a number in a 0-d array: the copy that was checked, which the
         # caller's code cannot change (labels that are a generator)
@@ -924,11 +926,11 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
     return None
 
 
-def _nested(values: dict[str, Any], arrays: bool) -> "Morphology | None":
-    """Returns the fields of a membrane's morphology, read once; or None.
+def _nested(values: dict[str, Any], stops: list[Any]) -> "Morphology | None":
+    """Returns the fields of the morphology of a membrane that is made.
 
     Of a Morphology itself that is not msoaxon's checked copy already:
-    in a new object with its own storage (_own_leaf), not yet checked.
+    in a new object (_snapshot), not yet checked; or None.
     """
     morph = values.get("morph")
     if (
@@ -936,31 +938,54 @@ def _nested(values: dict[str, Any], arrays: bool) -> "Morphology | None":
         or morph.__dict__.get("_read") is _checks.BUNDLE_READ
     ):
         return None
-    return _snapshot(morph, Morphology, arrays)
+    return _snapshot(morph, Morphology, False, stops)
 
 
-def _snapshot(bundle: Any, kind: type, arrays: bool = True) -> Any:
+def _snapshot(bundle: Any, kind: type, arrays: bool, stops: list[Any]) -> Any:
     """Returns a new object of `kind` with bundle's fields in its own storage.
 
     Read once, each as it is at this moment, and nothing of the caller's
-    code runs: no check and no conversion yet (_checked).
+    code runs: no check and no conversion yet (_checked). `stops` as in
+    _own_field.
     """
     own = object.__new__(kind)
     given, held = bundle.__dict__, own.__dict__
     for name in kind.__dataclass_fields__:
         # (one that is missing: the class's default, or 1.x's error)
         value = given[name] if name in given else getattr(bundle, name)
-        if name == "jac" and arrays and type(value) is sparse.csc_array:
-            held[name] = _own_pattern(value)
-        else:
-            # (what a part of the fits holds is counted from the part)
-            deep = -(name in _checks.BUNDLE_PARTS)
-            held[name] = _own_leaf(value, arrays, deep)
+        held[name] = _own_field(name, value, arrays, stops, kind.__name__)
+    return own
+
+
+def _own_field(
+    name: str, value: Any, arrays: bool, stops: list[Any], where: str
+) -> Any:
+    """Returns one field's value in msoaxon's own storage (_own_leaf).
+
+    The one way in for every field, when an object is made (`arrays`
+    False) and when one is read: a scipy csc_array itself as the jac goes
+    through _own_pattern both times, and a list or a tuple that is
+    nested deeper than the copy goes is noted in `stops`, as (name,
+    where). _checked refuses the object for it, whatever the field: what
+    the copy did not make again is never computed with.
+    """
+    if name == "jac" and type(value) is sparse.csc_array:
+        return _own_pattern(value, arrays)
+    before = len(stops)
+    # (what a part of the fits holds is counted from the part)
+    own = _own_leaf(value, arrays, -(name in _checks.BUNDLE_PARTS), stops)
+    if len(stops) > before:
+        stops[before:] = [(name, where)]
     return own
 
 
 def _checked(
-    bundle: Any, own: type, values: dict[str, Any], inner: Any, whole: bool
+    bundle: Any,
+    own: type,
+    values: dict[str, Any],
+    inner: Any,
+    whole: bool,
+    stops: list[Any],
 ) -> None:
     """Checks the numbers in `values`, then converts them into bundle.
 
@@ -970,10 +995,16 @@ def _checked(
     conversion can run code of the caller's, come last: by then no
     number is in the caller's reach. Of `inner` everything is converted
     if it is kept (`whole`: _read_once); if not, its arrays alone, for
-    their dtypes.
+    their dtypes. `stops` are the fields in which the copy met a list or
+    a tuple deeper than it goes (_own_field): the object is refused for
+    the first of them, after the fields' own checks and before anything
+    is converted. That is the one rule of depth: a field's check may
+    count otherwise or not at all (a list of plain numbers, `settings`,
+    a `key`), and no value that was not made again gets by.
 
     Raises:
         TypeError: As _freeze.
+        ValueError: _checks.TooDeepError, for a value nested too deep.
     """
     try:
         for bunch, kind in ((inner, Morphology), (values, own)):
@@ -983,6 +1014,13 @@ def _checked(
             for field in _fields_of(kind):
                 if field.name in fields:
                     _check_numbers(field, fields[field.name], kind.__name__)
+        if stops:
+            raise _checks.fault(
+                _checks.TooDeepError,
+                f"{stops[0][0]} must not contain itself, nor be nested "
+                f"more than {_checks._DEEPEST} deep",
+                *stops[0],
+            )
         if inner is not None:
             _freeze_fields(inner, Morphology, inner.__dict__, whole, whole)
         _freeze_fields(bundle, own, values, True, whole)
@@ -1077,7 +1115,7 @@ def _membrane_1x(**fields: Any) -> "Membrane":
     return mem
 
 
-def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
+def _own_leaf(value: Any, arrays: bool, deep: int, stops: list[Any]) -> Any:
     """Returns what a field holds as an object that the caller cannot reach.
 
     For msoaxon's own reading of a Membrane or a Morphology, before its
@@ -1098,9 +1136,8 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     `deep` is how many lists and tuples the value is in, counted as the
     check counts it (_checks.only_plain: from the field, and for the
     fits and y0_gates from each part of them, so _snapshot starts those
-    at -1). A list or a tuple at _checks._DEEPEST is kept as it is, and
-    that is exactly the one that the check refuses as nested too deep:
-    the copy stops nowhere that the check takes.
+    at -1). A list or a tuple at _checks._DEEPEST is not made again:
+    it is noted in `stops`, and the object is refused for it (_checked).
     """
     kind = type(value)
     own = value
@@ -1109,10 +1146,11 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     elif kind is np.ndarray:
         if (arrays or value.ndim == 0) and not value.dtype.hasobject:
             own = np.ndarray(value.shape, value.dtype, value.tobytes())
-    elif (
-        kind is list or kind is tuple or _checks.own_tuple(kind)
-    ) and deep < _checks._DEEPEST:
-        parts = [_own_leaf(part, arrays, deep + 1) for part in value]
+    elif kind is list or kind is tuple or _checks.own_tuple(kind):
+        if deep >= _checks._DEEPEST:
+            stops.append(None)
+            return own
+        parts = [_own_leaf(part, arrays, deep + 1, stops) for part in value]
         if kind is list:
             own = parts
         elif any(map(operator.is_not, parts, value)):
@@ -1125,10 +1163,14 @@ def _plain_shape(shape: Any) -> bool:
     return type(shape) is tuple and all(type(n) is int for n in shape)
 
 
-def _own_pattern(jac: sparse.csc_array) -> Any:
+def _own_pattern(jac: sparse.csc_array, copies: bool) -> Any:
     """Returns a scipy csc_array itself as a new one of its arrays by value.
 
-    For the jac of msoaxon's copy of a Morphology (_snapshot). Its three
+    For the jac of a Morphology (_own_field): with `copies`, of
+    msoaxon's copy of it; without, when an object is made, the pattern
+    is made again of the same arrays only to see that scipy takes it,
+    and the one that was given is returned, which _fixed_pattern then
+    converts as in 1.x. Its three
     arrays and its shape are read from the object as plain attributes
     and nothing of it is called (no copy.copy, which asks the object how
     to copy it; a shape that is no tuple itself of ints is not walked).
@@ -1145,44 +1187,116 @@ def _own_pattern(jac: sparse.csc_array) -> Any:
     for part in parts:
         if type(part) is not np.ndarray or part.dtype.hasobject:
             return jac
+    if copies:
+        parts = [np.ndarray(a.shape, a.dtype, a.tobytes()) for a in parts]
     try:
-        return sparse.csc_array(
-            tuple(np.ndarray(a.shape, a.dtype, a.tobytes()) for a in parts),
-            shape=held["_shape"],
-        )
+        made = sparse.csc_array(tuple(parts), shape=held["_shape"])
     except (TypeError, ValueError, IndexError) as error:
         return _checks.Unmade(error)
+    return made if copies else jac
 
 
-def _read_once(
-    bundle: Any, seen: dict[int, tuple[Any, Any]] | None = None
-) -> Any:
+def _take(bundle: Any, seen: dict[int, list[Any]]) -> list[Any] | None:
+    """Captures a Membrane or a Morphology itself for one call, unchecked.
+
+    Every value of the object, and of a membrane's morphology, goes into
+    storage of msoaxon's own (_snapshot) and nothing of the caller's code
+    runs. A function that is given several objects takes them all first
+    and only then checks and converts any (_read_once): the conversion
+    of the labels can run code of the caller's, and by then every object
+    of the call is out of its reach. An object that `seen` holds
+    already is not read again, so a morphology that is given by itself
+    and in a membrane is one reading.
+
+    Returns:
+        The entry of `seen`: the object, msoaxon's copy, whether the copy
+        is checked (True; an exception if the check raised), and where
+        the copy stopped (_own_field). None for anything that is not
+        read: None, a class of the caller's, a copy of msoaxon's own.
+    """
+    kind = type(bundle)
+    if (kind is not Membrane and kind is not Morphology) or (
+        bundle.__dict__.get("_read") is _checks.BUNDLE_READ
+    ):
+        return None
+    known = seen.get(id(bundle))
+    if known is not None and known[0] is bundle:
+        return known
+    stops: list[Any] = []
+    own = _snapshot(bundle, kind, True, stops)
+    entry = seen[id(bundle)] = [bundle, own, False, stops]
+    if kind is Membrane:
+        _take(own.__dict__.get("morph"), seen)
+    return entry
+
+
+def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
+    """Checks and converts a captured object (_take), and marks the copy.
+
+    A membrane's morphology with it, if it is not checked yet. What the
+    check raised is kept in the entry and raised again by a later
+    reading: a copy is never checked twice.
+    """
+    bundle, own, _, stops = entry
+    kind, held = type(own), own.__dict__
+    morph, inner = held.get("morph"), None
+    if kind is Membrane and type(morph) is Morphology:
+        known = seen.get(id(morph))
+        if known is not None and known[0] is morph:
+            if known[2] is True:
+                held["morph"] = known[1]
+            else:
+                inner = known
+    try:
+        if inner is not None and inner[2] is not False:
+            raise inner[2]
+        _checked(
+            own,
+            kind,
+            held,
+            None if inner is None else inner[1],
+            True,
+            stops if inner is None else [*inner[3], *stops],
+        )
+    except BaseException as error:
+        entry[2] = error
+        raise
+    if inner is not None:
+        inner[1].__dict__["_read"] = _checks.BUNDLE_READ
+        inner[1].__dict__["_of"] = morph
+        inner[2] = True
+        held["morph"] = inner[1]
+    held["_read"] = _checks.BUNDLE_READ
+    if kind is Morphology:
+        held["_of"] = bundle
+    entry[2] = True
+
+
+def _read_once(bundle: Any, seen: dict[int, list[Any]] | None = None) -> Any:
     """Returns the Membrane or Morphology that a function computes with (#487).
 
     An object of Membrane or Morphology itself is read once, into a copy
     of msoaxon's own that the caller cannot reach: every value into the
-    copy's own storage first (_snapshot), those of a membrane's
-    morphology too, before anything is checked or converted. The copy is
-    then checked as a new object is (_checked) and the function reads
-    it. So a field that was set after the object was made is refused by
-    name before anything is done with it, and nothing that the caller's
-    code does in the middle of a call, to its object or to what a field
-    of it holds, is computed with. The copy takes the fields alone: its
-    contents (_contents) are worked out of its own values, not taken
-    from the caller's object, which may remember those of an earlier
-    state. The copy is marked, and comes back as it is when a function
-    hands it on to another; a Morphology's also holds the object that it
-    was read from (`_of`: _membrane_for), and the caller's object gets
-    no mark.
+    copy's own storage first (_take), those of a membrane's morphology
+    too, before anything is checked or converted. The copy is then
+    checked as a new object is (_finish, _checked) and the function
+    reads it. So a field that was set after the object was made is
+    refused by name before anything is done with it, and nothing that
+    the caller's code does in the middle of a call, to its object or to
+    what a field of it holds, is computed with. The copy takes the
+    fields alone: its contents (_contents) are worked out of its own
+    values, not taken from the caller's object, which may remember those
+    of an earlier state. The copy is marked, and comes back as it is
+    when a function hands it on to another; a Morphology's also holds
+    the object that it was read from (`_of`: _membrane_for), and the
+    caller's object gets no mark.
 
-    `seen` are the copies of one call, by the id of the object (each
-    with the object, which keeps the id its own): an object in it is not
-    read again, so a morphology that is given twice, by itself and in a
-    membrane, is one reading. It is a dict of the function that makes
-    the call (_dispatch._run, models._resolve, _morphology), handed on
-    as an argument and held nowhere else: a public function that the
-    caller's code calls in the middle of another has its own, and reads
-    every object as it is then.
+    `seen` are the objects of one call (_take), by the id of the object
+    (each with the object, which keeps the id its own). It is a dict of
+    the function that makes the call (_dispatch._run, models._resolve,
+    _read_both), handed on as an argument and held nowhere else: a
+    public function that the caller's code calls in the middle of
+    another has its own, and reads every object as it is then.
 
     Anything else is returned as it is: None, and an object of a class of
     the caller's (derived from one of the two), which is used as in 1.x.
@@ -1190,41 +1304,32 @@ def _read_once(
     Raises:
         TypeError: As _freeze, for a field that is not plain.
     """
-    kind = type(bundle)
-    if kind is not Membrane and kind is not Morphology:
+    seen = {} if seen is None else seen
+    entry = _take(bundle, seen)
+    if entry is None:
         return bundle
-    if bundle.__dict__.get("_read") is _checks.BUNDLE_READ:
-        return bundle
-    if seen is not None:
-        known = seen.get(id(bundle))
-        if known is not None and known[0] is bundle:
-            return known[1]
-    own = _snapshot(bundle, kind)
-    held = own.__dict__
-    morph = held.get("morph")
-    if seen is not None and type(morph) is Morphology:
-        # its morphology, if this run has read it already
-        known = seen.get(id(morph))
-        if known is not None and known[0] is morph:
-            held["morph"] = known[1]
-    inner = _nested(held, True)
-    _checked(own, kind, held, inner, True)
-    if inner is not None:
-        inner.__dict__["_read"] = _checks.BUNDLE_READ
-        inner.__dict__["_of"] = morph
-        held["morph"] = inner
-        if seen is not None:
-            seen[id(morph)] = (morph, inner)
-    held["_read"] = _checks.BUNDLE_READ
-    if kind is Morphology:
-        held["_of"] = bundle
-    if seen is not None:
-        seen[id(bundle)] = (bundle, own)
-    return own
+    if entry[2] is False:
+        _finish(entry, seen)
+    elif entry[2] is not True:
+        raise entry[2]
+    return entry[1]
+
+
+def _read_both(first: Any, second: Any) -> tuple[Any, Any]:
+    """_read_once of two objects that one function is given together.
+
+    Both are captured before either is checked or converted (_take), so
+    the labels of the one cannot change the other, and a morphology that
+    is also the membrane's is read once. They are checked in this order.
+    """
+    seen: dict[int, list[Any]] = {}
+    _take(first, seen)
+    _take(second, seen)
+    return _read_once(first, seen), _read_once(second, seen)
 
 
 def _given(
-    name: str, value: Any, seen: dict[int, tuple[Any, Any]] | None = None
+    name: str, value: Any, seen: dict[int, list[Any]] | None = None
 ) -> Any:
     """Returns what was given as a `mem` or a `morph`, for the function.
 
@@ -2744,7 +2849,7 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     """
     if type(v0) is not float or v0 - v0 != 0.0:  # no bool, nan or inf
         _checks.finite("initial_state", v0=v0)
-    morph, mem = _read_once(morph), _read_once(mem)
+    morph, mem = _read_both(morph, mem)
     n = morph.n
     if mem.y0_gates is None:
         # the M gate (Membrane.g_m) starts at its steady state at v0
@@ -2821,7 +2926,9 @@ def _morphology(mem: Any, morph: Any) -> tuple[Any, Any, Any]:
     Raises:
         TypeError: As _given, for what is no membrane or no morphology.
     """
-    seen: dict[int, tuple[Any, Any]] = {}
+    seen: dict[int, list[Any]] = {}
+    _take(mem, seen)  # both, before either is checked or converted
+    _take(morph, seen)
     mem, own = _given("mem", mem, seen), _given("morph", morph, seen)
     if own is not morph:  # a Morphology itself: read and checked
         return mem, morph, own

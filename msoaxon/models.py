@@ -370,7 +370,7 @@ class _ConstantChangedError(Exception):
 
 @functools.lru_cache(maxsize=32)
 def _membrane(
-    _kind: type,
+    _kind: int,
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
@@ -381,11 +381,15 @@ def _membrane(
 
     _resolve judges its rest, with the run's channels, and warns on every
     use of the cell, also when the membrane comes from the cache (#317).
-    `_kind` is morph's class, first in the key: a Morphology itself is
-    msoaxon's own checked copy here, which the membrane then holds, and
-    it is never compared with an object of a class of the caller's, whose
-    == would be handed it. Nor is a membrane that holds a caller's object,
-    which the caller can change, given for a Morphology itself (#487).
+    `_kind` is id() of morph's class, first in the key: a Morphology
+    itself is msoaxon's own checked copy here, which the membrane then
+    holds, and it is never compared with an object of a class of the
+    caller's, whose == would be handed it. Nor is a membrane that holds
+    a caller's object, which the caller can change, given for a
+    Morphology itself. The id is a plain int, and not the class, which
+    a metaclass can give a == and a hash of its own: no code of the
+    caller's decides whether two keys are of the same class. It is the
+    class's own while the key holds the morphology (#487).
     `_contents` is morph's (multi._contents): a subclass's own == may go by
     less (#322). `constants` is _watch.key(), read once by the caller, so
     that a membrane is never reused under other constants (#321): an entry
@@ -401,7 +405,7 @@ def _membrane(
     return mem
 
 
-def _own_cell(cell: Any, seen: dict[int, tuple[Any, Any]]) -> Any:
+def _own_cell(cell: Any, seen: dict[int, list[Any]]) -> Any:
     """Returns the cell that _resolve reads.
 
     A Multi or a Two itself is frozen and was checked when it was made.
@@ -426,7 +430,7 @@ def _own_cell(cell: Any, seen: dict[int, tuple[Any, Any]]) -> Any:
 def _resolve(
     cell: AnyCell,
     mem: multi.Membrane | None = None,
-    seen: dict[int, tuple[Any, Any]] | None = None,
+    seen: dict[int, list[Any]] | None = None,
 ) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -472,7 +476,7 @@ def _resolve(
             )
             try:
                 kw["mem"] = _membrane(
-                    type(given[1]), *given, contents, _watch.key()
+                    id(type(given[1])), *given, contents, _watch.key()
                 )
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(

@@ -1599,8 +1599,9 @@ def test_a_morphology_with_such_a_pattern_makes_no_membrane():
         dataclasses.replace(mem, morph=morph)
     with pytest.raises(_checks.NotPlainError, match="jac"):
         multi.membrane(-68.0, morph=morph)
+    cell = Multi(morph=morph)  # a cell does not read its morphology
     with pytest.raises(_checks.NotPlainError, match="jac"):
-        Multi(morph=morph)
+        run_cell(cell)  # its first use does
 
 
 def test_a_pattern_of_another_shape_object_makes_no_morphology():
