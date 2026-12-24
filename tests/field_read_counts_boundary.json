@@ -2829,11 +2829,6 @@
 "inh",
 "coincidence_window"
 ],
-"kind | coincidence_window, inh = a class":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
 "kind | coincidence_window, inh = a complex":[
 "TypeError",
 "inh",
@@ -2859,32 +2854,12 @@
 "inh",
 "coincidence_window"
 ],
-"kind | coincidence_window, inh = a function":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
 "kind | coincidence_window, inh = a generator":[
 "TypeError",
 "inh",
 "coincidence_window"
 ],
-"kind | coincidence_window, inh = a lambda":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
 "kind | coincidence_window, inh = a list":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
-"kind | coincidence_window, inh = a module":[
-"TypeError",
-"inh",
-"coincidence_window"
-],
-"kind | coincidence_window, inh = a partial":[
 "TypeError",
 "inh",
 "coincidence_window"
@@ -3189,11 +3164,6 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two EPSG, syn = a class":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two EPSG, syn = a complex":[
 "TypeError",
 "syn",
@@ -3219,32 +3189,12 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two EPSG, syn = a function":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two EPSG, syn = a generator":[
 "TypeError",
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two EPSG, syn = a lambda":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two EPSG, syn = a list":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two EPSG, syn = a module":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two EPSG, syn = a partial":[
 "TypeError",
 "syn",
 "msoaxon.run"
@@ -3389,11 +3339,6 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two Events, syn = a class":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two Events, syn = a complex":[
 "TypeError",
 "syn",
@@ -3419,32 +3364,12 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two Events, syn = a function":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two Events, syn = a generator":[
 "TypeError",
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two Events, syn = a lambda":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two Events, syn = a list":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two Events, syn = a module":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two Events, syn = a partial":[
 "TypeError",
 "syn",
 "msoaxon.run"
@@ -3589,11 +3514,6 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two step, syn = a class":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two step, syn = a complex":[
 "TypeError",
 "syn",
@@ -3619,32 +3539,12 @@
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two step, syn = a function":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two step, syn = a generator":[
 "TypeError",
 "syn",
 "msoaxon.run"
 ],
-"kind | run Two step, syn = a lambda":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
 "kind | run Two step, syn = a list":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two step, syn = a module":[
-"TypeError",
-"syn",
-"msoaxon.run"
-],
-"kind | run Two step, syn = a partial":[
 "TypeError",
 "syn",
 "msoaxon.run"
@@ -3949,11 +3849,6 @@
 "inh",
 "spike_probability"
 ],
-"kind | spike_probability, inh = a class":[
-"TypeError",
-"inh",
-"spike_probability"
-],
 "kind | spike_probability, inh = a complex":[
 "TypeError",
 "inh",
@@ -3979,32 +3874,12 @@
 "inh",
 "spike_probability"
 ],
-"kind | spike_probability, inh = a function":[
-"TypeError",
-"inh",
-"spike_probability"
-],
 "kind | spike_probability, inh = a generator":[
 "TypeError",
 "inh",
 "spike_probability"
 ],
-"kind | spike_probability, inh = a lambda":[
-"TypeError",
-"inh",
-"spike_probability"
-],
 "kind | spike_probability, inh = a list":[
-"TypeError",
-"inh",
-"spike_probability"
-],
-"kind | spike_probability, inh = a module":[
-"TypeError",
-"inh",
-"spike_probability"
-],
-"kind | spike_probability, inh = a partial":[
 "TypeError",
 "inh",
 "spike_probability"
