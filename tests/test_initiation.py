@@ -421,11 +421,16 @@ def test_the_readout_is_the_references_to_the_bit(freq, g_e, seed):
         same_spikes(*synthetic(onsets))
 
 
-def test_the_readout_is_the_references_on_noisy_uneven_traces():
+NOISY_PARTS = 5  # the ten traces are shared out: each test stays short
+
+
+@pytest.mark.parametrize("part", range(NOISY_PARTS))
+def test_the_readout_is_the_references_on_noisy_uneven_traces(part):
     # ~200 spikes on uneven, noisy steps: windows and slope peaks the
-    # smooth runs above do not reach
+    # smooth runs above do not reach. Every part draws all ten traces,
+    # so that each is the trace it was, and reads its own two
     rng = np.random.default_rng(80)
-    for _ in range(10):
+    for k in range(10):
         onsets = [
             chain(int(rng.choice(AIS + NODES)), t0)
             for t0 in np.arange(1.0, 19.0, 0.8) + rng.uniform(0, 0.2, 23)
@@ -433,7 +438,8 @@ def test_the_readout_is_the_references_on_noisy_uneven_traces():
         t, x = synthetic(onsets, width=0.03)
         keep = np.sort(rng.choice(len(t), len(t) // 2, replace=False))
         x = x[keep] + rng.normal(0.0, 0.05, (len(keep), x.shape[1]))
-        assert len(same_spikes(t[keep], x)) > 15
+        if k % NOISY_PARTS == part:
+            assert len(same_spikes(t[keep], x)) > 15
 
 
 # (AIS, node 1, node 2, other) at the default lead. At 150 um the count of
@@ -952,30 +958,52 @@ EDGES = {
 }
 
 
+LEAD_PARTS = 3  # the leads are shared out: each test stays short
+
+
+def leads_across(lo, hi):
+    """Every lead from lo to hi in steps of 0.001 ms."""
+    return [
+        round(lo + 0.001 * k, 3) for k in range(round((hi - lo) / 0.001) + 1)
+    ]
+
+
+@pytest.mark.parametrize("part", range(LEAD_PARTS))
 @pytest.mark.parametrize("case", EDGES.values(), ids=EDGES)
-def test_no_lead_lies_between_a_wrong_count_and_its_warning(case):
+def test_no_lead_lies_between_a_wrong_count_and_its_warning(case, part):
     """Across the change: fewer AIS starts than there are warn, all do not.
 
     The reviews found leads just below the change that were wrong in
     silence. Wherever the change falls on this machine, each lead on
-    either side of it is read.
+    either side of it is read: every third lead by each part.
     """
     morph, kw, n, (lo, hi) = case
     run = run_of(morph, **kw)
-    leads = [
-        round(lo + 0.001 * k, 3) for k in range(round((hi - lo) / 0.001) + 1)
-    ]
-    got = [read(run, lead) for lead in leads]
-    for lead, (ais, found, said) in zip(leads, got, strict=True):
+    for lead in leads_across(lo, hi)[part::LEAD_PARTS]:
+        ais, found, said = read(run, lead)
         assert found == n, lead
         assert said == ([SHORT] if ais < n else []), (lead, ais)
-    assert got[0][0] < n == got[-1][0]
+
+
+@pytest.mark.parametrize("case", EDGES.values(), ids=EDGES)
+def test_the_function_warns_as_the_reads_across_the_change(case):
+    """The ends of the leads above, and the change as this machine has it."""
+    morph, kw, n, (lo, hi) = case
+    run = run_of(morph, **kw)
+    leads = leads_across(lo, hi)
+    top = len(leads) - 1
+    got = {k: read(run, leads[k]) for k in (0, top)}
+    assert got[0][0] < n == got[top][0]
     # the function itself says the same at both ends, and on either side
     # of the change as this machine has it: the last lead with too few
-    # AIS starts, where it must warn, and the next, where it must not
-    last = max(k for k, (ais, _, _) in enumerate(got) if ais < n)
+    # AIS starts, where it must warn, and the next, where it must not.
+    # Read from the top down, the first lead with too few is the last
+    last = top
+    while got[last][0] >= n:  # (ends at the first lead at the latest)
+        last -= 1
+        got[last] = read(run, leads[last])
     assert got[last][2] == [SHORT] and got[last + 1][::2] == (n, [])
-    for k in (0, last, last + 1, len(got) - 1):
+    for k in (0, last, last + 1, top):
         ais, _, said = got[k]
         f, caught = fractions(morph, lead=leads[k], **kw)
         assert (round(f.ais * n), f.n_spikes, kinds(caught)) == (ais, n, said)
