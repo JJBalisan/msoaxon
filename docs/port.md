@@ -579,8 +579,8 @@ before anything is converted, and the error names the field and the class
 - where a `Membrane` or a `Morphology` is expected, only `None` is the
   default. What is no object that could be one (`""`, `0`, `False`, an empty
   list, a dict, an array) is refused by name, also as the `mem=` of
-  `msoaxon.run`; 1.x took what Python calls false as "not given" and ran the
-  default cell.
+  `msoaxon.run` with a `Multi`; 1.x took what Python calls false as "not
+  given" and ran the default cell.
 
 An object of a class of the caller's, derived from `Membrane` or `Morphology`
 or only like one, is outside this and is used as in 1.x: its fields are not
