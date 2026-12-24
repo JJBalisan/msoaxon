@@ -13,6 +13,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _keywords,
     _parallel,
     _removed,
     models,
@@ -184,13 +185,13 @@ def _point(
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
 
 
-@_checks.numbers_first
+@_keywords.checked
 def halving_threshold(
-    stim_type: str,
+    stim: str,
     n_points: int,
     node: int,
     factor: float,
-    max_I: float,
+    max_amp: float,
     zoom: float = 1.0,
     epsg_pair_dt: float = 1 / 25,
     rounded: bool = True,
@@ -208,11 +209,11 @@ def halving_threshold(
     location.
 
     Args:
-        stim_type: The stimulus being swept.
+        stim: The stimulus being swept.
         n_points: The number of sweep points.
         node: The compartment compared with the soma, 1-indexed.
         factor: The spike criterion: axon - soma [mV].
-        max_I: The search's starting value and ceiling.
+        max_amp: The search's starting value and ceiling.
         zoom: The search stops once its step is at most this.
         epsg_pair_dt: Spacing of the second-EPSG delay. BinarySearch.m
             uses 1/25; the EPSGpair_Thresholds*.jpg plots in the repo
@@ -235,12 +236,12 @@ def halving_threshold(
 
     Returns:
         (thresholds_multi, thresholds_two), one value per sweep point;
-        max_I where nothing fires below it, rounded like the other values
+        max_amp where nothing fires below it, rounded like the other values
         unless rounded is False.
 
     Raises:
-        ValueError: If zoom, factor or max_I is not > 0 and finite,
-            zoom is not below max_I (the search would run nothing and
+        ValueError: If zoom, factor or max_amp is not > 0 and finite,
+            zoom is not below max_amp (the search would run nothing and
             give 0), epsg_pair_dt is not finite, or n_points is not a whole
             number >= 0 (checked before any run), or if MSOAXON_MODE asks
             for a mode 2.0.0 removed.
@@ -256,26 +257,33 @@ def halving_threshold(
     _checks.handed_on(
         "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt
     )
-    _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
-    for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
+    _checks.check_finite(
+        factor=factor, max_amp=max_amp, epsg_pair_dt=epsg_pair_dt
+    )
+    for name, value in (
+        ("zoom", zoom),
+        ("factor", factor),
+        ("max_amp", max_amp),
+    ):
         _bisect.check_positive(name, value)
-    if not zoom < max_I:  # deep review B4
+    if not zoom < max_amp:  # deep review B4
         raise ValueError(
-            f"zoom must be below max_I, got zoom={zoom!r} and max_I={max_I!r}:"
-            " the search's first step would be its last, with no run"
+            f"zoom must be below max_amp, got zoom={zoom!r} and "
+            f"max_amp={max_amp!r}: the search's first step would be its "
+            "last, with no run"
         )
     n_points = _checks.count("n_points", n_points, 0)
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps
     tasks = [
-        (model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw)
+        (model, stim, i, node, factor, max_amp, zoom, epsg_pair_dt, kw)
         for model in ("multi", "two")
         for i in range(1, n_points + 1)
     ]
     results = _parallel.map_tasks(_point, tasks, workers, executor)
 
-    digits = 0 if stim_type == "EPSGpair" else -1
+    digits = 0 if stim == "EPSGpair" else -1
     finish = (
         (lambda v: spiking.matlab_round(v, digits))
         if rounded

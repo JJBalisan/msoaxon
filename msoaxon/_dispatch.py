@@ -126,10 +126,9 @@ def warn_again(cell: models.AnyCell, input_node: int) -> None:
 # the cell holds
 _NOT_KEYWORDS = (
     "stim",
-    "stim_type",
     "start",
     "stop",
-    "I",
+    "amp",
     "node",
     "model_type",
     "t_end",
@@ -166,7 +165,7 @@ def _simulate(
     stim: str,
     start: float,
     stop: float,
-    I: float,
+    amp: float,
     node: int,
     t_end: float,
     v0: float,
@@ -185,7 +184,7 @@ def _simulate(
         stim: The stimulus name (see mso_axon).
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
-        I: Stimulus amplitude.
+        amp: Stimulus amplitude.
         node: The compared compartment, 1-indexed.
         t_end: End of the run [ms].
         v0: Initial (and default leak reversal) potential [mV].
@@ -218,7 +217,7 @@ def _simulate(
                 stim,
                 start,
                 stop,
-                I,
+                amp,
                 node,
                 model_type,
                 t_end,
@@ -255,7 +254,7 @@ def _simulate(
             stim,
             start,
             stop,
-            I,
+            amp,
             node,
             model_type,
             t_end,
@@ -485,7 +484,7 @@ def run(
         _cells_own(cell, kw)
         if "_until" in kw:  # a search's own (Stretch), through response()
             raise TypeError("run() got an unexpected keyword argument '_until'")
-    # here, and not only in the model: that calls amp I, and itself two_cpt
+    # here, and not only in the model: that calls itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,
         (start, stop, amp, t_end, input_node, input_node2),
@@ -506,7 +505,6 @@ def run(
         )
     except (TypeError, ValueError) as error:
         # "(max_step of msoaxon.run())", not "of two_cpt()"
-        # and the model's I is this function's amp
         _checks.name_caller(error, _RUN_NUMBERS)
         raise
 

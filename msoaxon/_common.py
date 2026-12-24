@@ -378,10 +378,9 @@ def check_stimulus(
             fields += ("diff",)
     elif not (type(I) is float and math.isfinite(I)):
         try:
-            _checks.check_finite(I=I)
+            _checks.check_finite(amp=I)
         except ValueError as error:
-            # the caller of msoaxon.run gave it as amp (_dispatch.run)
-            raise _checks.fault(ValueError, str(error), "I", where) from None
+            raise _checks.fault(ValueError, str(error), "amp", where) from None
     # (the fields of a syn of a class of the caller's: as in 1.x)
     (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": getattr(syn, name) for name in fields}
@@ -875,10 +874,10 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
             f"whole conductance there."
         )
     return (
-        f"the {stim_type} puts {share:.4g} times I into compartment "
-        f"{input_node} (I / {1 / share:.4g}): {why}. Multiply I by "
-        f"{1 / share:.4g} for I pA there (two_cpt gives its axon compartment "
-        f"the whole I)."
+        f"the {stim_type} puts {share:.4g} times amp into compartment "
+        f"{input_node} (amp / {1 / share:.4g}): {why}. Multiply amp by "
+        f"{1 / share:.4g} for amp pA there (two_cpt gives its axon "
+        f"compartment the whole amp)."
     )
 
 

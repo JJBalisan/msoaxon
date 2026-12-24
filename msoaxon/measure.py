@@ -195,10 +195,10 @@ def passive_response(
     except (TypeError, ValueError):
         finite = True  # no number: the model says so
     if not finite:
-        # the model's words, which call it I, and then whose it is
+        # the model's words, and then whose it is
         raise _checks.fault(
             ValueError,
-            f"I must be finite, got {amp!r}",
+            f"amp must be finite, got {amp!r}",
             "amp",
             "passive_response",
         )

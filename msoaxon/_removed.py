@@ -80,6 +80,18 @@ KEYWORDS: dict[str, dict[str, str]] = {
         "spike_probability",
     )
 }
+# the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
+# them (#438)
+KEYWORDS.update(
+    {
+        "multi.mso_axon": {"I": "use amp", "stim_type": "use stim"},
+        "two.two_cpt": {"I": "use amp", "stim_type": "use stim"},
+        "threshold.halving_threshold": {
+            "stim_type": "use stim",
+            "max_I": "use max_amp",
+        },
+    }
+)
 # these read every run whole, which stop_on_spike would only cut short
 KEYWORDS.update(
     {
