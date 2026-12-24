@@ -8,12 +8,22 @@ partials; every other refusal is Python's own, as before the hint.
 """
 
 import functools
+import importlib
 import inspect
+import pkgutil
+import types
 
 import pytest
 
 import msoaxon
-from msoaxon import Two, coincidence as co, resonance
+from msoaxon import (
+    Two,
+    _dispatch,
+    _removed,
+    coincidence as co,
+    resonance,
+    somatic,
+)
 
 GUIDE = "docs/migration-2.0.md"
 
@@ -189,3 +199,158 @@ def test_best_frequency_refuses_a_keyword_of_theirs_as_python_does(kind):
         )
     assert "msoaxon" not in str(caught.value)
     assert "unexpected keyword argument 'mode'" in str(caught.value)
+
+
+# Third review of #513: what is msoaxon's own is the very function that
+# msoaxon's module holds under the name, not one that carries its name
+
+
+def hinted():
+    """(function, old keyword) for each of msoaxon's that batch refuses."""
+    found = {}
+    tables = [_removed.KEYWORDS, _removed.RENAMED_KEYWORDS]
+    for where in sorted({key for table in tables for key in table}):
+        module, name = where.rsplit(".", 1)
+        fn = getattr(importlib.import_module(f"msoaxon.{module}"), name)
+        for table in tables:
+            for old in table.get(where, {}):
+                found[f"{where} {old}"] = (fn, old)
+    for info in pkgutil.iter_modules(msoaxon.__path__):
+        if info.name.startswith("_"):
+            continue
+        module = importlib.import_module(f"msoaxon.{info.name}")
+        for name, fn in vars(module).items():
+            if name.startswith("_") or not inspect.isfunction(fn):
+                continue
+            if next(iter(inspect.signature(fn).parameters), None) == "cell":
+                found.setdefault(f"{info.name}.{name} node", (fn, "node"))
+    refused = {}
+    for case, (fn, old) in found.items():
+        try:
+            inspect.signature(fn).bind(None, **{old: 1})
+        except TypeError:
+            refused[case] = (fn, old)
+    return dict(sorted(refused.items()))
+
+
+HINTED = hinted()
+
+
+def wrapped(fn):
+    @functools.wraps(fn)
+    def custom(cell, **kw):
+        return cell.v0
+
+    return custom
+
+
+def test_the_cases_cover_the_tables_and_the_functions_of_a_cell():
+    assert len(HINTED) > 30
+    assert "coincidence.coincidence_window threshold0" in HINTED
+    assert "somatic.rheobase_current node" in HINTED
+
+
+@pytest.mark.parametrize("case", HINTED)
+def test_batch_gives_the_hint_for_each_of_msoaxons_own(case):
+    fn, old = HINTED[case]
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(fn, [Two()], workers=1, **{old: 1})
+    said = str(caught.value)
+    start = f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
+    assert said.startswith(start + f"{old}= was "), said
+    assert "in msoaxon 2.0; " in said and GUIDE in said
+
+
+@pytest.mark.parametrize("case", HINTED)
+def test_a_function_that_wraps_one_of_msoaxons_is_the_callers(case):
+    fn, old = HINTED[case]
+    custom = wrapped(fn)
+    assert custom.__module__ == fn.__module__
+    assert custom.__qualname__ == fn.__qualname__
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(custom, [Two()], workers=1, **{old: 1})
+    assert str(caught.value) == pythons(custom, **{old: 1})
+    assert "msoaxon" not in str(caught.value)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_the_reviews_case(workers):
+    custom = wrapped(somatic.rheobase_current)
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(custom, [Two()], node=1, workers=workers)
+    assert str(caught.value) == "got an unexpected keyword argument 'node'"
+
+
+@pytest.mark.parametrize("case", HINTED)
+def test_a_partial_of_the_wrapping_function_is_refused_as_before(case):
+    fn, old = HINTED[case]
+    held = functools.partial(wrapped(fn), **{old: 1})
+    with pytest.raises(ValueError, match="has incorrect arguments$"):
+        msoaxon.batch(held, [Two()], workers=1)
+    given = functools.partial(wrapped(fn))
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(given, [Two()], workers=1, **{old: 1})
+    assert str(caught.value) == pythons(given, **{old: 1})
+    assert "msoaxon" not in str(caught.value)
+
+
+def test_a_function_that_wraps_the_callers_is_the_callers():
+    custom = wrapped(metric)
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(custom, [Two()], workers=1, mode=1)
+    assert str(caught.value) == "got an unexpected keyword argument 'mode'"
+
+
+@pytest.mark.parametrize("old", ["node", "threshold0", "other"])
+def test_a_function_with_msoaxons_name_set_by_hand_is_the_callers(old):
+    def mine(cell, scale=1.0):
+        return scale * cell.v0
+
+    theirs = co.coincidence_window
+    mine.__module__, mine.__name__ = theirs.__module__, theirs.__name__
+    mine.__qualname__ = theirs.__qualname__
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(mine, [Two()], workers=1, **{old: 1})
+    assert str(caught.value) == f"got an unexpected keyword argument {old!r}"
+    (row,) = msoaxon.batch(mine, [Two()], workers=1, scale=2.0)
+    assert row["error"] is None
+
+
+@pytest.mark.parametrize("case", HINTED)
+def test_a_copy_of_one_of_msoaxons_is_the_callers(case):
+    fn, old = HINTED[case]
+    copy = types.FunctionType(
+        fn.__code__,
+        fn.__globals__,
+        fn.__name__,
+        fn.__defaults__,
+        fn.__closure__,
+    )
+    functools.update_wrapper(copy, fn)  # its name, module and __wrapped__
+    copy.__wrapped__ = getattr(fn, "__wrapped__", fn)
+    assert copy is not fn and copy.__module__ == fn.__module__
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(copy, [Two()], workers=1, **{old: 1})
+    assert str(caught.value) == pythons(copy, **{old: 1})
+    assert "msoaxon" not in str(caught.value)
+
+
+def test_a_subclass_of_partial_over_msoaxons_own_is_a_partial():
+    class Mine(functools.partial):
+        pass
+
+    window = Mine(co.coincidence_window, margin=0.1)
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(window, [Two()], workers=1, threshold0=48.0)
+    assert renamed(caught, "coincidence_window()")
+
+
+def test_a_name_that_msoaxon_gives_twice_is_one_function():
+    # msoaxon.batch's own check of what it is given: the function of the
+    # module and the one at the top of the package are the same object
+    assert msoaxon.run is _dispatch.run
+    assert msoaxon.run.__module__ == "msoaxon._dispatch"
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(msoaxon.run, [Two()], workers=1, node=1)
+    assert str(caught.value).startswith("run() got an unexpected keyword ")
+    assert "node= was removed in msoaxon 2.0" in str(caught.value)
