@@ -277,12 +277,13 @@ def check_cell(
 def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     """Returns the syn that a run reads.
 
-    None is the default. A SynParams of the class itself is kept; if its
-    events are in no tuple (a list, an iterator) it is given again with
-    them in one, read once. An object of a class of the caller's (derived
-    from SynParams, or only like one) is used as in 1.x: `syn or
-    SynParams(t_end=t_end)`, and the run then reads its fields where 1.x
-    read them. Anything else (text, a dict, a number, an Event) is no syn.
+    None is the default. A SynParams of the class itself is read once,
+    into msoaxon's own copy (synaptic._own_copy), with its events in a
+    tuple: the run checks the copy and computes with the copy. An object
+    of a class of the caller's (derived from SynParams, or with fields of
+    one) is used as in 1.x: `syn or SynParams(t_end=t_end)`, and the run
+    then reads its fields where 1.x read them. What is no object with
+    fields (text, a dict, a number, an iterator) is no syn.
 
     Raises:
         TypeError: For what is no syn at all.
@@ -290,7 +291,7 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     if syn is None:  # None alone: "", {}, 0 and False are no syn
         return synaptic.SynParams(t_end=t_end)
     if type(syn) is not synaptic.SynParams:
-        if _checks.callers_own(syn):
+        if _checks.callers_own(syn, synaptic.SynParams):
             return syn or synaptic.SynParams(t_end=t_end)
         raise _checks.fault(
             TypeError,

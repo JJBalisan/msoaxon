@@ -426,22 +426,20 @@ def _pair_events(self: Any, delay: float, amp: float) -> tuple[Event, ...]:
     """
     tau = tuple(self.tau)
     out = [Event(self.start + dt, self.node, g, tau) for dt, g in self.pre]
-    i = None
     if self.inh is not None:
-        i = self.inh
+        i = self.inh  # the second reading, as in 1.x: this one is used
         if type(i) is Inhibition:
             dt, g, inh_tau, e_rev, node = _inhibition_read(i, "PairSource")
             out.append(Event(self.start + dt, node, g, inh_tau, e_rev))
-            i = None
-    if i is not None:
-        t, g, node, inh_tau, e_rev = (
-            self.start + i.dt,
-            i.g,
-            i.node,
-            i.tau,
-            i.e_rev,
-        )
-        out.append(Event(t, node, g, tuple(inh_tau), e_rev))
+        else:
+            t, g, node, inh_tau, e_rev = (
+                self.start + i.dt,
+                i.g,
+                i.node,
+                i.tau,
+                i.e_rev,
+            )
+            out.append(Event(t, node, g, tuple(inh_tau), e_rev))
     out.append(Event(self.start, self.node, amp, tau))
     node2 = self.node if self.node2 is None else self.node2
     out.append(Event(self.start + delay, node2, amp, tau))

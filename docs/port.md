@@ -346,7 +346,8 @@ after the object was made. What is checked, and where:
   forced to another value afterwards is refused by the function that is
   given the cell.
 
-Each function reads such an object once and computes with what it read. It
+Each function computes with what it read and checked, never with a second
+look at the object. It
 reads a `SynParams`, a `PairSource` (with its `Inhibition`) and a cell into a
 copy of its own, checks the copy and uses the copy; it reads an `Event`, an
 `Inhibition` in a source of yours, a `Relative` and a `Spike` field by field
@@ -354,7 +355,14 @@ into values of its own, checks those and uses those. So code of yours that
 runs in between (a property of another object in the same list, a source
 that a search calls) and changes the object does not reach the computation:
 either what was read is used, or the next function that reads the object
-refuses what it finds. Your object is never changed, and the events inside a
+refuses what it finds. Where 1.x went through what holds the events twice
+(`spike_probability`: once for the onsets, once for the trial), 2.0 does
+too, so that a holder of yours that gives something else each time gives
+the numbers of 1.x; an `Event` is then read and checked at each of the two
+by itself, and nothing of one is paired with the other. The settings of a
+`Multi` (`membrane=`) and of a `Two` (`params=`) are checked again by every
+function that is given the cell, before a stored membrane is looked up.
+Your object is never changed, and the events inside a
 `SynParams` or a `Fixed` stay your objects. What a `Fixed` or a search hands
 back for an `Event` are new `Event`s (with the amplitude or the jitter
 applied), as before.
@@ -456,18 +464,27 @@ function which reads an object of msoaxon's own class reads each field once
 
 Three things are new for msoaxon's own classes and plain values. Only `None`
 is the default `syn` and the default `inh`: `""`, `0`, `{}` and `False` are
-refused (1.x ran the default for them). What is refused as a `syn` or an
-`inh`, with "syn must be a SynParams" or "inh must be an Inhibition", is what
-is recognisably no object with fields, by this list of classes (the class
+refused (1.x ran the default for them). What is refused as the `syn` of a
+run (`msoaxon.run`, `mso_axon`, `two_cpt`) with "syn must be a SynParams",
+and as the `inh` of `coincidence_window` and `spike_probability` with
+"inh must be an Inhibition", is what is
+recognisably no object with fields, by this list of classes (the class
 itself, not what a class says of itself): a number of any kind (a bool, an
 int, a float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar),
 text, bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
 views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
-range, a slice, a generator or any other iterator, a function, a method or a
-`functools.partial`, a module, a class, and a bare `object()`. Everything
-else is an object of a class of your own and is used as in 1.x: `syn or
-SynParams(...)`, then its fields are read. That includes a class of yours
-derived from `list` or `tuple` (a named tuple) and what pandas hands out.
+range, a slice, a function, a method or a `functools.partial`, a module, a
+class, and a bare `object()`; and a generator, any other iterator, and an
+object of a class derived from a NumPy array or scalar, a module or a
+class, if it has none of the fields of a `SynParams` (of an `Inhibition`).
+Everything else is an object of a class of your own and is used as in 1.x:
+`syn or SynParams(...)`, then its fields are read. That includes every
+class derived from `SynParams` or `Inhibition` and every object with one of
+their fields, whatever else it is (an iterator, an array class), a class of
+yours derived from `list` or `tuple` (a named tuple) and what pandas hands
+out. The refusal by name is for these arguments only: `synaptic.synaptic(0)`
+and a `PairSource(inh=0)` that is called fail as in 1.x, with Python's
+`AttributeError` for the field that is missing.
 Events given
 as an iterator in a `SynParams` or to `event_arrays` are read once, so they
 are the events (before, the check used the iterator up). And a field of a

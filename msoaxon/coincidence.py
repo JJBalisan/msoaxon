@@ -326,7 +326,7 @@ def _source(
         # read once, checked, and kept as read in msoaxon's own
         dt, g, inh_tau, e_rev, inh_node = synaptic._inhibition_read(inh, "")
         inh = synaptic.Inhibition(dt, g, inh_tau, e_rev, inh_node)
-    elif _checks.callers_own(inh):
+    elif _checks.callers_own(inh, synaptic.Inhibition):
         inh = inh or synaptic.Inhibition()  # as in 1.x
     else:  # a number, text, a list, a dict: no object with fields
         raise _checks.fault(
@@ -1980,29 +1980,26 @@ def _probability_events(
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
             events = source(float(d), amp)
-            # An Event itself is read here, once, checked, and used as
-            # read, in whatever holds the events (None for an event of
-            # a class of the caller's: as in 1.x)
-            first = [
-                (
-                    e,
-                    synaptic._event_read(e, f"events[{i}]", "")
-                    if type(e) is synaptic.Event
-                    else None,
-                )
-                for i, e in enumerate(events)
-            ]
-            # before the clip at 0, which makes an onset at -inf valid
-            # (1.x's check, as in 1.x)
+            # The holder is gone through twice, as in 1.x: once for the
+            # onsets, once for the trial. What one reading gave is never
+            # paired with the other: an Event itself is read and checked
+            # at each by itself (synaptic._event_read), in whatever holds
+            # the events; an event of a class of the caller's is read as
+            # in 1.x. Before the clip at 0, which makes an onset at -inf
+            # valid (1.x's check, as in 1.x)
             _checks.all_finite_1x(
                 "event onsets",
-                [e.t if r is None else r[0] for e, r in first],
+                [
+                    synaptic._event_read(e, f"events[{i}]", "")[0]
+                    if type(e) is synaptic.Event
+                    else e.t
+                    for i, e in enumerate(events)
+                ],
             )
             trials.append(
                 tuple(
-                    _jittered(e, r, rng, jitter, inh_jitter)
-                    # the holder again, as in 1.x (an iterator is used up)
-                    for e, (_, r) in zip(events, first, strict=False)
+                    _jittered(e, i, rng, jitter, inh_jitter)
+                    for i, e in enumerate(events)
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -2021,18 +2018,18 @@ def _probability_events(
 
 
 def _jittered(
-    e: Any,
-    read: tuple[Any, ...] | None,
-    rng: Any,
-    jitter: float,
-    inh_jitter: float | None,
+    e: Any, i: int, rng: Any, jitter: float, inh_jitter: float | None
 ) -> Any:
     """One event of a trial, with its onset drawn (_probability_events).
 
-    `read` is what synaptic._event_read returned for an Event itself.
+    An Event itself is read here, once, and checked as read: this is
+    another reading than the one of the onsets' check, so its onset is
+    held to be finite again.
     """
-    if read is not None:
-        t, node, g, tau, e_rev = read
+    if type(e) is synaptic.Event:
+        t, node, g, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
+        if t - t != 0.0:  # changed since the onsets were checked
+            _checks.all_finite_1x("event onsets", [t])
         width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
         return synaptic.Event(
             max(t + rng.normal(0, width), 0.0), node, g, tau, e_rev
@@ -2245,7 +2242,7 @@ def _events_pair(
             ):
                 continue
             tau = tuple(float(x) for x in e.tau)
-            at = _checks.whole("an event's node", e.node)
+            at = _checks.whole_1x("an event's node", e.node)
             if model == "two" and at != 1:
                 at = 2
             by_tau.setdefault(tau, []).append(float(e.g))

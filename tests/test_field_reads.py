@@ -470,3 +470,140 @@ def test_the_readers_of_an_object_of_msoaxon_s_own_are_in_the_table():
 def test_the_scan_finds_a_read():
     # so that an empty scan does not pass
     assert "e.t" in found()["synaptic.py::event_arrays"]
+
+
+# --- a holder that is gone through more than once ---------------------------
+# The fourteenth review of #465. A holder of the caller's (a tuple class
+# with an __iter__ of its own) may give something else each time it is
+# gone through. Where 1.x went through one twice, 2.0 does too, so that
+# the numbers are 1.x's; but what one pass gave must never be paired with
+# a check made in another (40be939e zipped the second pass of the events
+# with what it had read and checked in the first). This scan finds every
+# function that goes through something with the name of a holder more than
+# once; each must be listed here with why that is safe.
+
+HOLDERS = {
+    *("events", "spikes", "pre", "trials", "tau", "times", "epsg_tau"),
+    "delays",
+}
+WRAPPERS = {
+    *("enumerate", "zip", "tuple", "list", "sorted", "reversed", "iter"),
+    *("set", "dict", "sum", "min", "max", "any", "all"),
+}
+EACH_TIME = (
+    "the events, gone through twice as in 1.x. Each pass reads for itself: "
+    "an Event of msoaxon's own through synaptic._event_read, which checks "
+    "what it read, an event of a class of the caller's as in 1.x. Nothing "
+    "of one pass is paired with the other: the function has no zip"
+)
+OWN_TUPLE = (
+    "msoaxon's own tuple: the function reads the holder once into it "
+    "(tuple(events)) and goes through that"
+)
+PLAIN = (
+    "a plain argument (delays, time constants) after the gate: a list, a "
+    "tuple or an array itself, or msoaxon's own, which gives the same each "
+    "time; or the trials, which msoaxon made or checked when they came in"
+)
+TWICE = {
+    "_common.py::stimulus": (OWN_SYN, ["syn.epsg_tau"]),
+    "_dispatch.py::Stretch.of": (EACH_TIME, ["events"]),
+    "coincidence.py::_prepulse_thresholds": (PLAIN, ["epsg_tau"]),
+    "coincidence.py::_probability_events": (EACH_TIME, ["events"]),
+    "coincidence.py::_probability_trials": (PLAIN, ["delays"]),
+    "coincidence.py::_spike_height": (PLAIN, ["epsg_tau"]),
+    "coincidence.py::_threshold_curve": (PLAIN, ["delays"]),
+    "coincidence.py::_trial_chunk": (PLAIN, ["trials"]),
+    "synaptic.py::event_arrays": (OWN_TUPLE, ["events"]),
+}
+
+
+def _gone_through(node):
+    """The holders that an expression goes through, by their text."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in WRAPPERS
+    ):
+        return [name for arg in node.args for name in _gone_through(arg)]
+    if isinstance(node, ast.Starred):
+        return _gone_through(node.value)
+    if isinstance(node, ast.Name | ast.Attribute):
+        last = node.id if isinstance(node, ast.Name) else node.attr
+        if last in HOLDERS:
+            return [ast.unparse(node)]
+    return []
+
+
+def passes():
+    """How often each function goes through each holder; and its zips."""
+    out, zips = {}, set()
+    for path in sorted(pathlib.Path(msoaxon.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+
+        def visit(node, inside, name=path.name):
+            for child in ast.iter_child_nodes(node):
+                here = inside
+                if isinstance(
+                    child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+                ):
+                    here = f"{inside}.{child.name}" if inside else child.name
+                key = f"{name}::{inside or '<module>'}"
+                names = []
+                if isinstance(child, ast.For | ast.comprehension):
+                    names = _gone_through(child.iter)
+                elif (
+                    isinstance(child, ast.Call)
+                    and isinstance(child.func, ast.Name)
+                    and child.func.id in WRAPPERS
+                    and not isinstance(node, ast.For | ast.comprehension)
+                ):
+                    names = _gone_through(child)
+                elif isinstance(child, ast.Starred):
+                    names = _gone_through(child.value)
+                if (
+                    isinstance(child, ast.Call)
+                    and isinstance(child.func, ast.Name)
+                    and child.func.id == "zip"
+                ):
+                    zips.add(key)
+                for found in names:
+                    out.setdefault(key, collections.Counter())[found] += 1
+                visit(child, here)
+
+        visit(tree, "")
+    return out, zips
+
+
+def test_a_holder_gone_through_twice_is_in_the_table_with_its_reason():
+    counts, zips = passes()
+    twice = {
+        key: sorted(name for name, n in found.items() if n > 1)
+        for key, found in counts.items()
+        if any(n > 1 for n in found.values())
+    }
+    assert twice == {key: names for key, (_, names) in TWICE.items()}
+    # where the caller's holder itself is gone through twice, nothing
+    # pairs the passes
+    for key, (why, _) in TWICE.items():
+        if why == EACH_TIME:
+            assert key not in zips, key
+
+
+def test_the_scan_of_passes_finds_a_second_pass_and_a_zip():
+    # so that an empty scan does not pass: on a source with the fault
+    tree = ast.parse(
+        "def f(events):\n"
+        "    first = [e.t for e in events]\n"
+        "    return [e for e, t in zip(events, first)]\n"
+    )
+    found = [
+        name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.comprehension)
+        for name in _gone_through(node.iter)
+    ]
+    assert found == ["events", "events"]
+    counts, zips = passes()
+    assert counts["_dispatch.py::Stretch.of"]["events"] == 2
+    assert "synaptic.py::event_arrays" in zips

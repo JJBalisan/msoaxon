@@ -1060,31 +1060,60 @@ _NO_OBJECT = (
     *(range, slice, type({}.keys()), type({}.values()), type({}.items())),
     *(types.FunctionType, types.BuiltinFunctionType, types.MethodType),
     *(functools.partial, object),  # object(): it can have no field
+    *(np.ndarray, np.ufunc, types.ModuleType, type),
+    *set(np.sctypeDict.values()),  # NumPy's own scalars
 )
 _NO_OBJECT_IDS = frozenset(id(kind) for kind in _NO_OBJECT)
-# and by a base class: a NumPy scalar or array, a module, a class
+# A class derived from these, and any iterator, is no object with fields
+# either, unless it has one of the fields that are asked for
 _NO_OBJECT_BASES = (np.generic, np.ndarray, np.ufunc, types.ModuleType, type)
+_instance_dict = object.__getattribute__
 
 
-def callers_own(value: Any) -> bool:
+def _has_field(value: Any, like: type) -> bool:
+    """Whether value has one of the fields of the input class `like`.
+
+    Told from its class and from what the object holds, without reading
+    a field: no property and no __getattr__ of the caller's is run.
+    """
+    names = [field.name for field in dataclasses.fields(like)]
+    try:
+        held = _instance_dict(value, "__dict__")
+    except AttributeError:  # a class with __slots__ only
+        held = ()
+    return any(name in held for name in names) or _defines(type(value), *names)
+
+
+def callers_own(value: Any, like: type) -> bool:
     """Whether value is used as an object of a class of the caller's own.
 
-    Everything is, but: None; an object of an input class itself; and
-    what is recognisably no object with fields, by a list of kinds that
-    is written out above and in docs/port.md: a number of any kind (a
-    bool, a Decimal, a Fraction, a NumPy scalar), text and bytes, a list,
-    a tuple, a dict, a set, a deque, an array, a range, an iterator or a
-    generator, a function or a partial, a module, a class, a bare
-    object(). Told by the class alone; the object is not read. What a
-    class says of itself (its name, its module) is not asked, and
-    nothing of the interpreter's but the class's bases.
+    `like` is the input class that is expected (SynParams for a syn).
+    Everything is such an object, but: None; an object of an input class
+    itself; and what is recognisably no object with fields, by a list of
+    kinds that is written out above and in docs/port.md: a number of any
+    kind (a bool, a Decimal, a Fraction, a NumPy scalar), text and bytes,
+    a list, a tuple, a dict, a set, a deque, an array, a range, a
+    function or a partial, a module, a class, a bare object(), each by
+    the class itself; and a class derived from a NumPy scalar or array,
+    a module or a class, and any iterator or generator, if it has none of
+    `like`'s fields.
+
+    An object of a class derived from an input class, and one that has
+    one of the fields, is the caller's whatever else it is (an iterator,
+    an array class): it ran in 1.x. Told by the class and by what the
+    object holds; no field is read. What a class says of itself (its
+    name, its module) is not asked, and nothing of the interpreter's but
+    the class's bases.
     """
     kind = type(value)
-    if value is None or id(kind) in _HELD_IDS:
+    if value is None or id(kind) in _HELD_IDS or id(kind) in _NO_OBJECT_IDS:
         return False
-    if id(kind) in _NO_OBJECT_IDS or is_a(value, *_NO_OBJECT_BASES):
-        return False
-    return not _defines(kind, "__next__")
+    for base in _mro(kind):
+        if id(base) in _HELD_IDS:
+            return True  # derived from an input class
+    if is_a(value, *_NO_OBJECT_BASES) or _defines(kind, "__next__"):
+        return _has_field(value, like)
+    return True
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:

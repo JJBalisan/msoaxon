@@ -407,9 +407,23 @@ def _own_cell(cell: Any) -> Any:
     if type(cell) is not Multi and type(cell) is not Two:
         return cell
     cell = _checks.own_copy(cell)
-    node = cell.__dict__["node"]
-    if type(node) is not int:
-        _checks.whole("node", node, type(cell).__name__)
+    held = cell.__dict__
+    if type(held["node"]) is not int:
+        _checks.whole("node", held["node"], type(cell).__name__)
+    # Its settings, as they are now: before the cache of membranes is
+    # asked, whose key takes 1 for True and for whatever says it equals 1
+    if type(cell) is Multi and held["membrane"] is not None:
+        held["membrane"] = _frozen(
+            held["membrane"],
+            _MEMBRANE_KW,
+            "multi.membrane",
+            _MEMBRANE_NUMBERS,
+            "Multi",
+        )
+    elif type(cell) is Two and held["params"] is not None:
+        held["params"] = _frozen(
+            held["params"], _PARAMS_KW, "two.get_params", _PARAMS_NUMBERS, "Two"
+        )
     return cell
 
 

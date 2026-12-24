@@ -652,32 +652,27 @@ class Stretch:
             kept.inert = self.inert
             return kept
         try:  # synaptic.first_input, without the arrays
-            # an Event itself: read once, checked, and used as read
-            # (None for an event of a class of the caller's: as in 1.x)
-            first = [
-                (
-                    e,
-                    synaptic._event_read(e, f"events[{i}]", "")
-                    if type(e) is synaptic.Event
-                    else None,
-                )
-                for i, e in enumerate(events)
-            ]
+            # The holder is gone through twice, as in 1.x (below). What
+            # one reading gave is never paired with the other: an Event
+            # itself is read and checked at each by itself, an event of
+            # a class of the caller's is read as in 1.x
             real = [
                 float(t)
                 for t, g in (
-                    (e.t, e.g) if r is None else (r[0], r[2]) for e, r in first
+                    self._onset(e, i)
+                    if type(e) is synaptic.Event
+                    else (e.t, e.g)
+                    for i, e in enumerate(events)
                 )
                 if g != 0
             ]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
-                    dataclasses.replace(e, g=0.0)
-                    if r is None
-                    else synaptic.Event(r[0], r[1], 0.0, r[3], r[4])
-                    # the holder again, as in 1.x (an iterator is used up)
-                    for e, (_, r) in zip(events, first, strict=False)
+                    self._inert(e, i)
+                    if type(e) is synaptic.Event
+                    else dataclasses.replace(e, g=0.0)
+                    for i, e in enumerate(events)
                 )
                 self.until = own
         except (AttributeError, TypeError, ValueError) as error:
@@ -691,6 +686,18 @@ class Stretch:
                 raise
             return True  # the run refuses such events itself
         return own
+
+    @staticmethod
+    def _onset(e: synaptic.Event, i: int) -> tuple[Any, Any]:
+        """(t, g) of an Event itself, read once and checked (all five)."""
+        read = synaptic._event_read(e, f"events[{i}]", "")
+        return read[0], read[2]
+
+    @staticmethod
+    def _inert(e: synaptic.Event, i: int) -> synaptic.Event:
+        """An Event itself without its conductance, read once and checked."""
+        t, node, _, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
+        return synaptic.Event(t, node, 0.0, tau, e_rev)
 
 
 def _margin_run(
