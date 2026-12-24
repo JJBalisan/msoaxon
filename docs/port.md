@@ -542,14 +542,18 @@ values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
 `with_dendrites()` and `with_axon()`), and again by each public function that
 is given one, because a field can be set on the object afterwards. Each
-public call takes a checked copy of the mutable numeric values of an exact
-`Membrane` or `Morphology`, including the numbers inside gate fits. A nested
-public call takes a new reading of its arguments. Changes made by caller
-callbacks cannot alter an enclosing call's checked values. The copy holds
-every number by value, in memory of its own (an array, a 0-d array, a list,
-a scipy `csc_array`), and the computation and its cache keys use those
-values, so changing the original object after an earlier use can change a
-result that 1.x reused from the earlier state. Every numeric field, of a
+public operation reads its arguments afresh, including when called from
+another operation's callback. When a membrane and an explicit morphology
+refer to the same object, the operation uses one checked reading of that
+morphology. Numeric arrays are copied by value in C order, preserving their
+dtype, shape and values. So are a 0-d array, the numbers in a list and
+inside gate fits, and the three arrays of a scipy `csc_array`: the operation
+computes with its own checked copy, and its cache keys use the copy's values,
+so changing the original object after an earlier use can change a result that
+1.x reused from the earlier state. A cached membrane may retain its checked
+morphology. The cache keeps exact morphologies separate from caller-defined
+objects, so a caller's equality method cannot receive the cached copy. Every
+numeric field, of a
 membrane's morphology too, is read and checked before anything is
 converted. A number given as a 0-d array is copied when the object is made:
 the object holds an equal 0-d array of its own, not the one that was given.
@@ -574,7 +578,9 @@ The error names the field and the class (`rate of Membrane()`):
   that holds `True` or a `Fraction` are refused. So is a `jac` that is no
   scipy sparse array or matrix and no plain array or list of numbers or bools,
   and a scipy `csc_array` whose `data`, `indices` or `indptr` is no plain
-  array (a masked one).
+  array (a masked one), whose shape is no tuple of whole numbers, or that
+  scipy cannot make again from those parts (index arrays that do not fit
+  each other).
   `None` is taken only where it is the field's default (`lateral`, `medial`,
   `g_m`, `v_rest`, `y0_gates`): a required array and the `jac` are refused as
   `None`;
