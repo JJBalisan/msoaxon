@@ -11,7 +11,7 @@ import math
 import numpy as np
 import pytest
 
-from msoaxon import spiking, threshold
+from msoaxon import coincidence, spiking, threshold
 
 GUIDE = "docs/migration-2.0.md"
 X = np.array([[0.0, 2.0], [0.0, 0.0], [0.0, 3.0]])
@@ -102,3 +102,15 @@ def test_another_unknown_keyword_is_still_a_type_error(fn):
     before, after = CALLS[fn]
     with pytest.raises(TypeError, match="unexpected keyword argument 'other'"):
         fn(*before, 1.5, *after, other=1.0)
+
+
+@pytest.mark.parametrize("fn", CALLS, ids=IDS)
+def test_the_criterion_here_is_a_number_and_no_relative(fn):
+    # coincidence's and somatic's `criterion` also take a Relative: these
+    # four take the multiple of the resting slope only, and say so
+    with pytest.raises(TypeError) as caught:
+        call(fn, coincidence.Relative(0.5), "criterion")
+    said = str(caught.value)
+    assert said.startswith("criterion must be a number, got a "), said
+    assert "Relative is not taken" in said
+    assert said.endswith(f"(criterion of {fn.__name__}())")
