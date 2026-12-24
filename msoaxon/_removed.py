@@ -96,6 +96,15 @@ KEYWORDS.update(
         )
     }
 )
+# arguments 2.0.0 renamed, so that a frequency is freq and the size of an
+# input is amp in every function (#438): the old keyword gives the new one
+for _where, _old, _new in (
+    ("resonance.impedance_times", "f", "freq"),
+    ("resonance.soma_impedance", "f", "freq"),
+    ("resonance.sine_threshold_current", "f", "freq"),
+    ("coincidence.spike_probability", "amplitude", "amp"),
+):
+    KEYWORDS.setdefault(_where, {})[_old] = f"use {_new}="
 
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)

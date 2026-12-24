@@ -162,19 +162,19 @@ class ThresholdResonance(NamedTuple):
     thresholds: list[float]
 
 
-def _times(f: float, settle: float, cycles: int) -> np.ndarray:
+def _times(freq: float, settle: float, cycles: int) -> np.ndarray:
     """impedance_times without the check of the environment."""
-    _checks.check_finite(f=f, settle=settle)
-    _bisect.check_positive("f", f)
+    _checks.check_finite(freq=freq, settle=settle)
+    _bisect.check_positive("freq", freq)
     _checks.check_not_negative(settle=settle)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
-    step = 1000.0 / f / STEPS_PER_CYCLE
+    step = 1000.0 / freq / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
-@_checks.numbers_first
+@_keywords.checked
 def impedance_times(
-    f: float, *, settle: float = SETTLE, cycles: int = CYCLES
+    freq: float, *, settle: float = SETTLE, cycles: int = CYCLES
 ) -> np.ndarray:
     """Returns the times of soma_impedance()'s analysed samples [ms].
 
@@ -183,7 +183,7 @@ def impedance_times(
     float step can return one more).
 
     Args:
-        f: Frequency [Hz].
+        freq: Frequency [Hz].
         settle: Time from the onset to the window [ms].
         cycles: Whole cycles in the window.
 
@@ -191,25 +191,25 @@ def impedance_times(
         The sample times, cycles * STEPS_PER_CYCLE of them.
 
     Raises:
-        ValueError: If f is not > 0 or settle not >= 0, one of them is
+        ValueError: If freq is not > 0 or settle not >= 0, one of them is
             not finite, or cycles is not a whole number >= 2; or if
             MSOAXON_MODE asks for a mode 2.0.0 removed.
     """
     _checks.check_environment()  # as every name of the package does (#321)
-    return _times(f, settle, cycles)
+    return _times(freq, settle, cycles)
 
 
 @_keywords.checked
 def soma_impedance(
     cell: models.Cell,
-    f: float,
+    freq: float,
     *,
     amp: float = AMP,
     settle: float = SETTLE,
     cycles: int = CYCLES,
     max_step: float | None = None,
 ) -> complex:
-    """Returns the soma's impedance at f from a small rectified-sine run.
+    """Returns the soma's impedance at freq from a small rectified-sine run.
 
     One run. The current enters the soma; the voltage is the soma's,
     whatever cell.node is (for a Two, the compartment it stands for).
@@ -219,7 +219,7 @@ def soma_impedance(
 
     Args:
         cell: A models.Multi or models.Two.
-        f: Frequency [Hz].
+        freq: Frequency [Hz].
         amp: Peak current [pA]; small enough to stay linear (the result
             moves by 1% from 20 to 80 pA). The result holds for small
             amplitudes only; no upper limit is checked.
@@ -232,7 +232,7 @@ def soma_impedance(
         current.
 
     Raises:
-        ValueError: If f, amp or settle is not positive and finite, or
+        ValueError: If freq, amp or settle is not positive and finite, or
             cycles is not a whole number >= 2 (over one cycle the fit
             that removes the drift takes up part of the response), or the
             response is smaller than IMPEDANCE_RESOLUTION (1e-6 mV:
@@ -243,7 +243,7 @@ def soma_impedance(
         fn="soma_impedance",
         run={"max_step": max_step},
     )
-    _bisect.check_positive("f", f)
+    _bisect.check_positive("freq", freq)
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     if not settle > 0:
@@ -257,15 +257,15 @@ def soma_impedance(
             "settle",
             "soma_impedance",
         )
-    period = 1000.0 / f
+    period = 1000.0 / freq
     t0 = START + settle
     t_end = t0 + cycles * period
     run_kw: dict[str, Any] = {"max_step": period / STEPS_PER_CYCLE, **kw}
 
     def grid() -> tuple[np.ndarray, np.ndarray]:
         """Returns the analysis times and the sine's phase at them."""
-        g = _times(f, settle, cycles)
-        return g, 2 * np.pi * f * (g - START) / 1000.0
+        g = _times(freq, settle, cycles)
+        return g, 2 * np.pi * freq * (g - START) / 1000.0
 
     def fitted(current_amp: float) -> complex:
         """Returns the response's fundamental to a sine of this amp."""
@@ -277,7 +277,7 @@ def soma_impedance(
             current_amp,
             t_end,
             input_node=1,
-            syn=synaptic.SynParams(t_end=t_end, f=f),
+            syn=synaptic.SynParams(t_end=t_end, f=freq),
         )
         g, phase = grid()
         return _fundamental(phase, np.interp(g, t, x[:, 0]))
@@ -303,7 +303,7 @@ def soma_impedance(
 @_keywords.checked
 def sine_threshold_current(
     cell: models.Cell,
-    f: float,
+    freq: float,
     *,
     dur: float = DUR,
     rel_tol: float = REL_TOL,
@@ -323,7 +323,7 @@ def sine_threshold_current(
 
     Args:
         cell: A models.Multi or models.Two.
-        f: Frequency [Hz].
+        freq: Frequency [Hz].
         dur: Train length [ms].
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
@@ -346,14 +346,14 @@ def sine_threshold_current(
         wide is found up to `ceiling`, also where narrower ones fire.
 
     Raises:
-        ValueError: If f, dur, rel_tol or guess is not positive and
+        ValueError: If freq, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
     """
     cell = models._enter(
         cell, fn="sine_threshold_current", run={"max_step": max_step}
     )
-    _bisect.check_positive("f", f)
+    _bisect.check_positive("freq", freq)
     if not dur > 0:
         raise ValueError(f"dur must be > 0, got {dur!r}")
     if dur == math.inf:
@@ -367,7 +367,7 @@ def sine_threshold_current(
         )
     stop = START + dur
     t_end = stop + TAIL
-    syn = synaptic.SynParams(t_end=t_end, f=f)
+    syn = synaptic.SynParams(t_end=t_end, f=freq)
     run = (cell, "sine", START, stop, t_end, syn)
     return _threshold(run, guess, ceiling, rel_tol)
 
@@ -822,7 +822,7 @@ def _scan_refusal(
         return None
     own = _keywords.keywords(globals()[name])
     # not fn's cell and frequency or rate, which the scan sets
-    skip = {*own, "f", "rate"}
+    skip = {*own, "freq", "rate"}
     handed = [k for k in _keywords.keywords(fn) if k not in skip]
     valid = _keywords.describe(found, [*own, *handed])
     removed = _removed.keyword(globals()[name], found)

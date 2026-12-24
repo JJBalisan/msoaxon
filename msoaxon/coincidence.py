@@ -1840,7 +1840,7 @@ def _ordered_trials(
 def _probability_trials(
     cell: models._Resolved,
     delays: Sequence[float] | np.ndarray,
-    amplitude: float,
+    amp: float,
     n_trials: int = 200,
     amp_cv: float = 0.03,
     jitter: float = 0.015,
@@ -1862,7 +1862,7 @@ def _probability_trials(
     model, v0, node, model_kw = cell
     _checks.check_all_finite("delays", delays)
     _checks.check_finite(
-        amplitude=amplitude, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
+        amp=amp, amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
     )
     _checks.check_not_negative(
         amp_cv=amp_cv, jitter=jitter, inh_jitter=inh_jitter
@@ -1879,7 +1879,7 @@ def _probability_trials(
             model,
             delays,
             source,
-            amplitude,
+            amp,
             n_trials,
             amp_cv,
             jitter,
@@ -1895,9 +1895,9 @@ def _probability_trials(
             epsg_tau,
             _given(
                 "spike_probability",
-                ("delays", "amplitude"),
+                ("delays", "amp"),
                 delays=[float(d) for d in delays],
-                amplitude=amplitude,
+                amp=amp,
                 n_trials=n_trials,
                 amp_cv=amp_cv,
                 jitter=jitter,
@@ -1933,10 +1933,10 @@ def _probability_trials(
         # order. One site keeps its arithmetic as it was
         d = float(given) if two_sites else given
         for _ in range(n_trials):
-            amp = amplitude * rng.normal(1, amp_cv)
+            size = amp * rng.normal(1, amp_cv)
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
-            draws.append((amp, t1, t2))
+            draws.append((size, t1, t2))
     run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
     # up to 16 trials a task, all in Rust: one pair run's setup, or two
     # for two sites, where the trials of each order run apart (#443)
@@ -1950,7 +1950,7 @@ def _probability_events(
     model: str,
     delays: Sequence[float] | np.ndarray,
     source: synaptic.Source,
-    amplitude: float,
+    amp: float,
     n_trials: int,
     amp_cv: float,
     jitter: float,
@@ -1982,8 +1982,8 @@ def _probability_events(
     for d in delays:
         _check_delay(source, float(d))
         for _ in range(n_trials):
-            amp = amplitude * rng.normal(1, amp_cv)
-            events = source(float(d), amp)
+            size = amp * rng.normal(1, amp_cv)
+            events = source(float(d), size)
             # The holder is gone through twice, as in 1.x: once for the
             # onsets, once for the trial. What one reading gave is never
             # paired with the other: an Event itself is read and checked
@@ -3604,7 +3604,7 @@ def calibrated_gna2(
 def spike_probability(
     cell: models.Cell,
     delays: Sequence[float] | np.ndarray,
-    amplitude: float,
+    amp: float,
     *,
     n_trials: int = 200,
     amp_cv: float = 0.03,
@@ -3660,7 +3660,7 @@ def spike_probability(
     Args:
         cell: The model: a models.Multi or models.Two.
         delays: The delays [ms].
-        amplitude: The mean EPSG-pair amplitude.
+        amp: The mean EPSG-pair amplitude.
         n_trials: Trials per delay.
         amp_cv: Coefficient of variation of the amplitude.
         jitter: Standard deviation of each onset [ms].
@@ -3691,7 +3691,7 @@ def spike_probability(
         An array with the fraction of trials that spiked, per delay.
 
     Raises:
-        ValueError: If a delay, amplitude, amp_cv, jitter or inh_jitter
+        ValueError: If a delay, amp, amp_cv, jitter or inh_jitter
             is not finite, one of the last three is negative, or
             n_trials is not a whole number >= 1 (checked before any
             run), if a delay of the EPSG pair (no events, dt_inh or inh)
@@ -3702,7 +3702,7 @@ def spike_probability(
     return _probability_trials(
         models._enter(cell, fn="spike_probability", run={"max_step": max_step}),
         delays,
-        amplitude,
+        amp,
         n_trials,
         amp_cv,
         jitter,
