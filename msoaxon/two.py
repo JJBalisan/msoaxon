@@ -1206,8 +1206,9 @@ def get_params(
 
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
 # can be checked against the table above.
+@_checks.renamed
 def applied_current(  # noqa: PLR0911
-    t: float, V1: float, stim_type: str, s: _common.Stimulus
+    t: float, V1: float, stim: str, s: _common.Stimulus
 ) -> float:
     """Returns the input current at time t (the Iapp branch of TwoCptODE).
 
@@ -1217,22 +1218,22 @@ def applied_current(  # noqa: PLR0911
     Args:
         t: Time [ms].
         V1: Soma voltage [mV].
-        stim_type: The stimulus name; "none" means no stimulus.
+        stim: The stimulus name; "none" means no stimulus.
         s: The stimulus settings (_common.stimulus).
 
     Returns:
         The current [pA]; positive depolarises.
 
     Raises:
-        ValueError: For an unknown stim_type.
+        ValueError: For an unknown stim.
     """
-    if stim_type == "none":
+    if stim == "none":
         return 0.0
-    if stim_type == "step":
+    if stim == "step":
         return s.I if s.start <= t < s.stop else 0.0
-    if stim_type == "ramp":
+    if stim == "ramp":
         return float(s.start <= t <= s.t_top) * s.I * (t - s.start) * s.slope
-    if stim_type == "ramp2":
+    if stim == "ramp2":
         # a negative ramp falls to I and holds there (deep review A3)
         return (max if s.I < 0 else min)(
             s.I,
@@ -1241,13 +1242,13 @@ def applied_current(  # noqa: PLR0911
             * (t - _solve.RAMP_RISE)
             * s.slope,
         )  # start hardcoded to 5
-    if stim_type == "sine":
+    if stim == "sine":
         wave = np.sin(s.two_pi_f * (t - s.start) / 1000)
         return float(s.start <= t <= s.stop) * s.I * wave * (wave > 0)
-    if stim_type == "Synaptic":
+    if stim == "Synaptic":
         g = synaptic._interp_g(s.t_syn, s.g_syn, t)
         return -float(s.start <= t <= s.stop) * g * (V1 - s.VsynE)
-    if stim_type == "SynapticPair":
+    if stim == "SynapticPair":
         g1 = synaptic._interp_g(s.t_syn, s.g_syn, t)
         g2 = (
             synaptic._interp_g(s.t_syn, s.g_syn, t + s.diff)
@@ -1255,7 +1256,7 @@ def applied_current(  # noqa: PLR0911
             else 0.0
         )
         return -float(s.start <= t <= s.stop) * (g1 + g2) * (V1 - s.VsynE)
-    if stim_type == "EPSG":
+    if stim == "EPSG":
         te = t - s.start
         return (
             s.I
@@ -1263,7 +1264,7 @@ def applied_current(  # noqa: PLR0911
             * float(te >= 0)
             * synaptic._unitary(te, s.epsg_tau, s.inv_peak)
         )
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         te = t - s.start
         td = s.stop - s.start
         return (
@@ -1275,7 +1276,7 @@ def applied_current(  # noqa: PLR0911
                 * synaptic._unitary(te - td, s.epsg_tau, s.inv_peak)
             )
         )
-    raise ValueError(f"unknown stimType {stim_type!r}")
+    raise ValueError(f"unknown stim {stim!r}")
 
 
 def initial_state(P: TwoCptParams) -> np.ndarray:
@@ -1407,10 +1408,10 @@ def warn_rest(
 
 @_checks.no_mode
 def two_cpt(
-    stim_type: str,
+    stim: str,
     start: float,
     stop: float,
-    I: float,
+    amp: float,
     node: int,
     model_type: str,
     t_end: float,
@@ -1462,7 +1463,7 @@ def two_cpt(
     """Runs the two-compartment model.
 
     Arguments are as in mso_axon (see its docstring for what start, stop
-    and I mean for each stim_type), with these differences, all from
+    and amp mean for each stim), with these differences, all from
     TwoCptODE.m:
 
     - currents enter compartment 1 if input_node == 1, else compartment
@@ -1472,7 +1473,7 @@ def two_cpt(
     - EPSG is not cut off at stop;
     - "Events" (syn.events, see synaptic.Event): node 1 is the soma and
       any other node the axon compartment, each event with the driving
-      force at its own compartment; I scales every peak; start, stop
+      force at its own compartment; amp scales every peak; start, stop
       and input_node are ignored.
 
     The keyword-only arguments at the end free what `node` looks up
@@ -1503,10 +1504,10 @@ def two_cpt(
     differs a little. klt1 and klt2 scale what is moved.
 
     Args:
-        stim_type: One of _common.STIM_TYPES.
+        stim: One of _common.STIM_TYPES.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
-        I: Stimulus amplitude.
+        amp: Stimulus amplitude.
         node: The axon compartment (2..45) whose coupling constants and
             channel fractions set the second compartment; only nodes 3
             and 5 have a calibrated axonal Na density (see get_params).
@@ -1633,7 +1634,7 @@ def two_cpt(
     _own = _bisect.own_or_none("two_cpt", _own)  # nothing of a caller's
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
-        stim_type,
+        stim,
         model_type,
         node,
         input_node,
@@ -1641,11 +1642,11 @@ def two_cpt(
         start=start,
         stop=stop,
     )
-    syn = _common.own_syn(syn, stim_type, t_end)
+    syn = _common.own_syn(syn, stim, t_end)
     _common.check_stimulus(
-        stim_type, start, stop, I, v0, stop_on_spike, syn, "two_cpt"
+        stim, start, stop, amp, v0, stop_on_spike, syn, "two_cpt"
     )
-    if stim_type == "Events":
+    if stim == "Events":
         synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(
         v0,
@@ -1687,17 +1688,17 @@ def two_cpt(
         ih_reversal=ih_reversal,
         ih_axon_curve=ih_axon_curve,
     )
-    _common.warn_short_input(stim_type, stop, t_end, syn)
-    _common.warn_stimulus("two", stim_type, start, stop, syn)
-    s = _common.stimulus(stim_type, start, stop, I, t_end, syn)
-    if stim_type == "Events":
+    _common.warn_short_input(stim, stop, t_end, syn)
+    _common.warn_stimulus("two", stim, start, stop, syn)
+    s = _common.stimulus(stim, start, stop, amp, t_end, syn)
+    if stim == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
-    rhs = _fast.build_two_native(stim_type, s, P)
+    rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
     cuts = _solve.breakpoints(
-        stim_type,
+        stim,
         start,
         stop,
         t_end,
@@ -1709,7 +1710,7 @@ def two_cpt(
     # a stimulus-free prefix would change their results slightly. They skip the
     # cache.
     if _decide == "trials" or (
-        stim_type not in ("step", "Synaptic", "SynapticPair")
+        stim not in ("step", "Synaptic", "SynapticPair")
         and _solve.pre_stimulus_is_quiet(cuts, start, stop)
     ):
         quiet = (
@@ -1726,7 +1727,7 @@ def two_cpt(
             quiet_rhs,
         )
     return _common.integrate(
-        (stim_type, I, max_step, syn),
+        (stim, amp, max_step, syn),
         rhs,
         x0,
         t_end,
@@ -1735,9 +1736,7 @@ def two_cpt(
         atol=ATOL if tol is None else tol,
         max_step=max_step,
         quiet=quiet,
-        stop_event=_common._stops(
-            1, stop_on_spike, stop_when_settled, stim_type, s
-        ),
+        stop_event=_common._stops(1, stop_on_spike, stop_when_settled, stim, s),
         decide=_decide,
         own=_own,
     )

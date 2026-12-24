@@ -80,7 +80,9 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     fn's own signature has no mode, so it is one of its keywords only here.
     Also True or False for a number of fn's (plain_arguments): the models have
-    this one wrapper, and their warnings count its frame.
+    this one wrapper, and their warnings count its frame. A keyword that
+    2.0.0 renamed is refused with its new name (_removed.KEYWORDS); any
+    other refusal of a keyword stays Python's.
     """
     found = numeric_arguments(fn)
     # what a caller's **kw can hand on: not the model's leading arguments
@@ -97,7 +99,19 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         args, kw = doubles(found, args, kw)
         try:
             return fn(*args, **kw)
-        except (TypeError, ValueError) as error:
+        except TypeError as error:
+            # here, after the error: _keywords imports this module
+            from msoaxon import _keywords, _removed  # noqa: PLC0415
+
+            bad = _keywords.unexpected(error)
+            better = None
+            if bad is not None and _removed.keyword(fn, bad[1]) is not None:
+                better = _keywords.explain(error, checked)
+            if better is None:
+                name_caller(error, found)
+                raise
+            raise better from None
+        except ValueError as error:
             name_caller(error, found)
             raise
 
@@ -1166,8 +1180,7 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
 
     For an error as it passes a public function: its end becomes
     " (name of numbers.where())", if the name is an argument of that
-    function, or one that its **kw hands on (FORWARDED); the models' I
-    is the amp of a function that has one. The error is one
+    function, or one that its **kw hands on (FORWARDED). The error is one
     made by fault(), or one whose text starts with an argument and "must"
     ("t_end must be > 0, got nan", "syn.gE must be finite, got nan": the
     argument is what stands before a dot or a bracket). Any other error,
@@ -1195,9 +1208,7 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
     name = _OWN_NAMES.get(numbers.where, {}).get(name, name)
     base = name.partition(".")[0].partition("[")[0]
     takes = numbers.takes
-    if base == "I" and "I" not in takes and "amp" in takes:
-        name = "amp"  # the models' I is the amp of every function above them
-    elif not (base in takes or (numbers.open and base in FORWARDED)):
+    if not (base in takes or (numbers.open and base in FORWARDED)):
         return
     error.args = (text + _of(name, numbers.where),)
     error.msoaxon_fault = found  # type: ignore[attr-defined]
@@ -1280,6 +1291,41 @@ def doubles(
     )
 
 
+def _renamed(error: TypeError, fn: Callable[..., Any]) -> TypeError | None:
+    """The error for a keyword of fn that 2.0.0 renamed, or None.
+
+    Only such a keyword changes what fn says (_removed.KEYWORDS): the
+    refusal of any other one stays Python's.
+    """
+    # here, after the error: _keywords imports this module
+    from msoaxon import _keywords, _removed  # noqa: PLC0415
+
+    bad = _keywords.unexpected(error)
+    if bad is None or _removed.keyword(fn, bad[1]) is None:
+        return None
+    return _keywords.explain(error, fn)
+
+
+def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Makes fn give the new name for a keyword that 2.0.0 renamed.
+
+    For a public function that has no other wrapper and needs none:
+    nothing else about it changes.
+    """
+
+    @functools.wraps(fn)
+    def named(*args: Any, **kw: Any) -> Any:
+        try:
+            return fn(*args, **kw)
+        except TypeError as error:
+            better = _renamed(error, named)
+            if better is None:
+                raise
+            raise better from None
+
+    return named
+
+
 def numbers_first(
     fn: Callable[..., Any], where: str | None = None, *, own: bool = False
 ) -> Callable[..., Any]:
@@ -1306,7 +1352,13 @@ def numbers_first(
         args, kw = doubles(looked, args, kw)
         try:
             return fn(*args, **kw)
-        except (TypeError, ValueError) as error:
+        except TypeError as error:
+            better = _renamed(error, checked)
+            if better is None:
+                name_caller(error, found)
+                raise
+            raise better from None
+        except ValueError as error:
             name_caller(error, found)
             raise
 

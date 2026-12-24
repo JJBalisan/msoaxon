@@ -64,7 +64,7 @@ def _fake(monkeypatch, cal, height=90.0, window=0.2):
         seen.append(("window", models._resolve(cell)[0], margin, kw))
         if isinstance(window, Exception):
             raise window
-        return coincidence.Window(window, kw["threshold0"])
+        return coincidence.Window(window, kw["threshold"])
 
     monkeypatch.setattr(coincidence, "calibrated_gna2", fake_cal)
     monkeypatch.setattr(script.plane, "_spike_height", fake_height)
@@ -90,7 +90,7 @@ def test_a_point_that_fires_reports_gna_ref_and_the_window(monkeypatch):
     assert hkw == wkw["model_kw"] == {**ckw["model_kw"], "gNa2": 596.0}
     assert hth == TARGET
     assert (m, margin) == ("two", script.plane.MARGIN)
-    assert wkw["threshold0"] == TARGET and wkw["delay_tol"] == 1e-3
+    assert wkw["threshold"] == TARGET and wkw["delay_tol"] == 1e-3
 
 
 def test_no_crossing_in_the_bracket_is_unreferenced(monkeypatch):

@@ -285,7 +285,7 @@ width against a resonance, a mismatch of measure.
 `msoaxon/resonance.py` measures all three the way the paper does:
 
 - **Subthreshold:** the soma's impedance from a 20 pA rectified `sine` at one
-  frequency per run (no chirp: a new `stim_type` would need the Rust side). The
+  frequency per run (no chirp: a new stimulus would need the Rust side). The
   half-wave sine is I/π + (I/2) sin ωt plus even harmonics, so over whole cycles
   the response at the fundamental, divided by the stimulus's own, is the
   impedance. It changes by at most 2% when one setting is changed at a time (5 to
@@ -298,6 +298,26 @@ width against a resonance, a mismatch of measure.
   the measured |Z| can move the resonance frequency a little: with a
   largest step of 0.002 ms, `f_res` of the default scan moved by 0.6 Hz
   (45-compartment) and 0.1 Hz (2-compartment).
+  The same read makes these numbers differ a little between platforms
+  ([#518](https://github.com/JJBalisan/msoaxon/issues/518)). The impedance is
+  read by linear interpolation between the adaptive solver's steps, and where
+  the steps fall differs in the last bit from one platform to another.
+  Between Linux and Windows this was measured for one number: |Z| of the
+  2-compartment model at 350 Hz differs by 1.7 parts in 10,000. The rest was
+  measured on Windows, by changing `v0` or the solver's tolerance in their
+  last bits, which moves the steps too; another platform is expected to act
+  like such a change. |Z| then moved by several parts in 10,000: by 5.2 for
+  the 2-compartment model at 200 Hz, by 3.0 for the 45-compartment at 350 Hz,
+  and by 6.2 for the 2-compartment at 199 Hz. `f_res` moved
+  by about 1 Hz, and each of the table's three printed one lower: the
+  45-compartment's went from 363.3 to 362.2 Hz, the rest-rebalanced one's
+  from 366.8 to 366.3 Hz and the 2-compartment's from 354.92 to 354.45 Hz.
+  These are examples from the cases tried, not bounds. In
+  those cases Q and the input resistance kept the digits in the table, and
+  the table's threshold frequencies their whole hertz. A threshold printed
+  with more digits can change in its last one (see the sine scan's example
+  below). On one platform the results are the same from run to run, in one
+  process or several. A read that does not depend on the steps is planned.
   Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
@@ -317,6 +337,8 @@ width against a resonance, a mismatch of measure.
   `r.freqs[r.thresholds.index(r.threshold)]`. For `Two()` with
   `freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2` the sine scan gives
   437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at 437.5 Hz needs 3469.2 pA.
+  The last printed digit of each can differ on another platform: with
+  the solver's tolerance changed in its last bit, 3488.1 read 3488.2 pA.
 - **Firing ranges (#305):** near resonance a train has no single threshold. The
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is
@@ -339,6 +361,10 @@ width against a resonance, a mismatch of measure.
 | 45-compartment, KLT frozen at its resting conductance (`klt_to_leak="chord"`) | 9.1 MΩ | none (low-pass) | none (rises with frequency) | none (falls to 800 Hz) |
 | 45-compartment, KLT replaced by its slope conductance (`klt_to_leak="slope"`) | 2.6 MΩ | none (Q 1.00) | none (2% dip at 154 Hz) | none (flat) |
 | 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 419 Hz |
+
+The three subthreshold resonance frequencies can differ by about 1 Hz between
+platforms: in the cases tried each printed one lower (362, 366 and 354 Hz).
+See "Subthreshold" above.
 
 What it shows:
 

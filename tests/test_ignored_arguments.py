@@ -292,9 +292,9 @@ def test_which_windows_are_measured_about_the_lowest_threshold(
     monkeypatch.setattr(co, "_respond", respond)
     if want == "delay 0":
         with pytest.raises(ReachedError):
-            co.coincidence_window(MULTI, 0.1, threshold0=40.0, **kw)
+            co.coincidence_window(MULTI, 0.1, threshold=40.0, **kw)
     else:
         assert co.coincidence_window(MULTI, 0.1, **kw) == (0.2, 50.0)
-        with pytest.raises(ValueError, match="threshold0 does not apply"):
-            co.coincidence_window(MULTI, 0.1, threshold0=40.0, **kw)
+        with pytest.raises(ValueError, match="threshold does not apply"):
+            co.coincidence_window(MULTI, 0.1, threshold=40.0, **kw)
     assert about == [want]

@@ -26,7 +26,7 @@ def test_a_prepulse_pair_finds_the_lower_minimum():
 
 def test_a_prepulse_pair_window_is_around_that_minimum():
     edges = coincidence.coincidence_window_edges(Two(), 0.03, events=PRE)
-    assert edges.best == -0.5
+    assert edges.delay == -0.5
     assert edges.lo == pytest.approx(-0.92508, abs=1e-3)
     assert edges.hi == pytest.approx(-0.49477, abs=1e-3)
 

@@ -87,7 +87,7 @@ def test_what_main_did_in_the_table():
     assert failed == {"count": 2839, "raise": 103, "effect": 103, "dunder": 150}
     assert set(COUNT) >= set(BOUNDARY) >= REFUSED_AT_ENTRY
     kinds = {name for name in BOUNDARY if name in table.GIVEN_KINDS}
-    assert len(BOUNDARY) - len(kinds) == 550
+    assert len(BOUNDARY) - len(kinds) == 552
     assert len(kinds) == 278
     by_kind = collections.Counter(
         table.kind_of(name) for name in set(BOUNDARY) - kinds
@@ -99,12 +99,12 @@ def test_what_main_did_in_the_table():
         "inh": 80,
         "criterion": 96,
     }
-    # of the 550, the calls that ran on main and are refused here: a
+    # of the 552, the calls that ran on main and are refused here: a
     # Fraction, True, a masked array or text in a field of a caller's
     # object, where it goes into an Event or a plain argument
     ran = [name for name in set(BOUNDARY) - kinds if "error" not in COUNT[name]]
     assert collections.Counter(name.rsplit(" = ", 1)[-1] for name in ran) == {
-        "a Fraction": 33,
+        "a Fraction": 35,
         "True": 32,
         "a masked array": 20,
         "text": 14,

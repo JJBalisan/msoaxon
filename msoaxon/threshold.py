@@ -32,12 +32,12 @@ INPUT_NODE = 1
 
 @_checks.numbers_first
 def sweep_setting(
-    stim_type: str, i: int, epsg_pair_dt: float = 1 / 25
+    stim: str, i: int, epsg_pair_dt: float = 1 / 25
 ) -> tuple[float, synaptic.SynParams, float | None]:
     """Returns the settings of sweep point i, as BinarySearch.m sets them.
 
     Args:
-        stim_type: The stimulus being swept.
+        stim: The stimulus being swept.
         i: The sweep point, 1-indexed as in the MATLAB loop.
         epsg_pair_dt: Spacing of the second-EPSG delay [ms].
 
@@ -48,38 +48,36 @@ def sweep_setting(
         callers that unpack three items.
 
     Raises:
-        ValueError: If the threshold search doesn't support stim_type,
+        ValueError: If the threshold search doesn't support stim,
             "Synaptic" and "SynapticPair" included, or if i or
             epsg_pair_dt is not finite.
     """
     _checks.finite(i=i, epsg_pair_dt=epsg_pair_dt)
     syn = synaptic.SynParams(t_end=T_END)
-    if stim_type == "step":
+    if stim == "step":
         return 15.0, syn, None
-    if stim_type in ("ramp", "ramp2"):
+    if stim in ("ramp", "ramp2"):
         return 5 + i / 10, syn, None
-    if stim_type == "sine":
+    if stim == "sine":
         syn.f = i * 100
         return START + 1000 / (2 * syn.f), syn, None
-    if stim_type == "EPSG":
+    if stim == "EPSG":
         return 10.0, syn, None
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         return (
             START + (i - 1) * epsg_pair_dt,
             syn,
             None,
         )  # stop = second EPSG onset
-    raise ValueError(
-        f"stimType {stim_type!r} is not supported by the threshold search"
-    )
+    raise ValueError(f"stim {stim!r} is not supported by the threshold search")
 
 
 @_checks.numbers_first
-def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
+def sweep_x(stim: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     """Returns what sweep point i varies, for plotting.
 
     Args:
-        stim_type: "ramp", "ramp2", "sine" or "EPSGpair".
+        stim: "ramp", "ramp2", "sine" or "EPSGpair".
         i: The sweep point, 1-indexed.
         epsg_pair_dt: Spacing of the second-EPSG delay [ms].
 
@@ -90,16 +88,16 @@ def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     Raises:
         ValueError: For a stimulus with no x-axis.
     """
-    stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
-    if stim_type in ("ramp", "ramp2"):
+    stop, syn, _ = sweep_setting(stim, i, epsg_pair_dt)
+    if stim in ("ramp", "ramp2"):
         return stop
-    if stim_type == "sine":
+    if stim == "sine":
         return syn.f
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         return (
             (i - 1) * epsg_pair_dt
         )  # stop - START, without the rounding of the subtraction
-    raise ValueError(f"no x-axis for stimType {stim_type!r}")
+    raise ValueError(f"no x-axis for stim {stim!r}")
 
 
 def _search(
@@ -187,11 +185,11 @@ def _point(
 
 @_keywords.checked
 def halving_threshold(
-    stim_type: str,
+    stim: str,
     n_points: int,
     node: int,
     criterion: float,
-    max_I: float,
+    max_amp: float,
     zoom: float = 1.0,
     epsg_pair_dt: float = 1 / 25,
     rounded: bool = True,
@@ -209,11 +207,11 @@ def halving_threshold(
     location.
 
     Args:
-        stim_type: The stimulus being swept.
+        stim: The stimulus being swept.
         n_points: The number of sweep points.
         node: The compartment compared with the soma, 1-indexed.
         criterion: The spike criterion: axon - soma [mV].
-        max_I: The search's starting value and ceiling.
+        max_amp: The search's starting value and ceiling.
         zoom: The search stops once its step is at most this.
         epsg_pair_dt: Spacing of the second-EPSG delay. BinarySearch.m
             uses 1/25; the EPSGpair_Thresholds*.jpg plots in the repo
@@ -236,12 +234,12 @@ def halving_threshold(
 
     Returns:
         (thresholds_multi, thresholds_two), one value per sweep point;
-        max_I where nothing fires below it, rounded like the other values
+        max_amp where nothing fires below it, rounded like the other values
         unless rounded is False.
 
     Raises:
-        ValueError: If zoom, criterion or max_I is not > 0 and finite,
-            zoom is not below max_I (the search would run nothing and
+        ValueError: If zoom, criterion or max_amp is not > 0 and finite,
+            zoom is not below max_amp (the search would run nothing and
             give 0), epsg_pair_dt is not finite, or n_points is not a whole
             number >= 0 (checked before any run), or if MSOAXON_MODE asks
             for a mode 2.0.0 removed.
@@ -253,36 +251,38 @@ def halving_threshold(
     # once, and pairs in a list are keywords too)
     kw = dict(model_kw or {})
     _checks.refuse_mode(kw)
+    _dispatch.refuse_handed_on(kw)
     # what both models are handed, before any run and with no point too
     _checks.handed_on(
         "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt
     )
     _checks.check_finite(
-        criterion=criterion, max_I=max_I, epsg_pair_dt=epsg_pair_dt
+        criterion=criterion, max_amp=max_amp, epsg_pair_dt=epsg_pair_dt
     )
     for name, value in (
         ("zoom", zoom),
         ("criterion", criterion),
-        ("max_I", max_I),
+        ("max_amp", max_amp),
     ):
         _bisect.check_positive(name, value)
-    if not zoom < max_I:  # deep review B4
+    if not zoom < max_amp:  # deep review B4
         raise ValueError(
-            f"zoom must be below max_I, got zoom={zoom!r} and max_I={max_I!r}:"
-            " the search's first step would be its last, with no run"
+            f"zoom must be below max_amp, got zoom={zoom!r} and "
+            f"max_amp={max_amp!r}: the search's first step would be its "
+            "last, with no run"
         )
     n_points = _checks.count("n_points", n_points, 0)
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps
     tasks = [
-        (model, stim_type, i, node, criterion, max_I, zoom, epsg_pair_dt, kw)
+        (model, stim, i, node, criterion, max_amp, zoom, epsg_pair_dt, kw)
         for model in ("multi", "two")
         for i in range(1, n_points + 1)
     ]
     results = _parallel.map_tasks(_point, tasks, workers, executor)
 
-    digits = 0 if stim_type == "EPSGpair" else -1
+    digits = 0 if stim == "EPSGpair" else -1
     finish = (
         (lambda v: spiking.matlab_round(v, digits))
         if rounded
