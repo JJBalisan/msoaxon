@@ -858,7 +858,7 @@ def _own_leaf(value: Any) -> Any:
     """Returns what a field holds as an object that the caller cannot reach.
 
     For msoaxon's own copy of a Membrane or a Morphology, after its
-    check. An array is a new numpy.ndarray on the same read-only bytes
+    check. An array is a view of its own on the same read-only bytes
     (numpy lets the shape, strides and dtype of a read-only array be
     set), or a _fixed copy if it is not _fixed; a list, a tuple and one
     of msoaxon's named tuples are made again of their own leaves; a
@@ -870,9 +870,7 @@ def _own_leaf(value: Any) -> Any:
     own = value
     if kind is np.ndarray:
         if _is_fixed(value):
-            own = np.ndarray(
-                value.shape, value.dtype, value.base, strides=value.strides
-            )
+            own = value.view()
         elif not value.dtype.hasobject:
             own = _fixed(value)
     elif kind is list or kind is tuple:
