@@ -31,7 +31,7 @@ from msoaxon import (
     resonance,
     somatic,
 )
-from msoaxon.synaptic import SynParams
+from msoaxon.synaptic import PairSource, SynParams
 
 
 def run(mem, cell=None):
@@ -976,6 +976,31 @@ OPERATIONS = {
     "passive_response": measure.passive_response,
     "train_resistance": measure.train_resistance,
     "run": lambda c: msoaxon.run(c, "step", 1.0, 1.6, 500.0, 2.0),
+    "coincidence_window_edges": lambda c: coincidence.coincidence_window_edges(
+        c, 1.2, events=PairSource(), delay_tol=0.05, rel_tol=0.01
+    ),
+    "spike_criterion": lambda c: coincidence.spike_criterion(
+        c, coincidence.Relative(0.5)
+    ),
+    "bilateral_spike_probability": lambda c: (
+        coincidence.bilateral_spike_probability(
+            c, [0.0], n_trials=6, workers=1, g=12.0
+        )
+    ),
+    "itd_tuning": lambda c: (
+        coincidence.itd_tuning(c, [0.0], n_trials=6, g=0.5).probability
+    ),
+    "initiation_fractions": lambda c: initiation.initiation_fractions(
+        c, t_end=30.0
+    ),
+    "best_frequency": lambda c: resonance.best_frequency(
+        resonance.soma_impedance,
+        c,
+        (100.0, 200.0, 400.0),
+        maximum=True,
+        workers=1,
+        key=abs,
+    ),
 }
 
 
