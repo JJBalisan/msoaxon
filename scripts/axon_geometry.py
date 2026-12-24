@@ -433,7 +433,7 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
     cell = make_cell(geometry)
     th = coincidence.coincident_threshold(cell, rel_tol=tol)
     window = coincidence.coincidence_window(
-        cell, MARGIN, rel_tol=tol, delay_tol=tol, threshold0=th
+        cell, MARGIN, rel_tol=tol, delay_tol=tol, threshold=th
     )
     rheobase = somatic.rheobase_current(cell, rel_tol=tol)
     spikes = [somatic.ap_amplitude(cell, k * rheobase) for k in STEPS]

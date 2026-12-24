@@ -80,6 +80,10 @@ KEYWORDS: dict[str, dict[str, str]] = {
         "spike_probability",
     )
 }
+# keywords 2.0.0 renamed, by "module.function": old name -> new name (#438)
+RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
+    "coincidence.coincidence_window": {"threshold0": "threshold"},
+}
 # these read every run whole, which stop_on_spike would only cut short
 KEYWORDS.update(
     {
@@ -153,6 +157,14 @@ FIELDS: dict[str, str] = {
     "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
     "Morphology.applied": f"{_HELPER}; use Membrane.settings",
 }
+# The fields of a result that 2.0.0 renamed (#438): "Class.field" -> new name
+RENAMED_FIELDS: dict[str, str] = {
+    "Window.th0": "threshold",
+    "WindowEdges.th0": "threshold",
+    "WindowEdges.best": "delay",
+    "PrepulseThresholds.th0": "baseline",
+}
+_RENAMED = "was renamed in msoaxon 2.0"
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
@@ -177,6 +189,9 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     For _keywords.explain, which puts it before the keywords fn takes.
     """
     where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+    new = RENAMED_KEYWORDS.get(where, {}).get(name)
+    if new is not None:
+        return f"{name}= {_RENAMED}; use {new}= (see {GUIDE})."
     instead = KEYWORDS.get(where, {}).get(name)
     if instead is None:
         return cell_keyword(name) if _takes_a_cell(fn) else None
@@ -219,11 +234,14 @@ def field(owner: object, name: str) -> NoReturn:
     """Raises for a field `owner` lacks, as its class's __getattr__.
 
     Raises:
-        AttributeError: Saying what became of a field of FIELDS, or
-            Python's own text for any other name.
+        AttributeError: Saying what became of a field of FIELDS or of
+            RENAMED_FIELDS, or Python's own text for any other name.
     """
     for cls in type(owner).__mro__:
         here = f"{cls.__name__}.{name}"
+        if here in RENAMED_FIELDS:
+            new = f"{cls.__name__}.{RENAMED_FIELDS[here]}"
+            raise AttributeError(f"{here} {_RENAMED}; use {new} (see {GUIDE})")
         if here in FIELDS:
             raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
     raise AttributeError(
