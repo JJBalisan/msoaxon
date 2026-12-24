@@ -8,7 +8,6 @@ one task per cell through _parallel.map_tasks.
 import dataclasses
 import functools
 import inspect
-import sys
 import types
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -16,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _parallel, _removed, _watch, models
+from msoaxon import _checks, _parallel, _removed, models
 
 
 def _row(
@@ -80,21 +79,28 @@ def _owned(
     - Only an exact functools.partial is looked under (its func and
       keywords are C slots there; a subclass may call something else), and
       at most DEPTH of them.
-    - What is under must be an exact function, whose __name__ and
-      __module__ are each an exact str (a function takes a subclass of
-      str for either, and its hash would run).
-    - The module so named must be one of msoaxon's, in sys.modules, and an
-      exact module (a plain one, or _watch's counted one), whose own dict
-      holds this very object under that name. functools.wraps copies the
-      module and the name, and both can be set by hand: neither makes
-      that object. __wrapped__ is not followed. msoaxon's decorated
-      functions are the wrapper that their module holds, and a name given
-      twice (msoaxon.run, msoaxon._dispatch.run) is one object.
+    - What is under must be an exact function, whose __name__ is an
+      exact str (a function takes a subclass of str, and its hash would
+      run).
+    - One of msoaxon's own module dicts (_removed.NAMESPACES, which each
+      module fills as it is imported) must hold this very object under
+      that name: _held. sys.modules is not read, and no dict that other
+      code can resize is gone through, so neither a thread nor a
+      finalizer that imports something can make the answer fail.
+      __module__ is not read: functools.wraps copies the module and the
+      name, and both can be set by hand; neither makes that object.
+      __wrapped__ is not followed. msoaxon's decorated functions are the
+      wrapper that their module holds (its __globals__ are those of the
+      module of the decorator, so the globals are not what is asked), and
+      a name given twice (msoaxon.run, msoaxon._dispatch.run) is one
+      object.
 
     Trusted, since only tampering with msoaxon itself reaches it: what
-    msoaxon's own modules hold (a function put into one under its own
-    name counts as msoaxon's). Every quantity of msoaxon's is such a
-    function (tests/test_batch_callables.py holds it).
+    msoaxon's own module dicts hold. A function put into one under its
+    own name counts as msoaxon's, and a key put into one that is a
+    subclass of str with the hash of a name would be asked for == by the
+    lookup. Every quantity of msoaxon's is a function so held
+    (tests/test_batch_callables.py holds it).
 
     Returns:
         The function and every keyword given, the call's first and then
@@ -114,38 +120,17 @@ def _owned(
     return (quantity, names) if _held(quantity) else None
 
 
-def _find(mapping: object, name: str) -> object:
-    """The value that an exact dict holds under an exact str, or None.
-
-    Not mapping.get(name): a lookup by hash compares name with any key of
-    the same hash, and a key that is a subclass of str answers that as it
-    likes. Here only exact strs are compared. The copy is made in one
-    step, so a dict that another thread changes meanwhile is no error.
-    """
-    if type(mapping) is not dict:
-        return None
-    for key, value in tuple(mapping.items()):
-        if type(key) is str and key == name:
-            return value
-    return None
-
-
 def _held(fn: types.FunctionType) -> bool:
-    """Whether fn is the object that its msoaxon module holds by its name.
+    """Whether a module dict of msoaxon's holds fn itself by its name.
 
-    The last step of _owned, by the same rule.
+    The last step of _owned, by the same rule. Each lookup is one get of
+    an exact str in an exact dict of msoaxon's own; the list only grows,
+    and only while a module of msoaxon's is imported.
     """
-    name, where = fn.__name__, fn.__module__
-    if type(name) is not str or type(where) is not str:
+    name = fn.__name__
+    if type(name) is not str:
         return False
-    if not _checks.internal(where):
-        return False
-    module = _find(sys.modules, where)
-    counted = _watch._Watched  # noqa: SLF001
-    kind = type(module)  # `is`, not `in`: that asks the class for ==
-    if kind is not types.ModuleType and kind is not counted:
-        return False
-    return _find(module.__dict__, name) is fn
+    return any(held.get(name) is fn for held in _removed.NAMESPACES)
 
 
 def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
