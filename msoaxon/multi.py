@@ -2309,7 +2309,11 @@ def mso_axon(
         stop_on_spike: If given (mV, above 0), stop as soon as compartment
             `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
-            difference can be a hair under the criterion.
+            difference can be a hair under the criterion. The criterion
+            is watched from t = 0, before the stimulus too: a cell that
+            is not at rest can cross it with no input, and the default
+            cell's node rises 0.042 mV above the soma in its first
+            0.02 ms, so a criterion at or under that stops the run there.
         mem: Channel overrides from membrane() (default: msoAxon.m's
             own).
         morph: LUMPED, with_dendrites() or with_axon(); defaults to
