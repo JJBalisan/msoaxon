@@ -172,7 +172,8 @@ def _times(freq: float, settle: float, cycles: int) -> np.ndarray:
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
-@_keywords.checked
+@_keywords.renamed
+@_checks.numbers_first
 def impedance_times(
     freq: float, *, settle: float = SETTLE, cycles: int = CYCLES
 ) -> np.ndarray:
@@ -594,6 +595,8 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
     epsg_train_threshold_conductance,
 )
 
+# the name each one's frequency had before 2.0.0 (#438)
+_OLD_FREQUENCY = {soma_impedance: ("f",), sine_threshold_current: ("f",)}
 # their own first two arguments, which a kw must not give again
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 
@@ -689,8 +692,7 @@ def best_frequency(
             # the name 2.0.0 took from fn's frequency (#438): refused here
             # too, in the words of fn's own refusal, as it was under its
             # old name
-            renamed = _removed.KEYWORDS.get(f"resonance.{fn.__name__}", {})
-            if k in renamed and renamed[k].startswith("use "):
+            if k in _OLD_FREQUENCY.get(fn, ()):
                 valid = _keywords.describe(k, _keywords.keywords(fn))
                 raise TypeError(
                     f"{fn.__name__}() got an unexpected keyword argument "
@@ -838,6 +840,13 @@ def _scan_refusal(
     removed = _removed.keyword(globals()[name], found)
     if removed is not None:
         valid = f"{removed} {valid}"
+    if found in _OLD_FREQUENCY.get(fn, ()):
+        # 2.0.0 named fn's frequency anew (#438): no scan ever took it
+        new = _FIRST[fn][1]
+        valid = (
+            f"{name}() gives each run its {new} itself, and takes the "
+            f"frequencies to scan as freqs=. {valid}"
+        )
     return TypeError(
         f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
