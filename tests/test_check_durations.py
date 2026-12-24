@@ -1,5 +1,6 @@
 """tests/check_durations.py fails on a test that is slow every time (#230)."""
 
+import importlib.util
 import os
 import pathlib
 import subprocess
@@ -8,6 +9,9 @@ import sys
 import pytest
 
 SCRIPT = pathlib.Path(__file__).with_name("check_durations.py")
+_spec = importlib.util.spec_from_file_location("check_durations", SCRIPT)
+check_durations = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_durations)
 LIMIT = 0.5
 
 ALWAYS = "def test_long():\n    time.sleep(0.8)\n"
@@ -75,3 +79,96 @@ def test_a_run_without_tests_fails(tmp_path):
     junit.write_text("<testsuites><testsuite/></testsuites>")
     r = subprocess.run([sys.executable, str(SCRIPT), str(junit)], check=False)
     assert r.returncode == 1
+
+
+# --- the tests near the limit are named, and pass (#341) ----------------------
+
+NEAR = """
+import time
+import pytest
+
+
+@pytest.mark.parametrize("seconds", [0.0, 0.3, 0.45])
+def test_takes(seconds):
+    time.sleep(seconds)
+"""
+
+
+def run_near(tmp_path, *args, github=False):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "tests" / "test_x.py").write_text(NEAR)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTEST_ADDOPTS", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY")
+    }
+    if github:
+        env |= {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        }
+
+    def python(*command):
+        return subprocess.run(
+            [sys.executable, *command],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    suite = python("-m", "pytest", "-q", "-n", "0", "--junitxml=junit.xml")
+    assert suite.returncode == 0, suite.stdout
+    return python(str(SCRIPT), "junit.xml", *args)
+
+
+def test_a_test_near_the_limit_is_named_and_passes(tmp_path):
+    r = run_near(tmp_path, "--limit", "5", "--near", "0.2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = r.stdout.splitlines()
+    assert lines[0] == (
+        "2 test(s) over 0.2 s, near the limit of 5 s "
+        "(no failure; split one before a slower runner takes it over)"
+    )
+    # the slowest first, each with its time; the fast one is not there
+    assert [x.split("  ")[-1] for x in lines[1:3]] == [
+        "tests/test_x.py::test_takes[0.45]",
+        "tests/test_x.py::test_takes[0.3]",
+    ]
+    assert float(lines[1].split()[0]) >= float(lines[2].split()[0]) >= 0.3
+    assert lines[3] == "3 tests, none over 5 s"
+    assert "::warning" not in r.stdout  # a workflow command on GitHub only
+    assert not (tmp_path / "summary.md").exists()
+
+
+def test_on_github_the_list_is_one_warning_and_in_the_summary(tmp_path):
+    r = run_near(tmp_path, "--limit", "5", "--near", "0.2", github=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    warnings = [x for x in r.stdout.splitlines() if x.startswith("::warning ")]
+    assert len(warnings) == 1
+    assert warnings[0].startswith(
+        "::warning title=Tests near the 5 s limit::2 test(s) over 0.2 s"
+    )
+    assert warnings[0].count("%0A") == 2  # one line: the two tests after it
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert summary.count("\n- ") == 2
+    assert "`tests/test_x.py::test_takes[0.45]`" in summary
+
+
+def test_no_test_near_the_limit_says_nothing_more(tmp_path):
+    r = run_near(tmp_path, "--limit", "5", github=True)  # near: 20 s
+    assert r.stdout.splitlines() == ["3 tests, none over 5 s"]
+    assert not (tmp_path / "summary.md").exists()
+
+
+def test_the_limit_is_as_it_was_and_the_margin_below_it():
+    assert check_durations.LIMIT == 30.0
+    assert check_durations.AGAIN == 2
+    assert 0 < check_durations.NEAR < check_durations.LIMIT
+    # a test over the limit fails as before, and is not listed as near
+    found = check_durations.near_limit(
+        {"a": 31.0, "b": 30.0, "c": 20.0, "d": 25.5}, 20.0, 30.0
+    )
+    assert found == [(30.0, "b"), (25.5, "d")]
