@@ -199,11 +199,12 @@ def test_an_old_f_given_to_a_scan_is_refused_before_any_run(scan):
 def test_batch_gives_the_new_keyword_for_the_old_one(
     fn, before, old, new, value
 ):
-    # batch binds the keywords itself, before any row runs
+    # batch binds the keywords itself, before any row runs. What follows
+    # the hint is batch's to choose (#513)
     text = (
         f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
         f"{old}= was removed in msoaxon 2.0; use {new}= "
-        f"(see {_removed.GUIDE}). The keywords are: "
+        f"(see {_removed.GUIDE})."
     )
     given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}
     with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
