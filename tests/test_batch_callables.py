@@ -7,6 +7,7 @@ of the caller's own. The hint is for msoaxon's own functions, under any
 partials; every other refusal is Python's own, as before the hint.
 """
 
+import asyncio
 import functools
 import importlib
 import inspect
@@ -659,3 +660,257 @@ def test_every_quantity_of_msoaxons_is_a_plain_function_of_its_module():
         assert vars(module)[fn.__name__] is fn, case
     assert kinds <= {"module", "_Watched"}
     assert type(msoaxon.run) is types.FunctionType
+
+
+# Fifth review of #513: the exact-type rule holds for every operand of the
+# decision, not only for the callable: names, module names, every keyword
+# key, each partial's keywords, and the walk under partials is bounded.
+
+CALLED = []  # what of the caller's ran, while ARMED
+ARMED = [False]
+
+
+def ran(what):
+    if ARMED[0]:
+        CALLED.append(what)
+        raise asyncio.CancelledError(what)  # a BaseException: no guard
+
+
+class Trap(str):
+    """A str whose every hook says that it ran (and raises, when armed)."""
+
+    __slots__ = ()
+
+    def __hash__(self):
+        ran("hash")
+        return super().__hash__()
+
+    def __eq__(self, other):
+        ran("eq")
+        return super().__eq__(other)
+
+    def __ne__(self, other):
+        ran("ne")
+        return super().__ne__(other)
+
+    def __bool__(self):
+        ran("bool")
+        return True
+
+    def __repr__(self):
+        ran("repr")
+        return super().__repr__()
+
+    def __str__(self):
+        ran("str")
+        return super().__str__()
+
+    def __format__(self, spec):
+        ran("format")
+        return super().__format__(spec)
+
+    def startswith(self, *args):
+        ran("startswith")
+        return super().startswith(*args)
+
+
+class Wrong(str):
+    __slots__ = ()
+
+    def __format__(self, spec):
+        return "wrong"
+
+
+class HashCancels(str):
+    __slots__ = ()
+
+    def __hash__(self):
+        raise asyncio.CancelledError("hashed function name")
+
+
+class Keys(dict):
+    def __iter__(self):
+        ran("iter")
+        return super().__iter__()
+
+    def keys(self):
+        ran("keys")
+        return super().keys()
+
+    def __getitem__(self, item):
+        ran("get")
+        return super().__getitem__(item)
+
+
+def theirs(module="msoaxon.somatic", name="rheobase_current"):
+    def custom(cell):
+        return cell.v0
+
+    custom.__module__, custom.__name__ = module, name
+    return custom
+
+
+def chain(length, end, *, close=False):
+    """Exact partials, each the func of the next; close=True makes a ring."""
+    links = [functools.partial(metric) for _ in range(length)]
+    for inner, outer in zip(links, links[1:], strict=False):
+        outer.__setstate__((inner, (), {}, None))
+    links[0].__setstate__((links[-1] if close else end, (), {}, None))
+    links[-1].__signature__ = SIG  # main's binding: a TypeError for node=
+    return links[-1]
+
+
+def held(fn, keywords):
+    """An exact partial of fn whose keywords went in by __setstate__."""
+    made = functools.partial(fn)
+    made.__setstate__((fn, (), keywords, None))
+    return made
+
+
+# name -> a function that makes (quantity, keywords); none gets a hint
+OPERANDS = {
+    "partial that is its own func": lambda: (chain(1, None, close=True), NODE),
+    "ring of 2 partials": lambda: (chain(2, None, close=True), NODE),
+    "ring of 3 partials": lambda: (chain(3, None, close=True), NODE),
+    "1000 partials over msoaxon's": lambda: (chain(1000, RHEOBASE), NODE),
+    "17 partials over msoaxon's": lambda: (
+        chain(17, RHEOBASE),
+        NODE,
+    ),
+    "function whose __name__ is a str subclass": lambda: (
+        theirs(name=Trap("rheobase_current")),
+        NODE,
+    ),
+    "function whose __name__'s hash cancels": lambda: (
+        theirs(name=HashCancels("custom")),
+        NODE,
+    ),
+    "function whose __module__ is a str subclass": lambda: (
+        theirs(module=Trap("msoaxon.somatic"), name="custom"),
+        NODE,
+    ),
+    "partial of one": lambda: (
+        functools.partial(theirs(name=Trap("rheobase_current"))),
+        NODE,
+    ),
+    "key that is a str subclass": lambda: (RHEOBASE, {Trap("node"): 1}),
+    "key whose format is another word": lambda: (
+        RHEOBASE,
+        {Wrong("node"): 1},
+    ),
+    "key of a partial that is a str subclass": lambda: (
+        functools.partial(RHEOBASE, **{Trap("node"): 1}),
+        {},
+    ),
+    "key of an inner partial that is a str subclass": lambda: (
+        chain(2, held(RHEOBASE, {Trap("node"): 1})),
+        {},
+    ),
+    "str subclass over a partial's key": lambda: (
+        functools.partial(RHEOBASE, node=1),
+        {Trap("node"): 2},
+    ),
+    "key over a partial's str subclass": lambda: (
+        functools.partial(RHEOBASE, **{Trap("node"): 1}),
+        {"node": 2},
+    ),
+    "str subclass over a partial of theirs": lambda: (
+        functools.partial(metric, node=1),
+        {Trap("node"): 2},
+    ),
+    "key over a str subclass in a partial of theirs": lambda: (
+        functools.partial(metric, **{Trap("node"): 1}),
+        {"node": 2},
+    ),
+    "dict subclass of str subclasses in a partial": lambda: (
+        held(RHEOBASE, Keys({Trap("node"): 1})),
+        {},
+    ),
+    "key of a partial that is no str": lambda: (held(RHEOBASE, {1: 2}), NODE),
+}
+NODE = {"node": 1}
+
+
+def raised(call):
+    """(type, text) of what call raises, a BaseException too, or None."""
+    try:
+        call()
+    except BaseException as error:  # noqa: BLE001  (compared, not hidden)
+        return type(error), str(error)
+    return None
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("kind", OPERANDS)
+def test_batch_raises_what_main_raises_for_each_odd_operand(kind, workers):
+    quantity, kw = OPERANDS[kind]()
+    expected = raised(lambda: mains(quantity, **kw))
+    assert expected is None, expected  # main's lines raise no BaseException
+    expected = mains(quantity, **kw)
+    assert expected is not None and expected[0] in (TypeError, ValueError)
+    got = raised(
+        lambda: msoaxon.batch(quantity, [Two()], workers=workers, **kw)
+    )
+    assert got == expected
+    assert "was removed in msoaxon" not in got[1]
+    assert "wrong" not in got[1]
+
+
+@pytest.mark.parametrize("kind", OPERANDS)
+def test_the_first_wall_alone_gives_no_hint_and_runs_nothing(kind):
+    # _owned has no guard: armed, anything of the caller's that ran would
+    # raise a BaseException through it
+    quantity, kw = OPERANDS[kind]()
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._owned(quantity, kw)
+    finally:
+        ARMED[0] = False
+    assert found is None
+    assert CALLED == []
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 16])
+def test_partials_up_to_the_bound_are_looked_under(length):
+    quantity = chain(length, RHEOBASE)
+    got = raised(lambda: msoaxon.batch(quantity, [Two()], workers=1, node=1))
+    assert got[0] is TypeError
+    assert got[1].startswith(
+        "rheobase_current() got an unexpected keyword argument 'node'. node="
+    )
+
+
+def test_the_bound_on_partials_is_16():
+    assert _batch.DEPTH == 16
+    assert _batch._owned(chain(16, RHEOBASE), {}) is not None
+    assert _batch._owned(chain(17, RHEOBASE), {}) is None
+
+
+def test_a_partials_keywords_are_a_plain_dict_even_from_a_subclass():
+    # CPython's partial.__setstate__ copies a dict subclass (3.11 to 3.14)
+    made = held(RHEOBASE, Keys(node=1))
+    assert type(made.keywords) is dict
+    got = raised(lambda: msoaxon.batch(made, [Two()], workers=1))
+    assert got[0] is TypeError and "node= was removed in msoaxon" in got[1]
+
+
+def test_the_hint_names_the_keys_of_the_call_and_of_each_partial():
+    fn, names = _batch._owned(
+        chain(2, functools.partial(RHEOBASE, node=1)), {"other": 2}
+    )
+    assert fn is RHEOBASE and names == ["other", "node"]
+    assert all(type(name) is str for name in names)
+
+
+def test_the_text_of_the_hint_is_msoaxons_own():
+    got = raised(lambda: msoaxon.batch(RHEOBASE, [Two()], workers=1, node=1))
+    assert got == raised(
+        lambda: msoaxon.batch(
+            functools.partial(RHEOBASE, node=1), [Two()], workers=1
+        )
+    )
+    said = _removed.keyword(RHEOBASE, "node")
+    assert got[1] == (
+        f"rheobase_current() got an unexpected keyword argument 'node'. {said}"
+    )
