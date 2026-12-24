@@ -11,6 +11,7 @@ import collections
 import dataclasses
 import importlib
 import inspect
+import typing
 import warnings
 
 import numpy as np
@@ -217,6 +218,7 @@ ROWS = {
         (np.linspace(0, 1, 5),),
         {"inv_peak": 4.7},
     ),
+    "epsg_unitary, one time": (syn.epsg_unitary, (0.31,), {"inv_peak": 4.7}),
     "event_currents": (
         syn.event_currents,
         (5.1, np.array([-58.0]), EV, 1.3),
@@ -238,6 +240,11 @@ ROWS = {
         multi.with_axon,
         (),
         {"internode_length": 100.3, "diameter": 0.66, "ais_start": 0.3},
+    ),
+    "with_axon, scales": (
+        multi.with_axon,
+        (),
+        {"internode_scale": 1.3, "node_scale": 0.7},
     ),
     "membrane": (
         multi.membrane,
@@ -273,16 +280,28 @@ def numbers_of(fn):
     return getattr(fn, "msoaxon_numbers", None) or getattr(fn, "numbers", None)
 
 
+def one_or_many(fn):
+    """The names of fn's arguments that are an array or one real number."""
+    return {
+        name
+        for name, p in inspect.signature(fn).parameters.items()
+        if all(
+            kind in typing.get_args(p.annotation)
+            for kind in (float, np.ndarray)
+        )
+    }
+
+
 def real(fn):
-    """The names of fn's arguments that are one real number."""
+    """The names of fn's arguments that are, or may be, one real number."""
     numbers = numbers_of(fn)
     if numbers is None:  # no record: by the annotation
-        return {
+        return one_or_many(fn) | {
             name
             for name, p in inspect.signature(fn).parameters.items()
             if p.annotation in (float, "float")
         }
-    return numbers.single - numbers.whole
+    return one_or_many(fn) | (numbers.single - numbers.whole)
 
 
 def values(value):
@@ -389,6 +408,35 @@ UNWRAPPED = {
     "event_window: t_end": (plotting.event_window, (T, X[:, :2], 7.7, 5.1), 2),
     "event_window: start": (plotting.event_window, (T, X[:, :2], 7.7, 5.1), 3),
 }
+# Every argument of a gate or rate function of constants as one number: a
+# voltage, a gate or a factor. The rows above give the voltage as an array
+# of doubles, so a narrow voltage was never tried (second review of #509).
+SCALAR = {
+    constants.minf: (-60.3, 46.3, -11.2),
+    constants.hinf: (-60.3, 62.3),
+    constants.na_open: (0.31, 0.72, 1.3),
+    constants.pinf: (-60.3, 23.3, 6.1),
+    constants.p_open: (0.31, 2.0),
+    constants.winf: (-60.3,),
+    constants.zinf: (-60.3,),
+    constants.ainf: (-60.3, 80.3, 0.11),
+    constants.taum: (-60.3, 1.3),
+    constants.tauh: (-60.3, 1.3),
+    constants.taup: (-60.3, 1.3, 0.0),
+    constants.tauw: (-60.3, 1.3),
+    constants.tauz: (-60.3, 1.3),
+    constants.taua: (-60.3, 1.3),
+    constants.tau_ih: (-60.3, 1.3, constants.IH_TWO_GATE_KHURANA_2011.fast),
+    constants.h_open: (0.31, 0.22, 0.7),
+    constants.uinf: (-60.3,),
+    constants.tauu: (-60.3, 1.3),
+}
+for _fn, _args in SCALAR.items():
+    _names = list(inspect.signature(_fn).parameters)
+    for _at, _value in enumerate(_args):
+        if type(_value) is float:
+            _row = f"{_fn.__name__}: {_names[_at]}, all single"
+            UNWRAPPED[_row] = (_fn, _args, _at)
 # The public functions with a real number that are in neither table: each
 # checks the arguments of a public function that has a row, which has made
 # doubles of them before it calls this one
@@ -430,9 +478,7 @@ def test_a_narrow_scalar_is_a_double_without_a_wrapper_too(kind, row):
     assert results[2] == results[0]  # a 0-d array of the type
 
 
-def test_every_public_function_with_a_real_number_has_a_row():
-    rows = {fn for fn, _, _ in ROWS.values()}
-    rows |= {fn for fn, _, _ in UNWRAPPED.values()}
+def public_functions():
     public = [msoaxon.run, msoaxon.two_cpt, msoaxon.mso_axon]
     for module in MODULES:
         mod = importlib.import_module("msoaxon." + module)
@@ -443,9 +489,39 @@ def test_every_public_function_with_a_real_number_has_a_row():
             and inspect.isfunction(fn)
             and fn.__module__ == mod.__name__
         ]
+    return public
+
+
+def test_every_public_function_with_a_real_number_has_a_row():
+    rows = {fn for fn, _, _ in ROWS.values()}
+    rows |= {fn for fn, _, _ in UNWRAPPED.values()}
     missing = [
         fn.__name__
-        for fn in public
+        for fn in public_functions()
         if real(fn) and fn not in rows and fn.__name__ not in INNER
+    ]
+    assert missing == []
+
+
+def test_every_argument_without_a_wrapper_or_of_two_kinds_has_a_case():
+    # by argument, not by function (second review of #509): a function
+    # had rows for its factors and none for its voltage, which is
+    # annotated np.ndarray | float and so was not counted as a number.
+    # A wrapper treats all its numbers alike; a function without one
+    # treats each as its body does, and so does an argument that may be
+    # an array: each of those needs a case with one narrow number
+    tried = {
+        (fn, list(inspect.signature(fn).parameters)[at])
+        for fn, _, at in UNWRAPPED.values()
+    }
+    tried |= {(ROWS[case.values[0]][0], case.values[1]) for case in cases()}
+    missing = [
+        (fn.__name__, name)
+        for fn in public_functions()
+        if fn.__name__ not in INNER
+        for name in sorted(
+            real(fn) if numbers_of(fn) is None else one_or_many(fn)
+        )
+        if (fn, name) not in tried and name not in OWN_RULE.get(fn.__name__, ())
     ]
     assert missing == []
