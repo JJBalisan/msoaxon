@@ -215,12 +215,11 @@ NAN, INF = float("nan"), float("inf")
 BASE = {
     "cell": Two(),
     "amp": 100.0,
-    "f": 300.0,
+    "freq": 300.0,
     "margin": 0.1,
     "delays": [0.0, 0.1],
     "thresholds": [1.0, 2.0],
     "target": 50.0,
-    "amplitude": 50.0,
     "event_lists": [[Event(5.0)]],
     "rate": 300.0,
     "fn": resonance.soma_impedance,
@@ -269,6 +268,7 @@ BASE = {
 }
 OWN = {
     "tuning_summary": {"x": [0.0, 1.0, 2.0]},
+    "spike_probability": {"amp": 50.0},
     "initiation_fractions": {"cell": Multi()},
     "Event": {"t": 5.0},
     "ipsg": {"t": 5.0},
@@ -1008,7 +1008,7 @@ BY_HAND = [
         "n_grid",
         "passive_response",
     ),
-    (lambda: resonance.soma_impedance(Two(), True), "f", "soma_impedance"),
+    (lambda: resonance.soma_impedance(Two(), True), "freq", "soma_impedance"),
     (
         lambda: resonance.soma_impedance(Two(), 300.0, amp=True),
         "amp",

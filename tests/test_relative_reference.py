@@ -1005,7 +1005,7 @@ LOUD = PS(start=2.0, pre=((-1.0, 130.0),))  # the pre-pulse fires the Two alone
          r"node=3\), delays=\[0\.0, 0\.1\], events=<a PairSource>, "
          r"criterion=coincidence\.Relative\(0\.5\)\)"),
         ("probability", r"coincidence\.spike_probability\(Two\(v0=-68\.0, "
-         r"node=3\), delays=\[0\.0\], amplitude=50\.0, n_trials=8, "
+         r"node=3\), delays=\[0\.0\], amp=50\.0, n_trials=8, "
          r"events=<a PairSource>, criterion=coincidence\.Relative\(0\.5\)\)"),
     ],
 )  # fmt: skip

@@ -415,7 +415,7 @@ def two_dips(cell, inh):
 
 
 def late_spike(f=390.9620769881752, dur=21.480811890016696):
-    ask = functools.partial(resonance.sine_threshold_current, f=f, dur=dur)
+    ask = functools.partial(resonance.sine_threshold_current, freq=f, dur=dur)
     at = functools.partial(sine, f, dur)
     return asked(Two(v0=-63.0, node=6), ask, at, rel_tol=1e-4)
 

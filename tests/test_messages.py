@@ -546,7 +546,7 @@ def test_a_scan_names_a_wrong_keyword_with_its_own_and_those_it_hands_on(
     assert names[0] == typo[:-1]
     own = [p for p in inspect.signature(fn).parameters if p != "kw"]
     inner = inspect.signature(getattr(resonance, runs)).parameters
-    handed = [p for p in inner if p not in {*own, "f", "rate"}]
+    handed = [p for p in inner if p not in {*own, "freq", "rate"}]
     assert sorted(names) == sorted([*own, *handed])
     assert len(names) == len(set(names))
 
