@@ -605,8 +605,9 @@ RULE = {
         ("0.1, epsg_tau=(0.2, 0.3), rel_tol=1e-3, guess=20.0", SEARCH, {}),
         ("0.0, events=INHIBITED", SEARCH, {"<a PairSource>": "INHIBITED"}),
         ("0.1, events=PRE", "rest rest-R", {"<a PairSource>": "PRE"}),
-        # 9.999999747378752e-05: not the default 1e-4 (the review of #479)
-        ("0.0, rel_tol=NARROW", "alone", {"<a ndarray>": "NARROW"}),
+        # 9.999999747378752e-05: not the default 1e-4 (the review of #479).
+        # The call computes with that double, and prints it as the number
+        ("0.0, rel_tol=NARROW", "alone", {}),
     ],
     "coincidence.coincident_threshold_curve": [
         ("[0.1, 0.2], workers=1", SEARCH, {}),
@@ -847,6 +848,10 @@ def test_the_printed_call_is_the_call_that_was_made(
         made["delays"] = [delay]
     assert shown_as.keys() == made.keys()
     for name, value in made.items():
+        if value is PARTS["NARROW"]:
+            # a narrow real number is used, and shown, as the double it
+            # is: the float32 nearest 1e-4, written out here
+            value = 9.999999747378752e-05  # noqa: PLW2901
         assert same(shown_as[name], value), (name, shown_as[name], value)
 
     # and it is refused as the original was

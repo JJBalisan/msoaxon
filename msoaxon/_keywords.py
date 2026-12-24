@@ -190,6 +190,7 @@ def checked(fn: F) -> F:
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         _checks.plain_arguments(numbers, args, kwargs)
+        args, kwargs = _checks.doubles(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
         except TypeError as error:
