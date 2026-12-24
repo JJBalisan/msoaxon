@@ -933,3 +933,43 @@ def test_a_str_subclass_planted_as_a_key_is_not_asked(monkeypatch):
         ARMED[0] = False
     assert found is None and CALLED == []
     assert mine == (RHEOBASE, ["node"])
+
+
+# After the merge of #516 (I -> amp, stim_type -> stim, max_I -> max_amp):
+# its old keywords get their hints through batch as well
+
+NEXT = {
+    "multi.mso_axon I": "amp",
+    "multi.mso_axon stim_type": "stim",
+    "two.two_cpt I": "amp",
+    "two.two_cpt stim_type": "stim",
+    "threshold.halving_threshold stim_type": "stim",
+    "threshold.halving_threshold max_I": "max_amp",
+    "threshold.halving_threshold factor": "criterion",
+}
+
+
+@pytest.mark.parametrize("held_by_a_partial", [False, True])
+@pytest.mark.parametrize("case", NEXT)
+def test_batch_gives_the_new_name_of_each_renamed_argument(
+    case, held_by_a_partial
+):
+    fn, old = HINTED[case]
+    if held_by_a_partial:
+        quantity, kw = functools.partial(fn, **{old: 1}), {}
+    else:
+        quantity, kw = fn, {old: 1}
+    got = raised(lambda: msoaxon.batch(quantity, [Two()], workers=1, **kw))
+    assert got[0] is TypeError
+    assert got[1].startswith(
+        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
+        f"{old}= was removed in msoaxon 2.0; use {NEXT[case]}= (see "
+    )
+
+
+@pytest.mark.parametrize("old", ["I", "stim_type", "max_I"])
+def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
+    got = raised(
+        lambda: msoaxon.batch(RHEOBASE, [Two()], workers=1, **{old: 1})
+    )
+    assert got == (TypeError, f"got an unexpected keyword argument {old!r}")
