@@ -335,7 +335,8 @@ new files can use `meta.get("mode")`.
 
 | 1.x | 2.0 |
 |---|---|
-| `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, I, t_end, input_node=input_node, syn=syn, **kw)` |
+| `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node, syn, **kw)` | `msoaxon.run(Two(v0, node), stim, start, stop, amp, t_end, input_node=input_node, syn=syn, **kw)` |
+| `multi.mso_axon(stim_type=..., I=...)` and `two.two_cpt(stim_type=..., I=...)`, the two given by name | `stim=` and `amp=`, the names `msoaxon.run` has. By position nothing changes: `multi.mso_axon("step", 5, 8, 1500, ...)` is the same call. An old name is a `TypeError` that gives the new one |
 | `msoaxon.find_spikes`, `msoaxon.group_fractions`, `msoaxon.sustained_input` | from `msoaxon.initiation`, under their new names below |
 | `multi.mso_axon(..., mem=m)` with a membrane built by `multi.membrane` | the same, and `msoaxon.run(Multi(v0), ..., mem=m)`: of the functions that take a cell, `msoaxon.run` alone still takes `mem=`, for a `Multi`. `NotAtRestWarning` goes by that membrane |
 | a `"sine"`, `"ramp"` or `"ramp2"` in the 45-compartment model at an `input_node` other than 1, as `_dispatch.run_model("multi", "sine", ..., input_node=3)` | the same result, and, when that compartment's area differs from the soma's, a `msoaxon.StimulusWarning` that says what enters: the amplitude times that compartment's area over the soma's (1/422 at compartment 3 of the default morphology, 1/4220 at a node of Ranvier), with the number to multiply by. For `"Synaptic"` and `"SynapticPair"`, `amp` is required but ignored, and the same factor applies to the conductance set by `SynParams.gE`. A `"step"` enters the soma whatever `input_node` is, and warns whenever `input_node` is other than 1. EPSGs, `Events` and the two-compartment model do not warn about the site |
@@ -437,7 +438,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.subthreshold("two", freqs=...)`, a dict | `resonance.subthreshold_resonance_scan(Two(), freqs=...)`, a `SubthresholdResonance` |
 | `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
 | `resonance.epsg_resonance("two", rates=...)`, a dict | `resonance.epsg_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` (`rates=` is still taken) |
-| `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)` with the same arguments, `model_kw` included: it runs both models, so it takes no cell |
+| `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)` with the same arguments by position, `model_kw` included: it runs both models, so it takes no cell. By name, `stim_type` is `stim` and `max_I` is `max_amp`; an old name is a `TypeError` that gives the new one |
 | `factor=` in `threshold.binary_search`, `spiking.spiking`, `spiking.spike_indices` and `spiking.count_spikes` | `criterion=` in `threshold.halving_threshold` and the three `spiking` functions, in the same place: a call that gives it by position is unchanged, and `factor=` is a `TypeError` that names `criterion=`. It is a number, axon - soma in mV: these four do not take a `Relative`, which the `criterion` of `coincidence` and `somatic` does |
 
 ## The MATLAB files
