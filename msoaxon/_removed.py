@@ -273,6 +273,12 @@ class Fields(type):
             obj=cls,
         )
 
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """The constructor's own signature, which __call__ below hides."""
+        own = inspect.signature(cls.__init__)
+        return own.replace(parameters=list(own.parameters.values())[1:])
+
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
         """Refuses a removed field, by name or by its old position."""
         for name in kwargs:
