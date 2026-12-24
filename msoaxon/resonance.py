@@ -478,7 +478,7 @@ def epsg_train_events(
         input_node: The compartment every event enters, 1-indexed.
 
     Returns:
-        A tuple of synaptic.Event, each of peak 1 nS (the `I` of the
+        A tuple of synaptic.Event, each of peak 1 nS (the `amp` of the
         run scales them).
 
     Raises:

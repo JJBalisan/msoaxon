@@ -52,8 +52,8 @@ class Event:
         t: Onset [ms], at or after 0 and before the run's t_end.
         node: The compartment it enters, 1-indexed. In two_cpt, 1 is the
             soma and anything else the axon compartment.
-        g: Peak conductance [nS]; mso_axon's and two_cpt's `I` scales
-            every event's g, so pass I=1.0 to use the peaks as given.
+        g: Peak conductance [nS]; mso_axon's and two_cpt's `amp` scales
+            every event's g, so pass amp=1.0 to use the peaks as given.
         tau: The (rise, decay) time constants [ms], 0 < rise < decay.
         e_rev: Reversal potential [mV]: 0 for an EPSG, below rest for a
             glycinergic IPSG.
@@ -157,7 +157,7 @@ def current_event(
 
     The event is a conductance of amp / CURRENT_E_REV nS driven from a
     reversal of CURRENT_E_REV mV, so its current, g * (e_rev - v), stays
-    amp * waveform to within the swing of v (1e-3 of it). A run's I
+    amp * waveform to within the swing of v (1e-3 of it). A run's amp
     scales it like any event.
 
     Args:
@@ -264,7 +264,7 @@ class Fixed:
     """A fixed event list whose peaks scale with the searched amplitude.
 
     The simplest event source (see Source): the list is the shape of
-    the input, and the search's amplitude multiplies every g, as `I`
+    the input, and the search's amplitude multiplies every g, as `amp`
     does in mso_axon("Events", ...). It has no delay.
 
     Attributes:
@@ -869,7 +869,7 @@ def event_currents(
         t: Time [ms].
         v: The voltage [mV] of each event's compartment, one per event.
         ev: event_arrays(...).
-        scale: The run's I, multiplying every peak.
+        scale: The run's amp, multiplying every peak.
 
     Returns:
         The currents, one per event.
