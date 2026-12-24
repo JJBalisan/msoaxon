@@ -298,6 +298,19 @@ width against a resonance, a mismatch of measure.
   the measured |Z| can move the resonance frequency a little: with a
   largest step of 0.002 ms, `f_res` of the default scan moved by 0.6 Hz
   (45-compartment) and 0.1 Hz (2-compartment).
+  The same read makes these numbers differ a little between platforms
+  ([#518](https://github.com/JJBalisan/msoaxon/issues/518)). The impedance is
+  read by linear interpolation between the adaptive solver's steps, and where
+  the steps fall differs in the last bit from one platform to another. So |Z|
+  is the same across platforms only to about 2 parts in 10,000: at 350 Hz the
+  2-compartment model's differs by 1.7 parts in 10,000 between Linux and
+  Windows. `f_res` is the same to about 1 Hz. A change of `v0` in its last
+  bit, which changes the steps as another platform does, moved it by up to
+  1.0 Hz (45-compartment, from 363.3 to 362.3 Hz) and 0.4 Hz (2-compartment,
+  from 354.9 to 354.6 Hz), so the table's 363 Hz can read 362 Hz elsewhere.
+  Q, the input resistance and the thresholds keep the digits printed here. On
+  one platform the results are the same from run to run. A read that does
+  not depend on the steps is planned.
   Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
@@ -339,6 +352,9 @@ width against a resonance, a mismatch of measure.
 | 45-compartment, KLT frozen at its resting conductance (`klt_to_leak="chord"`) | 9.1 MΩ | none (low-pass) | none (rises with frequency) | none (falls to 800 Hz) |
 | 45-compartment, KLT replaced by its slope conductance (`klt_to_leak="slope"`) | 2.6 MΩ | none (Q 1.00) | none (2% dip at 154 Hz) | none (flat) |
 | 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 419 Hz |
+
+The subthreshold resonance frequencies are the same across platforms to about
+1 Hz only (363 Hz can read 362 Hz); see "Subthreshold" above.
 
 What it shows:
 
