@@ -675,7 +675,6 @@ BATCH = "batch **kw"
 # no keywords of another function: a dict of arrays or of a cell's
 # settings (each has its own check and tests), and what is no dict
 NO_KEYWORDS = {
-    "event_currents ev",
     "first_input ev",
     "Multi membrane",
     "Two params",

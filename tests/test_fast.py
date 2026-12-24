@@ -662,7 +662,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 32
+    assert len(got) == 27
     assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
 
 
@@ -677,12 +677,18 @@ def test_every_constant_python_has_too_is_in_the_list():
     above, listed = text.split("pub const ALL", 1)
     names = set(re.findall(r"^pub const (\w+):", above, re.M))
     in_list = set(re.findall(r", (\w+)(?: as f64)?\),", listed))
-    assert len(in_list) == 32
+    assert len(in_list) == 27
     assert names - in_list == {
         "ONSET_STEP",
         "ONSET_DECAY",
         "ONSET_LEAST",
         "SINE_STEPS",
+        # the detector's: Python's copies were removed (#438)
+        "LAG",
+        "PEAK_FRAC",
+        "PAD",
+        "STAND_OUT",
+        "SPACING",
     }
     for name in names - in_list:  # none of them is Python's under any module
         assert not any(hasattr(m, name) for m in SHARED.values()), name

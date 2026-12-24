@@ -147,17 +147,6 @@ def test_interp_g_needs_increasing_times_of_one_length():
         synaptic.interp_g(t, g[:2], 1.0)
 
 
-def test_event_currents_needs_one_voltage_for_each_event():
-    events = synaptic.event_arrays(
-        (synaptic.Event(0.1, 1, 1.0), synaptic.Event(0.1, 2, 2.0))
-    )
-    ok = synaptic.event_currents(0.25, np.array([-65.0, -55.0]), events, 1.0)
-    assert ok.shape == (2,)
-    for v in (np.array([-65.0]), np.array([[-65.0], [-55.0]])):
-        with pytest.raises(ValueError, match="one voltage for each event"):
-            synaptic.event_currents(0.25, v, events, 1.0)
-
-
 def test_threshold_residual_needs_one_shape():
     with pytest.raises(ValueError, match="one shape"):
         plotting.threshold_residual([10.0, 20.0], [11.0])
