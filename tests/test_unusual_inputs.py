@@ -278,7 +278,6 @@ OWN = {
     "ipsg": {"t": 5.0},
     "current_event": {"t": 5.0},
     "matlab_round": {"x": 0.25},
-    "event_currents": {"t": 6.0},
     "interp_g": {"t": 0.5},
     "epsg_unitary": {"t": 0.5},
     "Fixed.__call__": {"self": synaptic.Fixed((Event(5.0),))},
@@ -1384,57 +1383,6 @@ def test_an_events_numbers_are_checked_as_the_run_reads_them(cell, no_run):
         holder[0] = 0.1
 
 
-def test_the_arrays_of_event_currents_are_checked():
-    ev = dict(synaptic.event_arrays((Event(5.0),)))
-    v = np.array([-68.0])
-    assert synaptic.event_currents(5.2, v, ev, 1.0).shape == (1,)
-    for key in ("t", "g", "rise", "decay", "inv_peak", "e_rev"):
-        with pytest.raises(TypeError) as e:
-            synaptic.event_currents(5.2, v, {**ev, key: np.array([True])}, 1.0)
-        assert str(e.value).startswith(f"ev[{key!r}] must be numbers, not b")
-        assert str(e.value).endswith(f" (ev[{key!r}] of event_currents())")
-    with pytest.raises(TypeError, match="v must be numbers, not bools"):
-        synaptic.event_currents(5.2, np.array([True]), ev, 1.0)
-    for key in ("t", "g", "rise", "decay", "inv_peak", "e_rev"):
-        for bad in (NAN, INF):
-            with pytest.raises(ValueError, match="must be finite, got") as e:
-                synaptic.event_currents(
-                    5.2, v, {**ev, key: np.array([bad])}, 1.0
-                )
-            assert str(e.value).endswith(f" (ev[{key!r}] of event_currents())")
-    with pytest.raises(ValueError, match="^v must be finite, got nan") as e:
-        synaptic.event_currents(5.2, np.array([NAN]), ev, 1.0)
-    assert str(e.value).endswith(" (v of event_currents())")
-
-
-class OneLook(dict):
-    """event_arrays' dict, each entry of which can be read once."""
-
-    def __init__(self, entries, then=None):
-        super().__init__(entries)
-        self.read = set()
-        self.then = then or {}
-
-    def __getitem__(self, key):
-        if key in self.read:
-            if key in self.then:
-                return self.then[key]
-            raise AssertionError(f"{key} was read twice")
-        self.read.add(key)
-        return super().__getitem__(key)
-
-
-def test_event_currents_reads_each_array_once_and_computes_from_it():
-    # it read g to check it and again to compute: a dict that gave another
-    # g the second time was checked on one and computed with the other
-    ev = synaptic.event_arrays((Event(5.0, g=5.0),))
-    v = np.array([-68.0])
-    plain = synaptic.event_currents(5.2, v, ev, 1.0)
-    assert synaptic.event_currents(5.2, v, OneLook(ev), 1.0) == plain
-    other = OneLook(ev, {"g": np.array([True]), "t": np.array([NAN])})
-    assert synaptic.event_currents(5.2, v, other, 1.0) == plain
-
-
 @pytest.mark.parametrize("fn", [synaptic.epsg_near, synaptic.epsg_floor])
 def test_the_two_helpers_of_the_waveform_refuse_a_bool(fn):
     # epsg_near(True, 0.18) was False, epsg_floor(True, 0.18) -0.18
@@ -1867,16 +1815,6 @@ NOT_FINITE = [
         "epsg_unitary",
     ),
     (lambda: synaptic.interp_g(T, T, NAN), "t", "interp_g"),
-    (
-        lambda: synaptic.event_currents(NAN, np.zeros(1), EV, 1.0),
-        "t",
-        "event_currents",
-    ),
-    (
-        lambda: synaptic.event_currents(5.2, np.zeros(1), EV, INF),
-        "scale",
-        "event_currents",
-    ),
     (lambda: threshold.sweep_x("EPSGpair", 2, NAN), "epsg_pair_dt", "sweep_x"),
     (
         lambda: threshold.sweep_setting("EPSGpair", 2, INF),
@@ -1893,7 +1831,6 @@ NOT_FINITE = [
     (lambda: spiking.matlab_round(INF), "x", "matlab_round"),
     (lambda: spiking.matlab_round(1.234, -INF), "digits", "matlab_round"),
 ]
-EV = synaptic.event_arrays((Event(5.0),))
 
 
 @pytest.mark.parametrize(
@@ -2837,9 +2774,6 @@ BESIDE_THE_TABLE = {
     "tau": lambda bad: synaptic.PairSource(
         inh=synaptic.Inhibition(tau=(0.1, bad))
     )(0.5, 1.0),
-    "ev['g']": lambda bad: synaptic.event_currents(
-        6.0, np.zeros(1), {**EV, "g": [bad]}, 1.0
-    ),
     "workers": lambda bad: msoaxon.batch(
         measure.passive_response, [Two()], workers=bad
     ),

@@ -144,9 +144,8 @@ def test_ramp_fields_equal_the_old_inline_expressions(stim_type):
     assert _bits(s.slope) == _bits(slope)
     if stim_type == "ramp":
         assert _bits(s.t_top) == _bits(start + 1 / slope)
-        assert _bits(s.t_end_local) == _bits(stop + 5)
     else:
-        assert (s.t_top, s.t_end_local) == (None, None)
+        assert s.t_top is None
     assert s.two_pi_f is None
 
 
@@ -157,7 +156,7 @@ def test_sine_field_equals_the_old_inline_expression():
     for t in (5.0, 5.37, 8.123):
         old = np.sin(2 * np.pi * s.f * (t - s.start) / 1000)
         assert _bits(np.sin(s.two_pi_f * (t - s.start) / 1000)) == _bits(old)
-    assert (s.slope, s.t_top, s.t_end_local) == (None, None, None)
+    assert (s.slope, s.t_top) == (None, None)
 
 
 def test_inv_peak_equals_the_old_inline_expressions():

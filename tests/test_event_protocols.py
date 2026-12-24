@@ -7,6 +7,7 @@ two-compartment model, which runs in tens of milliseconds.
 
 from typing import Any
 
+import event_current
 import numpy as np
 import pytest
 
@@ -100,9 +101,14 @@ def test_bilateral_events_offset_the_second_side():
 def test_current_event_injects_its_amplitude_whatever_the_voltage():
     ev = synaptic.event_arrays((synaptic.current_event(5.0, 2000.0),))
     peak = 5.0 + 0.2  # near the peak of the default waveform
+    # what is expected is written out here: the onset 5.0 and the default
+    # time constants, 0.1 and 0.18 ms, in the test's own formula
+    w = float(event_current.wave(0.2, 0.1, 0.18))
+    assert 0.9 < w < 1.0
+    assert ev["t"].tolist() == [5.0]
+    assert ev["k"].tolist() == [0]  # the soma
     for v in (-90.0, -68.0, -20.0):
-        i = synaptic.event_currents(peak, np.array([v]), ev, 1.0)[0]
-        w = synaptic.epsg_unitary(peak - 5.0)
+        i = event_current.currents(ev, peak, [v])[0]
         assert i == pytest.approx(2000.0 * w, rel=1e-3)
 
 

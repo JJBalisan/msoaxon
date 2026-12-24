@@ -662,7 +662,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 32
+    assert len(got) == 27
     assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
 
 
@@ -677,15 +677,44 @@ def test_every_constant_python_has_too_is_in_the_list():
     above, listed = text.split("pub const ALL", 1)
     names = set(re.findall(r"^pub const (\w+):", above, re.M))
     in_list = set(re.findall(r", (\w+)(?: as f64)?\),", listed))
-    assert len(in_list) == 32
+    assert len(in_list) == 27
     assert names - in_list == {
         "ONSET_STEP",
         "ONSET_DECAY",
         "ONSET_LEAST",
         "SINE_STEPS",
+        # the detector's: Python's copies were removed (#438)
+        "LAG",
+        "PEAK_FRAC",
+        "PAD",
+        "STAND_OUT",
+        "SPACING",
     }
     for name in names - in_list:  # none of them is Python's under any module
         assert not any(hasattr(m, name) for m in SHARED.values()), name
+
+
+@pytest.mark.repository("rust/")
+def test_the_detectors_own_numbers_are_what_they_were():
+    """The five that only Rust has since #438: no equality test reads them.
+
+    Python's copies held them equal through consts(); the tests of the
+    detector hold its results, and this holds the numbers themselves.
+    """
+    text = (RUST / "msoaxon-engine" / "src" / "consts.rs").read_text()
+    found = re.findall(
+        r"^pub const (LAG|PEAK_FRAC|PAD|STAND_OUT|SPACING): (\w+) = ([^;]+);",
+        text,
+        re.M,
+    )
+    assert {name: (kind, float(value)) for name, kind, value in found} == {
+        "LAG": ("f64", 0.1),
+        "PEAK_FRAC": ("f64", 0.5),
+        "PAD": ("usize", 8.0),
+        "STAND_OUT": ("f64", 1e-7),
+        "SPACING": ("f64", 1e-5),
+    }
+    assert len(found) == 5  # each declared once
 
 
 @pytest.mark.repository("rust/")

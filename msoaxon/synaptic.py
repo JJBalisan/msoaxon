@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks, _watch
+from msoaxon import _checks, _removed, _watch
 
 EPSG_TAU = (
     0.1,
@@ -852,59 +852,6 @@ def first_input(ev: dict[str, np.ndarray], t_end: float) -> float:
     return float(real.min()) if real.size else float(t_end)
 
 
-@_checks.numbers_first
-def event_currents(
-    t: float, v: np.ndarray, ev: dict[str, np.ndarray], scale: float
-) -> np.ndarray:
-    """Returns each event's current [pA] at time t; positive depolarises.
-
-    scale * g * (e_rev - v) * waveform per event, the waveform being
-    epsg_unitary's expression with the same float order (the mask
-    (t > 0), the clamp at epsg_floor and near pairs' _near_diff included).
-
-    No run calls this: the events' currents are worked out in Rust. It
-    is a public function, and tests check its behaviour directly (#439).
-
-    Args:
-        t: Time [ms].
-        v: The voltage [mV] of each event's compartment, one per event.
-        ev: event_arrays(...).
-        scale: The run's amp, multiplying every peak.
-
-    Returns:
-        The currents, one per event.
-
-    Raises:
-        ValueError: If v is not one voltage for each event: NumPy would
-            repeat a short one and make a table of a column. Also if t
-            or scale, a voltage or a value of ev that is read here is
-            not finite.
-        TypeError: For True or False as t or scale, or among the arrays
-            of ev that are read here (#431).
-    """
-    _checks.finite(t=t, scale=scale)
-    _checks.all_finite("v", v)
-    # each entry is read once: what is checked is what is computed from
-    keys = ("t", "g", "rise", "decay", "inv_peak", "e_rev")
-    onset, g, rise, decay, inv_peak, e_rev = read = [ev[key] for key in keys]
-    for key, value in zip(keys, read, strict=True):
-        _checks.only_plain(f"ev[{key!r}]", value, "event_currents")
-        _checks.all_finite(f"ev[{key!r}]", value, "event_currents")
-    if np.shape(v) != np.shape(onset):
-        raise ValueError(
-            "v must be one voltage for each event, got shapes "
-            f"{np.shape(v)} and {np.shape(onset)}"
-        )
-    te = t - onset
-    tc = np.maximum(te, _floor(rise, decay))
-    diff = np.exp(-tc / decay) - np.exp(-tc / rise)
-    near = _near(rise, decay)
-    if near.any():
-        diff = np.where(near, _near_diff(tc, rise, decay), diff)
-    wave = inv_peak * (te > 0) * diff
-    return scale * g * (e_rev - v) * wave
-
-
 def epsg_near(rise: Any, decay: Any) -> Any:
     """Returns whether (rise, decay) are near: |decay - rise| < EPSG_NEAR * min.
 
@@ -1417,3 +1364,5 @@ def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
 
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
+
+__getattr__ = _removed.hook(__name__)
