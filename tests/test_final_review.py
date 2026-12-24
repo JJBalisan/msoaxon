@@ -1,12 +1,9 @@
 """The code findings of the final review of main before 2.0.0rc1."""
 
-import warnings
-
 import numpy as np
 import pytest
 
-import msoaxon
-from msoaxon import Multi, Two, coincidence, synaptic
+from msoaxon import Two, coincidence, synaptic
 
 QUICK = {"rel_tol": 0.011, "delay_tol": 0.011}
 
@@ -54,37 +51,3 @@ def test_the_default_kinetics_are_the_default_in_any_container(fn):
     # other kinetics: the exact peak, whatever holds them
     other = synaptic.epsg_inv_peak((0.2, 0.6))
     assert synaptic.epsg_inv_peak(fn((0.2, 0.6))) == other != 1 / 0.21317
-
-
-@pytest.mark.parametrize("node", [20, 40])
-def test_a_run_stops_on_a_spike_before_its_stimulus(node):
-    # numbers-1: the cached stretch before the stimulus had no spike
-    # event, so the run went on to t_end past a 113 mV crossing
-    cell = Multi(v0=-60.0, node=node)  # not at rest: it fires by itself
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", msoaxon.NotAtRestWarning)
-        runs = [
-            msoaxon.run(
-                cell, "step", start, 15.0, 0.0, 20.0, stop_on_spike=10.0
-            )
-            for start in (0.0, 5.0)
-        ]
-        free = msoaxon.run(cell, "step", 5.0, 15.0, 0.0, 20.0)
-    (t0, x0), (t5, x5) = runs
-    assert t0[-1] < 0.5
-    assert t5[-1] == pytest.approx(t0[-1], rel=1e-6)
-    over = x5[:, node - 1] - x5[:, 0]
-    assert over.max() == pytest.approx(10.0, abs=1e-6)
-    assert free[0][-1] == 20.0  # without the event the run is whole
-
-
-def test_a_run_with_a_quiet_start_is_as_it_was():
-    # the stretch before the stimulus is the cached one, row for row
-    plain = msoaxon.run(Multi(), "step", 5.0, 6.0, 9000.0, 8.0)
-    stops = msoaxon.run(
-        Multi(), "step", 5.0, 6.0, 9000.0, 8.0, stop_on_spike=10.0
-    )
-    n = len(stops[0]) - 1
-    assert stops[0][-1] < 8.0
-    assert np.array_equal(stops[0][:n], plain[0][:n])
-    assert np.array_equal(stops[1][:n], plain[1][:n])

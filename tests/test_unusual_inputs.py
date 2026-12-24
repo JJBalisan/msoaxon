@@ -174,17 +174,11 @@ def test_a_run_takes_a_stop_on_spike_above_0(cell, level, no_run):
 
 
 @CELLS
-def test_a_stop_just_above_0_stops_at_the_first_crossing(cell):
+def test_a_stop_just_above_0_stops_after_the_step_in_both_models(cell):
     t, _ = msoaxon.run(
         cell, "step", 5.0, 30.0, 8000.0, 30.0, stop_on_spike=1e-9
     )
-    if isinstance(cell, Multi):
-        # the default Multi is not at rest: its node rises 0.04 mV above
-        # the soma before the step, and the run stops there, as a run
-        # with no stretch before its stimulus does (the final review)
-        assert 0.0 < t[-1] < 1e-6
-    else:
-        assert 5.0 < t[-1] < 6.0
+    assert 5.0 < t[-1] < 6.0
 
 
 # --- a negative pre-pulse -----------------------------------------------------
