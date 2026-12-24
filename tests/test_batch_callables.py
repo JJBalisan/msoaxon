@@ -804,7 +804,7 @@ OPERANDS = {
     ),
     "key of an inner partial that is a str subclass": lambda: (
         chain(2, held(RHEOBASE, {Trap("node"): 1})),
-        {},
+        {"other": 1},  # so that main refuses
     ),
     "str subclass over a partial's key": lambda: (
         functools.partial(RHEOBASE, node=1),
@@ -914,3 +914,22 @@ def test_the_text_of_the_hint_is_msoaxons_own():
     assert got[1] == (
         f"rheobase_current() got an unexpected keyword argument 'node'. {said}"
     )
+
+
+def test_a_str_subclass_planted_as_a_key_is_not_asked(monkeypatch):
+    # in sys.modules, and in a module's own dict: a lookup by hash would
+    # compare the plain name with it, and its __eq__ would run
+    alias = "msoaxon.zz_planted"
+    module = types.ModuleType(alias)
+    custom = theirs(module=alias, name="custom")
+    vars(module)[Trap("custom")] = custom
+    monkeypatch.setitem(sys.modules, Trap(alias), module)
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._owned(custom, {"node": 1})
+        mine = _batch._owned(RHEOBASE, {"node": 1})
+    finally:
+        ARMED[0] = False
+    assert found is None and CALLED == []
+    assert mine == (RHEOBASE, ["node"])

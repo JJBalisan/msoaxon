@@ -43,47 +43,109 @@ def _row(
     return {**row, **fields, "error": None}
 
 
+# How many partials _owned looks under. functools.partial itself folds a
+# partial of a partial into one, so more than one level needs partials with
+# attributes of their own or __setstate__; a ring of them has no end.
+DEPTH = 16
+
+
+def _names(keywords: object, into: list[str]) -> bool:
+    """Adds the keys of keywords to into; False unless all is exact.
+
+    Exact: a dict and nothing else, each key a str and nothing else. A key
+    of another type (a subclass of str too) is neither hashed, compared
+    nor printed: it may answer any of the three as it likes.
+    """
+    if type(keywords) is not dict:
+        return False
+    for key in keywords:
+        if type(key) is not str:
+            return False
+        into.append(key)
+    return True
+
+
 def _owned(
-    quantity: object, kw: dict[str, Any]
-) -> tuple[types.FunctionType, dict[str, Any]] | None:
+    quantity: object, kw: object
+) -> tuple[types.FunctionType, list[str]] | None:
     """The function of msoaxon under quantity and the keywords given, or None.
 
-    It runs nothing of the caller's, so it cannot raise for what the
-    caller defines: every step looks at an object only once its exact
-    type says what the step does.
+    It runs nothing of the caller's, so it can neither raise nor go on
+    for ever for what the caller defines: every step works on an object
+    only once its exact type (`type(x) is ...`, never isinstance) says
+    what the step does, and anything else means None. The pull request
+    of #438's group A lists each step with the types of its operands.
 
+    - The keywords of the call and of each partial: _names.
     - Only an exact functools.partial is looked under (its func and
-      keywords are C slots there): a subclass may call something else.
-    - What is under must be an exact function, so its __name__ is a str.
-    - Its __module__ must be an exact str, and name a module of msoaxon's
-      that is an exact module (a plain one, or _watch's counted one), whose
-      own dict holds this very object under that name. functools.wraps
-      copies the module and the name, and both can be set by hand:
-      neither makes that object.
-      __wrapped__ is not followed. msoaxon's decorated functions are the
-      wrapper that their module holds, and a name given twice
-      (msoaxon.run, msoaxon._dispatch.run) is one object.
+      keywords are C slots there; a subclass may call something else), and
+      at most DEPTH of them.
+    - What is under must be an exact function, whose __name__ and
+      __module__ are each an exact str (a function takes a subclass of
+      str for either, and its hash would run).
+    - The module so named must be one of msoaxon's, in sys.modules, and an
+      exact module (a plain one, or _watch's counted one), whose own dict
+      holds this very object under that name. functools.wraps copies the
+      module and the name, and both can be set by hand: neither makes
+      that object. __wrapped__ is not followed. msoaxon's decorated
+      functions are the wrapper that their module holds, and a name given
+      twice (msoaxon.run, msoaxon._dispatch.run) is one object.
 
-    Every quantity of msoaxon's is such a function
-    (tests/test_batch_callables.py holds it).
+    Trusted, since only tampering with msoaxon itself reaches it: what
+    msoaxon's own modules hold (a function put into one under its own
+    name counts as msoaxon's). Every quantity of msoaxon's is such a
+    function (tests/test_batch_callables.py holds it).
+
+    Returns:
+        The function and every keyword given, the call's first and then
+        each partial's from the outside in, or None.
     """
-    given = dict(kw)
-    while type(quantity) is functools.partial:
-        given.update(quantity.keywords)
+    names: list[str] = []
+    if not _names(kw, names):
+        return None
+    for _ in range(DEPTH):
+        if type(quantity) is not functools.partial:
+            break
+        if not _names(quantity.keywords, names):
+            return None
         quantity = quantity.func
     if type(quantity) is not types.FunctionType:
+        return None  # also a partial still, past DEPTH or in a ring
+    return (quantity, names) if _held(quantity) else None
+
+
+def _find(mapping: object, name: str) -> object:
+    """The value that an exact dict holds under an exact str, or None.
+
+    Not mapping.get(name): a lookup by hash compares name with any key of
+    the same hash, and a key that is a subclass of str answers that as it
+    likes. Here only exact strs are compared. The copy is made in one
+    step, so a dict that another thread changes meanwhile is no error.
+    """
+    if type(mapping) is not dict:
         return None
-    name = quantity.__module__
-    if type(name) is not str or not _checks.internal(name):
-        return None
-    module = sys.modules.get(name)
+    for key, value in tuple(mapping.items()):
+        if type(key) is str and key == name:
+            return value
+    return None
+
+
+def _held(fn: types.FunctionType) -> bool:
+    """Whether fn is the object that its msoaxon module holds by its name.
+
+    The last step of _owned, by the same rule.
+    """
+    name, where = fn.__name__, fn.__module__
+    if type(name) is not str or type(where) is not str:
+        return False
+    if not _checks.internal(where):
+        return False
+    module = _find(sys.modules, where)
     counted = _watch._Watched  # noqa: SLF001
     kind = type(module)  # `is`, not `in`: that asks the class for ==
     if kind is not types.ModuleType and kind is not counted:
-        return None
-    if vars(module).get(quantity.__name__) is not quantity:
-        return None
-    return quantity, given
+        return False
+    return _find(module.__dict__, name) is fn
 
 
 def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
@@ -93,7 +155,8 @@ def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
     for one of msoaxon's own functions, given as it is or under partials
     (functools.partial, nested too), whose own keywords count as given
     (_owned). For anything else the caller gets the error of batch's own
-    binding, untouched.
+    binding, untouched. The text is msoaxon's own (_removed's tables) but
+    for the function's name and the keyword, each an exact str.
 
     Args:
         quantity: batch's.
@@ -103,9 +166,9 @@ def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
         found = _owned(quantity, kw)
         if found is None:
             return None
-        fn, given = found
+        fn, names = found
         taken = inspect.signature(fn).parameters
-        for name in given:
+        for name in names:
             said = None if name in taken else _removed.keyword(fn, name)
             if said is not None:
                 return TypeError(
@@ -114,7 +177,9 @@ def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
                 )
     except Exception:  # noqa: BLE001
         # Deliberate: the hint is an aid, and must never take the place of
-        # the real error. _owned should make this unreachable.
+        # the real error. _owned makes this unreachable for what the caller
+        # defines (it is tested without this guard); only Exception, since
+        # nothing here may be what stops a BaseException.
         return None
     return None
 
