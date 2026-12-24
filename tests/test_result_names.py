@@ -7,11 +7,13 @@ new one. The values and their order are as they were.
 """
 
 import copy
+import inspect
 import pickle
 
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Two, coincidence as co
 
 GUIDE = "docs/migration-2.0.md"
@@ -100,15 +102,141 @@ def test_asdict_and_replace_use_the_new_names():
     assert co.Window(width=0.2, threshold=48.0) == WINDOW
 
 
+def renamed(caught, old, new):
+    """Whether an error says that `old` is `new` now, and names the guide."""
+    text = str(caught.value)
+    return (
+        f"got an unexpected keyword argument {old!r}. " in text
+        and f"{old}= was renamed in msoaxon 2.0; use {new}= (see " in text
+        and GUIDE in text
+    )
+
+
 @pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
-def test_replace_and_the_class_refuse_an_old_name(result, old, new):
-    # Python's own TypeError: it names the old field, not the new one
-    with pytest.raises(TypeError, match=old):
-        result._replace(**{old: 1.0})
+def test_the_class_refuses_an_old_name_with_the_new_one(result, old, new):
     values = result._asdict()
     values[old] = values.pop(new)
-    with pytest.raises(TypeError, match=old):
+    with pytest.raises(TypeError) as caught:
         type(result)(**values)
+    assert renamed(caught, old, new)
+    assert str(caught.value).startswith(f"{type(result).__name__}() got ")
+    first, *rest = result
+    del values[result._fields[0]]
+    with pytest.raises(TypeError) as caught:  # the first one by position
+        type(result)(first, **values)
+    assert renamed(caught, old, new)
+
+
+@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
+def test_replace_refuses_an_old_name_with_the_new_one(result, old, new):
+    with pytest.raises(TypeError) as caught:
+        result._replace(**{old: 1.0})
+    assert renamed(caught, old, new)
+    name = type(result).__name__
+    assert str(caught.value).startswith(f"{name}._replace() got ")
+
+
+@pytest.mark.skipif(not hasattr(copy, "replace"), reason="Python 3.13 on")
+@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
+def test_copy_replace_refuses_an_old_name_with_the_new_one(result, old, new):
+    with pytest.raises(TypeError) as caught:
+        copy.replace(result, **{old: 1.0})
+    assert renamed(caught, old, new)
+    again = copy.replace(result, **{new: 1.0})
+    assert again == result._replace(**{new: 1.0})
+
+
+@pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])
+def test_any_other_wrong_name_gets_pythons_own_error(result):
+    # a TypeError from the class; from _replace a ValueError before
+    # Python 3.13 and a TypeError since
+    with pytest.raises(TypeError, match="other") as caught:
+        type(result)(*result, other=1.0)
+    assert "renamed" not in str(caught.value)
+    with pytest.raises((TypeError, ValueError), match="other") as caught:
+        result._replace(other=1.0)
+    assert "renamed" not in str(caught.value)
+    with pytest.raises(TypeError, match="missing"):
+        type(result)()
+
+
+SHOWN = {
+    co.Window: (
+        "(width: float, threshold: float)",
+        "Window(width=0.2, threshold=48.0)",
+    ),
+    co.WindowEdges: (
+        "(lo: float, hi: float, delay: float, threshold: float)",
+        "WindowEdges(lo=-0.1, hi=0.3, delay=0.05, threshold=30.0)",
+    ),
+    co.PrepulseThresholds: (
+        "(baseline: float, thresholds: numpy.ndarray)",
+        "PrepulseThresholds(baseline=48.0, thresholds=array([50., 49.]))",
+    ),
+}
+
+
+@pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])
+def test_a_result_is_made_and_shown_as_any_named_tuple(result):
+    cls = type(result)
+    signature, shown = SHOWN[cls]
+    assert str(inspect.signature(cls)) == signature
+    assert repr(result) == shown
+    plain = tuple(result)
+    assert type(plain) is tuple and len(plain) == len(cls._fields)
+    for made in (
+        cls(*plain),
+        cls(**result._asdict()),
+        cls._make(plain),
+        cls._make(iter(plain)),
+        result._replace(),
+    ):
+        assert type(made) is cls
+        assert all(a is b for a, b in zip(made, plain, strict=True))
+    assert cls.__new__.__name__ == "__new__"
+    assert cls._replace.__name__ == "_replace"
+    assert cls.__match_args__ == cls._fields
+    assert cls.__getnewargs__(result) == plain
+
+
+@pytest.mark.parametrize("result", [WINDOW, EDGES])
+def test_a_result_is_equal_and_hashes_as_its_tuple(result):
+    assert result == tuple(result) and tuple(result) == result
+    assert hash(result) == hash(tuple(result))
+    assert {result: 1}[tuple(result)] == 1
+    assert result != tuple(result)[:-1]
+
+
+def test_batch_gives_the_new_keyword_for_the_old_one():
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(
+            co.coincidence_window,
+            [Two()],
+            margin=0.1,
+            threshold0=48.0,
+            workers=1,
+        )
+    assert renamed(caught, "threshold0", "threshold")
+    assert str(caught.value).startswith("coincidence_window() got ")
+
+
+def test_batch_still_refuses_any_other_keyword_as_python_does():
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(co.coincidence_window, [Two()], margin=0.1, other=1)
+    assert str(caught.value) == "got an unexpected keyword argument 'other'"
+
+
+def test_the_rows_of_batch_have_the_new_names():
+    (row,) = msoaxon.batch(
+        co.coincidence_window,
+        [Two()],
+        margin=0.1,
+        threshold=50.0,
+        delay_tol=1e-2,
+        workers=1,
+    )
+    assert row["error"] is None and row["threshold"] == 50.0
+    assert row["width"] > 0 and "th0" not in row
 
 
 @pytest.mark.parametrize("result", [WINDOW, EDGES])
