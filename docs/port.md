@@ -190,9 +190,9 @@ on 32 CPUs make 3 pools of 10 processes, not of 32 (#433). A quantity that you
 start in a thread yourself, without `executor=`, still makes a pool of all
 CPUs. A process computes one noise table (`synaptic.synaptic`) at a time, so
 that the BLAS thread count is put back as it was: threads that each need a
-new table wait for each other (sixteen new tables of 150 ms took 0.95 s
-whether 1, 2 or 4 threads asked for them, and 0.52 and 0.28 s for 2 and 4
-threads before). Tables that are cached, and worker processes, are not
+new table wait for each other (sixteen new tables of 150 ms took 1.017,
+0.950 and 0.935 s when 1, 2 and 4 threads asked for them; before, 0.945,
+0.517 and 0.284 s). Tables that are cached, and worker processes, are not
 affected. One limit remains with threads and Ctrl-C (read from the code, not
 tested): a run asks for Ctrl-C only in the thread that was Python's main
 thread when msoaxon was imported. In a process that was forked later from
