@@ -173,7 +173,6 @@ def _times(freq: float, settle: float, cycles: int) -> np.ndarray:
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
 
 
-@_keywords.renamed
 @_checks.numbers_first
 def impedance_times(
     freq: float, *, settle: float = SETTLE, cycles: int = CYCLES

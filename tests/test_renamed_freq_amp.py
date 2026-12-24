@@ -456,11 +456,11 @@ def test_best_frequency_leaves_a_key_that_is_not_a_plain_str_as_it_was(fn, key):
         )
 
 
-@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
-def test_impedance_times_gives_its_hint_for_a_plain_str_only(key):
-    text = "impedance_times() got an unexpected keyword argument 'f'"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        resonance.impedance_times(**{key: 350.0})
+def test_impedance_times_has_the_wrapper_it_has_on_main_and_no_other():
+    # main's numbers-only wrapper gives the new name for the old keyword
+    # itself (#521): this pull request adds nothing around it, so what it
+    # does with a key that is not a plain str is main's, whatever that is
+    assert not hasattr(resonance.impedance_times.__wrapped__, "__wrapped__")
 
 
 # --- nothing of the caller's runs to decide on a hint or to build one -------
@@ -476,11 +476,6 @@ class Column(str):
         if other == "freq":
             raise RuntimeError("compared to freq")
         return str.__eq__(self, other)
-
-
-class Alias(str):
-    def __str__(self):
-        return "f"
 
 
 class Recording(str):
@@ -539,13 +534,3 @@ def test_best_frequency_asks_of_a_callers_key_what_it_asked_before(fn):
         ("repr",),
     ]
     assert ("eq", "freq") not in Recording.seen
-
-
-def test_impedance_times_gives_no_hint_beside_a_key_of_the_callers():
-    # Python refuses the first key, whose str() is "f"; the plain "f"
-    # after it must not turn that refusal into this package's hint
-    text = "impedance_times() got an unexpected keyword argument 'f'"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        resonance.impedance_times(**{Alias("other"): 350.0, "f": 350.0})
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        resonance.impedance_times(**{Alias("other"): 350.0})

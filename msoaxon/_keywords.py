@@ -180,38 +180,6 @@ def refused_by(error: Exception, fn: Callable[..., Any]) -> str | None:
     return found["name"]
 
 
-def renamed(fn: F) -> F:
-    """Makes fn give the new name for a keyword that 2.0.0 removed.
-
-    Nothing else: any other refusal stays Python's, word for word. For a
-    function whose refusals were Python's before one of its arguments got
-    a new name (#438), under its numbers-only wrapper
-    (_checks.numbers_first), which this goes around.
-    """
-
-    @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        try:
-            return fn(*args, **kwargs)
-        except TypeError as error:
-            # the keys first, by type alone: with a key of the caller's own
-            # among them, Python's text may hold what its __str__ gave, so
-            # nothing is read from it and the error stays Python's
-            if not all(type(k) is str for k in kwargs):
-                raise
-            found = unexpected(error)
-            if found is None or found[1] not in kwargs:
-                raise
-            if _removed.keyword(fn, found[1]) is None:
-                raise
-            better = explain(error, fn)
-            if better is None:
-                raise
-            raise better from None
-
-    return wrapper  # type: ignore[return-value]
-
-
 def checked(fn: F) -> F:
     """Makes fn say which keywords it takes when it is given another.
 
