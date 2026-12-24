@@ -121,6 +121,26 @@ def test_every_kind_of_seed_is_taken_and_gives_the_same_each_time(call, kind):
         assert first == holder_values.encode(fn(9))
 
 
+@pytest.mark.parametrize("call", SEEDED)
+def test_a_random_state_is_a_seed_on_a_numpy_that_refuses_it(call, monkeypatch):
+    # np.random.default_rng takes a RandomState from NumPy 2.2.0; 2.0 and
+    # 2.1, which msoaxon supports, raise this TypeError
+    forms, fn = FORMS[call]
+    want = holder_values.encode(fn(forms["RandomState"]()))
+    default_rng = np.random.default_rng
+
+    def as_numpy_2_0(seed=None):
+        if isinstance(seed, np.random.RandomState):
+            raise TypeError(
+                "SeedSequence expects int or sequence of ints for entropy "
+                f"not {seed!r}"
+            )
+        return default_rng(seed)
+
+    monkeypatch.setattr(np.random, "default_rng", as_numpy_2_0)
+    assert holder_values.encode(fn(forms["RandomState"]())) == want
+
+
 def test_a_seed_of_none_is_taken():
     assert holder_values.worked(
         holder_values.outcome("form | a seed of None | None")
