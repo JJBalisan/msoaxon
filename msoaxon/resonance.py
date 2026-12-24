@@ -692,7 +692,7 @@ def best_frequency(
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, on, float(f), kw) for f in fs]
-        return _parallel.map_own(_call, tasks, workers, executor)
+        return _parallel._map_own(_call, tasks, workers, executor)
 
     def numbers(vals: list[Any]) -> np.ndarray:
         y = np.array([key(v) for v in vals], dtype=float)

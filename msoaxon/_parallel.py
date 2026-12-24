@@ -744,7 +744,7 @@ def _detached(value: Any, memo: dict[int, Any]) -> Any:
     return value
 
 
-def map_own(
+def _map_own(
     fn: Callable[[Any], Any],
     tasks: Sequence[Any],
     workers: int | None,

@@ -1158,7 +1158,7 @@ def _threshold_curve(
         for d in delays
     ]
     return np.array(
-        _parallel.map_own(_threshold_task, tasks, workers, executor)
+        _parallel._map_own(_threshold_task, tasks, workers, executor)
     )
 
 
@@ -1699,7 +1699,7 @@ def _trial_spikes(
         (model, lists[i : i + 16], node, v0, model_kw, factor)
         for i in range(0, len(lists), 16)
     ]
-    hits = _parallel.map_own(_event_chunk, tasks, workers, executor)
+    hits = _parallel._map_own(_event_chunk, tasks, workers, executor)
     return np.array([hit for chunk in hits for hit in chunk], bool)
 
 
@@ -1941,7 +1941,7 @@ def _probability_trials(
     # up to 16 trials a task, all in Rust: one pair run's setup, or two
     # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
-    done = _parallel.map_own(_trial_chunk, tasks, workers, executor)
+    done = _parallel._map_own(_trial_chunk, tasks, workers, executor)
     hits = [hit for chunk in done for hit in chunk]
     return np.array(hits, float).reshape(len(delays), n_trials).mean(axis=1)
 
@@ -2861,7 +2861,7 @@ def _prepulse_thresholds(
         )
         for src, factor in zip(sources, factors, strict=True)
     ]
-    th = _parallel.map_own(_threshold_task, tasks, workers, executor)
+    th = _parallel._map_own(_threshold_task, tasks, workers, executor)
     return th[0], np.array(th[1:])
 
 
