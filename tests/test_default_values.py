@@ -4,14 +4,33 @@ Every other test, and every script behind a published table, passes these
 arguments itself, and test_forwarding.py only compares a public default
 with its body's: both could change together. Each test here calls the
 function without the argument and compares the result with the documented
-value passed by name, and with another value.
+value passed by name, and with another value. One seed cannot tell every
+value from its neighbour (0.03 from 0.031), so the public signature's
+default is compared exactly as well; test_forwarding.py holds the body's
+default equal to it.
 """
+
+import inspect
 
 import numpy as np
 import pytest
 
 import msoaxon
 from msoaxon import coincidence, synaptic
+
+
+@pytest.mark.parametrize(
+    "function, name, value",
+    [
+        (coincidence.spike_probability, "amp_cv", 0.03),
+        (coincidence.fibre_window, "jitter", 0.32),
+        (synaptic.bilateral_events, "n", 4),
+    ],
+)
+def test_the_signature_has_the_documented_default(function, name, value):
+    default = inspect.signature(function).parameters[name].default
+    assert type(default) is type(value)
+    assert default == value
 
 
 @pytest.fixture(scope="module")
