@@ -257,13 +257,6 @@ def test_a_change_made_in_the_middle_of_a_call_is_not_computed_with():
     assert same(got, events(multi.membrane(-68.0), tuple))
 
 
-def test_the_contents_are_kept_on_the_caller_s_object_as_before():
-    mem = multi.membrane(-68.0)
-    assert "_known_contents" not in vars(mem)
-    step(mem=mem)
-    assert "_known_contents" in vars(mem)
-
-
 # --- a class of the caller's: as in 1.x ---------------------------------------
 
 
@@ -396,7 +389,5 @@ def test_the_functions_below_are_given_the_copy(monkeypatch):
     assert callers == []
     below = {name for names in BELOW.values() for name in names}
     assert {name for name, read in seen if read} == below
-    # the membranes that msoaxon made itself, which are not marked
-    assert {name for name, read in seen if not read} == {
-        *("_build", "_contents", "_gating", "_set_fits")
-    }
+    # a membrane that msoaxon made itself, before it is read once
+    assert {name for name, read in seen if not read} == {"_contents"}

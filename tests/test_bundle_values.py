@@ -1,6 +1,6 @@
 """The fields of a Membrane and a Morphology, held against `main` (#487).
 
-The table is tests/bundle_values.py: 21,891 calls, each with one field
+The table is tests/bundle_values.py: 22,259 calls, each with one field
 of a membrane or a morphology given a value of some kind, by one way of
 making the object, in one function that takes it; and what is no
 membrane or morphology where one is expected.
@@ -9,12 +9,16 @@ bundle_values_record.json.gz says how each call ended on `main`
 Three things are held:
 
 - each call ends here as the record says (in 16 parts);
-- the record itself: an object of a class of the caller's, a copy, and
-  an object of one of the two classes itself with plain values end as
-  on `main`, but for the 112 calls with a list or a tuple set on the
-  object after it was made, which failed on `main` and run; and the
-  calls that ran on `main` and are refused now are counted, by the way
-  the object was made;
+- the record itself: an object of a class of the caller's, a proxy of
+  one, a copy, and an object of one of the two classes itself with
+  plain values end as on `main`, but for the 112 calls with a list or
+  a tuple set on the object after it was made, which failed on `main`
+  and run; the calls that ran on `main` and are refused now are
+  counted, by the way the object was made; and the fields of an
+  object of a class of the caller's and of a proxy were read as often
+  on `main` as here, each one, in every one of the 10,959 calls that
+  read any (found by the script on one machine, each call starting
+  with msoaxon's caches empty);
 - a membrane or a morphology itself with a plain value gives, to the
   bit, what the object of a derived class with the same value gives in
   the same process. The derived class is read by 1.x's code, so this
@@ -64,7 +68,7 @@ def moved(name):
 
 def test_the_record_is_of_this_table():
     assert sorted(CASES) == NAMES
-    assert len(NAMES) == 21891
+    assert len(NAMES) == 22259
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -83,8 +87,11 @@ def test_a_class_of_the_caller_s_ends_as_on_main():
         for name in NAMES
         if family(name) != "nothing" and not table.is_exact(name)
     ]
-    assert len(theirs) == 10760  # 10,728 with a field given, 32 copies
+    # 10,896 with a field given, 64 copies and proxies
+    assert len(theirs) == 10960
     assert [name for name in theirs if moved(name)] == []
+    # and each field of theirs was read as often as on main
+    assert RECORD["reads"] == [10959, []]
 
 
 def test_a_plain_value_ends_as_on_main_or_runs_now():
@@ -109,11 +116,17 @@ def test_the_calls_that_ran_on_main_and_are_refused_now():
         for n in refused
     )
     assert by == {
-        "replace": 1243,
-        "set later": 1720,
-        "set after a use": 1906,
+        "replace": 1395,
+        "set later": 1872,
+        "set after a use": 2046,
         "nothing": 48,
     }
+    # 499 of them are plain numpy arrays of a dtype that the field does
+    # not take, set on the object after it was made (main refuses these
+    # when the object is made, as 2.0 does)
+    dtype = [n for n in refused if "float32 array" in n or "int32 array" in n]
+    assert len(dtype) == 499
+    assert not any(" | replace | " in name for name in dtype)
     # none of them is a plain value, or an object of a class of the
     # caller's
     assert {family(name) for name in refused} == {
@@ -149,7 +162,7 @@ def test_a_plain_value_gives_what_1x_s_code_gives_to_the_bit(part):
         theirs = table.outcome(CASES[twin])
         if "result" in theirs:  # (a list set later fails there, as in 1.x)
             ran += 1
-            if table.outcome(CASES[name]) != theirs:
+            if table.outcome(CASES[name]).get("result") != theirs["result"]:
                 wrong.append(name)
     assert wrong == []
     assert ran > 300

@@ -21,6 +21,7 @@ from `main` at 5ae93717 and this checkout, and
 tests/test_bundle_values.py holds every case against it.
 """
 
+import collections
 import copy
 import dataclasses
 import decimal
@@ -37,7 +38,7 @@ import numpy as np
 from scipy import sparse
 
 import msoaxon
-from msoaxon import Event, Multi, initiation, multi
+from msoaxon import Event, Multi, _solve, initiation, models, multi
 
 MODEL = "active-full"
 
@@ -63,6 +64,41 @@ class Falsy:
 
 class Sub(np.ndarray):
     pass
+
+
+class Equal:
+    """Says that it equals anything: no number."""
+
+    def __eq__(self, other):
+        return True
+
+    __hash__ = None
+
+
+class Holder:
+    """Holds a value for a for loop; no list and no tuple."""
+
+    def __iter__(self):
+        return iter((Equal(),))
+
+
+# how often each field of an object of a class of the caller's was read
+# in the call that runs: 1.x's readings, which 2.0 keeps
+READS = collections.Counter()
+
+
+class Proxy:
+    """Forwards every attribute to an object of the class itself."""
+
+    def __init__(self, inner):
+        object.__setattr__(self, "_inner", inner)
+
+    def __getattr__(self, name):
+        READS[name] += 1
+        return getattr(self._inner, name)
+
+    def __repr__(self):
+        return "Proxy"  # no address: it is part of a membrane's contents
 
 
 def masked(a, hidden=False):
@@ -127,7 +163,7 @@ def others(own, base):
     """Values for the fields that are neither one number nor an array."""
     out = {}
     if own is multi.Morphology:
-        out["n"] = dict(NUMBERS)
+        out["n"] = {**NUMBERS, "a float that is not whole": lambda x: x + 0.5}
         out["chain"] = {
             "the int 1": lambda x: 1,
             "text": lambda x: "yes",
@@ -154,6 +190,7 @@ def others(own, base):
             **{x._fields[0]: fractions.Fraction(1)}
         ),
         "a GateFits with text": lambda x: x._replace(**{x._fields[0]: "1"}),
+        "a GateFits with a list": lambda x: x._replace(ih_tau=list(x.ih_tau)),
         "a GateFits of a class": lambda x: type("Mine", (fits,), {})(*x),
         "None": lambda x: None,
     }
@@ -163,6 +200,13 @@ def others(own, base):
         "with text": lambda x: ("50", *x[1:]),
         "with an int": lambda x: (int(multi.V_NA), *x[1:]),
         "with a numpy.float64": lambda x: (np.float64(multi.V_NA), *x[1:]),
+        "an array": lambda x: np.array([multi.V_NA, multi.V_K, multi.V_H]),
+        "an array of objects": lambda x: np.array([Equal()], dtype=object),
+        "a deque": lambda x: collections.deque([Equal()]),
+        "a holder": lambda x: Holder(),
+        "a masked array": lambda x: masked(
+            [multi.V_NA, multi.V_K, multi.V_H], True
+        ),
     }
     out["y0_gates"] = {
         "a list": list,
@@ -181,8 +225,15 @@ def others(own, base):
 
 
 def derived(own):
+    names = set(own.__dataclass_fields__)
+
+    def counted(self, name):
+        if name in names:
+            READS[name] += 1
+        return own.__getattribute__(self, name)
+
     return dataclasses.dataclass(frozen=True, eq=False)(
-        type("Mine" + own.__name__, (own,), {})
+        type("Mine" + own.__name__, (own,), {"__getattribute__": counted})
     )
 
 
@@ -377,6 +428,8 @@ COPIES = {
         pickle.dumps(as_derived(base))
     ),
     "replace, nothing changed": dataclasses.replace,
+    "a proxy": Proxy,
+    "a proxy of a derived": lambda base: Proxy(as_derived(base)),
 }
 
 
@@ -389,7 +442,17 @@ def _case(base, field, make, build, call):
 
 
 def is_plain(name):
-    """Whether a case gives a plain value (a number kind or an array form)."""
+    """Whether a case gives a value that its field takes, in a plain form.
+
+    One of the first six kinds of NUMBERS in a field that is one number,
+    or one of the first three forms of ARRAYS (an array of the field's
+    own dtype, a list, a tuple) in an array field; and a copy. Not a
+    plain numpy.ndarray of a dtype that the field does not take (a
+    float32 or an int32 array: counted apart, under "the dtype"), and no
+    value of the other fields (n, chain, labels, jac, fits, reversals,
+    y0_gates), whatever it is: for those, every case is compared with
+    `main` one by one.
+    """
     parts = name.split(" | ")
     if parts[0] == "nothing":
         return False
@@ -409,7 +472,7 @@ def is_exact(name):
     if parts[0] == "nothing":
         return False
     if len(parts) == 3:
-        return not parts[1].startswith("derived")
+        return "derived" not in parts[1] and "proxy" not in parts[1]
     return parts[2] in EXACT
 
 
@@ -454,13 +517,24 @@ def shown(value):
 
 def outcome(run):
     """What a call gives: its result, or the class and text of its error."""
+    # each case by itself: what an earlier one left in a cache (a
+    # verdict on a rest, a cell's membrane, a quiet stretch) would decide
+    # how often this one reads its object
+    multi._STABILITY.clear()
+    multi._M_JAC.clear()
+    models._membrane.cache_clear()
+    _solve.clear_quiet_cache()
+    READS.clear()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            return {"result": shown(run())}
+            out = {"result": shown(run())}
         except Exception as error:  # noqa: BLE001
             text = re.sub(r" at 0x[0-9A-Fa-f]+", "", str(error))
-            return {"error": [type(error).__name__, text[:300]]}
+            out = {"error": [type(error).__name__, text[:300]]}
+    if READS:  # of an object of a class of the caller's, or a proxy
+        out["reads"] = sorted(READS.items())
+    return out
 
 
 def ended(found):
@@ -476,10 +550,22 @@ def record(main_json, here_json, out_gz):
             tables.append(json.load(f))
     names = sorted(tables[0])
     assert names == sorted(tables[1])
+    read = [n for n in names if any("reads" in t[n] for t in tables)]
     kept = {
         "cases": names,
         "main": [ended(tables[0][n]) for n in names],
         "here": [ended(tables[1][n]) for n in names],
+        # the readings of each field of a caller's object, both in one
+        # order of the cases on one machine: how many cases have them,
+        # and those where they are not the same
+        "reads": [
+            len(read),
+            [
+                n
+                for n in read
+                if tables[0][n].get("reads") != tables[1][n].get("reads")
+            ],
+        ],
     }
     data = json.dumps(kept, separators=(",", ":")).encode("utf-8")
     with (
