@@ -25,8 +25,11 @@ from msoaxon import (
     coincidence,
     constants,
     initiation,
+    measure,
     models,
     multi,
+    resonance,
+    somatic,
 )
 from msoaxon.synaptic import SynParams
 
@@ -915,3 +918,360 @@ def test_a_two_refuses_mem_as_before_whatever_the_membrane_holds():
     with pytest.raises(ValueError, match="mem") as caught:
         msoaxon.run(Two(), "step", 1.0, 1.6, 500.0, 2.0, mem=mem)
     assert not isinstance(caught.value, TypeError)
+
+
+# === the fourth review of #498 ================================================
+
+# --- P1a: every public operation reads its cell anew, in a callback too -------
+
+SETTINGS = {"ais_cap_scale": 1.0}
+PAIR = (Event(0.2, 1, 30.0),)
+
+
+def two_events(delay, amp):
+    return (Event(0.0, 1, amp), Event(delay, 1, amp))
+
+
+# every public function that takes a cell, with arguments that are quick
+# and whose result moves with the cell's g_klt
+OPERATIONS = {
+    "coincident_threshold": lambda c: coincidence.coincident_threshold(c, 0.1),
+    "coincident_threshold_curve": lambda c: (
+        coincidence.coincident_threshold_curve(c, [0.0, 0.1], workers=1)
+    ),
+    "coincidence_window": lambda c: coincidence.coincidence_window(c, 1.2),
+    "lowest_threshold": coincidence.lowest_threshold,
+    "axon_spike_height": coincidence.axon_spike_height,
+    "spike_probability": lambda c: coincidence.spike_probability(
+        c, [0.0], 40.0, n_trials=3, workers=1
+    ),
+    "spiking_trials": lambda c: coincidence.spiking_trials(
+        c, [PAIR, PAIR], workers=1
+    ),
+    "fibre_window": lambda c: coincidence.fibre_window(c, [0.0], workers=1),
+    "prepulse_coincident_thresholds": lambda c: (
+        coincidence.prepulse_coincident_thresholds(c, (-1.0,), workers=1)
+    ),
+    "soma_impedance": lambda c: resonance.soma_impedance(c, 200.0),
+    "sine_threshold_current": lambda c: resonance.sine_threshold_current(
+        c, 200.0, dur=10.0, rel_tol=0.05
+    ),
+    "epsg_train_threshold_conductance": lambda c: (
+        resonance.epsg_train_threshold_conductance(
+            c, 300.0, dur=10.0, rel_tol=0.05
+        )
+    ),
+    "subthreshold_resonance_scan": lambda c: (
+        resonance.subthreshold_resonance_scan(c, freqs=(200.0,), workers=1)
+    ),
+    "spike_resonance_scan": lambda c: resonance.spike_resonance_scan(
+        c, freqs=(200.0,), workers=1, dur=10.0, rel_tol=0.05
+    ),
+    "epsg_resonance_scan": lambda c: resonance.epsg_resonance_scan(
+        c, freqs=(300.0,), workers=1, dur=10.0, rel_tol=0.05
+    ),
+    "step_fires": lambda c: somatic.step_fires(c, 2000.0),
+    "step_response": lambda c: somatic.step_response(c, 2000.0),
+    "rheobase_current": somatic.rheobase_current,
+    "ap_amplitude": lambda c: somatic.ap_amplitude(c, 3000.0),
+    "passive_response": measure.passive_response,
+    "train_resistance": measure.train_resistance,
+    "run": lambda c: msoaxon.run(c, "step", 1.0, 1.6, 500.0, 2.0),
+}
+
+
+def shown(value):
+    # a result as text that is the same for the same numbers
+    if isinstance(value, np.ndarray):
+        return repr((value.shape, value.tolist()))
+    if isinstance(value, tuple | list):
+        return repr([shown(part) for part in value])
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return shown(
+            [getattr(value, f.name) for f in dataclasses.fields(value)]
+        )
+    return repr(value)
+
+
+def in_a_callback(operation, settings):
+    """The operation's result for a cell that the callback has just changed,
+
+    for a new cell of the same values (both from inside an enclosing
+    run's callback), and for the cell as it was before.
+    """
+    morph = dataclasses.replace(multi.LUMPED)
+    mem = multi.membrane(-68.0, morph=morph)
+    keys = {"membrane": settings} if settings else {}
+    cell = Multi(morph=morph, **keys)
+    before = shown(operation(Multi(morph=dataclasses.replace(morph), **keys)))
+    seen = []
+
+    def change():
+        if seen:
+            return
+        seen.append(before)
+        object.__setattr__(morph, "g_klt", morph.g_klt * 0.25)
+        seen.append(shown(operation(cell)))
+        fresh = Multi(morph=dataclasses.replace(morph), **keys)
+        seen.append(shown(operation(fresh)))
+
+    trial(mem, change)
+    return seen
+
+
+@pytest.mark.parametrize(
+    "settings", [None, SETTINGS], ids=["plain", "settings"]
+)
+@pytest.mark.parametrize("name", OPERATIONS)
+def test_an_operation_in_a_callback_reads_its_cell_anew(name, settings):
+    before, got, want = in_a_callback(OPERATIONS[name], settings)
+    assert want != before  # (the result does move with what was changed)
+    assert got == want
+
+
+def test_a_threshold_search_in_a_callback_is_main_s():
+    # the fourth review's own numbers, of main: 26.279192884298734
+    morph = dataclasses.replace(multi.LUMPED)
+    mem = multi.membrane(-68.0, morph=morph)
+    cell = Multi(morph=morph)
+    seen = []
+
+    def change():
+        if seen:
+            return
+        object.__setattr__(morph, "g_klt", morph.g_klt * 0.25)
+        seen.append(coincidence.coincident_threshold(cell, 0.1))
+        fresh = Multi(morph=dataclasses.replace(morph))
+        seen.append(coincidence.coincident_threshold(fresh, 0.1))
+
+    for _ in range(2):  # cold and warm
+        del seen[:]
+        object.__setattr__(morph, "g_klt", multi.LUMPED.g_klt)
+        trial(mem, change)
+        assert seen == [26.279192884298734, 26.279192884298734]
+
+
+def test_nothing_of_a_run_is_kept_where_another_call_can_find_it():
+    # no copy of a run is held outside the run's own arguments: not per
+    # thread, not in a module
+    assert not hasattr(_checks, "copies")
+    assert not hasattr(_checks, "one_reading")
+    assert not hasattr(multi, "_read_shared")
+
+
+# --- P1b: a caller's == never receives msoaxon's kept copy --------------------
+
+
+class Recording(multi.Morphology):
+    stored = []
+    __hash__ = multi.Morphology.__hash__
+
+    def __eq__(self, other):
+        if type(other) is multi.Morphology:
+            Recording.stored.append(other)
+        return False
+
+
+class Derived(multi.Morphology):
+    pass
+
+
+def of_class(kind):
+    return kind(
+        **{
+            f.name: getattr(multi.LUMPED, f.name)
+            for f in dataclasses.fields(kind)
+        }
+    )
+
+
+KEPT = {
+    "run": run_cell,
+    "threshold": lambda c: coincidence.coincident_threshold(c, 0.1),
+    "rheobase": somatic.rheobase_current,
+}
+
+
+@pytest.mark.parametrize("theirs_first", [True, False])
+@pytest.mark.parametrize("name", KEPT)
+def test_a_caller_s_equality_never_receives_the_kept_copy(name, theirs_first):
+    models._membrane.cache_clear()
+    morph = dataclasses.replace(multi.LUMPED)
+    cells = [
+        Multi(morph=of_class(Recording), membrane=SETTINGS),
+        Multi(morph=morph, membrane=SETTINGS),
+    ]
+    if not theirs_first:
+        cells.reverse()
+    del Recording.stored[:]
+    for cell in cells * 2:
+        KEPT[name](cell)
+    exact = cells[theirs_first]
+    want = shown(KEPT[name](exact))
+    for leaked in Recording.stored:
+        assert leaked is morph  # (main's == was given the caller's own)
+        assert "_read" not in vars(leaked)
+    for leaked in Recording.stored:
+        object.__setattr__(leaked, "g_ax", leaked.g_ax * 0.5)
+    if Recording.stored:  # the caller's own object was changed: put back
+        object.__setattr__(morph, "g_ax", multi.LUMPED.g_ax)
+    assert shown(KEPT[name](exact)) == want
+
+
+def test_the_fourth_review_s_leak_changes_no_result():
+    models._membrane.cache_clear()
+    morph = dataclasses.replace(multi.LUMPED)
+    exact = Multi(morph=morph, membrane=SETTINGS)
+    del Recording.stored[:]
+    run_cell(Multi(morph=of_class(Recording), membrane=SETTINGS))
+    want = run_cell(exact)
+    for leaked in Recording.stored:
+        if leaked is not morph:
+            object.__setattr__(leaked, "g_ax", leaked.g_ax * 0.5)
+    assert same(run_cell(exact), want)
+    assert len(want[0]) == 274
+
+
+def test_a_derived_morphology_changed_in_place_reaches_no_exact_one():
+    # main's too: the kept membrane of a derived morphology holds that
+    # object itself, and an equal Morphology itself was given it
+    models._membrane.cache_clear()
+    exact = Multi(morph=dataclasses.replace(multi.LUMPED), membrane=SETTINGS)
+    want = run_cell(exact)
+    models._membrane.cache_clear()
+    theirs = of_class(Derived)
+    run_cell(Multi(morph=theirs, membrane=SETTINGS))
+    object.__setattr__(theirs, "g_ax", theirs.g_ax * 0.5)
+    assert same(run_cell(exact), want)
+
+
+# --- P2a: mso_axon reads a morphology that mem holds too once -----------------
+
+
+def direct(mem, morph):
+    return multi.mso_axon(
+        "step", 0.0, 1.0, 1000.0, 3, Multi().model_type, 1.0, -68.0, 1,
+        mem=mem, morph=morph,
+    )  # fmt: skip
+
+
+def test_mso_axon_reads_the_morphology_of_its_membrane_once():
+    plain = dataclasses.replace(multi.LUMPED)
+    want = direct(multi.membrane(-68.0, morph=plain), plain)
+    morph = dataclasses.replace(multi.LUMPED)
+    mem = multi.membrane(-68.0, morph=morph)
+    object.__setattr__(morph, "labels", iter(morph.labels))
+    assert same(direct(mem, morph), want)  # main: 119 samples
+    assert len(want[0]) == 119
+
+
+def test_labels_that_change_the_morphology_give_no_false_mismatch():
+    class Labels(tuple):
+        def __iter__(self):
+            object.__setattr__(morph, "g_klt", morph.g_klt * 0.5)
+            return tuple.__iter__(self)
+
+    morph = dataclasses.replace(multi.LUMPED)
+    mem = multi.membrane(-68.0, morph=morph)
+    object.__setattr__(morph, "labels", Labels(morph.labels))
+    assert len(direct(mem, morph)[0]) > 1
+
+
+# --- P2b: a sparse pattern that cannot be made again is refused ---------------
+
+
+def test_a_pattern_that_cannot_be_made_again_is_refused_by_name():
+    morph = dataclasses.replace(
+        multi.LUMPED, jac=sparse.eye_array(315, format="csc")
+    )
+    jac = morph.jac
+    jac.indptr = np.frombuffer(jac.indptr[1:].tobytes(), dtype=jac.indptr.dtype)
+    with pytest.raises(_checks.NotPlainError, match="jac") as caught:
+        multi._read_once(morph)
+    assert "Morphology" in str(caught.value)
+    mem = multi.membrane(-68.0)
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        run(mem, Multi(morph=morph))
+
+
+def test_the_shape_of_a_pattern_is_read_without_a_call_of_the_caller_s():
+    class Shape(tuple):
+        calls = 0
+
+        def __iter__(self):
+            Shape.calls += 1
+            return tuple.__iter__(self)
+
+        def __len__(self):
+            Shape.calls += 1
+            return tuple.__len__(self)
+
+    jac = sparse.eye_array(3, format="csc")
+    jac._shape = Shape((3, 3))
+    Shape.calls = 0
+    mem = dataclasses.replace(multi.membrane(-68.0))
+    object.__setattr__(mem, "rate", jac)
+    with pytest.raises(TypeError, match="rate"):
+        multi._read_once(mem)
+    assert Shape.calls == 0
+    morph = dataclasses.replace(multi.LUMPED)
+    object.__setattr__(morph, "jac", jac)
+    with pytest.raises(_checks.NotPlainError, match="jac"):
+        multi._read_once(morph)
+    assert Shape.calls == 0
+
+
+# --- P2c: one depth for the copy and for the check ----------------------------
+
+
+def leaf_of(value):
+    while type(value) is list:
+        (value,) = value
+    return value
+
+
+def nested_in(deep, number):
+    for _ in range(deep):
+        number = [number]
+    return number
+
+
+def with_tau(deep, number):
+    base = multi.membrane(-68.0)
+    fits = base.fits._replace(ih_tau=nested_in(deep, number))
+    return dataclasses.replace(base, fits=fits), lambda m: m.fits.ih_tau
+
+
+def with_fast_a(deep, number):
+    base = multi.membrane(-68.0, ih_two_gate=constants.IH_TWO_GATE_KHURANA_2011)
+    gates = base.fits.two_gate
+    fast = gates.fast._replace(a=nested_in(deep, number))
+    fits = base.fits._replace(two_gate=gates._replace(fast=fast))
+    return dataclasses.replace(
+        base, fits=fits
+    ), lambda m: m.fits.two_gate.fast.a
+
+
+@pytest.mark.parametrize("make", [with_tau, with_fast_a])
+@pytest.mark.parametrize("deep", range(58, 68))
+def test_a_number_nested_as_deep_as_is_taken_is_copied(make, deep):
+    number = np.array(1.5)
+    try:
+        mem, part = make(deep, number)
+        own = multi._read_once(mem)
+    except (TypeError, ValueError):
+        return  # refused: nothing is shared
+    leaf = leaf_of(part(own))
+    assert leaf is not number
+    number[()] = 5.0
+    assert float(leaf_of(part(own))) == 1.5
+
+
+@pytest.mark.parametrize(("make", "most"), [(with_tau, 64), (with_fast_a, 62)])
+def test_the_deepest_that_is_taken_is_what_it_was(make, most):
+    # 64 lists in a part of the fits, counted from the part: the two
+    # named tuples above a fast gate's `a` count
+    mem, part = make(most, np.array(1.5))
+    assert float(leaf_of(part(multi._read_once(mem)))) == 1.5
+    with pytest.raises(_checks.TooDeepError, match="fits"):
+        make(most + 1, np.array(1.5))
