@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Two, coincidence as co
+from msoaxon import Two, coincidence as co, resonance
 
 GUIDE = "docs/migration-2.0.md"
 WINDOW = co.Window(0.2, 48.0)
@@ -261,3 +261,19 @@ def test_a_pickle_holds_the_values_and_no_field_name():
     same = pickle.loads(pickle.dumps(PRE))  # noqa: S301
     assert same.baseline == 48.0
     assert same.thresholds.tolist() == [50.0, 49.0]
+
+
+def test_best_frequency_gives_the_new_keyword_for_the_old_one():
+    # the one other public function that hands keywords on to a function
+    # that can be coincidence_window: it calls it, so the hint is its own
+    with pytest.raises(TypeError) as caught:
+        resonance.best_frequency(
+            co.coincidence_window,
+            Two(),
+            [0.1, 0.2],
+            maximum=True,
+            kw={"threshold0": 48.0},
+            workers=1,
+            key=lambda found: found.width,
+        )
+    assert renamed(caught, "threshold0", "threshold")
