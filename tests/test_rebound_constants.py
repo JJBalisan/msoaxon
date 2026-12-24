@@ -64,7 +64,8 @@ def test_every_constant_is_supported_or_refused_and_none_is_both():
 
 @pytest.mark.repository("docs/")
 def test_the_page_lists_what_can_be_rebound():
-    page = pathlib.Path("docs/models.md").read_text(encoding="utf-8")
+    root = pathlib.Path(__file__).resolve().parents[1]
+    page = (root / "docs" / "models.md").read_text(encoding="utf-8")
     for full in _watch.SUPPORTED:
         assert f"`{full}`" in page, full
 

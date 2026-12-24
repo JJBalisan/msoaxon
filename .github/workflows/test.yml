@@ -163,7 +163,8 @@ jobs:
           # macos-15-intel is the runner most likely to disappear; it is built
           # and smoke-tested in wheels-macos.yml too. The Macs' timeouts allow
           # for building the crate without a cache (none on main yet): more
-          # than 15 minutes on macos-26; a whole run took 29 on macos-15-intel
+          # than 15 minutes on macos-26. macos-15-intel has 60: with the crate
+          # from the cache its job took 20 to 38 minutes on 24 December 2026
           # On Linux 40 too: the suite on Python 3.13 was cut off at 25 minutes
           # on a slow host (3.12 took 16), with the crate built and the
           # duration check after it
@@ -178,7 +179,7 @@ jobs:
               {"os": "macos-26", "python": "3.12", "timeout": 40, "lint": true, "rust": true, "pytest-args": ""},
               {"os": "windows-2025-vs2026", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""},
               {"os": "ubuntu-24.04-arm", "python": "3.12", "timeout": 40, "lint": false, "rust": true, "pytest-args": ""},
-              {"os": "macos-15-intel", "python": "3.12", "timeout": 45, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
+              {"os": "macos-15-intel", "python": "3.12", "timeout": 60, "lint": false, "rust": true, "pytest-args": "-m \"not slow\""}
             ]
 
   # the Rust extension (rust/): lint the crate, build it, and run the suite.
@@ -191,8 +192,9 @@ jobs:
     # rerun-dropped.yml knows ubuntu's 3.14 by this name
     name: pytest (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # room for a build from scratch: a pull request that changes the compiler
-    # or a dependency cannot save a cache for its next push
+    # room for a build from scratch, where the suite's own time leaves it:
+    # a pull request that changes the compiler or a dependency cannot save
+    # a cache for its next push. The times are with the matrix, in `changes`
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
