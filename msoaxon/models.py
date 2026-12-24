@@ -368,6 +368,19 @@ class _ConstantChangedError(Exception):
     """A module constant changed while _membrane built: keep nothing."""
 
 
+def _kinds(value: Any) -> Any:
+    """Returns the type of a setting's value, and of each value in a tuple.
+
+    Part of _membrane's key: a Fraction, a Decimal or True that equals a
+    float has the float's hash, and would find the membrane kept for a
+    plain cell where multi.membrane() refuses it (#519). With its type in
+    the key it finds none, and is refused as with nothing kept.
+    """
+    if isinstance(value, tuple):
+        return tuple(_kinds(inner) for inner in value)
+    return type(value)
+
+
 @functools.lru_cache(maxsize=32)
 def _membrane(
     v0: float,
@@ -375,6 +388,7 @@ def _membrane(
     knobs: tuple[tuple[str, Any], ...],
     _contents: tuple[Any, ...],
     constants: tuple[Any, ...],
+    _types: Any = None,
 ) -> multi.Membrane:
     """Returns the membrane, built silently.
 
@@ -384,6 +398,8 @@ def _membrane(
     less (#322). `constants` is _watch.key(), read once by the caller, so
     that a membrane is never reused under other constants (#321): an entry
     under constants since changed is right should they come back.
+    `_types` is _kinds(knobs): a membrane is kept for settings of those
+    types only (#519).
 
     Raises:
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
@@ -453,7 +469,9 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             )
             contents = multi._contents(cell.morph or multi.LUMPED)
             try:
-                kw["mem"] = _membrane(*given, contents, _watch.key())
+                kw["mem"] = _membrane(
+                    *given, contents, _watch.key(), _kinds(cell.membrane)
+                )
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
