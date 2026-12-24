@@ -45,10 +45,8 @@ def test_window(name):
     w = co._window(old, 0.1, delay_tol=1e-2, **FAST)
     new = co.coincidence_window(cell, 0.1, delay_tol=1e-2, **FAST)
     assert isinstance(new, co.Window) and new == w
-    w = co._window(old, 0.1, delay_tol=1e-2, threshold0=50.0)
-    assert (
-        co.coincidence_window(cell, 0.1, delay_tol=1e-2, threshold0=50.0) == w
-    )
+    w = co._window(old, 0.1, delay_tol=1e-2, threshold=50.0)
+    assert co.coincidence_window(cell, 0.1, delay_tol=1e-2, threshold=50.0) == w
 
 
 @pytest.mark.parametrize("name", ["two-gC"])
@@ -121,7 +119,7 @@ def test_the_second_site_reaches_the_searches_and_trials(monkeypatch):
     assert co.coincident_threshold(cell, 0.1, **moved, **FAST) != th
     new = co.coincident_threshold_curve(cell, [0.1], workers=1, **site, **FAST)
     assert np.array_equal(new, [th])
-    kw = {"delay_tol": 1e-2, "threshold0": th}
+    kw = {"delay_tol": 1e-2, "threshold": th}
     w = co._window(old, 0.1, **body, **kw)
     assert co.coincidence_window(cell, 0.1, **site, **kw) == w
     kw = {"n_trials": 8, "amp_cv": 0.1, "seed": 2, "workers": 1}
@@ -182,7 +180,7 @@ def test_prepulse_thresholds(name):
     kw = {"pre_dts": (-0.75,), "rel_tol": 1e-2, "workers": 1}
     th0, ths = co._prepulse_thresholds(old, **kw)
     new = co.prepulse_coincident_thresholds(cell, **kw)
-    assert isinstance(new, co.PrepulseThresholds) and new.th0 == th0
+    assert isinstance(new, co.PrepulseThresholds) and new.baseline == th0
     assert np.array_equal(new.thresholds, ths) and ths[0] != th0
 
 

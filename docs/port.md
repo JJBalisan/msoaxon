@@ -116,13 +116,13 @@ trace only with `with_trace=True`), `passive_response` (was
 `measure.passive_step`; `Passive(rin_steady, rin_peak, tau)`). In
 `coincidence`: `coincident_threshold`,
 `coincident_threshold_curve`, `threshold_curve_width` (from `half_width`),
-`coincidence_window` (`Window(width, th0)`), `lowest_threshold`
+`coincidence_window` (`Window(width, threshold)`), `lowest_threshold`
 (`best_delay`; `LowestThreshold(delay, threshold)`),
 `coincidence_window_edges`, `axon_spike_height`, `spike_criterion`
 (`resolve_criterion`) and `calibrated_gna2(Two(...), target)`; for
 trials, `spike_probability`, `spiking_trials`, `bilateral_spike_probability`,
 `fibre_window` (`FibreWindow`), `itd_tuning` (`ItdTuning`) and
-`prepulse_coincident_thresholds` (`PrepulseThresholds(th0, thresholds)`).
+`prepulse_coincident_thresholds` (`PrepulseThresholds(baseline, thresholds)`).
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
 the model's `(t, x)`. Also gone: `somatic.fires` (now `step_fires`),
 `somatic.response` (`step_response`; `Response(spiked, peak)`),

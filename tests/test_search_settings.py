@@ -67,7 +67,7 @@ def test_a_window_is_as_exact_as_asked(cell):  # R13
     for margin in (0.02, 0.05, 0.1, 0.2, 0.3):
         for tol in (0.05, 0.01):
             got = coincidence.coincidence_window(cell, margin, delay_tol=tol)
-            amp, edge = (1 + margin) * got.th0, got.width / 2
+            amp, edge = (1 + margin) * got.threshold, got.width / 2
             assert pair_fires(cell, amp, edge - tol / 2), (margin, tol)
             assert not pair_fires(cell, amp, edge + tol / 2), (margin, tol)
 

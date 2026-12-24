@@ -193,10 +193,12 @@ def ask_window(rng, cell, by):
     ask = functools.partial(coincidence.coincidence_window, cell, margin, **by)
 
     def claims(found):
-        reference = around(functools.partial(pair, 0.0), 2000.0)(found.th0)
-        if np.isinf(found.th0):
+        reference = around(functools.partial(pair, 0.0), 2000.0)(
+            found.threshold
+        )
+        if np.isinf(found.threshold):
             return reference
-        amp, edge = (1 + margin) * found.th0, found.width / 2
+        amp, edge = (1 + margin) * found.threshold, found.width / 2
         if np.isnan(edge):
             return [*reference, (True, pair(1.0, amp))]
         return [
@@ -218,13 +220,13 @@ def ask_inhibited_window(rng, cell, by):
     )
 
     def claims(found):
-        out = best(found.best, found.th0)
-        if np.isinf(found.th0):
+        out = best(found.delay, found.threshold)
+        if np.isinf(found.threshold):
             return out
-        amp = (1 + margin) * found.th0
+        amp = (1 + margin) * found.threshold
         for edge, side in ((found.lo, -1), (found.hi, 1)):
             if np.isnan(edge):
-                out.append((True, at(found.best + side, amp)))
+                out.append((True, at(found.delay + side, amp)))
                 continue
             for wanted, off in ((True, -OFF_MS), (False, OFF_MS)):
                 out.append((wanted, at(edge + side * off, amp)))

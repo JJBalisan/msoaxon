@@ -138,7 +138,7 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
             plane.MARGIN,
             rel_tol=rel_tol,
             delay_tol=delay_tol,
-            threshold0=cal.threshold,
+            threshold=cal.threshold,
         )
     except RuntimeError as e:
         if not _run_failed(e):
