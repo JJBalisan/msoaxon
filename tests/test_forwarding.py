@@ -673,10 +673,9 @@ def test_run_hands_every_argument_to_the_run(monkeypatch):
         seen.clear()
         assert msoaxon.run(cell, *args, **given, **extra) == "out"
         ((a, kw),) = seen
-        assert a == (cell, *args)  # the cell as it is: _run resolves it
-        # run's own: what it captured before its keywords were compared
-        # (#487, the seventh review of #498), for _run to go on with
-        assert kw.pop("_seen") == {}
+        # the cell as it is: _run resolves it; then run's own, by position
+        # only: what it captured before its keywords were compared (#487)
+        assert a == (cell, *args, {})
         assert kw == {**RUN_OPTIONS, **given, **extra}
 
 
