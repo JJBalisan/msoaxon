@@ -40,6 +40,8 @@ jobs:
         run: |
           set -euo pipefail
           leave() { echo "Run $RUN, attempt $ATTEMPT, left alone: $1" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          # the run's newest attempt and whether it is complete
+          state() { gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"'; }
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq "$RED" > red.tsv
           if [ "$WORKFLOW" = wheels ] && [ "$EVENT" != pull_request ]; then
@@ -86,11 +88,32 @@ jobs:
           # going: only the attempt looked at above is restarted, and only
           # once it is complete. This also keeps the limit of six when an old
           # event comes late or twice.
-          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
+          now=$(state)
           [ "$now" = "$ATTEMPT completed" ] || leave "the run has moved on (attempt and status now: $now)"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" --silent; then
+            # Between the reading and the request the run can still be
+            # started by someone else (#341): GitHub then refuses this
+            # request, which is the wanted end. Any other refusal stays red.
+            now=$(state)
+            [ "$now" = "$ATTEMPT completed" ] || leave "the run moved on while it was restarted (attempt and status now: $now)"
+            echo "Run $RUN, attempt $ATTEMPT: GitHub refused the restart" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           echo "Run $RUN: $dropped dropped job(s) started again, as attempt $((ATTEMPT + 1))" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+          # A push in the same moment was not seen above (#341). It is seen
+          # here, too late to undo, and said: the restart of the old commit's
+          # run may have cancelled the run of the new one.
+          case "$EVENT" in
+            push | pull_request)
+              after=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH" --jq .object.sha) || after=$SHA
+              if [ "$after" != "$SHA" ]; then
+                # no name of the branch in a workflow command: it is the run's text
+                echo "::warning title=A push came during the restart::The branch got a newer commit while run $RUN was restarted. Look at the newest commit's run: this restart may have cancelled it."
+                echo "Run $RUN: its branch got a newer commit during the restart; look at that commit's run, which this restart may have cancelled" \
+                  | tee -a "$GITHUB_STEP_SUMMARY"
+              fi ;;
+          esac
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ github.event.workflow_run.name }}
