@@ -51,7 +51,7 @@ SEARCHES = {
     ),
     "window": lambda c: coincidence.coincidence_window(c, 0.03),
     "window, threshold0": lambda c: coincidence.coincidence_window(
-        c, 0.03, threshold0=60.0
+        c, 0.03, threshold=60.0
     ),
     "edges": lambda c: coincidence.coincidence_window_edges(
         c, 0.03, events=_source

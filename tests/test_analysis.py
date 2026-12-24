@@ -495,10 +495,10 @@ def test_window_reuses_threshold0_and_reports_no_window():
 
     w, th0 = coincidence._window(models._Resolved("two", -68.0, 3, {}), 0.03)
     assert coincidence._window(
-        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold=th0
     ) == (w, th0)
     w_big, _ = coincidence._window(
-        models._Resolved("two", -68.0, 3, {}), 1.5, threshold0=th0
+        models._Resolved("two", -68.0, 3, {}), 1.5, threshold=th0
     )  # 2.5x th0 spikes even on the plateau
     assert np.isnan(w_big)
 
@@ -506,7 +506,7 @@ def test_window_reuses_threshold0_and_reports_no_window():
 @pytest.mark.parametrize("th0", [np.inf, np.nan])
 def test_window_without_a_finite_threshold_reports_no_window(th0):
     w, got = coincidence._window(
-        models._Resolved("two", -68.0, 3, {}), 0.03, threshold0=th0
+        models._Resolved("two", -68.0, 3, {}), 0.03, threshold=th0
     )
     assert np.isnan(w) and (np.isnan(got) if np.isnan(th0) else got == th0)
 

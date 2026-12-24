@@ -40,14 +40,14 @@ def test_pair_source_edges_agree_for_a_cell_at_rest(search):
     """A negative delay moves the first onset; at rest that changes nothing."""
     win = co.coincidence_window(RESTED, 0.1, input_node=1, input_node2=2)
     for a, b in ((1, 2), (2, 1)):
-        edges = _edges(RESTED, 0.1, a, b, win.th0)
+        edges = _edges(RESTED, 0.1, a, b, win.threshold)
         assert win.width == pytest.approx(edges.width, abs=2e-4)
 
 
 def test_a_cell_off_rest_differs_from_pair_source_slightly(search):
     """Multi() drifts at its start: 0.77071 against 0.77043 ms."""
     win = co.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)
-    edges = _edges(Multi(), 0.1, 2, 1, win.th0)
+    edges = _edges(Multi(), 0.1, 2, 1, win.threshold)
     assert win.width == pytest.approx(0.77071, abs=2e-4)
     assert edges.width == pytest.approx(0.77043, abs=2e-4)
 
@@ -94,7 +94,9 @@ def test_two_sites_with_a_relative_criterion_too(criterion, search):
         input_node=1,
         input_node2=2,
     )
-    edges = _edges(RESTED, 0.1, 1, 2, ab.th0, criterion=factor, delay_tol=1e-3)
+    edges = _edges(
+        RESTED, 0.1, 1, 2, ab.threshold, criterion=factor, delay_tol=1e-3
+    )
     assert ab == ba
     assert ab.width == pytest.approx(edges.width, abs=2e-3)
 
@@ -172,15 +174,15 @@ def test_mirror_sites_add_both_edges(delays, runs):
 @pytest.mark.parametrize("low", [40.0, 10.0])
 def test_a_threshold0_that_does_not_spike_gives_nan(low, search):
     """Not the last bracket at delay 0 (0.0001 ms in 1.14.0)."""
-    win = co.coincidence_window(Multi(), 0.1, threshold0=low, **FAST)
+    win = co.coincidence_window(Multi(), 0.1, threshold=low, **FAST)
     assert win.width != win.width  # nan
-    assert win.th0 == low
+    assert win.threshold == low
 
 
 def test_a_given_threshold0_is_run_at_delay_0_first(search):
     """Two() fires at 0.0005 ms but not at 0: 1.14.0 gave 0.0010625."""
     th0 = 47.7558 / 1.1
-    win = co.coincidence_window(Two(), 0.1, threshold0=th0, max_delay=0.001)
+    win = co.coincidence_window(Two(), 0.1, threshold=th0, max_delay=0.001)
     assert win.width != win.width  # nan
     model, v0, node, kw = models._resolve(Two())
     pair = ("EPSGpair", 1, None)
@@ -194,6 +196,6 @@ def test_a_given_threshold0_is_run_at_delay_0_first(search):
 
 def test_a_given_threshold0_costs_one_run_at_delay_0(delays, runs):
     win = co.coincidence_window(Multi(), 0.1, **FAST)
-    given = co.coincidence_window(Multi(), 0.1, threshold0=win.th0, **FAST)
+    given = co.coincidence_window(Multi(), 0.1, threshold=win.threshold, **FAST)
     assert runs == [0.0]
     assert given == win

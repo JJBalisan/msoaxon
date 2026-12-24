@@ -120,7 +120,7 @@ SEARCHES = [
         },
         r"reference\[0\]",
     ),
-    (coincidence.coincidence_window, (0.1,), {"threshold0": 0.0}, "threshold0"),
+    (coincidence.coincidence_window, (0.1,), {"threshold": 0.0}, "threshold"),
     (coincidence.lowest_threshold, (), {"span": -0.5}, "span"),
     (
         coincidence.bilateral_spike_probability,
@@ -489,7 +489,7 @@ def test_what_keeps_a_meaning_still_runs():
     assert p.tolist() == [1.0, 1.0]  # in any order: nothing reads a width
     assert coincidence.spike_probability(Two(), [], 90.0, **still).shape == (0,)
     assert math.isnan(
-        coincidence.coincidence_window(Two(), 0.1, threshold0=INF)[0]
+        coincidence.coincidence_window(Two(), 0.1, threshold=INF)[0]
     )
     off = {"soma_klt_scale": 0.0, "ais_klt_scale": 0.0}
     multi.membrane(-68.0, **off)

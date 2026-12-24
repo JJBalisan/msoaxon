@@ -140,7 +140,7 @@ def test_window_rejects_a_boundary_tolerance_that_is_not_positive(bad):
             models._Resolved("two", -68.0, 3, {}),
             0.03,
             delay_tol=bad,
-            threshold0=50.0,
+            threshold=50.0,
             criterion=coincidence.Relative(0.5),
         )
 
@@ -164,7 +164,7 @@ def test_window_ignores_rel_tol_when_threshold0_is_given():
             models._Resolved("two", -68.0, 3, {}),
             0.03,
             rel_tol=0.0,
-            threshold0=50.0,
+            threshold=50.0,
         )
 
 

@@ -262,7 +262,7 @@ refused and what stays as it is, is in [the notes on the port](port.md).
 | `Multi(morph=0)`, which ran the default morphology | `Multi()`; `morph=0` is a `TypeError` when the cell is made |
 | `Multi(v0=60.0)`, `Two(v0=60.0)`: a `v0` outside -150 to 50 mV | a `ValueError` when the cell is made |
 | `prepulse_coincident_thresholds(..., g_pre=-1.0)` | a `ValueError`, "g_pre must be >= 0" |
-| `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold0=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
+| `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
 | `measure.passive_response(Two(), n_grid=2)` | `n_grid` of at least 400 (`measure.MIN_GRID`) |
 | `synaptic.current_event(nan, 1.0)`, `synaptic.epsg_unitary(nan)`, `PairSource()(nan, 1.0)`: a result with the `nan` in it | a `ValueError` that names the argument |
 | `threshold.sweep_setting("EPSGpair", 2, nan)[0]`, `threshold.sweep_x("EPSGpair", 2, nan)`, `multi.initial_state(multi.LUMPED, multi.membrane(-68.0), nan)[0]`, `spiking.matlab_round(1.1, -inf)`: `nan`; `measure.soma_voltage` with `nan` soma samples: a grid with `nan` | a `ValueError` that names the argument |
@@ -325,6 +325,38 @@ too, and the error for them says so:
   given by name now, and a call with more than 13 arguments by position
   is refused, so that no old call gives one field's value to another.
 
+Four fields of the results that 1.13 and 1.14 had under the new function
+names, and one keyword, have a new name in 2.0. An old one raises an error
+that names the new one and this page:
+
+| Old | New |
+|---|---|
+| `Window.th0` | `Window.threshold` |
+| `WindowEdges.th0` | `WindowEdges.threshold` |
+| `WindowEdges.best` | `WindowEdges.delay` |
+| `PrepulseThresholds.th0` | `PrepulseThresholds.baseline` |
+| `coincidence_window(threshold0=...)`, as 1.x's `coincidence.window` | `coincidence_window(threshold=...)` |
+
+```text
+AttributeError: Window.th0 was renamed in msoaxon 2.0; use Window.threshold (see the migration guide, docs/migration-2.0.md)
+```
+
+The values and their order are as they were, so a result still unpacks and
+indexes as before; `_asdict()` and `_replace()` use the new names. So do the
+rows of `msoaxon.batch`, whose columns are the result's fields: a row of
+`coincidence_window` has `threshold` where it had `th0`.
+
+An old name as a keyword is a `TypeError` that names the new one too: in
+`Window(width=..., th0=...)`, in `win._replace(th0=...)` and `copy.replace(win,
+th0=...)`, and in `msoaxon.batch(coincidence_window, cells, threshold0=...)`.
+
+One use fails without an error. A `match` statement with a keyword pattern,
+`case Window(width=w, th0=t)`, does not match any more, and Python goes on to
+the next `case`: it treats a missing attribute as no match. Write
+`case Window(width=w, threshold=t)`, or the pattern by position, `case Window(w,
+t)`, which is unchanged. `Window.th0` on the class itself, not on a result, gives
+Python's own `AttributeError`.
+
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
 new files can use `meta.get("mode")`.
@@ -366,9 +398,9 @@ changed for another reason (see "Numbers that change").
 `coincidence_window` measures its window about one of two delays, as in 1.x:
 
 - with a plain pair, with or without a second site, about delay 0. It takes a
-  `threshold0`;
+  `threshold` (1.x: `threshold0`);
 - with `events=`, `dt_inh=` or `inh=`, about the delay with the lowest threshold
-  (as `coincidence_window_edges` does). It refuses `threshold0`.
+  (as `coincidence_window_edges` does). It refuses `threshold`.
 
 So a pair given as `events=synaptic.PairSource(node=a, node2=b)` can give a
 slightly different window from the same pair given as `input_node=a,
@@ -386,7 +418,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
-| `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, th0)` |
+| `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, threshold)` |
+| `coincidence.window("two", margin, threshold0=th)` | `coincidence.coincidence_window(Two(), margin, threshold=th)`: `threshold0=` is a `TypeError` that names `threshold=` |
 | `coincidence.best_delay("two")` | `coincidence.lowest_threshold(Two())`, a `LowestThreshold(delay, threshold)` |
 | `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
@@ -397,7 +430,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.bilateral_probability("two", delays, ...)` | `coincidence.bilateral_spike_probability(Two(), delays, ...)` |
 | `coincidence.fibre_window_trials("two", delays, ...)` | `coincidence.fibre_window(Two(), delays, ...)`, a `FibreWindow(probability, summaries)` |
 | `coincidence.itd_sweep("two", itds, ...)` | `coincidence.itd_tuning(Two(), itds, ...)`, an `ItdTuning(probability, summary)` |
-| `coincidence.prepulse_thresholds("two", pre_dts, ...)` | `coincidence.prepulse_coincident_thresholds(Two(), pre_dts, ...)`, a `PrepulseThresholds(th0, thresholds)` |
+| `coincidence.prepulse_thresholds("two", pre_dts, ...)` | `coincidence.prepulse_coincident_thresholds(Two(), pre_dts, ...)`, a `PrepulseThresholds(baseline, thresholds)` |
 
 ## Somatic, measure and initiation
 
@@ -508,8 +541,8 @@ number:
 | `coincidence.spike_probability(Multi(), [0, 0.2], 40, events=PairSource(tau=(0.2, 0.6)), epsg_tau=(0.2, 0.6), criterion=Relative(0.5), n_trials=20, amp_cv=0.1, seed=1)` | 0.75, 0.8 | 0.8, 0.8 |
 | `coincidence.coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` | width 1.3236 ms | 0.7707 ms |
 | the same with `input_node=2, input_node2=1` | width 0.2178 ms | 0.7707 ms |
-| `coincidence.coincidence_window(Two(), 0.1, threshold0=40.0)`: a threshold0 below the real one (47.757 nS) | width 0.0000976 ms | nan |
-| the same with `threshold0=47.7558 / 1.1, max_delay=0.001`: delay 0 does not spike, 0.0005 ms does | width 0.0010625 ms | nan |
+| `coincidence.coincidence_window(Two(), 0.1, threshold=40.0)` (1.x: `threshold0=`): a threshold below the real one (47.757 nS) | width 0.0000976 ms | nan |
+| the same with `threshold=47.7558 / 1.1, max_delay=0.001`: delay 0 does not spike, 0.0005 ms does | width 0.0010625 ms | nan |
 | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | the same with `Two()` | −69.632, −71.806 mV | −68.259, −68.254 mV |
 | `multi.mso_axon(..., morph=mem.morph)` with `ih_density_scale=1.5` | soma peak −57.847192 mV | −57.831153 mV: the plain cell (see "Membranes") |
@@ -612,12 +645,12 @@ number:
   narrow NumPy number (below): `run(Two(), "ramp2", 5.0, np.float16(6.3),
   3000.0, 10.0)` gave 335 samples and gives 338, as for the same end as a
   Python float.
-- The `threshold0` row: an input that does not spike at delay 0 has no
+- The `threshold` row: an input that does not spike at delay 0 has no
   window, but 1.x bisected down to delay 0 and returned its last bracket.
   The width is now nan, as `coincidence_window_edges` gives nan edges. A
-  given `threshold0` is checked with one run at delay 0 first, as the
+  given `threshold` is checked with one run at delay 0 first, as the
   firing need not stop at one delay: `Two()` at margin 0.1 with
-  `threshold0=47.7558 / 1.1` and `max_delay=0.001` gave 0.0010625 ms (row
+  `threshold=47.7558 / 1.1` and `max_delay=0.001` gave 0.0010625 ms (row
   above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, 1.x's default 1e-3 too, acts

@@ -10,6 +10,7 @@ the reference lists none of these (docs/_ext/public_api.py).
 """
 
 import dis
+import functools
 import inspect
 import sys
 from collections.abc import Callable
@@ -81,6 +82,10 @@ KEYWORDS: dict[str, dict[str, str]] = {
         "spike_criterion",
         "spike_probability",
     )
+}
+# keywords 2.0.0 renamed, by "module.function": old name -> new name (#438)
+RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
+    "coincidence.coincidence_window": {"threshold0": "threshold"},
 }
 # the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
 # them (#438)
@@ -207,6 +212,14 @@ FIELDS: dict[str, str] = {
     "Morphology.applied": f"{_HELPER}; use Membrane.settings",
     "Stimulus.t_end_local": _NO_CALL,
 }
+# The fields of a result that 2.0.0 renamed (#438): "Class.field" -> new name
+RENAMED_FIELDS: dict[str, str] = {
+    "Window.th0": "threshold",
+    "WindowEdges.th0": "threshold",
+    "WindowEdges.best": "delay",
+    "PrepulseThresholds.th0": "baseline",
+}
+_RENAMED = "was renamed in msoaxon 2.0"
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
@@ -231,6 +244,9 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     For _keywords.explain, which puts it before the keywords fn takes.
     """
     where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+    new = RENAMED_KEYWORDS.get(where, {}).get(name)
+    if new is not None:
+        return f"{name}= {_RENAMED}; use {new}= (see {GUIDE})."
     instead = KEYWORDS.get(where, {}).get(name)
     if instead is None:
         return cell_keyword(name) if _takes_a_cell(fn) else None
@@ -273,11 +289,14 @@ def field(owner: object, name: str) -> NoReturn:
     """Raises for a field `owner` lacks, as its class's __getattr__.
 
     Raises:
-        AttributeError: Saying what became of a field of FIELDS, or
-            Python's own text for any other name.
+        AttributeError: Saying what became of a field of FIELDS or of
+            RENAMED_FIELDS, or Python's own text for any other name.
     """
     for cls in type(owner).__mro__:
         here = f"{cls.__name__}.{name}"
+        if here in RENAMED_FIELDS:
+            new = f"{cls.__name__}.{RENAMED_FIELDS[here]}"
+            raise AttributeError(f"{here} {_RENAMED}; use {new} (see {GUIDE})")
         if here in FIELDS:
             raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
     raise AttributeError(
@@ -285,6 +304,53 @@ def field(owner: object, name: str) -> NoReturn:
         name=name,
         obj=owner,
     )
+
+
+def renamed_fields(cls: type) -> type:
+    """Makes a result's class give the new name for a field's old one.
+
+    For a NamedTuple with fields in RENAMED_FIELDS: its instances say so
+    themselves (field(), as their __getattr__). Here the class and
+    _replace (copy.replace's too, from Python 3.13) refuse the old name as
+    a keyword with a TypeError that names the new one, worded as a
+    renamed keyword's (keyword()). Everything else is the named tuple's
+    own: these two are called as they were, by position or by the new
+    names, and _make, pickles and copies do not pass through them at all.
+    """
+    make, replace = cls.__new__, cls._replace  # type: ignore[attr-defined]
+    start = f"{cls.__name__}."
+    # old field -> new field, of this class: read once, here
+    old = {
+        key.removeprefix(start): new
+        for key, new in RENAMED_FIELDS.items()
+        if key.startswith(start)
+    }
+
+    def refuse(names: Any, where: str) -> None:
+        """Raises the TypeError for an old field among names."""
+        for name in names:
+            if name in old:
+                raise TypeError(
+                    f"{where} got an unexpected keyword argument {name!r}. "
+                    f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
+                )
+
+    @functools.wraps(make)
+    def __new__(_cls: type, *args: Any, **kw: Any) -> Any:  # noqa: N807
+        if kw:
+            refuse(kw, f"{_cls.__name__}()")
+        return make(_cls, *args, **kw)
+
+    @functools.wraps(replace)
+    def _replace(self: Any, /, **kw: Any) -> Any:
+        refuse(kw, f"{type(self).__name__}._replace()")
+        return replace(self, **kw)
+
+    cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
+    cls._replace = _replace  # type: ignore[attr-defined]
+    if hasattr(cls, "__replace__"):  # copy.replace() calls it
+        cls.__replace__ = _replace  # type: ignore[attr-defined]
+    return cls
 
 
 # The fields a class took by position before one of FIELDS left it:
@@ -351,12 +417,36 @@ def kept(owner: object, state: dict[str, Any]) -> None:
     vars(owner).update({k: v for k, v in state.items() if k not in gone})
 
 
+# The dict of each msoaxon module that holds quantities, put here by the
+# module itself as it is imported (register). batch asks these, and nothing
+# else, whether a function is msoaxon's: it reads sys.modules at no time,
+# so nothing that another thread or a finalizer imports can disturb it.
+NAMESPACES: list[dict[str, Any]] = []
+
+
+def register(module: str) -> None:
+    """Notes the dict of `module` (msoaxon.x) in NAMESPACES, once.
+
+    Called by the module while it is imported, the only time sys.modules
+    is read (one lookup, no scan). A reload gives the same dict, and it is
+    not added twice: by identity, since == would compare the contents.
+    """
+    found = sys.modules.get(module)
+    if found is None:
+        return
+    namespace = vars(found)
+    if not any(held is namespace for held in NAMESPACES):
+        NAMESPACES.append(namespace)
+
+
 def hook(module: str) -> Callable[[str], NoReturn]:
     """Returns the __getattr__ of `module` (msoaxon.x), which calls attribute.
 
     Made here, so that the module needs no import of its own for it, and
-    `from msoaxon.x import *` gives the names it gave before.
+    `from msoaxon.x import *` gives the names it gave before. It also
+    registers the module's dict (register).
     """
+    register(module)
 
     def getattr_hook(name: str) -> NoReturn:
         """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""

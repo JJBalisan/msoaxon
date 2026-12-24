@@ -80,7 +80,7 @@ def _every_search(criterion=None):
     coincidence._window(
         models._Resolved("two", -68.0, 3, {}),
         0.03,
-        threshold0=TH,
+        threshold=TH,
         delay_tol=0.01,
         **kw,
     )
@@ -344,7 +344,7 @@ def test_search_run_counts_at_both_criteria(monkeypatch, config):
     for level, crit in ((10.0, 10.0), (0.5, coincidence.Relative(0.5))):
         th, n_th = count(coincidence._threshold, cell, 0.0, criterion=crit)
         _, n_win = count(
-            coincidence._window, cell, 0.03, criterion=crit, threshold0=th
+            coincidence._window, cell, 0.03, criterion=crit, threshold=th
         )
         _, n_rb = count(
             somatic.rheobase_current,
