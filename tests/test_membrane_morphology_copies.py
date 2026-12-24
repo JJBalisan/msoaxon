@@ -2542,3 +2542,34 @@ def test_a_second_morphology_s_dtype_is_checked_before_labels(name, wrong):
     object.__setattr__(morph, "labels", raising_labels())
     with pytest.raises(TypeError, match=message):
         TOGETHER[name](mem, apart)
+
+
+# --- the eighth review of #498 ---------------------------------------------
+
+
+PRIVATE = ["_seen"]
+
+
+def refusal(cell, name):
+    with pytest.raises(TypeError) as caught:
+        msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, **{name: None})
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("cell", [Multi(), Two()], ids=["Multi", "Two"])
+def test_a_private_name_of_run_s_is_refused_as_any_unknown_keyword(cell):
+    # main's text and its list of names, not Python's "multiple values"
+    # for what run hands its own _run
+    want = refusal(cell, "_nothing")
+    assert "unexpected keyword argument '_nothing'" in want
+    for name in PRIVATE:
+        assert refusal(cell, name) == want.replace("_nothing", name)
+
+
+def test_run_hands_nothing_of_its_own_by_a_keyword_s_name():
+    # every private parameter of _run is positional only, so that no
+    # keyword of a caller's can meet it
+    ps = inspect.signature(_dispatch._run).parameters.values()
+    private = [p for p in ps if p.name.startswith("_")]
+    assert [p.name for p in private] == PRIVATE
+    assert all(p.kind is p.POSITIONAL_ONLY for p in private)
