@@ -296,7 +296,7 @@ def test_remaining_argument_errors():
         msoaxon.mso_axon("step", 5, 10, 100.0, 3, "Active-sodium", 10, -68.0, 1)
     with pytest.raises(ValueError, match="larger than the lumped"):
         multi.with_dendrites(length=2000.0)
-    with pytest.raises(ValueError, match="unknown stimType"):
+    with pytest.raises(ValueError, match="unknown stim "):
         two.applied_current(0.0, -68.0, "bogus", None)
 
 

@@ -32,12 +32,12 @@ INPUT_NODE = 1
 
 @_checks.numbers_first
 def sweep_setting(
-    stim_type: str, i: int, epsg_pair_dt: float = 1 / 25
+    stim: str, i: int, epsg_pair_dt: float = 1 / 25
 ) -> tuple[float, synaptic.SynParams, float | None]:
     """Returns the settings of sweep point i, as BinarySearch.m sets them.
 
     Args:
-        stim_type: The stimulus being swept.
+        stim: The stimulus being swept.
         i: The sweep point, 1-indexed as in the MATLAB loop.
         epsg_pair_dt: Spacing of the second-EPSG delay [ms].
 
@@ -48,38 +48,36 @@ def sweep_setting(
         callers that unpack three items.
 
     Raises:
-        ValueError: If the threshold search doesn't support stim_type,
+        ValueError: If the threshold search doesn't support stim,
             "Synaptic" and "SynapticPair" included, or if i or
             epsg_pair_dt is not finite.
     """
     _checks.finite(i=i, epsg_pair_dt=epsg_pair_dt)
     syn = synaptic.SynParams(t_end=T_END)
-    if stim_type == "step":
+    if stim == "step":
         return 15.0, syn, None
-    if stim_type in ("ramp", "ramp2"):
+    if stim in ("ramp", "ramp2"):
         return 5 + i / 10, syn, None
-    if stim_type == "sine":
+    if stim == "sine":
         syn.f = i * 100
         return START + 1000 / (2 * syn.f), syn, None
-    if stim_type == "EPSG":
+    if stim == "EPSG":
         return 10.0, syn, None
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         return (
             START + (i - 1) * epsg_pair_dt,
             syn,
             None,
         )  # stop = second EPSG onset
-    raise ValueError(
-        f"stimType {stim_type!r} is not supported by the threshold search"
-    )
+    raise ValueError(f"stim {stim!r} is not supported by the threshold search")
 
 
 @_checks.numbers_first
-def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
+def sweep_x(stim: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     """Returns what sweep point i varies, for plotting.
 
     Args:
-        stim_type: "ramp", "ramp2", "sine" or "EPSGpair".
+        stim: "ramp", "ramp2", "sine" or "EPSGpair".
         i: The sweep point, 1-indexed.
         epsg_pair_dt: Spacing of the second-EPSG delay [ms].
 
@@ -90,16 +88,16 @@ def sweep_x(stim_type: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     Raises:
         ValueError: For a stimulus with no x-axis.
     """
-    stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
-    if stim_type in ("ramp", "ramp2"):
+    stop, syn, _ = sweep_setting(stim, i, epsg_pair_dt)
+    if stim in ("ramp", "ramp2"):
         return stop
-    if stim_type == "sine":
+    if stim == "sine":
         return syn.f
-    if stim_type == "EPSGpair":
+    if stim == "EPSGpair":
         return (
             (i - 1) * epsg_pair_dt
         )  # stop - START, without the rounding of the subtraction
-    raise ValueError(f"no x-axis for stimType {stim_type!r}")
+    raise ValueError(f"no x-axis for stim {stim!r}")
 
 
 def _search(

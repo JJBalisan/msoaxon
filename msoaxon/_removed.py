@@ -127,6 +127,17 @@ KEYWORDS.update(
         )
     }
 )
+# the helpers that called the stimulus stim_type (#438)
+KEYWORDS.update(
+    {
+        where: {"stim_type": "use stim="}
+        for where in (
+            "threshold.sweep_setting",
+            "threshold.sweep_x",
+            "two.applied_current",
+        )
+    }
+)
 # one mapping for the function that has both renames: update() would
 # replace one by the other
 KEYWORDS["threshold.halving_threshold"] = {
