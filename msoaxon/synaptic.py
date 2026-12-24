@@ -1335,7 +1335,7 @@ def _table(
     steps = t_end / dt
     nt = int(np.floor(steps + GRID_ALLOWANCE * max(1.0, steps))) + 1
     t = np.arange(0, t_end + dt / 2, dt)[:nt]
-    n = _checks.default_rng(random_in).standard_normal(nt)
+    n = np.random.default_rng(random_in).standard_normal(nt)
 
     wc = freq * 2 * np.pi / 1000  # center frequency
     gw = 24.7 * (4.37 * wc / (2 * np.pi) + 1)
