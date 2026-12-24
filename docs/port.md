@@ -446,12 +446,18 @@ the call ends earlier. In 482 more calls only the text of the error differs:
 it ends with the function that you called, `... (events[0] of step_fires())`.
 Its class is the same.
 
-Of the 817 calls with what is no object, 539 end as in 1.x (169 of them with
-another text), among them all in which it is the cell or one of the events,
-and all with a function, a `functools.partial`, a module, a class or an
-iterator.
-278 are refused by name here: as the `criterion` (96; the rule for plain
-arguments above), as the `syn` (102) and as the `inh` (80), see below.
+Of the 817 calls, 539 have the same outcome as in 1.x, allowing for 169
+differences in the error text. The other 278 end at a named refusal that
+changes the outcome of the comparison, 102 for `syn`, 80 for `inh` and 96
+for `criterion`. Of those 278, 61 ran in 1.x. A further 22 calls with both
+`dt_inh` and `inh` receive a named refusal for `inh` where 1.x also raised
+`TypeError`. These are counted among the 169 differences in text. In all,
+300 calls receive a named refusal for these three arguments. Every call in
+which it is the cell or one of the events has the same outcome as in 1.x,
+and so has every call with a function, a `functools.partial`, a module, a
+class or an iterator as the `syn` or the `inh`; as the `criterion` each of
+these is refused by the rule for plain arguments above, with a
+`NotPlainError` where 1.x raised a `ValueError`.
 
 `tests/test_field_read_counts.py` holds each of these calls against a record
 of that comparison; for a run it also holds where the trace spikes, exactly.
@@ -479,7 +485,13 @@ float, a complex number, a `Decimal`, a `Fraction`, a NumPy scalar), text,
 bytes, a bytearray and a memoryview, a list, a tuple, a dict and its
 views, a set, a frozenset, a `deque`, an `array.array`, a NumPy array, a
 range, a slice, a built-in function, a bare `object()` and a generator.
-That is the whole list.
+The list of built-in kinds includes built-in functions and built-in
+methods such as `[].append`. A bound method of a Python-defined function
+follows 1.x's behaviour, including access to fields on its function. The
+six msoaxon input classes `Event`, `Fixed`, `Inhibition`, `PairSource`,
+`Relative` and `SynParams` are handled separately. An object of one of
+those exact classes given in the wrong role (an `Event` as the `inh`) is
+refused by name. Other objects follow 1.x's behaviour.
 Everything else is used as in 1.x, whether it has the fields or not:
 `syn or SynParams(...)`, then its fields are read. msoaxon asks nothing of
 such an object before that, so none of your code runs earlier than in 1.x.

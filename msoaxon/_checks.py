@@ -1084,12 +1084,18 @@ _NO_OBJECT_IDS = frozenset(id(kind) for kind in _NO_OBJECT)
 def callers_own(value: Any) -> bool:
     """Whether value is used as an object of a class of the caller's own.
 
-    Everything is such an object, but: None; an object of an input class
-    itself; and an object whose class is itself one of _NO_OBJECT, the
-    kinds of Python's and NumPy's own whose objects can hold no
-    attribute (docs/port.md has the list): a number of any kind, text
-    and bytes, a list, a tuple, a dict, a set, a deque, an array, a
-    range, a built-in function, a bare object() and a generator.
+    Everything is such an object, but: None; an object of one of the
+    six input classes themselves (_HELD_IDS: an Event, a Fixed, an
+    Inhibition, a PairSource, a Relative, a SynParams), which the caller
+    handles when it is the class that is expected and refuses by name
+    when it is given in the wrong role (an Event as the inh); and an
+    object whose class is itself one of _NO_OBJECT, the kinds of
+    Python's and NumPy's own whose objects can hold no attribute
+    (docs/port.md has the list): a number of any kind, text and bytes, a
+    list, a tuple, a dict, a set, a deque, an array, a range, a built-in
+    function or built-in method ([].append), a bare object() and a
+    generator. A bound method of a Python-defined function is none of
+    them: it follows 1.x's behaviour.
 
     Told by type(value) alone: nothing of the object is asked, so no
     code of the caller's runs before 1.x's own first read (no property,

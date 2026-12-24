@@ -328,11 +328,11 @@ def _source(
         inh = synaptic.Inhibition(dt, g, inh_tau, e_rev, inh_node)
     elif _checks.callers_own(inh):
         inh = inh or synaptic.Inhibition()  # as in 1.x
-    else:  # a number, text, a list, a dict: no object with fields
+    else:  # a number, text, a list; an Event: what is no inh
         raise _checks.fault(
             TypeError,
-            f"inh must be an Inhibition, got {_checks.shown(inh)}: it has "
-            "none of an Inhibition's fields. Pass synaptic.Inhibition(...)",
+            f"inh must be an Inhibition, got {_checks.shown(inh)}. Pass "
+            "synaptic.Inhibition(...)",
             "inh",
             "",
         )

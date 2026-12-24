@@ -283,7 +283,8 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
     of a class of the caller's (derived from SynParams, or with fields of
     one) is used as in 1.x: `syn or SynParams(t_end=t_end)`, and the run
     then reads its fields where 1.x read them. What is no object with
-    fields (text, a dict, a number, an iterator) is no syn.
+    fields (text, a dict, a number) is no syn. A generator is refused by
+    name. Other iterators follow 1.x's behaviour.
 
     Raises:
         TypeError: For what is no syn at all.
@@ -295,8 +296,8 @@ def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
             return syn or synaptic.SynParams(t_end=t_end)
         raise _checks.fault(
             TypeError,
-            f"syn must be a SynParams, got {_checks.shown(syn)}: it has "
-            "none of a SynParams' fields. Pass synaptic.SynParams(...)",
+            f"syn must be a SynParams, got {_checks.shown(syn)}. Pass "
+            "synaptic.SynParams(...)",
             "syn",
             "",
         )
