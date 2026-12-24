@@ -668,7 +668,6 @@ def test_a_run_that_fails_leaves_the_enclosing_run_its_copies():
         object.__setattr__(mem, "g_klt", mem.g_klt * 0.25)
 
     assert same(trial(mem, fail), want)
-    assert _checks.copies() is None
 
 
 # --- P1b: an array is the copy's own by value ---------------------------------
@@ -1252,7 +1251,13 @@ def with_fast_a(deep, number):
     ), lambda m: m.fits.two_gate.fast.a
 
 
-@pytest.mark.parametrize("make", [with_tau, with_fast_a])
+def with_gate(deep, number):
+    base = multi.membrane(-60.0, rebalance_rest=True)
+    gates = [nested_in(deep, number), *base.y0_gates[1:]]
+    return dataclasses.replace(base, y0_gates=gates), lambda m: m.y0_gates[0]
+
+
+@pytest.mark.parametrize("make", [with_tau, with_fast_a, with_gate])
 @pytest.mark.parametrize("deep", range(58, 68))
 def test_a_number_nested_as_deep_as_is_taken_is_copied(make, deep):
     number = np.array(1.5)
@@ -1264,7 +1269,7 @@ def test_a_number_nested_as_deep_as_is_taken_is_copied(make, deep):
     leaf = leaf_of(part(own))
     assert leaf is not number
     number[()] = 5.0
-    assert float(leaf_of(part(own))) == 1.5
+    assert np.asarray(leaf_of(part(own))).ravel()[0] == 1.5
 
 
 @pytest.mark.parametrize(("make", "most"), [(with_tau, 64), (with_fast_a, 62)])
@@ -1275,3 +1280,13 @@ def test_the_deepest_that_is_taken_is_what_it_was(make, most):
     assert float(leaf_of(part(multi._read_once(mem)))) == 1.5
     with pytest.raises(_checks.TooDeepError, match="fits"):
         make(most + 1, np.array(1.5))
+
+
+def test_what_a_copy_remembers_is_not_kept_by_a_copy_of_it():
+    morph = dataclasses.replace(multi.LUMPED)
+    own = multi._read_once(multi.membrane(-68.0, morph=morph))
+    assert own.morph.__dict__["_of"] is morph
+    again = pickle.loads(pickle.dumps(own.morph))  # noqa: S301
+    for made in (copy.copy(own.morph), again):
+        assert "_of" not in vars(made)
+        assert "_read" not in vars(made)

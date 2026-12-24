@@ -215,8 +215,8 @@ def _simulate(
     # What is no membrane is refused by name where a Multi runs; what is
     # no morphology fails below as in 1.x, and in mso_axon by name
     if model == "multi":
-        mem = multi._given("mem", mem, True)
-        morph = multi._read_shared(morph)
+        mem = multi._given("mem", mem)
+        morph = multi._read_once(morph)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -275,7 +275,6 @@ def _simulate(
         raise
 
 
-@_checks.one_reading
 def _run(
     cell: models.AnyCell,
     stim: str,
@@ -313,19 +312,33 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
+    # this run's copies of a Membrane and a Morphology themselves, each
+    # read once and checked (#487): its own, handed on as an argument,
+    # so that a call from a callback of this run finds none of them
+    seen: dict[int, tuple[Any, Any]] = {}
     if "mem" in kw and not isinstance(cell, models.Two):
-        # a Membrane itself: read once, checked (#487). A Two takes none
-        # and says so below, whatever the membrane holds
-        kw["mem"] = multi._read_shared(kw["mem"])
-    if isinstance(cell, models.Multi) and isinstance(
+        # (a Two takes none and says so below, whatever it holds)
+        kw["mem"] = multi._read_once(kw["mem"], seen)
+    own = isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
-    ):
-        cell = models._resolve(cell, kw["mem"])  # warns for that membrane
+    )
+    # (with a membrane of the run's own, it warns for that one)
+    cell = models._resolve(cell, kw["mem"] if own else None, seen)
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)
     model, v0, node, model_kw = cell
     _checks.refuse_mode(model_kw)
+    if model == "multi":
+        # the cell's own, which _resolve has read if it was asked here
+        model_kw = {
+            **model_kw,
+            **{
+                name: multi._read_once(model_kw[name], seen)
+                for name in ("mem", "morph")
+                if name in model_kw
+            },
+        }
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     token = _held.set(tuple(model_kw))
     try:

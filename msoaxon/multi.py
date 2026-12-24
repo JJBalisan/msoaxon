@@ -799,7 +799,23 @@ def _check_jac(jac: Any, where: str) -> None:
     plain array of numbers or bools.
     """
     kind = type(jac)
+    if kind is _checks.Unmade:
+        raise _checks.fault(
+            _checks.NotPlainError,
+            "jac must be a pattern that scipy makes again of its three "
+            f"arrays and its shape, and scipy refused: {jac.error}",
+            "jac",
+            where,
+        )
     if kind is sparse.csc_array:
+        if not _plain_shape(jac.__dict__.get("_shape")):
+            raise _checks.fault(
+                _checks.NotPlainError,
+                "jac must hold a tuple of whole numbers as its shape, got "
+                f"{_checks.shown(jac.__dict__.get('_shape'))}",
+                "jac",
+                where,
+            )
         for part in ("data", "indices", "indptr"):
             held = jac.__dict__.get(part)
             if type(held) is not np.ndarray or held.dtype.hasobject:
@@ -893,7 +909,7 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
         return _freeze_fields(bundle, own)
     held = bundle.__dict__
     values = {
-        name: _own_leaf(held[name], False)
+        name: _own_leaf(held[name], False, -(name in _checks.BUNDLE_PARTS))
         for name in own.__dataclass_fields__
         if name in held
     }
@@ -934,7 +950,12 @@ def _snapshot(bundle: Any, kind: type, arrays: bool = True) -> Any:
     for name in kind.__dataclass_fields__:
         # (one that is missing: the class's default, or 1.x's error)
         value = given[name] if name in given else getattr(bundle, name)
-        held[name] = _own_leaf(value, arrays)
+        if name == "jac" and arrays and type(value) is sparse.csc_array:
+            held[name] = _own_pattern(value)
+        else:
+            # (what a part of the fits holds is counted from the part)
+            deep = -(name in _checks.BUNDLE_PARTS)
+            held[name] = _own_leaf(value, arrays, deep)
     return own
 
 
@@ -1069,12 +1090,17 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     memory it was on: with `arrays`, for msoaxon's copy (_read_once),
     every array; without, when an object is made, one without a
     dimension, whose value is checked (the others become _fixed copies
-    in _own_array, as in 1.x). With `arrays` a scipy csc_array itself is
-    a new one of its three arrays by value (_own_pattern). A number,
-    text and None cannot be changed and are kept; so is an object of any
-    other class, which the check refuses where numbers are expected, and
-    an array of objects, which only `settings` can hold. What is nested
-    deeper than an array can be is kept too: the check refuses it.
+    in _own_array, as in 1.x). A number, text and None cannot be changed
+    and are kept; so is an object of any other class, which the check
+    refuses where numbers are expected, and an array of objects, which
+    only `settings` can hold.
+
+    `deep` is how many lists and tuples the value is in, counted as the
+    check counts it (_checks.only_plain: from the field, and for the
+    fits and y0_gates from each part of them, so _snapshot starts those
+    at -1). A list or a tuple at _checks._DEEPEST is kept as it is, and
+    that is exactly the one that the check refuses as nested too deep:
+    the copy stops nowhere that the check takes.
     """
     kind = type(value)
     own = value
@@ -1083,53 +1109,54 @@ def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     elif kind is np.ndarray:
         if (arrays or value.ndim == 0) and not value.dtype.hasobject:
             own = np.ndarray(value.shape, value.dtype, value.tobytes())
-    elif kind is list or kind is tuple or _checks.own_tuple(kind):
-        if deep < _checks._DEEPEST:
-            parts = [_own_leaf(part, arrays, deep + 1) for part in value]
-            if kind is list:
-                own = parts
-            elif any(map(operator.is_not, parts, value)):
-                own = kind(parts) if kind is tuple else kind(*parts)
-    elif kind is sparse.csc_array and arrays:
-        own = _own_pattern(value)
+    elif (
+        kind is list or kind is tuple or _checks.own_tuple(kind)
+    ) and deep < _checks._DEEPEST:
+        parts = [_own_leaf(part, arrays, deep + 1) for part in value]
+        if kind is list:
+            own = parts
+        elif any(map(operator.is_not, parts, value)):
+            own = kind(parts) if kind is tuple else kind(*parts)
     return own
 
 
-def _own_pattern(jac: sparse.csc_array) -> sparse.csc_array:
+def _plain_shape(shape: Any) -> bool:
+    """Whether shape is a tuple itself of ints themselves (scipy's own)."""
+    return type(shape) is tuple and all(type(n) is int for n in shape)
+
+
+def _own_pattern(jac: sparse.csc_array) -> Any:
     """Returns a scipy csc_array itself as a new one of its arrays by value.
 
-    Its three arrays and its shape are read from the object as plain
-    attributes and nothing of it is called (no copy.copy, which asks the
-    object how to copy it). One whose parts are not three plain arrays,
-    or that scipy does not take, is returned as it is: its field's check
-    refuses it, or its conversion raises what 1.x raised.
+    For the jac of msoaxon's copy of a Morphology (_snapshot). Its three
+    arrays and its shape are read from the object as plain attributes
+    and nothing of it is called (no copy.copy, which asks the object how
+    to copy it; a shape that is no tuple itself of ints is not walked).
+    One whose parts are not that is returned as it is, and _check_jac
+    refuses it by the part. One that scipy does not make again of them
+    (index arrays that do not fit each other, or the shape) becomes a
+    _checks.Unmade with scipy's reason, which _check_jac refuses by
+    name: never the object that was given.
     """
     held = jac.__dict__
     parts = [held.get(name) for name in ("data", "indices", "indptr")]
+    if not _plain_shape(held.get("_shape")):
+        return jac
     for part in parts:
         if type(part) is not np.ndarray or part.dtype.hasobject:
             return jac
     try:
         return sparse.csc_array(
             tuple(np.ndarray(a.shape, a.dtype, a.tobytes()) for a in parts),
-            shape=held.get("_shape"),
+            shape=held["_shape"],
         )
-    except (TypeError, ValueError, IndexError):
-        return jac
+    except (TypeError, ValueError, IndexError) as error:
+        return _checks.Unmade(error)
 
 
-def _read_shared(bundle: Any) -> Any:
-    """_read_once, for a function on the way of a run (_checks.one_reading).
-
-    The run's copy of the object, if the run has read it already. For
-    _dispatch and models, which hand the copy on; a public function that
-    is given an object reads it anew, so one that the caller's code
-    calls in the middle of a run sees the object as it is then.
-    """
-    return _read_once(bundle, True)
-
-
-def _read_once(bundle: Any, shared: bool = False) -> Any:
+def _read_once(
+    bundle: Any, seen: dict[int, tuple[Any, Any]] | None = None
+) -> Any:
     """Returns the Membrane or Morphology that a function computes with (#487).
 
     An object of Membrane or Morphology itself is read once, into a copy
@@ -1144,9 +1171,18 @@ def _read_once(bundle: Any, shared: bool = False) -> Any:
     contents (_contents) are worked out of its own values, not taken
     from the caller's object, which may remember those of an earlier
     state. The copy is marked, and comes back as it is when a function
-    hands it on to another. With `shared` (_read_shared), in a run, an
-    object is read the first time it is asked for and that copy is used
-    until the run is over; the caller's object gets no mark.
+    hands it on to another; a Morphology's also holds the object that it
+    was read from (`_of`: _membrane_for), and the caller's object gets
+    no mark.
+
+    `seen` are the copies of one call, by the id of the object (each
+    with the object, which keeps the id its own): an object in it is not
+    read again, so a morphology that is given twice, by itself and in a
+    membrane, is one reading. It is a dict of the function that makes
+    the call (_dispatch._run, models._resolve, _morphology), handed on
+    as an argument and held nowhere else: a public function that the
+    caller's code calls in the middle of another has its own, and reads
+    every object as it is then.
 
     Anything else is returned as it is: None, and an object of a class of
     the caller's (derived from one of the two), which is used as in 1.x.
@@ -1159,7 +1195,6 @@ def _read_once(bundle: Any, shared: bool = False) -> Any:
         return bundle
     if bundle.__dict__.get("_read") is _checks.BUNDLE_READ:
         return bundle
-    seen = _checks.copies() if shared else None
     if seen is not None:
         known = seen.get(id(bundle))
         if known is not None and known[0] is bundle:
@@ -1176,16 +1211,21 @@ def _read_once(bundle: Any, shared: bool = False) -> Any:
     _checked(own, kind, held, inner, True)
     if inner is not None:
         inner.__dict__["_read"] = _checks.BUNDLE_READ
+        inner.__dict__["_of"] = morph
         held["morph"] = inner
         if seen is not None:
             seen[id(morph)] = (morph, inner)
     held["_read"] = _checks.BUNDLE_READ
+    if kind is Morphology:
+        held["_of"] = bundle
     if seen is not None:
         seen[id(bundle)] = (bundle, own)
     return own
 
 
-def _given(name: str, value: Any, shared: bool = False) -> Any:
+def _given(
+    name: str, value: Any, seen: dict[int, tuple[Any, Any]] | None = None
+) -> Any:
     """Returns what was given as a `mem` or a `morph`, for the function.
 
     A Membrane or a Morphology itself as msoaxon's own checked copy
@@ -1200,7 +1240,7 @@ def _given(name: str, value: Any, shared: bool = False) -> Any:
             1.x took one that is false to Python ("", 0) as not given.
     """
     if value is None or _checks.callers_own(value):
-        return _read_once(value, shared)
+        return _read_once(value, seen)
     kind = "Membrane" if name == "mem" else "Morphology"
     made = "multi.membrane(...)" if name == "mem" else "multi.LUMPED"
     raise _checks.fault(
@@ -2775,16 +2815,18 @@ def _morphology(mem: Any, morph: Any) -> tuple[Any, Any, Any]:
     `mem` and `morph` as they were given. The second is what 1.x computed
     with (`morph or mem.morph`, or LUMPED), read as 1.x read it; the
     third is msoaxon's checked copy of it, or the same object if it is of
-    a class of the caller's.
+    a class of the caller's. A Morphology itself that `mem` holds too is
+    read once, for both.
 
     Raises:
         TypeError: As _given, for what is no membrane or no morphology.
     """
-    mem, own = _given("mem", mem), _given("morph", morph)
+    seen: dict[int, tuple[Any, Any]] = {}
+    mem, own = _given("mem", mem, seen), _given("morph", morph, seen)
     if own is not morph:  # a Morphology itself: read and checked
         return mem, morph, own
     shape = morph or (mem.morph if mem is not None else LUMPED)
-    return mem, shape, _read_once(shape)
+    return mem, shape, _read_once(shape, seen)
 
 
 def _own_membrane(v0: float, morph: Any) -> "Membrane":
@@ -2815,12 +2857,9 @@ def _membrane_for(mem: Any, shape: Any, morph: Any) -> Any:
         )
     else:  # 1.x's statement, reading for reading, with what 1.x read
         theirs = mem.morph
-        seen = _checks.copies()
-        if seen is not None and theirs is not shape:
-            # the cell's morphology, of which `shape` is the run's copy
-            known = seen.get(id(theirs))
-            if known is not None and known[0] is theirs:
-                theirs = known[1]
+        if type(morph) is Morphology and morph.__dict__.get("_of") is theirs:
+            # the cell's morphology, of which `morph` is msoaxon's copy
+            theirs = shape
         other = theirs is not shape and (
             _contents(mem.morph) != _contents(morph)
         )

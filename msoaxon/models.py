@@ -370,6 +370,7 @@ class _ConstantChangedError(Exception):
 
 @functools.lru_cache(maxsize=32)
 def _membrane(
+    _kind: type,
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
@@ -380,6 +381,11 @@ def _membrane(
 
     _resolve judges its rest, with the run's channels, and warns on every
     use of the cell, also when the membrane comes from the cache (#317).
+    `_kind` is morph's class, first in the key: a Morphology itself is
+    msoaxon's own checked copy here, which the membrane then holds, and
+    it is never compared with an object of a class of the caller's, whose
+    == would be handed it. Nor is a membrane that holds a caller's object,
+    which the caller can change, given for a Morphology itself (#487).
     `_contents` is morph's (multi._contents): a subclass's own == may go by
     less (#322). `constants` is _watch.key(), read once by the caller, so
     that a membrane is never reused under other constants (#321): an entry
@@ -395,7 +401,7 @@ def _membrane(
     return mem
 
 
-def _own_cell(cell: Any) -> Any:
+def _own_cell(cell: Any, seen: dict[int, tuple[Any, Any]]) -> Any:
     """Returns the cell that _resolve reads.
 
     A Multi or a Two itself is frozen and was checked when it was made.
@@ -413,15 +419,22 @@ def _own_cell(cell: Any) -> Any:
     # settings, and takes 1 for True and for whatever says it equals 1
     type(cell).__post_init__(cell)
     if type(cell) is Multi:  # its morphology: read once, checked (#487)
-        cell.__dict__["morph"] = multi._read_shared(cell.__dict__["morph"])
+        cell.__dict__["morph"] = multi._read_once(cell.__dict__["morph"], seen)
     return cell
 
 
-def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
+def _resolve(
+    cell: AnyCell,
+    mem: multi.Membrane | None = None,
+    seen: dict[int, tuple[Any, Any]] | None = None,
+) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
     mem is the membrane a run of a Multi was given with `mem=`: the rest
-    warning is then about that one, not the cell's default (#446).
+    warning is then about that one, not the cell's default (#446). seen
+    are the copies of the run that asks (multi._read_once), which the
+    cell's morphology and membrane join; without it they are read anew,
+    whatever call this one is in the middle of (#487).
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -442,30 +455,32 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
-    cell = _own_cell(cell)
+    seen = {} if seen is None else seen
+    cell = _own_cell(cell, seen)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            given = cell.v0, cell.morph, cell.membrane
+            given = type(cell.morph), cell.v0, cell.morph, cell.membrane
             # before the cache: its key takes 1 for True (#446)
             _checks.check_flags(
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
             )
             contents = multi._contents(
-                multi._read_shared(cell.morph or multi.LUMPED)
+                multi._read_once(cell.morph or multi.LUMPED, seen)
             )
             try:
                 kw["mem"] = _membrane(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
-                    given[0], morph=given[1], **dict(given[2])
+                    given[1], morph=given[2], **dict(given[3])
                 )
             # the run's channels: the others' gates stay at rest (A23)
             gates = multi.ACTIVE_GATES.get(cell.model_type, multi.ALL_GATES)
             unstable = multi._unstable_rest(
-                multi._read_shared(kw["mem"]), tuple(bool(g) for g in gates)
+                multi._read_once(kw["mem"], seen),
+                tuple(bool(g) for g in gates),
             )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
@@ -476,13 +491,13 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             if not multi.starts_at_rest(cell.v0, mem):
                 multi._warn_not_at_rest(cell.v0, mem, mem.morph)
         elif not multi.starts_at_rest(
-            cell.v0, multi._read_shared(kw.get("mem"))
+            cell.v0, multi._read_once(kw.get("mem"), seen)
         ):
             _common.warn_deferred(
                 _common.not_at_rest(
                     float(cell.v0),
                     _rebalanced(cell),
-                    multi.moves_klt(multi._read_shared(kw.get("mem"))),
+                    multi.moves_klt(multi._read_once(kw.get("mem"), seen)),
                 ),
                 _common.NotAtRestWarning,
             )

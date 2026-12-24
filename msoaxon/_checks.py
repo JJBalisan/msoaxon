@@ -14,7 +14,6 @@ import operator
 import os
 import reprlib
 import sys
-import threading
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -1485,51 +1484,26 @@ BUNDLE_NUMBERS = (
 # what marks msoaxon's own checked copy of one (multi._read_once)
 BUNDLE_READ = object()
 # what msoaxon keeps on such an object, and a copy or a pickle does not
-BUNDLE_NOT_KEPT = ("_known_contents", "_read")
-# the copies of the run that this thread is in (one_reading), or nothing
-_READING = threading.local()
+BUNDLE_NOT_KEPT = ("_known_contents", "_read", "_of")
+# the fields that are checked part by part: the depth of what a part
+# holds is counted from the part (multi._snapshot, _check_fits)
+BUNDLE_PARTS = ("fits", "y0_gates")
+
+
+class Unmade:
+    """A sparse pattern that scipy refused to make again of its arrays.
+
+    What multi._own_pattern gives in its place: the field's check
+    refuses it by name, with scipy's reason.
+    """
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
 
 
 def own_tuple(kind: type) -> bool:
     """Whether kind is one of msoaxon's own named tuples (own), by itself."""
     return id(kind) in _OWN_IDS and issubclass(kind, tuple)
-
-
-def one_reading(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Makes fn a run in which a Membrane or a Morphology is read once.
-
-    While fn runs, multi._read_shared keeps its checked copy of each
-    object that it is asked for (copies) and hands that one out again:
-    the run computes with one reading of the object, and it is checked
-    and copied once and not by every function on the way. Each run has
-    its own copies: one that the caller's code starts in the middle of
-    another (a source of events that calls msoaxon.run) reads its
-    arguments anew, and the enclosing run gets its own copies back when
-    the inner one is over, also when it raised. Nothing is kept after
-    the outermost run, and the caller's object gets no mark. The copies
-    are held per thread (threading.local); a worker process of a pool
-    has its own.
-    """
-
-    @functools.wraps(fn)
-    def reading(*args: Any, **kw: Any) -> Any:
-        outer = copies()
-        _READING.copies = {}
-        try:
-            return fn(*args, **kw)
-        finally:
-            _READING.copies = outer
-
-    return reading
-
-
-def copies() -> dict[int, tuple[Any, Any]] | None:
-    """Returns the copies of the run in progress, by the id of the object.
-
-    Each with the object itself, which keeps the id its own; None
-    outside a run (one_reading).
-    """
-    return getattr(_READING, "copies", None)
 
 
 def own_copy(obj: Any) -> Any:
