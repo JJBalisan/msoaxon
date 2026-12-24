@@ -287,7 +287,7 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
         m.setattr(_fast.Native, "decide_segments", counted)
-        got = coincidence._window(cell, margin, threshold0=th0, **kw)
+        got = coincidence._window(cell, margin, threshold=th0, **kw)
     # two different sites: the other edge with the other site first (B1)
     two_sites = kw.get("input_node2") not in (None, kw.get("input_node"))
     assert len(delays) == (2 if two_sites else 1)
@@ -296,7 +296,7 @@ def test_the_rust_delay_search_is_pythons_to_the_bit(
     assert len(decided) == 1
     with monkeypatch.context() as m:  # every probe from Python, as before
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        want = coincidence._window(cell, margin, threshold0=th0, **kw)
+        want = coincidence._window(cell, margin, threshold=th0, **kw)
     np.testing.assert_array_equal(got, want)  # nan == nan here
     assert np.isnan(got[0]) == (kw.get("max_delay") == 0.0)
 
@@ -333,13 +333,13 @@ def test_the_rust_delay_search_counts_the_quiet_prefixs_peak(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(_fast.NativeSearch, "delay", spy)
         m.setattr(_fast.Native, "decide_segments", counted)
-        got = coincidence._window(cell, 0.03, threshold0=th0)
+        got = coincidence._window(cell, 0.03, threshold=th0)
     assert len(prefix_peaks) == 1 and prefix_peaks[0] > 5.0  # mV
     # the given threshold0's one run at delay 0 (B7); no probe crosses
     assert len(decided) == 1
     with monkeypatch.context() as m:  # every probe from Python
         m.setattr(_dispatch, "search", lambda *args, **kwargs: None)
-        want = coincidence._window(cell, 0.03, threshold0=th0)
+        want = coincidence._window(cell, 0.03, threshold=th0)
     np.testing.assert_array_equal(got, want)
 
 

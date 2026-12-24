@@ -244,10 +244,10 @@ def test_a_larger_pre_pulse_raises_the_threshold_more():
         msoaxon.Two(), (-1.0,), g_pre=50.0, rel_tol=1e-3, workers=1
     )
     assert (
-        small.thresholds[0] - small.th0
+        small.thresholds[0] - small.baseline
         < 5.0
         < 20.0
-        < large.thresholds[0] - large.th0
+        < large.thresholds[0] - large.baseline
     )
 
 

@@ -76,7 +76,7 @@ def test_a_threshold_counts_a_late_spike(name):
 
 def test_a_window_counts_a_late_spike():
     found = coincidence.coincidence_window(WEAK, 0.03)
-    amp, edge = 1.03 * found.th0, found.width / 2
+    amp, edge = 1.03 * found.threshold, found.width / 2
     late = crosses(WEAK, pair(amp, edge - OFF))
     assert late is not None
     assert late > 12.0

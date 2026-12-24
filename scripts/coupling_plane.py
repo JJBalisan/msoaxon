@@ -289,7 +289,7 @@ def measure_point(task: tuple[Any, ...]) -> dict[str, Any]:
         MARGIN,
         rel_tol=rel_tol,
         delay_tol=delay_tol,
-        threshold0=th,
+        threshold=th,
     )
     return {
         **out,

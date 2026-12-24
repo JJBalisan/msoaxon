@@ -66,7 +66,7 @@ REPLACED = {
         [0.0, 0.4], [50.0, 60.0], 0.1
     ),
     "coincidence.coincidence_window": lambda f: f(
-        TWO, 0.1, delay_tol=1e-2, threshold0=50.0
+        TWO, 0.1, delay_tol=1e-2, threshold=50.0
     ),
     "coincidence.lowest_threshold": lambda f: f(
         GC, events=synaptic.PairSource(), **LOOSE
