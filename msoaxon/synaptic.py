@@ -683,6 +683,7 @@ def bilateral_events(
             (delay, rng, n, nodes, t0),
             _checks.NO_KEYWORDS,
         )
+        delay, t0 = _checks.double(delay), _checks.double(t0)
         _checks.check_finite(delay=delay)
         if np.shape(nodes) != (2,):
             raise ValueError(f"nodes must be two compartments, got {nodes!r}")
@@ -996,9 +997,12 @@ def _inv_peak(tau: Any, finite: bool = False) -> float:
     runs (nan is its factor). With `finite`, for the public function,
     the two that were read must be finite.
     """
-    if tau == EPSG_TAU:
+    # as a tuple, as a run reads them (tuple(epsg_tau)): a list or an
+    # array of the default kinetics is the default kinetics
+    pair = tuple(tau)
+    if pair == EPSG_TAU:
         return 1 / EPSG_NORM
-    rise, decay = map(float, tau)
+    rise, decay = map(float, pair)
     if finite:
         _checks.all_finite("tau", (rise, decay))
     if _near(rise, decay):
