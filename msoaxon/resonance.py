@@ -600,20 +600,21 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
 _OLD_FREQUENCY = {soma_impedance: ("f",), sine_threshold_current: ("f",)}
 # their own first two arguments, which a kw must not give again
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
+# the same two under the names they had before 2.0.0: all that a key which
+# is not a plain str is compared with, as it was before the rename
+_FIRST_BEFORE = {
+    fn: (first[0], *_OLD_FREQUENCY.get(fn, first[1:]))
+    for fn, first in _FIRST.items()
+}
 
 
 def _old_frequency(fn: Callable[..., Any], k: str) -> TypeError:
-    """The refusal of k, which equals the old name of fn's frequency.
+    """The refusal of k, a plain str: the old name of fn's frequency.
 
-    Only a plain str is taken for that name, and its message is made from
-    the table's own name, never from the caller's object. Any other key
-    that equals it (a numpy.str_, an enum's member) has the text it had
+    The message is made from the table's own name. A key that is not a
+    plain str never comes here (best_frequency): it has the text it had
     when the name was fn's own argument.
     """
-    if type(k) is not str:
-        return TypeError(
-            f"{fn.__name__}() got multiple values for argument {k!r}"
-        )
     olds = _OLD_FREQUENCY[fn]
     old = olds[olds.index(k)]
     valid = _keywords.describe(old, _keywords.keywords(fn))
@@ -707,13 +708,17 @@ def best_frequency(
         # fn's own first two arguments (1.x's model and f or rate, now
         # cell and f or rate): refused before any pool gets work
         for k in kw:
-            if k in ("model", *_FIRST[fn]):
+            # the type first: nothing of a caller's own key (its __eq__,
+            # __hash__, __repr__) runs for the new name or for a hint. It
+            # is asked what it was asked before the rename, no more
+            names = _FIRST[fn] if type(k) is str else _FIRST_BEFORE[fn]
+            if k in ("model", *names):
                 raise TypeError(
                     f"{fn.__name__}() got multiple values for argument {k!r}"
                 )
             # the name 2.0.0 took from fn's frequency (#438): refused here
             # too, as it was under its old name
-            if k in _OLD_FREQUENCY.get(fn, ()):
+            if type(k) is str and k in _OLD_FREQUENCY.get(fn, ()):
                 raise _old_frequency(fn, k)
         if fn is soma_impedance and "cycles" in kw:
             # each run would refuse it, but only once the pool is up
@@ -857,7 +862,8 @@ def _scan_refusal(
     removed = _removed.keyword(globals()[name], found)
     if removed is not None:
         valid = f"{removed} {valid}"
-    if found in _OLD_FREQUENCY.get(fn, ()):
+    plain = [k for k in kw if type(k) is str]  # no key of a caller's own
+    if found in _OLD_FREQUENCY.get(fn, ()) and found in plain:
         # 2.0.0 named fn's frequency anew (#438): no scan ever took it
         new = _FIRST[fn][1]
         valid = (

@@ -194,11 +194,16 @@ def renamed(fn: F) -> F:
         try:
             return fn(*args, **kwargs)
         except TypeError as error:
-            found = unexpected(error)
-            if found is None or _removed.keyword(fn, found[1]) is None:
+            # the keys first, by type alone: with a key of the caller's own
+            # among them, Python's text may hold what its __str__ gave, so
+            # nothing is read from it and the error stays Python's
+            if not all(type(k) is str for k in kwargs):
                 raise
-            if not any(type(k) is str and k == found[1] for k in kwargs):
-                raise  # a key that is not a plain str: Python's words
+            found = unexpected(error)
+            if found is None or found[1] not in kwargs:
+                raise
+            if _removed.keyword(fn, found[1]) is None:
+                raise
             better = explain(error, fn)
             if better is None:
                 raise
