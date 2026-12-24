@@ -11,13 +11,17 @@ import functools
 import importlib
 import inspect
 import pkgutil
+import sys
 import types
+from unittest import mock
 
 import pytest
 
 import msoaxon
 from msoaxon import (
     Two,
+    _batch,
+    _checks,
     _dispatch,
     _removed,
     coincidence as co,
@@ -341,14 +345,17 @@ def test_a_copy_of_one_of_msoaxons_is_the_callers(case):
     assert "msoaxon" not in str(caught.value)
 
 
-def test_a_subclass_of_partial_over_msoaxons_own_is_a_partial():
+def test_a_subclass_of_partial_over_msoaxons_own_is_the_callers():
+    # fourth review: a subclass may have a __call__ of its own, so it gets
+    # what main gives (this test expected the hint before)
     class Mine(functools.partial):
         pass
 
     window = Mine(co.coincidence_window, margin=0.1)
     with pytest.raises(TypeError) as caught:
         msoaxon.batch(window, [Two()], workers=1, threshold0=48.0)
-    assert renamed(caught, "coincidence_window()")
+    assert str(caught.value) == pythons(window, threshold0=48.0)
+    assert "msoaxon" not in str(caught.value)
 
 
 def test_a_name_that_msoaxon_gives_twice_is_one_function():
@@ -360,3 +367,264 @@ def test_a_name_that_msoaxon_gives_twice_is_one_function():
         msoaxon.batch(msoaxon.run, [Two()], workers=1, node=1)
     assert str(caught.value).startswith("run() got an unexpected keyword ")
     assert "node= was removed in msoaxon 2.0" in str(caught.value)
+
+
+# Fourth review of #513: deciding on a hint runs nothing of the caller's
+# and cannot raise. What main raises for a quantity is what batch raises
+# whenever there is no hint, type and text.
+
+
+def mains(quantity, **kw):
+    """(type, text) of what main's batch raises: its lines, in its order."""
+    try:
+        if _checks.internal(getattr(quantity, "__module__", None) or ""):
+            _checks.refuse_mode(kw)
+        sig = inspect.signature(quantity)
+        seeded = "seed" in sig.parameters
+        sig.bind(None, **kw, **({"seed": 0} if seeded else {}))
+    except Exception as error:  # noqa: BLE001  (whatever it is, as it is)
+        return type(error), str(error)
+    return None
+
+
+def batchs(quantity, workers=1, **kw):
+    """(type, text) of what batch raises, or None."""
+    try:
+        msoaxon.batch(quantity, [Two()], workers=workers, **kw)
+    except Exception as error:  # noqa: BLE001
+        return type(error), str(error)
+    return None
+
+
+SIG = inspect.signature(lambda cell: None)
+
+
+class Called:
+    def __call__(self, cell):
+        return cell.v0
+
+
+class PartialWithCall(functools.partial):
+    def __call__(self, cell):
+        return cell.v0
+
+
+class PartialSub(functools.partial):
+    pass
+
+
+class PartialBadFunc(functools.partial):
+    __signature__ = SIG
+
+    @property
+    def func(self):
+        raise RuntimeError("func read")
+
+
+class PartialBadKeywords(functools.partial):
+    __signature__ = SIG
+
+    @property
+    def keywords(self):
+        raise RuntimeError("keywords read")
+
+
+class FakePartial(Called):
+    __signature__ = SIG
+
+    @property
+    def __class__(self):
+        return functools.partial
+
+
+class ModuleRaises(Called):
+    @property
+    def __module__(self):
+        raise RuntimeError("module read")
+
+
+class NoModule(Called):
+    def __getattribute__(self, name):
+        if name == "__module__":
+            raise AttributeError(name)
+        return object.__getattribute__(self, name)
+
+
+class NameIsAList(Called):
+    __module__ = "msoaxon.somatic"
+    __signature__ = SIG
+
+    def __getattr__(self, name):
+        if name == "__name__":
+            return []
+        raise AttributeError(name)
+
+
+class NameIsADict(NameIsAList):
+    def __getattr__(self, name):
+        if name == "__name__":
+            return {}
+        raise AttributeError(name)
+
+
+class NameRaises(NameIsAList):
+    def __getattr__(self, name):
+        if name == "__name__":
+            raise RuntimeError("name read")
+        raise AttributeError(name)
+
+
+class NameOfTheirs(Called):
+    __module__ = "msoaxon.somatic"
+    __name__ = "rheobase_current"
+
+
+class Label(str):
+    __slots__ = ()
+    __hash__ = None
+
+
+class HashRaises(str):
+    __slots__ = ()
+
+    def __hash__(self):
+        raise RuntimeError("hash")
+
+
+class Blank:
+    __slots__ = ()
+
+
+def labelled(label):
+    def custom(cell):
+        return cell.v0
+
+    custom.__module__ = label
+    return custom
+
+
+def renamed_by_hand(name):
+    def custom(cell):
+        return cell.v0
+
+    custom.__module__ = "msoaxon.somatic"
+    custom.__name__ = name
+    return custom
+
+
+RHEOBASE = somatic.rheobase_current
+# what the caller defines: name -> a function that makes the quantity
+ODD = {
+    "partial subclass with __call__": lambda: PartialWithCall(RHEOBASE),
+    "partial of one": lambda: functools.partial(PartialWithCall(RHEOBASE)),
+    "partial subclass of one": lambda: PartialSub(PartialWithCall(RHEOBASE)),
+    "partial subclass with __call__ over theirs": lambda: PartialWithCall(
+        metric
+    ),
+    "partial subclass": lambda: PartialSub(RHEOBASE),
+    "partial of a partial subclass": lambda: functools.partial(
+        PartialSub(RHEOBASE)
+    ),
+    "partial subclass, func raises": lambda: PartialBadFunc(metric),
+    "partial subclass, keywords raise": lambda: PartialBadKeywords(metric),
+    "Mock(spec=partial)": lambda: mock.Mock(spec=functools.partial),
+    "object that says it is a partial": FakePartial,
+    "partial of an object whose __module__ raises": lambda: functools.partial(
+        ModuleRaises()
+    ),
+    "object whose __module__ raises": ModuleRaises,
+    "object without __module__": NoModule,
+    "object whose __name__ is a list": NameIsAList,
+    "object whose __name__ is a dict": NameIsADict,
+    "object whose __name__ raises": NameRaises,
+    "object with msoaxon's module and name": NameOfTheirs,
+    "function whose __module__ has no hash": lambda: labelled(
+        Label("msoaxon.somatic")
+    ),
+    "function whose __module__'s hash raises": lambda: labelled(
+        HashRaises("msoaxon.somatic")
+    ),
+    "function whose __module__ is a list": lambda: labelled([]),
+    "function whose __module__ is no module": lambda: labelled(
+        "msoaxon.nothing"
+    ),
+    "function named as one of msoaxon's": lambda: renamed_by_hand(
+        "rheobase_current"
+    ),
+    "function named as nothing of msoaxon's": lambda: renamed_by_hand("x"),
+    "function of theirs": lambda: metric,
+}
+KEYWORDS = [{"node": 1}, {"other": 1}, {"mode": 1}, {}]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("kw", KEYWORDS, ids=["node", "other", "mode", "none"])
+@pytest.mark.parametrize("kind", ODD)
+def test_batch_raises_what_main_raises_for_what_the_caller_defines(
+    kind, kw, workers
+):
+    quantity = ODD[kind]()
+    expected = mains(quantity, **kw)
+    assert batchs(quantity, workers, **kw) == expected
+    if kw and expected is not None:
+        assert "node= was removed" not in expected[1]
+
+
+@pytest.mark.parametrize(
+    "kind", ["partial subclass with __call__", "partial subclass"]
+)
+def test_a_subclass_of_partial_gets_no_hint(kind):
+    # main's text: whether it has a __call__ of its own or not
+    got = batchs(ODD[kind](), node=1)
+    assert got == (TypeError, "got an unexpected keyword argument 'node'")
+
+
+@pytest.mark.parametrize(
+    "module", [object(), Blank(), None, "msoaxon.somatic", mock.Mock()]
+)
+@pytest.mark.parametrize("kw", [{"node": 1}, {"unrelated": 1}])
+def test_a_module_that_was_replaced_gives_no_hint(module, kw, monkeypatch):
+    expected = mains(RHEOBASE, **kw)
+    monkeypatch.setitem(sys.modules, "msoaxon.somatic", module)
+    assert batchs(RHEOBASE, **kw) == expected
+    assert expected[1] == f"got an unexpected keyword argument {[*kw][0]!r}"
+
+
+def test_a_module_that_no_longer_holds_the_function_gives_no_hint(monkeypatch):
+    monkeypatch.setattr(somatic, "rheobase_current", metric)
+    got = batchs(RHEOBASE, node=1)
+    assert got == (TypeError, "got an unexpected keyword argument 'node'")
+
+
+def test_the_hint_looks_only_at_exact_partials_and_functions():
+    # the first wall: none of these reaches a line that could raise
+    for kind, make in ODD.items():
+        assert _batch._hint(make(), {"node": 1}) is None, kind
+    assert _batch._hint(RHEOBASE, {"node": 1}) is not None
+    held = functools.partial(functools.partial(RHEOBASE, node=1))
+    assert _batch._hint(held, {}) is not None
+
+
+def test_an_error_while_deciding_on_a_hint_means_no_hint(monkeypatch):
+    # the second wall: the first should make it unreachable, so break it
+    def broken(fn, name):
+        raise RuntimeError("the lookup broke")
+
+    assert _batch._hint(RHEOBASE, {"node": 1}) is not None
+    monkeypatch.setattr(_removed, "keyword", broken)
+    assert _batch._hint(RHEOBASE, {"node": 1}) is None
+    got = batchs(RHEOBASE, node=1)
+    assert got == (TypeError, "got an unexpected keyword argument 'node'")
+
+
+def test_every_quantity_of_msoaxons_is_a_plain_function_of_its_module():
+    # what the hint goes by: an exact function, held under its name by a
+    # module of msoaxon's (a plain module or _watch's counted one)
+    kinds = set()
+    for case, (fn, _) in HINTED.items():
+        assert type(fn) is types.FunctionType, case
+        module = sys.modules[fn.__module__]
+        kinds.add(type(module).__name__)
+        assert vars(module)[fn.__name__] is fn, case
+    assert kinds <= {"module", "_Watched"}
+    assert type(msoaxon.run) is types.FunctionType
