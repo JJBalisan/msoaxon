@@ -167,7 +167,7 @@ def test_argument_checks():
         msoaxon.mso_axon(
             "EPSG", 5, 10, 26.7, MID_L, "active-full", 10, -68.0, 1, morph=D
         )
-    with pytest.raises(ValueError, match="stimType"):
+    with pytest.raises(ValueError, match="unknown stim "):
         msoaxon.two_cpt(
             "EPSGbilateral", 5, 5, 60, 3, "active-full", 10, -68.0, 1
         )

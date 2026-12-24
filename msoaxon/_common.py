@@ -225,7 +225,7 @@ def check_args(
             after it starts.
     """
     if stim_type not in stim_types:
-        raise ValueError(f"unknown stimType {stim_type!r}")
+        raise ValueError(f"unknown stim {stim_type!r}")
     node, input_node = check_cell(
         model_type, node, input_node, min_node, n_max, node_max
     )
