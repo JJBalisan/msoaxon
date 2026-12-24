@@ -166,6 +166,7 @@ def _simulate(
     start: float,
     stop: float,
     amp: float,
+    /,
     node: int,
     t_end: float,
     v0: float,
@@ -178,6 +179,11 @@ def _simulate(
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
+
+    The stimulus is taken by position only, so that a keyword of the
+    caller's with one of its names (model_kw={"amp": ...}) is refused as
+    any keyword a run does not take, and not as a second value of an
+    argument of this function.
 
     Args:
         model: "multi" or "two".
@@ -211,6 +217,16 @@ def _simulate(
     # made, and one of a class of the caller's is taken as in 1.x
     node = _checks.whole_1x("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
+    fn = two.two_cpt if model == "two" else multi.mso_axon
+    for name in ("stim", "start", "stop", "amp"):
+        if name in kw:
+            _unknown_keyword(
+                TypeError(
+                    f"{fn.__name__}() got an unexpected keyword argument "
+                    f"{name!r}"
+                ),
+                fn,
+            )
     if model == "multi":
         try:
             return multi.mso_axon(
