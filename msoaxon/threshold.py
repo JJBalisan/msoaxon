@@ -253,6 +253,7 @@ def halving_threshold(
     # once, and pairs in a list are keywords too)
     kw = dict(model_kw or {})
     _checks.refuse_mode(kw)
+    _dispatch.refuse_handed_on(kw)
     # what both models are handed, before any run and with no point too
     _checks.handed_on(
         "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt

@@ -194,8 +194,11 @@ def test_model_kw_cannot_give_the_amplitude_the_sweep_sets(n_points, value):
         )
 
 
+TAKEN = {"model": "two", "stim": "EPSG", "start": 1.0, "stop": 1.0}
+
+
 @pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("name", ["model", "stim", "start", "stop"])
+@pytest.mark.parametrize("name", TAKEN)
 def test_model_kw_with_another_argument_of_the_run_says_what_it_said(
     name, workers
 ):
@@ -203,7 +206,7 @@ def test_model_kw_with_another_argument_of_the_run_says_what_it_said(
     with pytest.raises(TypeError, match=text):
         threshold.halving_threshold(
             "EPSGpair", 2, 3, 10.0, 150.0, 40.0,
-            workers=workers, model_kw={name: "two"},
+            workers=workers, model_kw={name: TAKEN[name]},
         )  # fmt: skip
 
 

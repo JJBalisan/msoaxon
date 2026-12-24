@@ -960,14 +960,14 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
         return (
             f"the ramp from start={start:g} ms is off until t = {rise:g} ms "
             f"in the 45-compartment model (as msoAxon.m), and there jumps "
-            f"on to {(rise - start) / (stop - start):.0%} of I. Start it at "
-            f"{rise:g} ms or later for a ramp from 0."
+            f"on to {(rise - start) / (stop - start):.0%} of amp. Start it "
+            f"at {rise:g} ms or later for a ramp from 0."
         )
     if model == "two" and stim_type == "ramp2" and start != rise:
         return (
             f"two_cpt's ramp2 rises from t = {rise:g} ms whatever start is "
-            f"(as TwoCptODE.m), at I/(stop - start): this one, given "
-            f"start={start:g} ms, reaches I at {rise + stop - start:g} ms. "
+            f"(as TwoCptODE.m), at amp/(stop - start): this one, given "
+            f"start={start:g} ms, reaches amp at {rise + stop - start:g} ms. "
             f"Pass start={rise:g} for the ramp it gives."
         )
     return None

@@ -160,13 +160,34 @@ def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
         raise better from None
 
 
+def refuse_handed_on(kw: dict[str, Any]) -> None:
+    """Raises for a keyword of model_kw that no run of a search can take.
+
+    Before any run, and with no point to run: I and stim_type, which 2.0.0
+    renamed (the error gives the new name), and amp, which the search
+    sets itself. amp is refused whatever its value, with the text of any
+    keyword a run does not take: it was one until the amplitude of
+    _simulate, which model_kw reaches, was called amp.
+
+    Raises:
+        TypeError: Naming the keyword, as msoaxon.run does.
+    """
+    for name in kw:
+        if name in ("I", "stim_type", "amp"):
+            _unknown_keyword(
+                TypeError(
+                    f"mso_axon() got an unexpected keyword argument {name!r}"
+                ),
+                multi.mso_axon,
+            )
+
+
 def _simulate(
     model: str,
     stim: str,
     start: float,
     stop: float,
     amp: float,
-    /,
     node: int,
     t_end: float,
     v0: float,
@@ -179,11 +200,6 @@ def _simulate(
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
-
-    The stimulus is taken by position only, so that amp among the
-    caller's keywords (model_kw={"amp": ...}) is refused as any keyword a
-    run does not take, as it was when this function called the amplitude
-    I. stim, start and stop there get the text they always had.
 
     Args:
         model: "multi" or "two".
@@ -217,19 +233,6 @@ def _simulate(
     # made, and one of a class of the caller's is taken as in 1.x
     node = _checks.whole_1x("node", node)
     _warn_if_proximal_ais(model, node, mem, morph)
-    fn = two.two_cpt if model == "two" else multi.mso_axon
-    for name in ("stim", "start", "stop"):
-        if name in kw:
-            raise TypeError(
-                f"_simulate() got multiple values for argument {name!r}"
-            )
-    if "amp" in kw:
-        _unknown_keyword(
-            TypeError(
-                f"{fn.__name__}() got an unexpected keyword argument 'amp'"
-            ),
-            fn,
-        )
     if model == "multi":
         try:
             return multi.mso_axon(
