@@ -31,13 +31,13 @@ its resting value (the first sample). Each spike's window runs from the
 midpoint to the previous spike to the midpoint to the next, at most REACH
 either side of the reference's rise. The reference's steepest rise in it is
 the spike's; each compartment's steepest rise is then sought from LEAD before
-that to LAG after it, so neither the EPSP ahead of the spike nor the next
+that to 0.1 ms after it, so neither the EPSP ahead of the spike nor the next
 input is mistaken for the upstroke. Slopes are those of a cubic spline through
 the solver's samples, including samples outside the window. This makes the site
 less sensitive to where the steps fall (issue #314). A peak of the slope counts
-only if it stands out by more than STAND_OUT of the reference's steepest rise:
+only if it stands out by more than 1e-7 of the reference's steepest rise:
 a straight rise has no peak, but rounding in the spline makes tiny ones.
-The splines leave out samples closer than SPACING to the last one they read; a
+The splines leave out samples closer than 1e-5 ms to the last one they read; a
 spike itself is found on all samples.
 
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
@@ -78,38 +78,35 @@ from msoaxon import (
     synaptic,
 )
 
-# LAG, PEAK_FRAC, PAD, STAND_OUT and SPACING are copies, to read here: the
-# detector is in Rust and uses the same numbers of its own (consts.rs), so
-# setting one of these changes nothing. So is REACH for the detector, but
-# this module reads it too (_window_starts and a message), so
-# setting it moves those and not the detector. They are public names and
-# tests/test_fast.py holds each equal to Rust's (#439).
+# The detector is in Rust, with numbers of its own (consts.rs): how long
+# after the reference's rise it looks (0.1 ms), which slope peak is the rise,
+# and the splines' padding, least peak and least spacing. The copies this
+# module had of them (LAG, PEAK_FRAC, PAD, STAND_OUT, SPACING) set nothing
+# and are gone (#438). REACH is a copy too for the detector, but this
+# module reads it (_window_starts and a message), so setting it moves
+# those and not the detector; tests/test_fast.py holds it equal to Rust's.
 SITE_LABELS = ("AIS", "node")  # compartments that can be the initiation site
 RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # A spike's wide window reaches this far [ms] either side of the reference's
 # rise (and no further than the midpoints to the neighbouring spikes). Inside
 # it the compartments' steepest rises are sought from LEAD before the
-# reference's steepest rise to LAG after it. The AIS leads the last node by
+# reference's steepest rise to 0.1 ms after it. The AIS leads the last node by
 # 0.35-0.4 ms in the 45-compartment chain; much beyond that an EPSP's own peak
 # in the AIS starts to pass for the upstroke (the share of spikes that start
 # at node 1 or 2 is flat for LEAD 0.4-0.6, then falls: see PYTHON.md).
 REACH = 1.5
 LEAD = 0.6
-LAG = 0.1
-PEAK_FRAC = 0.5  # the last slope peak this high, of the highest, is the rise
-PAD = 8  # samples on each side of a window that its spline goes through
-# A slope peak must stand out by this share of the reference's steepest rise
-# (2000-2900 mV/ms in the published runs). Rounding in the spline gives even a
-# straight rise tiny peaks: up to 2e-8 of that, at the steps of those runs. This
-# does not bound the solver's own error. 1e-7 moves no spike of the published
-# runs; 1e-6 moves some.
-STAND_OUT = 1e-7
-# A spline leaves out samples less than this [ms] after its last one: rounding
-# of the voltage, 1.4e-14 mV, over a tiny step is a steep slope. It is worst at
-# an end of the spline, where a short step next to a long one h sets the curve
-# over both: about 1.4e-14 h / SPACING^2, so 1e-5 mV/ms for h = 0.1 ms, against
-# the 2e-4 that STAND_OUT asks for.
-SPACING = 1e-5
+# The detector's own numbers (consts.rs), for the reader:
+# - a slope peak must stand out by 1e-7 of the reference's steepest rise
+#   (2000-2900 mV/ms in the published runs). Rounding in the spline gives
+#   even a straight rise tiny peaks: up to 2e-8 of that, at the steps of
+#   those runs. This does not bound the solver's own error. 1e-7 moves no
+#   spike of the published runs; 1e-6 moves some.
+# - a spline leaves out samples less than 1e-5 ms after its last one:
+#   rounding of the voltage, 1.4e-14 mV, over a tiny step is a steep slope.
+#   It is worst at an end of the spline, where a short step next to a long
+#   one h sets the curve over both: about 1.4e-14 h / 1e-5^2, so 1e-5 mV/ms
+#   for h = 0.1 ms, against the 2e-4 that the least peak asks for.
 # initiation_fractions doubts a spike whose site rises this close [ms] to the
 # start of its look-back window (_at_start, _doubts). Measured at gE 5e6 to
 # 1.04e8, 200 to 600 Hz, seeds 1396 and 7, leads 0.6, 0.9, 1.5 and inf: on

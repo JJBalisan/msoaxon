@@ -116,7 +116,9 @@ def test_subthreshold_resonance_is_the_impedance_scan():
         (Two(), "spike"),
         (Two(), "epsg"),
         (Two(node=5), "epsg"),
-        (Multi(v0=-58.0, membrane=SCOTT), "epsg"),
+        pytest.param(
+            Multi(v0=-58.0, membrane=SCOTT), "epsg", marks=pytest.mark.slow
+        ),
     ],
     ids=["two-spike", "two-epsg", "two-node5-epsg", "multi-scott-epsg"],
 )
@@ -187,7 +189,7 @@ SIGNATURES = {
     "max_step **",
     R.spike_resonance_scan: "cell * freqs workers executor n_fine max_step **",
     R.epsg_resonance_scan: "cell * freqs workers executor n_fine max_step **",
-    threshold.halving_threshold: "stim_type n_points node factor max_I zoom "
+    threshold.halving_threshold: "stim_type n_points node criterion max_I zoom "
     "epsg_pair_dt rounded workers executor * model_kw",
 }
 DEFAULTS = {

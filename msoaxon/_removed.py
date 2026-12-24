@@ -13,7 +13,7 @@ import dis
 import inspect
 import sys
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from msoaxon import _pages
 
@@ -99,6 +99,19 @@ KEYWORDS.update(
     }
 )
 
+# the spike criterion is criterion in every public function (#438)
+KEYWORDS.update(
+    {
+        where: {"factor": "use criterion="}
+        for where in (
+            "threshold.halving_threshold",
+            "spiking.spiking",
+            "spiking.spike_indices",
+            "spiking.count_spikes",
+        )
+    }
+)
+
 # keywords of 1.x that every function taking a cell lost: the cell holds them
 # now (#323), and native is the only mode (#321)
 CELL_KEYWORDS: dict[str, str] = {
@@ -135,12 +148,24 @@ PACKAGE = {
 # ("msoaxon.name" for msoaxon's own) -> the error's text after the name
 _HELPER = "was removed in msoaxon 2.0"
 _NO_CALL = f"{_HELPER}; nothing replaces it: msoaxon-core computes it"
+_NO_VALUE = (
+    f"{_HELPER}; nothing replaces it: it set nothing, the detector in "
+    "msoaxon-core has its own value"
+)
 GONE: dict[str, str] = {
     "multi.axial_current": _NO_CALL,
     "multi.external_current": _NO_CALL,
     "multi.bilateral_current": _NO_CALL,
     "multi.events_current": _NO_CALL,
     "two.event_currents": _NO_CALL,
+    # public names that no run read (#438)
+    "synaptic.event_currents": _NO_CALL,
+    "constants.h_open": _NO_CALL,
+    "initiation.LAG": _NO_VALUE,
+    "initiation.PEAK_FRAC": _NO_VALUE,
+    "initiation.PAD": _NO_VALUE,
+    "initiation.STAND_OUT": _NO_VALUE,
+    "initiation.SPACING": _NO_VALUE,
     "multi.Applied": f"{_HELPER}; use Membrane.settings",
     "multi.warn_if_unknown": f"{_HELPER}; delete the call",
     # 1.x told users to add a filter that names it
@@ -148,12 +173,14 @@ GONE: dict[str, str] = {
     "Remove the warnings filter that names it",
 }
 
-# The same for the fields that 1.x's cells had: "Class.field"
+# The same for the fields that 1.x's cells had, and one of a run's
+# stimulus: "Class.field"
 FIELDS: dict[str, str] = {
     "Membrane.key": f"{_HELPER}; use Membrane.settings, or Membrane.v0 for "
     "the voltage",
     "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
     "Morphology.applied": f"{_HELPER}; use Membrane.settings",
+    "Stimulus.t_end_local": _NO_CALL,
 }
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
@@ -233,6 +260,70 @@ def field(owner: object, name: str) -> NoReturn:
         name=name,
         obj=owner,
     )
+
+
+# The fields a class took by position before one of FIELDS left it:
+# "Class" -> (how many it takes by position now, the field that left).
+# Those after it are given by name, so no old call changes its meaning.
+POSITIONAL: dict[str, tuple[int, str]] = {"Stimulus": (13, "t_end_local")}
+
+
+class Fields(type):
+    """The metaclass of a class that lost a field (FIELDS).
+
+    The class's own __getattr__ answers for an object; this answers for
+    the class and for its constructor.
+    """
+
+    def __getattr__(cls, name: str) -> NoReturn:
+        """Says what became of a removed field asked of the class."""
+        here = f"{cls.__name__}.{name}"
+        if here in FIELDS:
+            raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
+        raise AttributeError(
+            f"type object {cls.__name__!r} has no attribute {name!r}",
+            name=name,
+            obj=cls,
+        )
+
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """The constructor's own signature, which __call__ below hides."""
+        own = inspect.signature(cls.__init__)
+        return own.replace(parameters=list(own.parameters.values())[1:])
+
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        """Refuses a removed field, by name or by its old position."""
+        for name in kwargs:
+            here = f"{cls.__name__}.{name}"
+            if here in FIELDS:
+                raise TypeError(f"{here} {FIELDS[here]} (see {GUIDE})")
+        most, old = POSITIONAL.get(cls.__name__, (len(args), ""))
+        if len(args) > most:
+            here = f"{cls.__name__}.{old}"
+            raise TypeError(
+                f"{cls.__name__}() takes {most} arguments by position, got "
+                f"{len(args)}: the {most + 1}th was {old}, and {here} "
+                f"{FIELDS[here]} (see {GUIDE}). Give the fields after it "
+                "by name"
+            )
+        return super().__call__(*args, **kwargs)
+
+
+def kept(owner: object, state: dict[str, Any]) -> None:
+    """Sets `state` on owner without its removed fields, as __setstate__.
+
+    So an object that an older msoaxon pickled or copied loads as one of
+    today: the field is not there, and asking for it says what became of
+    it.
+    """
+    gone = {
+        name
+        for cls in type(owner).__mro__
+        for name in state
+        if f"{cls.__name__}.{name}" in FIELDS
+    }
+    vars(owner).update({k: v for k, v in state.items() if k not in gone})
 
 
 def hook(module: str) -> Callable[[str], NoReturn]:

@@ -68,6 +68,15 @@ KINDS = {
     "inh": holder_values.INHIBITIONS,
     "syn": holder_values.SYNS,
 }
+# `criterion` is a number (axon - soma, mV) here and nothing else
+# (#438 gave these four the name; they do not take a Relative):
+# tests/test_criterion_argument.py holds what they take
+NUMBER_ONLY = {
+    "halving_threshold criterion",
+    "spiking criterion",
+    "spike_indices criterion",
+    "count_spikes criterion",
+}
 
 
 def public():
@@ -92,6 +101,8 @@ def test_every_argument_that_takes_a_form_is_in_the_comparison():
         except (TypeError, ValueError):
             continue
         wanted.update(f"{name} {arg}" for arg in parameters if arg in KINDS)
+    assert wanted >= NUMBER_ONLY
+    wanted -= NUMBER_ONLY
     assert len(wanted) > 40
     for case in sorted(wanted):
         assert case in FORMS, case
@@ -695,7 +706,6 @@ BATCH = "batch **kw"
 # no keywords of another function: a dict of arrays or of a cell's
 # settings (each has its own check and tests), and what is no dict
 NO_KEYWORDS = {
-    "event_currents ev",
     "first_input ev",
     "Multi membrane",
     "Two params",

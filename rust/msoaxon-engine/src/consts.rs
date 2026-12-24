@@ -99,24 +99,27 @@ pub const QUIET_CACHE_BYTES: usize = 256 << 20;
 /// `initiation.REACH`: a spike's wide window reaches this far either side
 /// of the reference's rise [ms].
 pub const REACH: f64 = 1.5;
-/// `initiation.LAG`: the compartments' steepest rises are sought up to this
-/// long after the reference's [ms].
+// The detector's five below are the crate's alone, and not in `ALL`:
+// Python's copies of them set nothing and were removed (#438).
+
+/// The compartments' steepest rises are sought up to this long after the
+/// reference's [ms].
 pub const LAG: f64 = 0.1;
-/// `initiation.PEAK_FRAC`: the last rise is the last slope
-/// peak at least this fraction of the highest.
+/// The last rise is the last slope peak at least this fraction of the
+/// highest.
 pub const PEAK_FRAC: f64 = 0.5;
-/// `initiation.PAD`: the samples on each side of a window that its spline
-/// goes through.
+/// The samples on each side of a window that its spline goes through.
 pub const PAD: usize = 8;
-/// `initiation.STAND_OUT`: a slope peak counts if it stands out by more than
-/// this share of the reference's steepest rise.
+/// A slope peak counts if it stands out by more than this share of the
+/// reference's steepest rise.
 pub const STAND_OUT: f64 = 1e-7;
-/// `initiation.SPACING`: the least time between two samples of a spline [ms].
+/// The least time between two samples of a spline [ms].
 pub const SPACING: f64 = 1e-5;
 
-/// Every constant above as (Python's module.name, value), for the binding's
-/// equality test, which reads only this list: a new constant goes here too.
-pub const ALL: [(&str, f64); 32] = [
+/// Every constant above that Python has too, as (Python's module.name,
+/// value), for the binding's equality test, which reads only this list: a
+/// new constant of both goes here too.
+pub const ALL: [(&str, f64); 27] = [
     ("synaptic.EPSG_T_FLOOR", EPSG_T_FLOOR),
     ("synaptic.EPSG_NEAR", EPSG_NEAR),
     ("_solve.RAMP_RISE", RAMP_RISE),
@@ -144,9 +147,4 @@ pub const ALL: [(&str, f64); 32] = [
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
     ("_solve._QUIET_CACHE_BYTES", QUIET_CACHE_BYTES as f64),
     ("initiation.REACH", REACH),
-    ("initiation.LAG", LAG),
-    ("initiation.PEAK_FRAC", PEAK_FRAC),
-    ("initiation.PAD", PAD as f64),
-    ("initiation.STAND_OUT", STAND_OUT),
-    ("initiation.SPACING", SPACING),
 ];

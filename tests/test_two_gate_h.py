@@ -138,13 +138,6 @@ def test_rest_is_one_gates():
         assert np.abs(two_rates(0.0, x, P, "none", None)).max() < 1e-12
 
 
-def test_equal_gates_are_open_as_one_to_the_last_bit():
-    a = np.random.default_rng(5).random(1000)
-    for share in (0.65, 0.3):
-        np.testing.assert_array_equal(C.h_open(a, a, share), a)
-    assert C.h_open(1.0, 0.0, 0.65) == 0.65
-
-
 def test_not_rebalanced_both_gates_start_at_msoaxon_ms_literal():
     mem = multi.membrane(-68.0, ih_two_gate=PAIR)
     x = multi.initial_state(mem.morph, mem, -68.0)
