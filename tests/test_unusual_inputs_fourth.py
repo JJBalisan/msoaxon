@@ -14,7 +14,6 @@
 import collections
 import decimal
 import fractions
-import types
 
 import numpy as np
 import pytest
@@ -80,26 +79,6 @@ def test_events_in_any_holder_are_still_taken(holder):
     assert synaptic.Fixed(events)(0.0, 3.0) == (Event(5.0, g=6.0),)
     assert synaptic.event_arrays(events)["g"].tolist() == [2.0]
     assert synaptic.event_arrays(iter(events))["g"].tolist() == [2.0]
-
-
-@pytest.mark.parametrize("g", [fractions.Fraction(1, 2), Recorder()])
-def test_what_is_only_like_an_event_is_read_before_its_product(g, unused):
-    like = types.SimpleNamespace(t=5.0, node=1, g=g, tau=(0.1, 0.18), e_rev=0.0)
-    with pytest.raises(_checks.NotPlainError, match=r"events\[0\]\.g"):
-        synaptic.Fixed((like,))(0.0, 2.0)
-
-
-@pytest.mark.parametrize("field", ["dt", "node", "g", "e_rev"])
-@pytest.mark.parametrize("value", [fractions.Fraction(1, 2), Recorder()])
-def test_what_is_only_like_an_inhibition_is_read(field, value, unused):
-    like = types.SimpleNamespace(
-        dt=0.0, node=1, g=1.0, tau=(0.1, 1.0), e_rev=-90.0
-    )
-    setattr(like, field, value)
-    source = synaptic.PairSource()
-    object.__setattr__(source, "inh", like)
-    with pytest.raises(_checks.NotPlainError, match=rf"inh\.{field} must be"):
-        source(0.1, 1.0)
 
 
 def _titled():

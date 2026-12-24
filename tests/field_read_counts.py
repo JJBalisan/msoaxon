@@ -1,46 +1,66 @@
-"""How often a call reads each field of an input object of the caller's.
+"""What a call does with an object of a class of the caller's own.
 
-Every public function that takes a SynParams, events, an Inhibition, a
-PairSource, a Fixed or a Relative, given objects of classes derived from
-these (and objects that are only like an Event or a SynParams) whose
-every field is a property that counts its readings, for each object.
+2.0 checks plain arguments and objects of msoaxon's own classes (an
+Event, an Inhibition, a PairSource, a Fixed, a SynParams, a Relative, a
+Spike, a Multi, a Two). An object of a class of the caller's, derived
+from one of these or only like one, is outside that promise: it is to
+be used exactly as on `main`, with the same result, the same error, and
+each field read as often as there.
+
+This is the table for that: every public function that takes such an
+object, given objects of classes derived from msoaxon's (their fields
+properties that count their readings), objects that are only like one
+(a class of its own with the same fields, and dataclasses, frozen and
+not), classes with a __call__ of their own, one object given twice, and
+thread and process pools.
 
 Run as a script, it writes what it found as JSON, for a comparison
-between two checkouts:
+between two checkouts on one machine:
 
     python tests/field_read_counts.py out.json [record-of-main.json]
 
-tests/field_read_counts_main.json is that of `main` (1f04d8a9).
+tests/field_read_counts_main.json is what the record of `main` gives
+when it is reduced to what does not depend on the machine (pinned), and
 tests/test_field_read_counts.py asserts against it. Four passes:
 
-count: the readings of each field. A call is to read the fields that
-    `main` reads, and each once for each object.
+count: the readings of each field, with the result or the error.
 raise: a field that `main` does not read in that call raises when it is
     read, and so does a property that the caller's class adds.
-effect: such a field changes the object's other fields instead. A call
-    that runs on `main` is to run, with the same result.
+effect: such a field changes the object's other fields instead.
 dunder: the caller's classes have an __iter__, __len__, __bool__, __eq__
-    and __hash__ of their own, which raise. Likewise.
+    and __hash__ of their own, which raise.
 
-A count is for one call of the public function. A search calls an event
-source many times; what a source hands out is counted for each object,
-so no number depends on how many runs a search needs.
+In each pass the call is to do what it does on `main`, also where it
+fails there.
 """
 
 import collections
 import dataclasses
+import fractions
 import hashlib
 import itertools
 import json
 import sys
+import time
 import types
+import typing
 import warnings
+from concurrent import futures
 
 import numpy as np
 
 import msoaxon
-from msoaxon import Event, Multi, Two, coincidence, somatic, synaptic
+from msoaxon import (
+    Event,
+    Multi,
+    Two,
+    coincidence,
+    initiation,
+    somatic,
+    synaptic,
+)
 from msoaxon.coincidence import Relative
+from msoaxon.initiation import Spike
 from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
 
 READS = collections.Counter()  # (Class.field, the object's number) -> readings
@@ -50,6 +70,9 @@ _ON = [False]  # whether readings count: not while an object is made
 MODE = ["count"]
 UNUSED = set()  # the Class.field names that `main` does not read in a case
 MODES = ("count", "raise", "effect", "dunder")
+
+
+FIELDS = set()  # every Class.field name that a class here counts
 
 
 def _read(self, key, name):
@@ -63,6 +86,20 @@ def _read(self, key, name):
                     if at == id(self) and type(value) is float:
                         _STORE[at, field] = 3.0 * value + 1.0
     return _STORE[id(self), name]
+
+
+def _read_own(self, key, name):
+    """_read for an object that holds its values itself (duck)."""
+    if _ON[0]:
+        READS[key, vars(self)["_number"]] += 1
+        if key in UNUSED:
+            if MODE[0] == "raise":
+                raise RuntimeError(f"{key} is not used, and was read")
+            if MODE[0] == "effect":
+                for field, value in list(vars(self).items()):
+                    if field != "_number" and type(value) is float:
+                        object.__setattr__(self, field, 3.0 * value + 1.0)
+    return object.__getattribute__(self, name)
 
 
 def _refusing(name):
@@ -97,6 +134,7 @@ def counting(cls, dunders=False):
             _STORE[id(self), name] = value
 
         space[field.name] = property(get, put)
+        FIELDS.add(f"{cls.__name__}.{field.name}")
 
     def init(self, *args, **kw):
         before = _ON[0]
@@ -124,6 +162,7 @@ def like(cls, name, dunders=False):
             return _read(self, f"{name}.{key}", key)
 
         space[field.name] = property(get)
+        FIELDS.add(f"{name}.{field.name}")
 
     def init(self, *args, **kw):
         made = cls(*args, **kw)
@@ -138,6 +177,45 @@ def like(cls, name, dunders=False):
     return type(name, (), space)
 
 
+def duck(cls, name, frozen, dunders=False):
+    """A dataclass of its own, not derived from cls, with cls's fields.
+
+    What a caller writes who wants "something like an Event": the values
+    are its own attributes, and dataclasses.replace works on it.
+    """
+    names = [field.name for field in dataclasses.fields(cls)]
+    FIELDS.update(f"{name}.{field}" for field in names)
+
+    def get(self, key):
+        if key in names:
+            return _read_own(self, f"{name}.{key}", key)
+        return object.__getattribute__(self, key)
+
+    def numbered(self):
+        object.__setattr__(self, "_number", next(_NUMBER))
+
+    space = {"__getattribute__": get, "__post_init__": numbered}
+    if dunders:
+        space.update(DUNDERS)
+    fields = [
+        (field.name, typing.Any)
+        if field.default is dataclasses.MISSING
+        else (field.name, typing.Any, dataclasses.field(default=field.default))
+        for field in dataclasses.fields(cls)
+    ]
+    return dataclasses.make_dataclass(
+        name, fields, namespace=space, frozen=frozen, eq=not dunders
+    )
+
+
+def _call_events(self, delay, amp):
+    return (Event(5.0, 1, amp), Event(5.0 + delay, 1, amp))
+
+
+def _call_fixed(self, delay, amp):
+    return (Event(5.0, 1, 30.0 * amp),)
+
+
 def _classes(dunders):
     made = {
         "LikeEvent": like(Event, "LikeEvent", dunders),
@@ -148,40 +226,75 @@ def _classes(dunders):
         "CPair": counting(PairSource, dunders),
         "CFixed": counting(Fixed, dunders),
         "CRelative": counting(Relative, dunders),
+        "CSpike": counting(Spike, dunders),
+        "CTwo": counting(Two, dunders),
+        "CMulti": counting(Multi, dunders),
     }
-
-    def call_pair(self, delay, amp):
-        return (Event(5.0, 1, amp), Event(5.0 + delay, 1, amp))
-
-    def call_fixed(self, delay, amp):
-        return (Event(5.0, 1, 30.0 * amp),)
-
-    # sources whose class has its own __call__: the caller's function
-    made["CallPair"] = type(
-        "CallPair", (made["CPair"],), {"__call__": call_pair}
-    )
-    made["CallFixed"] = type(
-        "CallFixed", (made["CFixed"],), {"__call__": call_fixed}
-    )
+    # dataclasses that are only like msoaxon's, frozen and not
+    for cls in (Event, Inhibition, SynParams, Relative, PairSource, Fixed):
+        for frozen in (False, True):
+            name = ("Frozen" if frozen else "") + "Duck" + cls.__name__
+            made[name] = duck(cls, name, frozen, dunders)
+    # classes with a __call__ of their own: the caller's function. Of
+    # every input class: what is callable is taken for an event source
+    for short, call in (
+        ("Pair", _call_events),
+        ("Fixed", _call_fixed),
+        ("Event", _call_events),
+        ("Inh", _call_events),
+        ("Syn", _call_events),
+        ("Relative", _call_events),
+        ("Spike", _call_events),
+        ("Two", _call_events),
+    ):
+        made["Call" + short] = type(
+            "Call" + short, (made["C" + short],), {"__call__": call}
+        )
     return made
 
 
 _KINDS = {False: _classes(False), True: _classes(True)}
 C = types.SimpleNamespace(**_KINDS[False])  # the classes of a pass
-FIELDS = {
-    f"{name}.{field.name}"
-    for name, cls in (
-        ("Event", Event),
-        ("LikeEvent", Event),
-        ("SynParams", SynParams),
-        ("LikeSyn", SynParams),
-        ("Inhibition", Inhibition),
-        ("PairSource", PairSource),
-        ("Fixed", Fixed),
-        ("Relative", Relative),
-    )
-    for field in dataclasses.fields(cls)
-}
+
+
+# For a pool of processes: classes that can be sent to a worker. They
+# count nothing; the result and the error are compared
+class MineEvent(Event):
+    """An Event of a class of the caller's."""
+
+
+class MineRelative(Relative):
+    """A Relative of a class of the caller's."""
+
+
+class MinePair(PairSource):
+    """A PairSource of a class of the caller's."""
+
+
+class MineTwo(Two):
+    """A Two of a class of the caller's."""
+
+
+@dataclasses.dataclass
+class Duck:
+    """What is only like an Event: the eleventh review's."""
+
+    t: float = 5.0
+    node: int = 1
+    g: float = 1.0
+    tau: tuple = synaptic.EPSG_TAU
+    e_rev: float = 0.0
+
+
+@dataclasses.dataclass(frozen=True)
+class FrozenDuck:
+    """Duck, frozen."""
+
+    t: float = 5.0
+    node: int = 1
+    g: float = 1.0
+    tau: tuple = synaptic.EPSG_TAU
+    e_rev: float = 0.0
 
 
 def events():
@@ -526,17 +639,564 @@ CASES = {
 }
 
 
+# --- the eleventh review: what is outside the promise of 2.0 -------------
+DUCKS = ("DuckEvent", "FrozenDuckEvent")
+
+
+def _ducks(kind):
+    made = getattr(C, kind)
+    return [made(5.0, 1, 30.0), made(5.2, 1, 30.0)]
+
+
+def _duck_source(kind):
+    def source(delay, amp):
+        made = getattr(C, kind)
+        return (made(5.0, 1, amp), made(5.0 + delay, 1, amp))
+
+    return source
+
+
+def _late_ducks(kind, holder):
+    syn = SynParams(t_end=1.0)
+    made = getattr(C, kind)
+    syn.events = holder([made(0.1, 1, 30.0), made(0.3, 1, 5.0)])
+    return syn
+
+
+def _made(kind):
+    """What makes an object of one of a pass's classes, with its defaults."""
+
+    def make():
+        return getattr(C, kind)()
+
+    return make
+
+
+SLOW = (0.3, 1.0)  # time constants that are not the default pair's
+
+
+def _reference(cell, kind, relative):
+    """A search with a Relative criterion, whose reference the events give."""
+    return (
+        lambda: ([getattr(C, kind)(5.0, 1, 1.0, SLOW)], relative()),
+        lambda given, cell=cell: coincidence.coincident_threshold(
+            cell(), events=given[0], criterion=given[1]
+        ),
+    )
+
+
+def _reference_trials(cell, kind, relative):
+    return (
+        lambda: ([(getattr(C, kind)(5.0, 1, 33.0, SLOW),)], relative()),
+        lambda given, cell=cell: coincidence.spiking_trials(
+            cell(), given[0], criterion=given[1], workers=1
+        ),
+    )
+
+
+def _threads(call):
+    """The call with a pool of two threads."""
+
+    def with_pool(given):
+        with futures.ThreadPoolExecutor(2) as pool:
+            return call(given, pool)
+
+    return with_pool
+
+
+def _processes(call):
+    """The call with a pool of two processes."""
+
+    def with_pool(given):
+        with futures.ProcessPoolExecutor(2) as pool:
+            return call(given, pool)
+
+    return with_pool
+
+
+def _trials_in(e, pool):
+    return coincidence.spiking_trials(Two(), e, executor=pool)
+
+
+def _probability_in(e, pool):
+    return coincidence.spike_probability(
+        Two(), [0.0, 0.2], 60.0, n_trials=2, seed=1, executor=pool, events=e
+    )
+
+
+def _curve_in(e, pool):
+    return coincidence.coincident_threshold_curve(
+        Two(), [0.0, 0.2], events=e, executor=pool
+    )
+
+
+def _cell_run(cell, stim="step", **kw):
+    return lambda made: msoaxon.run(made, stim, 0.2, 0.6, 50.0, 1.0, **kw)
+
+
+def _events_syn():
+    return SynParams(t_end=1.0, events=(Event(0.1, 1, 30.0),))
+
+
+UNUSUAL = {
+    "True": True,
+    "a Fraction": fractions.Fraction(61, 2),
+    "a float32": np.float32(30.5),
+    "text": "30.5",
+    "nan": float("nan"),
+}
+
+CASES.update(
+    {
+        # --- dataclasses that are only like an Event -------------------
+        **{
+            f"{fn} | a list of {kind}s": (
+                lambda kind=kind: _ducks(kind),
+                lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+            )
+            for fn in SEARCHES
+            for kind in DUCKS
+        },
+        **{
+            f"{fn} | a source's {kind}s": (
+                lambda kind=kind: _duck_source(kind),
+                lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+            )
+            for fn in SEARCHES
+            for kind in DUCKS
+        },
+        **{
+            f"run {cell.__name__} Events | {kind}s set later in {name}": (
+                lambda kind=kind, holder=holder: _late_ducks(kind, holder),
+                lambda syn, cell=cell: run(cell, "Events", syn),
+            )
+            for cell in (Two, Multi)
+            for kind in DUCKS
+            for name, holder in (("a tuple", tuple), ("a list", list))
+        },
+        **{
+            f"{name} | {kind}s": (make, call)
+            for kind in DUCKS
+            for name, make, call in (
+                (
+                    "spiking_trials",
+                    lambda kind=kind: [_ducks(kind), _ducks(kind)],
+                    _trials,
+                ),
+                (
+                    "as_source",
+                    lambda kind=kind: _ducks(kind),
+                    synaptic.as_source,
+                ),
+                (
+                    "check_events",
+                    lambda kind=kind: tuple(_ducks(kind)),
+                    lambda e: synaptic.check_events(e, 2, 8.0),
+                ),
+                (
+                    "event_arrays",
+                    lambda kind=kind: tuple(_ducks(kind)),
+                    synaptic.event_arrays,
+                ),
+                (
+                    "Fixed()",
+                    lambda kind=kind: Fixed(tuple(_ducks(kind))),
+                    lambda e: e(0.1, 2.0),
+                ),
+                (
+                    "event_syn",
+                    lambda kind=kind: _duck_source(kind),
+                    lambda e: synaptic.event_syn(e, 0.1, 30.0, 8.0),
+                ),
+            )
+        },
+        # --- dataclasses that are only like the other classes ----------
+        **{
+            f"run {cell.__name__} {stim} | a {kind}": (
+                lambda kind=kind: getattr(C, kind)(t_end=1.0),
+                lambda syn, cell=cell, stim=stim: run(cell, stim, syn),
+            )
+            for cell in (Two, Multi)
+            for stim in ("sine", "Synaptic", "EPSG", "Events")
+            for kind in ("DuckSynParams", "FrozenDuckSynParams")
+        },
+        **{
+            f"synaptic | a {kind}": (
+                lambda kind=kind: getattr(C, kind)(t_end=2.0),
+                synaptic.synaptic,
+            )
+            for kind in ("DuckSynParams", "FrozenDuckSynParams")
+        },
+        **{
+            f"{fn} | inh, a {kind}": (
+                lambda kind=kind: getattr(C, kind)(g=20.0),
+                call,
+            )
+            for kind in ("DuckInhibition", "FrozenDuckInhibition")
+            for fn, call in (
+                (
+                    "coincidence_window",
+                    lambda inh: coincidence.coincidence_window(
+                        Two(), 0.1, inh=inh
+                    ),
+                ),
+                (
+                    "coincidence_window with dt_inh",
+                    lambda inh: coincidence.coincidence_window(
+                        Two(), 0.1, inh=inh, dt_inh=-0.5
+                    ),
+                ),
+                (
+                    "spike_probability",
+                    lambda inh: coincidence.spike_probability(
+                        Two(),
+                        [0.0, 0.2],
+                        60.0,
+                        n_trials=2,
+                        seed=1,
+                        workers=1,
+                        inh=inh,
+                    ),
+                ),
+                (
+                    "PairSource()",
+                    lambda inh: PairSource(inh=inh)(0.1, 2.0),
+                ),
+            )
+        },
+        **{
+            f"{fn} | a {kind}": (
+                lambda kind=kind: getattr(C, kind)(0.5),
+                lambda c, fn=fn: SEARCHES[fn](None, c),
+            )
+            for fn in (
+                "step_fires",
+                "coincident_threshold",
+                "spike_probability",
+            )
+            for kind in ("DuckRelative", "FrozenDuckRelative")
+        },
+        **{
+            f"{fn} | a {kind}": (
+                _made(kind),
+                lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+            )
+            for fn in ("step_fires", "coincident_threshold")
+            for kind in ("DuckPairSource", "FrozenDuckPairSource")
+        },
+        **{
+            f"{fn} | a {kind}": (
+                lambda kind=kind: getattr(C, kind)(tuple(events())),
+                lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+            )
+            for fn in ("step_fires", "coincident_threshold")
+            for kind in ("DuckFixed", "FrozenDuckFixed")
+        },
+        # --- a class with a __call__ of its own, of every input class --
+        **{
+            f"{fn} | events, a callable {kind}": (make, call)
+            for fn in (
+                "step_fires",
+                "coincident_threshold",
+                "spike_probability",
+            )
+            for kind, make, call in (
+                (
+                    "Event",
+                    lambda: C.CallEvent(5.0, 1, 30.0),
+                    lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+                ),
+                (
+                    "Event in a list",
+                    lambda: [C.CallEvent(5.0, 1, 30.0)],
+                    lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+                ),
+                (
+                    "Inhibition",
+                    lambda: C.CallInh(g=20.0),
+                    lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+                ),
+                (
+                    "SynParams",
+                    lambda: C.CallSyn(t_end=1.0),
+                    lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+                ),
+                (
+                    "Relative",
+                    lambda: C.CallRelative(0.5),
+                    lambda e, fn=fn: SEARCHES[fn](e, 10.0),
+                ),
+            )
+        },
+        **{
+            f"{fn} | criterion, a callable Relative": (
+                lambda: C.CallRelative(0.5),
+                lambda c, fn=fn: SEARCHES[fn](None, c),
+            )
+            for fn in (
+                "step_fires",
+                "coincident_threshold",
+                "spike_probability",
+            )
+        },
+        **{
+            f"{name} | inh, a callable Inhibition": (
+                lambda: C.CallInh(g=20.0),
+                call,
+            )
+            for name, call in (
+                (
+                    "coincidence_window",
+                    lambda inh: coincidence.coincidence_window(
+                        Two(), 0.1, inh=inh
+                    ),
+                ),
+                (
+                    "coincidence_window with a Relative",
+                    lambda inh: coincidence.coincidence_window(
+                        Two(), 0.1, inh=inh, criterion=Relative(0.5)
+                    ),
+                ),
+                (
+                    "spike_probability",
+                    lambda inh: coincidence.spike_probability(
+                        Two(),
+                        [0.0, 0.2],
+                        60.0,
+                        n_trials=2,
+                        seed=1,
+                        workers=1,
+                        inh=inh,
+                    ),
+                ),
+                ("PairSource()", lambda inh: PairSource(inh=inh)(0.1, 2.0)),
+            )
+        },
+        **{
+            f"run {cell.__name__} {stim} | a callable SynParams": (
+                lambda: C.CallSyn(t_end=1.0),
+                lambda syn, cell=cell, stim=stim: run(cell, stim, syn),
+            )
+            for cell in (Two, Multi)
+            for stim in ("sine", "Synaptic")
+        },
+        "run | a callable Two": (_made("CallTwo"), _cell_run(None)),
+        "site_fractions | a callable Spike": (
+            lambda: [C.CallSpike(1, 5.0, (5.0,))],
+            initiation.site_fractions,
+        ),
+        # --- a Relative criterion, whose reference the events give -----
+        **{
+            f"coincident_threshold {cell.__name__} | one {kind}, {name}": (
+                _reference(cell, kind, relative)
+            )
+            for cell in (Two, Multi)
+            for kind in ("CEvent", "LikeEvent", *DUCKS)
+            for name, relative in (
+                ("a Relative itself", lambda: Relative(0.5)),
+                ("a Relative of the caller's", lambda: C.CRelative(0.5)),
+            )
+        },
+        **{
+            f"spiking_trials {cell.__name__} | one {kind}, {name}": (
+                _reference_trials(cell, kind, relative)
+            )
+            for cell in (Two, Multi)
+            for kind in ("CEvent", "LikeEvent", *DUCKS)
+            for name, relative in (
+                ("a Relative itself", lambda: Relative(0.5)),
+                ("a Relative of the caller's", lambda: C.CRelative(0.5)),
+            )
+        },
+        # --- a cell and a Spike of a class of the caller's --------------
+        **{
+            f"run {kind} {stim}": (
+                _made(kind),
+                _cell_run(None, stim),
+            )
+            for kind in ("CTwo", "CMulti")
+            for stim in ("step", "EPSG")
+        },
+        **{
+            f"run {kind} step with {name}": (
+                _made(kind),
+                _cell_run(None, **kw),
+            )
+            for kind in ("CTwo", "CMulti")
+            for name, kw in (
+                ("max_step", {"max_step": 0.05}),
+                ("tol, which is the cell's", {"tol": 1e-6}),
+                ("a syn", {"syn": SynParams(t_end=1.0)}),
+            )
+        },
+        **{
+            f"{name} | a {kind}": (_made(kind), call)
+            for kind in ("CTwo", "CMulti")
+            for name, call in (
+                ("step_fires", lambda cell: somatic.step_fires(cell, 100.0)),
+                (
+                    "spiking_trials",
+                    lambda cell: coincidence.spiking_trials(
+                        cell, [[Event(5.0, 1, 60.0)]], workers=1
+                    ),
+                ),
+                (
+                    "spike_criterion",
+                    lambda cell: coincidence.spike_criterion(
+                        cell, Relative(0.5)
+                    ),
+                ),
+            )
+        },
+        "coincident_threshold | a CTwo": (
+            _made("CTwo"),
+            lambda cell: coincidence.coincident_threshold(cell, 0.25),
+        ),
+        "site_fractions | Spikes of the caller's": (
+            lambda: [C.CSpike(1, 5.0, (5.0,)), C.CSpike(2, 6.0, (6.0,))],
+            initiation.site_fractions,
+        ),
+        "site_fractions | the same Spike twice": (
+            lambda: [C.CSpike(1, 5.0, (5.0,))] * 2,
+            initiation.site_fractions,
+        ),
+        # --- a pool of threads: the counting objects are shared ---------
+        "spiking_trials | lists of events, threads": (
+            lambda: [events(), events()],
+            _threads(_trials_in),
+        ),
+        "spiking_trials | the same list twice, threads": (
+            _same_lists,
+            _threads(_trials_in),
+        ),
+        "spiking_trials | lists of DuckEvents, threads": (
+            lambda: [_ducks("DuckEvent"), _ducks("DuckEvent")],
+            _threads(_trials_in),
+        ),
+        "spike_probability | a source's events, threads": (
+            lambda: source,
+            _threads(_probability_in),
+        ),
+        "spike_probability | a PairSource with an Inhibition, threads": (
+            _pair,
+            _threads(_probability_in),
+        ),
+        "coincident_threshold_curve | a PairSource, threads": (
+            lambda: C.CPair(start=5.0),
+            _threads(_curve_in),
+        ),
+        # --- values that are no plain numbers, in a caller's object -----
+        **{
+            f"{name} | a caller's event with g {what}": (
+                lambda kind=kind, value=value: [
+                    getattr(C, kind)(0.1, 1, value)
+                ],
+                call,
+            )
+            for what, value in UNUSUAL.items()
+            for kind in ("CEvent", "DuckEvent")
+            for name, call in (
+                (
+                    f"run Events {kind}",
+                    lambda e: run(
+                        Two, "Events", SynParams(t_end=1.0, events=tuple(e))
+                    ),
+                ),
+                (f"Fixed() {kind}", lambda e: Fixed(tuple(e))(0.1, 2.0)),
+                (
+                    f"step_fires {kind}",
+                    lambda e: somatic.step_fires(Two(), 100.0, events=e),
+                ),
+            )
+        },
+    }
+)
+
+# the same with classes that a worker process can be sent: nothing is
+# counted, and only the count pass runs them (a pool takes seconds)
+PROCESSES = {
+    "spiking_trials | MineEvents, processes": (
+        lambda: [[MineEvent(5.0, 1, 60.0)], [MineEvent(5.0, 1, 1.0)]],
+        _processes(_trials_in),
+    ),
+    "spiking_trials | Ducks, processes": (
+        lambda: [[Duck(g=60.0)], [FrozenDuck(g=1.0)]],
+        _processes(_trials_in),
+    ),
+    "spiking_trials | a MineRelative, processes": (
+        lambda: MineRelative(0.5),
+        _processes(
+            lambda c, pool: coincidence.spiking_trials(
+                Two(), [[Event(5.0, 1, 60.0)]], criterion=c, executor=pool
+            )
+        ),
+    ),
+    "spiking_trials | a Duck with a Relative, processes": (
+        lambda: [(Duck(g=33.0),)],
+        _processes(
+            lambda e, pool: coincidence.spiking_trials(
+                Two(), e, criterion=Relative(0.5), executor=pool
+            )
+        ),
+    ),
+    "spiking_trials | a MineTwo, processes": (
+        MineTwo,
+        _processes(
+            lambda cell, pool: coincidence.spiking_trials(
+                cell, [[Event(5.0, 1, 60.0)]], executor=pool
+            )
+        ),
+    ),
+    "spike_probability | MineEvents, processes": (
+        lambda: [MineEvent(5.0, 1, 30.0), MineEvent(5.2, 1, 30.0)],
+        _processes(_probability_in),
+    ),
+    "coincident_threshold_curve | a MinePair, processes": (
+        lambda: MinePair(start=5.0),
+        _processes(_curve_in),
+    ),
+}
+CASES.update(PROCESSES)
+
+# The calls that make no search: how often they read a field does not
+# depend on how many runs a search needs, so the numbers are the same on
+# every machine. tests/test_field_read_counts.py pins the numbers of
+# these, and of the searches the fields that are read
+STEADY = (
+    "run ",
+    "two_cpt ",
+    "mso_axon ",
+    "synaptic ",
+    "as_source ",
+    "check_events ",
+    "event_arrays ",
+    "event_syn ",
+    "Fixed() ",
+    "PairSource() ",
+    "a Fixed's call ",
+    "a PairSource's call ",
+    "a call of ",
+    "site_fractions ",
+)
+
+
+def steady(name):
+    """Whether a case's readings are the same on every machine."""
+    return name.startswith(STEADY)
+
+
 def digest(value):
-    """What a call returned, as text that is equal for equal results."""
+    """What a call returned, in a form that JSON holds and == compares."""
     kind = type(value)
     if kind is np.ndarray:
         data = np.ascontiguousarray(value)
         if data.dtype == object:
             return ["array", [digest(item) for item in data.ravel().tolist()]]
         code = hashlib.sha256(data.tobytes()).hexdigest()[:16]
-        return ["array", str(data.dtype), list(data.shape), code]
+        total = float(np.nansum(data.astype(float))) if data.size else 0.0
+        return ["array", str(data.dtype), list(data.shape), code, total]
     if isinstance(value, float | np.floating):
-        return float(value).hex()
+        return ["float", float(value).hex(), repr(float(value))]
     if value is None or isinstance(value, bool | int | str | np.integer):
         return repr(value)
     if isinstance(value, dict):
@@ -558,12 +1218,12 @@ def digest(value):
 def outcome(name, mode="count", unused=()):
     """What one call read and returned.
 
-    {"fields": ["Event.g", ...], "most": 1, "result": "..."}, with
-    "error" in place of "result" if the call raised. fields: the fields
-    that were read; most: the most readings of one field of one object
-    (0 if nothing was read); result: a hash of what the call returned.
-    What is read while an object is made (its own class's check) is not
-    counted.
+    {"reads": {"Event.g": 4, ...}, "fields": [...], "most": 2,
+    "result": ...}, with "error" in place of "result" if the call raised:
+    the class's name and the text. reads: how often each field was read,
+    all objects together; most: the most readings of one field of one
+    object (0 if nothing was read); result: what the call returned
+    (digest). What is read while an object is made is not counted.
     """
     make, call = CASES[name]
     _STORE.clear()
@@ -575,18 +1235,25 @@ def outcome(name, mode="count", unused=()):
     found = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        given = make()
-        _ON[0] = True
         try:
-            result = call(given)
+            given = make()
         except Exception as error:  # noqa: BLE001  (an outcome to compare)
-            found["error"] = [type(error).__name__, str(error)[:200]]
-        finally:
-            _ON[0] = False
-        if "error" not in found:
-            text = json.dumps(digest(result), sort_keys=True)
-            found["result"] = hashlib.sha256(text.encode()).hexdigest()[:16]
-    found["fields"] = sorted({key for key, _ in READS})
+            found["error"] = ["making: " + type(error).__name__, str(error)]
+        else:
+            _ON[0] = True
+            try:
+                result = call(given)
+            except Exception as error:  # noqa: BLE001  (an outcome to compare)
+                found["error"] = [type(error).__name__, str(error)[:300]]
+            finally:
+                _ON[0] = False
+            if "error" not in found:
+                found["result"] = digest(result)
+    reads = collections.Counter()
+    for (key, _), times in READS.items():
+        reads[key] += times
+    found["reads"] = dict(sorted(reads.items()))
+    found["fields"] = sorted(reads)
     found["most"] = max(READS.values(), default=0)
     vars(C).update(_KINDS[False])
     return found
@@ -597,25 +1264,85 @@ def unused_in(case):
     return sorted(FIELDS - set(case["fields"]))
 
 
-def every(record=None):
+def passes(name):
+    """The passes that a case is run in."""
+    return MODES[:1] if name in PROCESSES else MODES
+
+
+def every(record=None, names=None):
     """Each pass of each case; `record` is what this wrote on `main`."""
-    found = {"count": {name: outcome(name) for name in CASES}}
+    names = list(CASES) if names is None else names
+    found = {"count": {name: outcome(name) for name in names}}
     counted = (record or found)["count"]
     for mode in MODES[1:]:
         found[mode] = {
             name: outcome(name, mode, unused_in(counted[name]))
-            for name in CASES
-            if "error" not in counted[name]
+            for name in names
+            if mode in passes(name)
         }
     return found
 
 
+def _rounded(value):
+    """A digest without what differs from machine to machine.
+
+    A float as its repr and an array as its type, shape and sum, without
+    the exact bits: the last bits of a run are not the same on every
+    processor, so these are compared to a tolerance.
+    """
+    if isinstance(value, list):
+        if value[:1] == ["float"]:
+            return ["float", value[2]]
+        if value[:1] == ["array"] and len(value) == 5:
+            return ["array", value[1], value[2], ["float", repr(value[4])]]
+        return [_rounded(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _rounded(item) for key, item in value.items()}
+    return value
+
+
+def pinned(case, name):
+    """What of an outcome is the same on every machine and Python.
+
+    The error's class (its text is Python's own in places), the result
+    without its last bits, the fields that were read, and for a call that
+    makes no search how often each was read.
+    """
+    kept = {"fields": case["fields"]}
+    if "error" in case:
+        kept["error"] = case["error"][0]
+    else:
+        kept["result"] = _rounded(case["result"])
+    if steady(name):
+        kept["reads"] = case["reads"]
+    return kept
+
+
+def pin(record):
+    """A record of every pass, reduced to what every machine gives."""
+    return {
+        mode: {name: pinned(case, name) for name, case in cases.items()}
+        for mode, cases in record.items()
+    }
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--pin":  # --pin record.json pinned.json
+        with open(sys.argv[2], encoding="utf-8") as file:
+            kept = pin(json.load(file))
+        with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as out:
+            json.dump(kept, out, sort_keys=True, separators=(",", ":"))
+            out.write("\n")
+        sys.exit()
     record = None
     if len(sys.argv) > 2:
         with open(sys.argv[2], encoding="utf-8") as file:
             record = json.load(file)
+    started = time.perf_counter()
     found = every(record)
     with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as out:
         json.dump(found, out, sort_keys=True, separators=(",", ":"))
-    print({mode: len(cases) for mode, cases in found.items()})
+    print(
+        {mode: len(cases) for mode, cases in found.items()},
+        f"{time.perf_counter() - started:.0f} s",
+    )

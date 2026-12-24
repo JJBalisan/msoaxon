@@ -205,6 +205,14 @@ class Multi:
         # floats and an int, v0 in its range: what nearly every cell is. None
         # is a bool then, and v0 needs no further look (a cell is made in
         # about a microsecond, so this is one test and no call)
+        if type(self) is not Multi:
+            # a cell of a class of the caller's: as in 1.x
+            mem = _frozen(self.membrane, _MEMBRANE_KW, "multi.membrane")
+            object.__setattr__(self, "membrane", mem)
+            object.__setattr__(self, "v0", _checks.scalar(self.v0))
+            object.__setattr__(self, "tol", _checks.scalar(self.tol))
+            object.__setattr__(self, "node", _checks.whole("node", self.node))
+            return
         v0 = self.v0
         usual = (
             type(v0) is float
@@ -274,6 +282,14 @@ class Two:
         # floats and an int, v0 in its range: what nearly every cell is. None
         # is a bool then, and v0 needs no further look (a cell is made in
         # about a microsecond, so this is one test and no call)
+        if type(self) is not Two:
+            # a cell of a class of the caller's: as in 1.x
+            params = _frozen(self.params, _PARAMS_KW, "two.get_params")
+            object.__setattr__(self, "params", params)
+            object.__setattr__(self, "v0", _checks.scalar(self.v0))
+            object.__setattr__(self, "tol", _checks.scalar(self.tol))
+            object.__setattr__(self, "node", _checks.whole("node", self.node))
+            return
         v0 = self.v0
         usual = (
             type(v0) is float
@@ -402,15 +418,6 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
-    if type(cell) is not Multi and type(cell) is not Two:
-        # an object of a class derived from one: read once, field by
-        # field, into the class itself, which checks what was read. What
-        # is read below is then a field of msoaxon's own class, the same
-        # at every reading (a property of the derived class is not)
-        base = Multi if isinstance(cell, Multi) else Two
-        cell = base(
-            **{f.name: getattr(cell, f.name) for f in dataclasses.fields(base)}
-        )
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:

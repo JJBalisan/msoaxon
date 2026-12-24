@@ -1,19 +1,26 @@
-"""A call reads of a caller's object what `main` reads, each field once (#431).
+"""An object of a class of the caller's own is used as on `main` (#431).
 
-The table is tests/field_read_counts.py: every public function that takes
-a SynParams, events, an Inhibition, a PairSource, a Fixed or a Relative,
-given objects of classes of the caller's whose fields count their
-readings. tests/field_read_counts_main.json is what that script wrote on
-`main` (1f04d8a9), for the comparison.
+2.0 checks plain arguments and objects of msoaxon's own classes (an
+Event, an Inhibition, a PairSource, a Fixed, a SynParams, a Relative, a
+Spike, a Multi, a Two: the class itself). An object of a class of the
+caller's, derived from one of these or only like one, is outside that
+promise (the eleventh review of #465): it is used as in 1.x. Its fields
+are not checked as plain, and a call may read one more than once.
 
-The rule, from the tenth review of #465: of an object of a class of the
-caller's a call reads exactly the fields that `main` reads in that call,
-each once for each object, and nothing else of the object. So what runs
-on `main` runs here with the same result, whatever an unused field or a
-method of the caller's class would do.
+The table is tests/field_read_counts.py. tests/field_read_counts_main.json
+is what that script found on `main`, reduced to what is the same on every
+machine (field_read_counts.pinned): whether the call ran, the class of
+its error, its result to six digits, the fields that it read, and, for a
+call that makes no search, how often it read each. Each case is held
+against it here, in four passes. The full comparison, with every result
+to the last bit, every error's text and every count, is the script run on
+both checkouts on one machine.
 """
 
+import collections
+import fractions
 import json
+import math
 import pathlib
 
 import field_read_counts as table
@@ -21,8 +28,9 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Event, Multi, Two, coincidence, synaptic
-from msoaxon.synaptic import Fixed, PairSource, SynParams
+from msoaxon import Event, Multi, Two, _checks, _dispatch, coincidence, synaptic
+from msoaxon.coincidence import Relative
+from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
 
 MAIN = json.loads(
     pathlib.Path(__file__)
@@ -30,66 +38,95 @@ MAIN = json.loads(
     .read_text(encoding="utf-8")
 )
 COUNT = MAIN["count"]
-# an object that is only like an Event, where `main` needed a dataclass:
-# the call runs here, or says what the search itself refuses
-NO_DATACLASS = "replace() should be called on dataclass instances"
+# Where a number or a Relative is expected (criterion), an object that is
+# neither is refused when the call is entered, as any argument that is no
+# plain number: also one that is only like a Relative. `main` refused it
+# too, with a ValueError and after it had asked for the object's repr;
+# NotPlainError is a ValueError as well, and reads nothing of the object.
+REFUSED_AT_ENTRY = {
+    f"{fn} | a {kind}"
+    for fn in ("step_fires", "coincident_threshold", "spike_probability")
+    for kind in ("DuckRelative", "FrozenDuckRelative")
+}
 
 
 def test_the_table_is_the_one_that_was_run_on_main():
     assert sorted(COUNT) == sorted(table.CASES)
-    ran = [name for name in COUNT if "error" not in COUNT[name]]
     for mode in table.MODES[1:]:
-        assert sorted(MAIN[mode]) == sorted(ran)
+        assert sorted(MAIN[mode]) == sorted(
+            name for name in table.CASES if mode in table.passes(name)
+        )
 
 
 def test_what_main_did_in_the_table():
     # what the comparison is against: not a claim about this version
-    assert len(COUNT) == 198
-    failed = [c["error"][1] for c in COUNT.values() if "error" in c]
-    assert len(failed) == 53
-    assert failed.count(NO_DATACLASS) == 11
-    # the other 42: "a fixed event tuple has no delay", here as well
-    assert sum(c["most"] > 1 for c in COUNT.values()) == 133
-    ran = {
-        mode: sum("error" not in c for c in MAIN[mode].values())
-        for mode in table.MODES[1:]
+    assert len(COUNT) == 416
+    assert {mode: len(MAIN[mode]) for mode in table.MODES[1:]} == {
+        "raise": 409,
+        "effect": 409,
+        "dunder": 409,
     }
-    assert ran == {"raise": 145, "effect": 145, "dunder": 123}
+    failed = collections.Counter(
+        mode for mode in MAIN for c in MAIN[mode].values() if "error" in c
+    )
+    assert failed == {"count": 104, "raise": 103, "effect": 103, "dunder": 150}
+    assert set(COUNT) >= REFUSED_AT_ENTRY
+    assert all(
+        COUNT[name]["error"] == "ValueError" for name in REFUSED_AT_ENTRY
+    )
+    assert issubclass(_checks.NotPlainError, ValueError)
 
 
-@pytest.mark.parametrize("name", sorted(table.CASES))
-def test_a_call_reads_the_fields_that_main_reads_each_once(name):
-    found = table.outcome(name)
-    main = COUNT[name]
-    # no field of any object more than once (nothing at all is 0)
-    assert found["most"] <= 1
-    if "error" in main:
-        if main["error"][1] != NO_DATACLASS:
-            assert found["error"] == main["error"]
-        return
-    assert "error" not in found, found.get("error")
-    assert found["fields"] == main["fields"]
-    assert found["result"] == main["result"]
+def close(got, want):
+    """Whether two rounded results are one, on any machine.
+
+    A run's last bits are not the same on every processor, and a search
+    ends within its rel_tol (1e-4) of the threshold: where one run's
+    decision falls the other way, the result moves by up to that. So a
+    number is compared to 5e-4 here. The comparison to the bit is the
+    table's own, made on one machine (tests/field_read_counts.py).
+    """
+    if isinstance(want, list) and isinstance(got, list):
+        if want[:1] == ["float"] and got[:1] == ["float"] and len(want) == 2:
+            a, b = float(got[1]), float(want[1])
+            return (a != a and b != b) or math.isclose(
+                a, b, rel_tol=5e-4, abs_tol=1e-9
+            )
+        return len(got) == len(want) and all(
+            close(g, w) for g, w in zip(got, want, strict=True)
+        )
+    if isinstance(want, dict) and isinstance(got, dict):
+        return sorted(got) == sorted(want) and all(
+            close(got[key], want[key]) for key in want
+        )
+    return got == want
 
 
 @pytest.mark.parametrize(
     ("mode", "name"),
-    [
-        (mode, name)
-        for mode in table.MODES[1:]
-        for name in sorted(MAIN[mode])
-        if "error" not in MAIN[mode][name]
-    ],
+    [(mode, name) for mode in table.MODES for name in sorted(MAIN[mode])],
 )
-def test_what_runs_on_main_runs_the_same(mode, name):
-    # raise: a field that main does not read, and a property that the
-    # caller's class adds, raise when read. effect: such a field changes
-    # the object's numbers when read. dunder: the caller's class has its
-    # own __iter__, __len__, __bool__, __eq__ and __hash__, which raise
-    found = table.outcome(name, mode, table.unused_in(COUNT[name]))
-    assert "error" not in found, found.get("error")
-    assert found["result"] == MAIN[mode][name]["result"]
-    assert found["most"] <= 1
+def test_a_call_does_with_a_caller_s_object_what_main_does(mode, name):
+    # count: as given. raise: a field that main does not read, and a
+    # property that the caller's class adds, raise when read. effect: such
+    # a field changes the object's numbers when read. dunder: the caller's
+    # class has its own __iter__, __len__, __bool__, __eq__ and __hash__,
+    # which raise. In each, the call does what it does on main, also
+    # where it fails there
+    unused = table.unused_in(COUNT[name])
+    found = table.pinned(table.outcome(name, mode, unused), name)
+    main = MAIN[mode][name]
+    if name in REFUSED_AT_ENTRY:
+        assert found == {"error": "NotPlainError", "fields": []}
+        return
+    assert found.get("error") == main.get("error")
+    assert found["fields"] == main["fields"]
+    assert found.get("reads") == main.get("reads")
+    assert close(found.get("result"), main.get("result"))
+
+
+# --- what "as in 1.x" means, case by case -----------------------------------
+# (each is in the table too; here they can be read)
 
 
 def run(cell, stim, syn):
@@ -98,182 +135,6 @@ def run(cell, stim, syn):
 
 def same(got, want):
     return all(np.array_equal(g, w) for g, w in zip(got, want, strict=True))
-
-
-class Changing(SynParams):
-    """A SynParams whose freq is 200 at the first reading, then 350."""
-
-    reads = 0
-
-    @property
-    def freq(self):
-        type(self).reads += 1
-        return 200.0 if type(self).reads == 1 else 350.0
-
-    @freq.setter
-    def freq(self, value):
-        pass
-
-
-def test_synaptic_computes_with_its_one_reading_of_a_derived_syn():
-    # the ninth review
-    syn = Changing(t_end=2.0)
-    Changing.reads = 0
-    got = synaptic.synaptic(syn)
-    assert Changing.reads == 1
-    assert same(got, synaptic.synaptic(SynParams(t_end=2.0, freq=200.0)))
-    other = synaptic.synaptic(SynParams(t_end=2.0, freq=350.0))
-    assert not np.array_equal(got[1], other[1])
-
-
-class Growing:
-    """Like an Event; its g is 3 nS at the first reading, then 200 nS."""
-
-    t, node, e_rev = 0.3, 1, 0.0
-    tau = Event(0.3, 1, 3.0).tau
-
-    def __init__(self):
-        self.reads = 0
-
-    @property
-    def g(self):
-        self.reads += 1
-        return 3.0 if self.reads == 1 else 200.0
-
-
-def events_syn(*events):
-    syn = SynParams()
-    syn.events = list(events)
-    return syn
-
-
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_a_run_computes_with_its_one_reading_of_events_set_later(cell):
-    # the ninth review
-    event = Growing()
-    got = run(cell, "Events", events_syn(event))
-    assert event.reads == 1
-    assert same(got, run(cell, "Events", events_syn(Event(0.3, 1, 3.0))))
-
-
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_an_object_that_is_there_twice_is_read_once(cell):
-    # the tenth review, 3: the promise is for an object, not for a place
-    event = Growing()
-    got = run(cell, "Events", events_syn(event, event))
-    assert event.reads == 1
-    twice = events_syn(Event(0.3, 1, 3.0), Event(0.3, 1, 3.0))
-    assert same(got, run(cell, "Events", twice))
-
-
-class Extra(Event):
-    """An Event with a property of its own that must not be asked for."""
-
-    @property
-    def extra(self):
-        raise RuntimeError("unused Extra.extra")
-
-
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_a_property_that_a_derived_event_adds_is_not_read(cell):
-    # the tenth review, 1
-    got = run(cell, "Events", events_syn(Extra(0.3, 1, 3.0)))
-    assert same(got, run(cell, "Events", events_syn(Event(0.3, 1, 3.0))))
-
-
-class Armed(SynParams):
-    """A SynParams whose f, once armed, raises or changes the events."""
-
-    does = None
-
-    @property
-    def f(self):
-        if type(self).does == "raise":
-            raise RuntimeError("unused Armed.f")
-        if type(self).does == "change":
-            self.events = [Event(0.3, 1, 200.0)]
-        return 200.0
-
-    @f.setter
-    def f(self, value):
-        pass
-
-
-@pytest.fixture
-def armed():
-    yield Armed
-    Armed.does = None
-
-
-def test_a_field_of_a_derived_syn_that_is_not_used_is_not_read(armed):
-    # the tenth review, 1: f is the sine's, no step or table reads it
-    syn = Armed(t_end=2.0)
-    armed.does = "raise"
-    plain = SynParams(t_end=2.0)
-    assert same(run(Two, "step", syn), run(Two, "step", plain))
-    assert same(synaptic.synaptic(syn), synaptic.synaptic(plain))
-    with pytest.raises(RuntimeError, match="unused Armed.f"):
-        run(Two, "sine", syn)  # the sine reads it
-
-
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_an_unused_field_cannot_change_what_a_run_computes_with(cell, armed):
-    # the tenth review, 1: the getter of f would put a 200 nS event in
-    syn = Armed()
-    syn.events = [Event(0.3, 1, 3.0)]
-    armed.does = "change"
-    got = run(cell, "Events", syn)
-    assert same(got, run(cell, "Events", events_syn(Event(0.3, 1, 3.0))))
-    assert syn.events[0].g == 3.0
-
-
-class OwnCall(PairSource):
-    """A PairSource of a class with its own __call__, and a counted start."""
-
-    reads = 0
-    fails = False
-
-    @property
-    def start(self):
-        type(self).reads += 1
-        if type(self).fails:
-            raise RuntimeError("OwnCall.start")
-        return 5.0
-
-    @start.setter
-    def start(self, value):
-        pass
-
-    def __call__(self, delay, amp):
-        return (Event(5.0, 1, amp),)
-
-
-@pytest.mark.parametrize("fails", [False, True])
-def test_a_source_with_its_own_call_is_called_and_never_read(fails):
-    # the tenth review, 2
-    source = OwnCall()
-    OwnCall.reads, OwnCall.fails = 0, fails
-    try:
-        got = coincidence.coincident_threshold(Two(), events=source)
-    finally:
-        OwnCall.fails = False
-    assert OwnCall.reads == 0
-    assert got == 95.51506207123082
-
-
-class Mine(synaptic.Inhibition):
-    """An Inhibition of a class of the caller's, for a worker process."""
-
-
-def test_a_view_reaches_a_worker_process():
-    # a view's class is made when it is first needed, in a worker too
-    def curve(inh):
-        return coincidence.coincident_threshold_curve(
-            Two(), [0.0, 0.2], events=PairSource(inh=inh), workers=2
-        )
-
-    want = curve(synaptic.Inhibition(g=20.0))
-    assert np.array_equal(curve(Mine(g=20.0)), want)
 
 
 class Tagged(Event):
@@ -285,9 +146,147 @@ class Tagged(Event):
 
 
 def test_a_fixed_hands_back_events_of_the_class_that_it_was_given():
-    # the tenth review, 4
     out = Fixed((Tagged(0.3, 1, 3.0), Event(0.5, 1, 1.0)))(0.0, 2.0)
     assert type(out[0]) is Tagged
     assert out[0].extra == "mine"
     assert type(out[1]) is Event
     assert [e.g for e in out] == [6.0, 2.0]
+
+
+def test_what_is_only_like_an_event_and_no_dataclass_fails_as_in_1x():
+    # Fixed scales with dataclasses.replace, as it always did
+    with pytest.raises(TypeError, match="dataclass instances"):
+        Fixed((table.C.LikeEvent(5.0, 1, 30.0),))(0.0, 2.0)
+    duck = table.Duck(g=30.0)
+    (out,) = Fixed((duck,))(0.0, 2.0)
+    assert type(out) is table.Duck
+    assert out.g == 60.0
+    assert duck.g == 30.0  # the caller's object is as it was
+
+
+def test_the_numbers_of_a_caller_s_object_are_not_checked_as_plain():
+    half = fractions.Fraction(61, 2)
+    (out,) = Fixed((Tagged(0.3, 1, half),))(0.0, 2.0)
+    assert out.g == 61.0
+    with pytest.raises(TypeError, match=r"^g must be .* of Event"):
+        Event(0.3, 1, half)
+
+
+@pytest.mark.parametrize("cell", [Two, Multi])
+def test_what_is_only_like_an_event_is_no_reference_pair(cell):
+    # A Relative criterion is a fraction of the spike of a reference
+    # pair, which the Events among the events give (isinstance, as in
+    # 1.x). What is only like an Event gives none: the default pair is
+    # the reference, as if the criterion had been resolved without events
+    def threshold(events, criterion):
+        return coincidence.coincident_threshold(
+            cell(), events=events, criterion=criterion
+        )
+
+    like = [table.Duck(g=1.0, tau=table.SLOW)]
+    own = [Event(5.0, 1, 1.0, table.SLOW)]
+    default = coincidence.spike_criterion(cell(), Relative(0.5))
+    assert threshold(like, Relative(0.5)) == threshold(own, default)
+    assert threshold(own, Relative(0.5)) != threshold(own, default)
+
+
+class FalseSyn(SynParams):
+    """A SynParams of a class of the caller's that is false to Python."""
+
+    def __bool__(self):
+        return False
+
+
+def test_a_caller_s_syn_that_is_false_is_the_default_as_in_1x():
+    # `syn or SynParams(...)`, as 1.x has it. Of msoaxon's own classes and
+    # of plain values only None is the default
+    assert same(run(Two, "sine", FalseSyn(f=3.0)), run(Two, "sine", None))
+    assert not same(run(Two, "sine", SynParams(f=3.0)), run(Two, "sine", None))
+    with pytest.raises(TypeError, match="^syn must be a SynParams"):
+        run(Two, "sine", {})
+
+
+class FalseInhibition(Inhibition):
+    """An Inhibition of a class of the caller's that is false to Python."""
+
+    def __bool__(self):
+        return False
+
+
+def test_a_caller_s_inhibition_that_is_false_is_the_default_as_in_1x():
+    def fires(inh):
+        return coincidence.spike_probability(
+            Two(), [0.0], 60.0, n_trials=4, seed=1, inh=inh, workers=1
+        )[0]
+
+    assert fires(None) == fires(Inhibition()) == 1.0
+    assert fires(Inhibition(g=2000.0)) == 0.0
+    assert fires(FalseInhibition(g=2000.0)) == 1.0  # `inh or Inhibition()`
+
+
+class Twice(SynParams):
+    """A SynParams whose f counts its readings."""
+
+    reads = 0
+
+    @property
+    def f(self):
+        type(self).reads += 1
+        return 200.0
+
+    @f.setter
+    def f(self, value):
+        pass
+
+
+def test_a_field_of_a_caller_s_object_may_be_read_more_than_once():
+    # as in 1.x: the checks of a run read f, and the run reads it again
+    syn = Twice(t_end=1.0)
+    Twice.reads = 0
+    got = run(Two, "sine", syn)
+    assert Twice.reads == COUNT["run Two sine | a syn"]["reads"]["SynParams.f"]
+    assert Twice.reads > 1
+    assert same(got, run(Two, "sine", SynParams(t_end=1.0)))
+
+
+# --- an object of msoaxon's own class: checked, and never passed over --------
+
+
+def changed(event, field, value):
+    object.__setattr__(event, field, value)  # after the checks of Event()
+    return event
+
+
+@pytest.mark.parametrize("field", ["t", "g"])
+@pytest.mark.parametrize("holder", [list, tuple])
+def test_a_refusal_is_never_taken_for_an_event_that_the_run_refuses(
+    field, holder
+):
+    # The eleventh review, 3. The stretch before the input is read off the
+    # events, and what cannot be read there is left to the run, which
+    # refuses it in its own words. A number of an Event itself that is
+    # not plain is no such case: it is refused there and then
+    bad = changed(Event(5.0, 1, 30.0), field, fractions.Fraction(5))
+    stretch = _dispatch.Stretch()
+    with pytest.raises(_checks.NotPlainError, match=rf"events\[0\]\.{field}"):
+        stretch.of(holder([bad]), 1.0, 20.0)
+    assert stretch.until is None
+    # what is only like an Event is read as in 1.x: a Fraction is a number
+    like = table.Duck(t=fractions.Fraction(5), g=30.0)
+    assert _dispatch.Stretch().of(holder([like]), 1.0, 20.0) == 5.0
+    # and what cannot be read at all is the run's to refuse
+    assert _dispatch.Stretch().of(holder([object()]), 1.0, 20.0) is True
+
+
+def test_an_event_of_msoaxon_s_own_class_keeps_its_identity():
+    # nothing is copied: what a source hands out is what the run is given
+    events = (Event(0.3, 1, 3.0), Tagged(0.5, 1, 1.0))
+    assert synaptic.as_source(events).events == events
+    assert all(
+        a is b
+        for a, b in zip(synaptic.as_source(events).events, events, strict=True)
+    )
+    source = PairSource(inh=Inhibition(g=20.0))
+    assert synaptic.as_source(source) is source
+    syn = synaptic.event_syn(lambda delay, amp: events, 0.1, 1.0, 8.0)
+    assert all(a is b for a, b in zip(syn.events, events, strict=True))

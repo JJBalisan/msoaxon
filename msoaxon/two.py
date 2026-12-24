@@ -1644,7 +1644,7 @@ def two_cpt(
         stim_type, start, stop, I, v0, stop_on_spike, syn, "two_cpt"
     )
     if stim_type == "Events":
-        synaptic.check_events(syn.events, C.N_CPT, t_end)
+        synaptic.check_events(tuple(syn.events), C.N_CPT, t_end)
     P = get_params(
         v0,
         node,

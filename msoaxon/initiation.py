@@ -389,7 +389,8 @@ def site_fractions(
         # read once, checked, and counted as checked: a Spike holds what
         # it was given
         compartment = s.compartment
-        if type(compartment) is not int:
+        if type(compartment) is not int and type(s) is Spike:
+            # (a Spike of a class of the caller's is used as in 1.x)
             _checks.only_plain(
                 f"spikes[{i}].compartment",
                 compartment,

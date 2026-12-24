@@ -386,9 +386,11 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
     """
-    if not isinstance(cell, models.Multi | models.Two):
-        return  # _run says what a cell is
-    kind = "Two" if isinstance(cell, models.Two) else "Multi"
+    if type(cell) is not models.Multi and type(cell) is not models.Two:
+        # _run says what a cell is; a cell of a class of the caller's is
+        # not read here, and Python's own refusal stays, as in 1.x
+        return
+    kind = "Two" if type(cell) is models.Two else "Multi"
     own = {
         name: f"{kind}({name}={models._code(kw[name])})"
         for name in ("tol", "model_type")
@@ -634,17 +636,20 @@ class Stretch:
             kept = Kept(self.until)
             kept.inert = self.inert
             return kept
+        if type(events) is tuple or type(events) is list:
+            # An Event itself is checked here as it is now, before the
+            # fallback below: a number that is not plain is refused, and
+            # never taken for an event that the run will refuse. An event
+            # of a class of the caller's is read as in 1.x
+            for i, e in enumerate(events):
+                if type(e) is synaptic.Event and not (
+                    type(e.t) is float and type(e.g) is float
+                ):
+                    _checks.fields_read(
+                        e, ("t", "g"), f"events[{i}]", "", synaptic.Event
+                    )
         try:  # synaptic.first_input, without the arrays
-            # each onset and peak read once, checked as plain, and
-            # compared as it was checked: a Python or NumPy number of any
-            # plain kind (an int, a float32, a 0-d array), as a source
-            # may give. The run reads, and refuses, any other event
-            read = [(e.t, e.g) for e in events]
-            for pair in read:
-                for number in pair:
-                    if type(number) is not float:
-                        _checks.only_plain("an event's number", number)
-            real = [t for t, g in read if g != 0]
+            real = [float(e.t) for e in events if e.g != 0]
             own = min(real) if real else float(t_end)
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(

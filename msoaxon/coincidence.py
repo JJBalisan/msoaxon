@@ -150,7 +150,8 @@ class Relative:
             ValueError: If the fraction is not strictly between 0 and 1.
             TypeError: If it is True or False (#431).
         """
-        _checks.plain_fields(self)
+        if type(self) is Relative:  # one of a caller's class: as in 1.x
+            _checks.plain_fields(self)
         if not 0 < self.fraction < 1:
             raise _checks.fault(
                 ValueError,
@@ -211,7 +212,7 @@ def _respond(
         # PairSource subclass, which may not put the pair last (see hold)
         if search and type(source) is not synaptic.PairSource:
             return None
-        syn = synaptic._event_syn(source, delay, 1.0 if search else I, T_END)
+        syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
         if stretch is not None and not search:
             extra["check_quiet"] = stretch.of(syn.events, I, T_END)
         out = run(
@@ -310,12 +311,14 @@ def _source(
         return None if events is None else synaptic.as_source(events)
     if events is not None:
         raise ValueError("give events or dt_inh / inh, not both")
-    # read once, into an Inhibition itself: what is checked below is
-    # what the source is made of (synaptic._own_events)
-    # (None alone is the default: an object that is false is read)
-    inh = synaptic._own_inhibition(
-        synaptic.Inhibition() if inh is None else inh
-    )
+    if inh is None:  # None alone is the default: "", 0 and {} are no inh
+        inh = synaptic.Inhibition()
+    elif type(inh) is synaptic.Inhibition:
+        _checks.fields_read(  # as it is now
+            inh, ("dt", "g", "tau", "e_rev", "node"), "inh", "", type(inh)
+        )
+    elif _checks.callers_own(inh):
+        inh = inh or synaptic.Inhibition()  # as in 1.x
     if dt_inh is not None:
         _checks.check_finite(dt_inh=dt_inh)
         inh = dataclasses.replace(inh, dt=dt_inh)
@@ -1948,34 +1951,38 @@ def _probability_events(
         _check_delay(source, float(d))
         for _ in range(n_trials):
             amp = amplitude * rng.normal(1, amp_cv)
-            # a source of the caller's returns what it likes: read once
-            # (_own_events), and the two fields that are computed with
-            # here read once, checked, and used as they were checked
-            events = synaptic._own_events(source(float(d), amp), "events")
-            read = [
-                _checks.fields_read(
-                    e, ("t", "e_rev"), f"events[{i}]", "", synaptic.Event
-                )
-                for i, e in enumerate(events)
-            ]
+            events = source(float(d), amp)
+            if type(events) is tuple or type(events) is list:
+                # an Event itself, as it is now: its onset is computed
+                # with below. One of a class of the caller's is read as
+                # in 1.x
+                for i, e in enumerate(events):
+                    if type(e) is synaptic.Event:
+                        _checks.fields_read(
+                            e,
+                            ("t", "e_rev"),
+                            f"events[{i}]",
+                            "",
+                            synaptic.Event,
+                        )
             # before the clip at 0, which makes an onset at -inf valid
-            _checks.check_all_finite("event onsets", [t for t, _ in read])
+            _checks.check_all_finite("event onsets", [e.t for e in events])
             trials.append(
                 tuple(
                     dataclasses.replace(
                         e,
                         t=max(
-                            t
+                            e.t
                             + rng.normal(
                                 0,
                                 jitter
-                                if e_rev >= 0 or inh_jitter is None
+                                if e.e_rev >= 0 or inh_jitter is None
                                 else inh_jitter,
                             ),
                             0.0,
                         ),
                     )
-                    for e, (t, e_rev) in zip(events, read, strict=True)
+                    for e in events
                 )
             )
             synaptic.check_events(trials[-1], None, T_END)
@@ -2176,11 +2183,23 @@ def _events_pair(
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
     for i, e in enumerate(events):
-        if not _checks.is_a(e, synaptic.Event):
+        if type(e) is not synaptic.Event:
+            # of a class of the caller's: as in 1.x, statement for
+            # statement (one derived from Event counts, one that is only
+            # like an Event does not)
+            if not isinstance(e, synaptic.Event) or not (
+                e.e_rev >= 0 and e.g > 0
+            ):
+                continue
+            tau = tuple(float(x) for x in e.tau)
+            at = _checks.whole("an event's node", e.node)
+            if model == "two" and at != 1:
+                at = 2
+            by_tau.setdefault(tau, []).append(float(e.g))
+            by_node.setdefault(at, []).append(float(e.g))
             continue
-        # what is read here, by name: the events may be in a holder that
-        # no check at the function's entry walks (a deque)
-        # read once, checked, and computed with as checked
+        # an Event itself, as it is now: the events may be in a holder
+        # that no check at the function's entry walks (a deque)
         e_rev, g, tau, at = _checks.fields_read(
             e, ("e_rev", "g", "tau", "node"), f"events[{i}]", "", synaptic.Event
         )
@@ -2476,7 +2495,7 @@ def _source_height(
         1.0,
         T_END,
         input_node=1,
-        syn=synaptic._event_syn(source, 0.0, HEIGHT_AT * th, T_END),
+        syn=synaptic.event_syn(source, 0.0, HEIGHT_AT * th, T_END),
     )
     axon = _dispatch.axon_column(cell)
     height = float((x[:, axon] - x[:, 0]).max())
@@ -2524,13 +2543,17 @@ def _resolve_criterion(
         _bisect.check_positive("criterion", criterion)
         return criterion
     cell = models._Resolved(model, v0, node, model_kw)
-    # read here, once, and checked here: a source that was called since
-    # the call was entered may have changed the Relative
-    fraction = _fraction(criterion)
+    # A Relative itself is read here, once, and checked here: a source
+    # that was called since the call was entered may have changed it. One
+    # of a class of the caller's is read where 1.x read it
+    own = type(criterion) is Relative
+    fraction = _fraction(criterion) if own else None
     ref = _reference(model, source, epsg_tau, stim, input_node, input_node2)
     if ref.source is not None:
-        return fraction * _source_height(cell, ref.source, named)
-    return fraction * _spike_height(
+        return (fraction if own else criterion.fraction) * _source_height(
+            cell, ref.source, named
+        )
+    return (fraction if own else criterion.fraction) * _spike_height(
         cell,
         epsg_tau=ref.tau,
         stim=ref.stim,

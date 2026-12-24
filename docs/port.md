@@ -244,10 +244,11 @@ These are no numbers, and stay as they are:
 
 - `events`: a callable or a `PairSource`, or a list, a tuple or an iterator of
   `Event` objects;
-- `Event`, `Inhibition`, `Relative`, `PairSource` and `SynParams` objects, and
-  objects of a class of your own derived from one of them (their numbers
-  follow the rule, every field of them, also when a field is set later: every
-  function that is given one checks it again before it computes);
+- `Event`, `Inhibition`, `Relative`, `PairSource`, `Fixed` and `SynParams`
+  objects (their numbers follow the rule, every field of them, also when a
+  field is set later: every function that is given one checks it again before
+  it computes). An object of a class of your own derived from one of them is
+  taken too, but its numbers are not checked in 2.0: see below;
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
 - a `Morphology` and a `Membrane` (their own fields are not checked in 2.0:
@@ -281,61 +282,75 @@ written from the class where msoaxon can tell: it shows the value where Python
 or NumPy writes it (text, a complex number, a `Fraction`, a NumPy scalar) and
 the class otherwise: `got a mypackage.Volts object`.
 
-An object that holds numbers (an `Event`, an `Inhibition`, a source, a
-`SynParams`, a `Relative`, a `Spike`, a cell) is checked where its numbers are
-used, by one rule: **read once, check, compute with what was checked**. A
-function reads a field of yours once, checks what it read, and computes with
-that value, never with a second reading.
+An object that holds numbers is checked if it is an object of one of msoaxon's
+own classes, the class itself: `Event`, `Inhibition`, `PairSource`, `Fixed`,
+`SynParams`, `Relative`, `Spike`, `Multi` and `Two`. Such an object is checked
+whole when a function is given it, also a field that was set after the object
+was made (a cell cannot be changed, and is checked when it is made). It is
+checked again where a function reads its fields, because a source that a
+search calls may have changed it in between. msoaxon makes no copy of it: what
+you gave is what a source hands out and what a run reads.
 
-An object of msoaxon's own class (`Event(...)`, `SynParams(...)` and the
-others, also with a field set after it was made) is checked whole when a
-function is given it. An object of a class of your own is treated otherwise:
-one of a class derived from `SynParams`, `Event`, `Inhibition`, `PairSource`,
-`Fixed` or `Relative`, or one that only has the fields of an `Event` (among
-events) or fields of a `SynParams` (as `syn`). Of such an object **a call
-reads exactly the fields that it uses, each once for each object, and nothing
-else**:
+**An object of a class of your own is outside this promise in 2.0.** That is
+an object of a class derived from one of these classes (`class
+MyEvent(Event)`), and an object that only looks like one (a dataclass or any
+other object with the same fields). It is used as in 1.x:
 
-- a field that the call does not use is not read and not checked: a run with a
-  step never asks a `syn` of your class for `f`, as in 1.x;
-- a field that it uses is read once, checked then (`events[0].g must be a
-  number, ...`), and the value that was checked is the one used, however often
-  the function needs it. A property that gives another value each time gives
-  its first;
-- the same object given twice (twice in a list) is read once;
-- nothing else of the object is touched: no property or method that your class
-  adds, no `__iter__`, `__len__`, `__bool__`, `__eq__` or `__hash__` of it;
-- a source of a class of your own that has its own `__call__` is your
-  function: it is called, and never read. What it returns is read as above,
-  once for each object that it returns;
-- what a function hands back to you is of your class where 1.x gave it so:
-  `Fixed((MyEvent(...),))(0.0, 2.0)` returns `MyEvent` objects, and
-  `as_source` and `event_syn` hold the objects that they were given, unread.
-  Making a `SynParams`, a `Fixed` or a `PairSource` does not read an object of
-  your class that is put in it.
+- Its fields are not checked as plain numbers. A `Fraction` or `True` in a
+  field is computed with as 1.x computed with it, and fails where 1.x failed.
+  Such a value can still be refused further on, where msoaxon makes an object
+  of its own from it (a `PairSource` makes `Event`s of its fields) or gives it
+  to a function as a plain argument.
+- A field may be read more than once in a call, wherever 1.x read it more than
+  once. A property that gives another value at each reading gives msoaxon
+  different values.
+- The methods of your class are called where 1.x called them: `__bool__` in
+  `syn or ...` and `inh or ...` (an object that says it is false is replaced
+  by the default), `__call__` (whatever can be called is an event source when
+  given as `events`), `__iter__` and `__eq__`.
+- What 1.x handed back is handed back: `Fixed((MyEvent(...),))(0.0, 2.0)`
+  returns `MyEvent` objects. It makes them with `dataclasses.replace`, so an
+  event-like object that is no dataclass fails there with Python's
+  `TypeError`, as in 1.x.
+- For a `Relative` criterion, the reference pair is read off the `Event`
+  objects among the events (`isinstance`). An object that only looks like an
+  `Event` is not counted, as in 1.x.
 
-This holds for such an object given as an argument, in a list or a tuple, in
-the `events` of a `SynParams` or a `Fixed` (also when set after the object was
-made), and as the `inh` of a `PairSource`. It is counted for every public
-function that takes one (`tests/test_field_read_counts.py`, 198 calls, each
-run on 2.0 before this change and after it): the fields read are the same in
-every call that ran before, and none is read twice; and such a call runs with
-the same result when every unused field raises or changes the object as it is
-read, and when your class has dunder methods that raise. The count is for one call: two calls read twice. Two things are
-not seen: an object that gets its fields from a `__getattr__` (it is read as
-before, and may be read more than once), and what a worker process does with
-its copy of your object. A cell, a `Membrane` and a `Morphology` are not in
-this count (see the limit below). A second test reads msoaxon's source for
-every read of such a field and fails on one that is not listed with its reason
+So if you want the checks, give msoaxon's own classes: `Event(e.t, e.node,
+e.g, e.tau, e.e_rev)` for each of your events. A check of objects of your own
+classes is planned for 2.1.
+
+That such an object is used as in 1.x is tested, not only said.
+`tests/field_read_counts.py` makes 416 calls with such objects: derived
+classes whose fields count their readings, look-alike classes and
+dataclasses (frozen and not), classes with a `__call__` of their own, one
+object given twice, cells and spikes of a derived class, and pools of threads
+and of processes. Each call is made four times (as it is; with every unused
+field raising; with every unused field changing the object; with dunder
+methods that raise), on 2.0 before #431 and after it. The result, the class of
+the error and the number of readings of each field are the same in every
+call, also in the 104 that fail on both. Two things differ:
+
+- Where a number or a `Relative` is expected (`criterion`), an object that
+  only looks like a `Relative` is refused when the call is entered, like any
+  other value that is no plain number, with a `NotPlainError`. 1.x refused it
+  too, with a `ValueError`, after it had called the object's `repr()`.
+- The text of an error may end with the function that you called: `...
+  (events[0] of step_fires())`. Its class is the same.
+
+`tests/test_field_read_counts.py` holds each of these calls against a record
+of that comparison. A second test reads msoaxon's source for every read of a
+field of an input object and fails on one that is not listed with its reason
 (`tests/test_field_reads.py`).
 
-Two things follow that are new. An event of a class of your own that is
-refused is refused when the run or the search first reads the field, not
-when the function is entered, and a field that is never read is never refused.
-And events given as an iterator are read once, so they are the events (before,
-the check used the iterator up and the run failed). As before, a `syn` that
-only has some fields of a `SynParams` runs if the stimulus finds the ones it
-uses; one that has none of them (text, a dict) is refused.
+Three things are new for msoaxon's own classes and plain values. Only `None`
+is the default `syn` and the default `inh`: `""`, `0`, `{}` and `False` are
+refused (1.x ran the default for them), and so is anything else that is no
+`SynParams` (text, a dict, a number: `syn must be a SynParams`). Events given
+as an iterator in a `SynParams` or to `event_arrays` are read once, so they
+are the events (before, the check used the iterator up). And a field of a
+`SynParams` that the chosen stimulus does not use decides nothing, as in 1.x:
+a run with a step does not fail for an `epsg_tau` that no EPSG could have.
 
 The known limits of this in 2.0, where code of your own can still run while an
 error is written or an input is read (nothing of it reaches a result):

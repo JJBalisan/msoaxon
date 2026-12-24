@@ -233,8 +233,12 @@ pass instead:
 A NumPy `Generator`, `SeedSequence`, `BitGenerator` or `RandomState` is still
 taken as a seed, and event sources, `Relative`, `Inhibition` and `SynParams`
 objects, option names, flags and `None` as a default are as they were. The
-whole rule, with what is refused and what stays as it is, is in
-[the notes on the port](port.md).
+numbers in an `Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`,
+`Relative`, `Spike`, `Multi` or `Two` follow the same rule. That is for
+objects of these classes themselves: an object of a class of your own (one
+derived from them, or one with the same fields) is used as in 1.x, its fields
+are not checked and may be read more than once. The whole rule, with what is
+refused and what stays as it is, is in [the notes on the port](port.md).
 
 Five more, in the coincidence searches and the cells:
 

@@ -8,9 +8,11 @@ holds each against what main gave. Here:
 
 - that table has every public argument of those kinds, so one that is
   added cannot be left out;
-- an Event, an Inhibition, a Relative, a PairSource or a SynParams whose
-  field was set after it was made is refused by every function that
-  reads it, before anything is computed;
+- an Event, an Inhibition, a Relative, a PairSource or a SynParams (of
+  the class itself) whose field was set after it was made is refused by
+  every function that reads it, before anything is computed; an object
+  of a class of the caller's, derived from one of these or only like
+  one, is outside that promise and is used as in 1.x;
 - None among numbers, what a function hands on to another, and what the
   refusals advise.
 """
@@ -148,8 +150,9 @@ def test_a_batch_and_a_table_take_no_generator_as_a_seed(seed):
 
 # --- a field set after the object was made ------------------------------------
 
-# Every input class, and a class of the caller's derived from it: a
-# function computes with the fields of either, so both are read alike.
+# Every input class. An object of the class itself is what 2.0 checks;
+# one of a class of the caller's derived from it is used as in 1.x
+# (tests/test_field_read_counts.py holds that against `main`).
 INPUT_CLASSES = (
     Event,
     Inhibition,
@@ -159,21 +162,11 @@ INPUT_CLASSES = (
     coincidence.Relative,
 )
 DERIVED = {cls: type(f"My{cls.__name__}", (cls,), {}) for cls in INPUT_CLASSES}
-_derived = False
-
-
-@pytest.fixture(autouse=True, params=["the class", "a class derived from it"])
-def which_class(request):
-    """Runs every test here with the input classes and with derived ones."""
-    global _derived  # noqa: PLW0603  (the tests' make() reads it)
-    _derived = request.param != "the class"
-    yield
-    _derived = False
 
 
 def make(cls, *args, **kw):
-    """An object of an input class, or of the caller's class derived from it."""
-    return (DERIVED[cls] if _derived else cls)(*args, **kw)
+    """An object of an input class itself."""
+    return cls(*args, **kw)
 
 
 def test_the_input_classes_are_the_ones_tried():
@@ -292,40 +285,65 @@ def refused(call, name):
 
 
 def refused_where_read(call, obj, field):
-    """call() refuses obj's bad field; of a derived class, only if it reads it.
+    """call() refuses obj's bad field: an object of msoaxon's own class
+    is checked whole when a function is entered."""
+    refused(call, field)
 
-    An object of msoaxon's own class is checked whole when a function is
-    entered. One of a class of the caller's is read field by field, as
-    the function uses it, and nothing else of it is touched (the tenth
-    review of #465): so its field is refused exactly where it is read,
-    and a call that does not read it runs.
-    """
-    if not _derived:
-        refused(call, field)
-        return
+
+@pytest.mark.parametrize("cls", INPUT_CLASSES, ids=lambda cls: cls.__name__)
+def test_an_object_of_a_class_of_the_callers_is_not_read_when_made(cls):
+    # outside the promise of 2.0: made as in 1.x, whatever its numbers
+    # are (but a SynParams' epsg_tau, a Relative's fraction and an
+    # Event's node, which 1.x read too)
     reads = []
-    value = getattr(obj, field)
-    kind = type(obj)
 
-    def get(self):
-        reads.append(field)
-        return value
+    def watching(name):
+        def get(self):
+            reads.append(name)
+            return vars(self)["_" + name]
 
-    watching = type(kind.__name__, (kind,), {field: property(get)})
-    object.__setattr__(obj, "__class__", watching)
-    try:
-        call()
-    except TypeError as error:
-        caught = error
-    else:
-        assert not reads
-        return
-    assert reads, caught
+        def put(self, value):
+            vars(self)["_" + name] = value
 
-    def again():
-        raise caught
+        return property(get, put)
 
-    refused(again, field)
+    always = {SynParams: {"epsg_tau"}, coincidence.Relative: {"fraction"}}
+    always[Event] = {"node"}
+    names = [f.name for f in dataclasses.fields(cls)]
+
+    def init(self, *args, **kw):
+        cls.__init__(self, *args, **kw)
+
+    space = {name: watching(name) for name in names}
+    space["__setattr__"] = object.__setattr__
+    mine = type("Mine", (cls,), {**space, "__init__": init})
+    args = {
+        Event: (5.0, 1, True),
+        Inhibition: (True,),
+        PairSource: (True,),
+        SynParams: (True,),
+        synaptic.Fixed: ((True,),),
+        coincidence.Relative: (0.5,),
+    }[cls]
+    mine(*args)
+    assert set(reads) <= always.get(cls, set()), reads
+    if cls not in (coincidence.Relative, synaptic.Fixed):
+        with pytest.raises(TypeError):
+            cls(*args)  # the class itself refuses what is not plain
+
+
+def test_an_object_of_a_class_of_the_callers_is_used_as_in_1x():
+    # its numbers are not checked as plain: a Fraction as the fraction of
+    # a derived Relative is computed with, as it always was
+    half = fractions.Fraction(1, 2)
+    mine = changed(DERIVED[coincidence.Relative](0.5), "fraction", half)
+    assert coincidence.spike_criterion(Two(), mine) == pytest.approx(
+        coincidence.spike_criterion(Two(), coincidence.Relative(0.5))
+    )
+    with pytest.raises(TypeError, match="^criterion.fraction must be "):
+        coincidence.spike_criterion(
+            Two(), changed(coincidence.Relative(0.5), "fraction", half)
+        )
 
 
 def fields(cls):
@@ -753,8 +771,6 @@ def test_the_calls_of_the_review_that_were_handed_on_are_refused():
         "EPSGpair", 0, 3, 10.0, 100.0, workers=1, model_kw={"max_step": 0.01}
     ) == ([], [])
     # an input object among the keywords is read too
-    # (of msoaxon's own class: this call makes no run, and a syn of a
-    # derived class is read only by a run)
     syn = changed(SynParams(t_end=6.0), "gE", half)
     with pytest.raises(TypeError, match=r"^model_kw\['syn'\]\.gE must be "):
         threshold.halving_threshold(
@@ -794,39 +810,6 @@ def test_a_batch_keeps_a_wrong_keyword_in_its_row(kind):
         msoaxon.batch(measure.passive_response, [], workers=1, seed=BAD[kind])
     with pytest.raises(TypeError, match=r"^workers must be .* of batch\(\)\)$"):
         msoaxon.batch(measure.passive_response, [], workers=BAD[kind])
-
-
-# --- an object that only says it is an Event ----------------------------------
-
-
-class LikeEvent:
-    """No Event: an object with an Event's fields, and an odd time."""
-
-    t = fractions.Fraction(5)
-    node = 1
-    g = 30.0
-    tau = (0.1, 0.18)
-    e_rev = 0.0
-
-
-class SaysEvent(LikeEvent):
-    """No Event either: its __class__ says that it is one."""
-
-    __class__ = Event
-
-
-@pytest.mark.parametrize("reader", EVENT_READERS)
-@pytest.mark.parametrize("cls", [LikeEvent, SaysEvent])
-def test_what_is_only_like_an_event_is_not_computed_with(reader, cls):
-    assert isinstance(SaysEvent(), Event)  # Python believes it
-    if reader.split()[0] in ("Fixed", "as_source", "SynParams"):
-        pytest.skip("it only holds the events: the run that reads them refuses")
-    with pytest.raises((TypeError, ValueError)):
-        FORMS[reader][1]([cls()])
-    with pytest.raises(_checks.NotPlainError, match=r"^events\[0\]\.t must be"):
-        synaptic.event_arrays([cls()])
-    with pytest.raises(_checks.NotPlainError, match=r"^events\[0\]\.t must be"):
-        synaptic.check_events([cls()], None, 20.0)
 
 
 @pytest.mark.parametrize(

@@ -80,7 +80,7 @@ def _run_args(
     _checks.check_finite(I=I)
     if events is None:
         return ("step", START, STOP), I, None
-    syn = synaptic._event_syn(synaptic.as_source(events), 0.0, I, T_END)
+    syn = synaptic.event_syn(synaptic.as_source(events), 0.0, I, T_END)
     synaptic.check_events((*syn.events, *kept), None, T_END)
     return ("Events", 0.0, 0.0), 1.0, syn
 

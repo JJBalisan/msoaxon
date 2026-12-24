@@ -276,30 +276,39 @@ def check_cell(
 
 
 def own_syn(syn: Any, stim_type: str, t_end: float) -> synaptic.SynParams:
-    """Returns the syn that a run reads: msoaxon's own, read once.
+    """Returns the syn that a run reads.
 
-    None is the default. A SynParams of the class itself is kept; with
-    events that are not all Events of the class itself (an object of a
-    class derived from Event, events in a list) it is given again with
-    such events (synaptic._own_events). Anything else, an object of a
-    class derived from SynParams or one that is only like it, is put
-    behind a view (synaptic._own_syn, _checks.view_of), which reads a
-    field of the caller's object once, when the run first uses it. So
-    what the checks of a run read and what the run computes with are the
-    same values, and a field that the stimulus does not use is not read.
+    None is the default. A SynParams of the class itself is kept; if its
+    events are in no tuple (a list, an iterator) it is given again with
+    them in one, read once. An object of a class of the caller's (derived
+    from SynParams, or only like one) is used as in 1.x: `syn or
+    SynParams(t_end=t_end)`, and the run then reads its fields where 1.x
+    read them. Anything else (text, a dict, a number, an Event) is no syn.
+
+    Raises:
+        TypeError: For what is no syn at all.
     """
     if syn is None:  # None alone: "", {}, 0 and False are no syn
         return synaptic.SynParams(t_end=t_end)
-    syn = synaptic._own_syn(syn)
+    if type(syn) is not synaptic.SynParams:
+        if _checks.callers_own(syn):
+            return syn or synaptic.SynParams(t_end=t_end)
+        raise _checks.fault(
+            TypeError,
+            f"syn must be a SynParams, got {_checks.shown(syn)}: it has "
+            "none of a SynParams' fields. Pass synaptic.SynParams(...)",
+            "syn",
+            "",
+        )
     if stim_type == "Events":
         given = syn.events
-        events = synaptic._own_events(given, "syn.events")
-        if events is not given:
-            # a copy with these events, and no check of the fields that
-            # this stimulus does not use (dataclasses.replace would make
-            # it as SynParams() does, which checks epsg_tau as an EPSG's)
+        if type(given) is not tuple:
+            # a copy with the events in a tuple, and no check of the
+            # fields that this stimulus does not use (dataclasses.replace
+            # would make it as SynParams() does, which checks epsg_tau as
+            # an EPSG's)
             syn = copy.copy(syn)
-            syn.events = events
+            syn.events = tuple(given)
     return syn
 
 
@@ -358,7 +367,7 @@ def check_stimulus(
         _checks.check_finite(stop=stop)
     if stim_type in ("step", "sine", "Synaptic", "SynapticPair"):
         check_span(start, stop)
-    if isinstance(syn, synaptic.SynParams):
+    if type(syn) is synaptic.SynParams:
         syn.only_plain()  # a field may have been set since it was made
     if stim_type.startswith("EPSG"):
         # it may have been set since
@@ -475,11 +484,12 @@ def input_error(
     if isinstance(error, RuntimeError) and text.startswith(
         "integration failed"
     ):
-        size = (
-            f"syn.gE={syn.gE!r}"
-            if stim_type in ("Synaptic", "SynapticPair")
-            else f"amplitude {I!r}"
-        )
+        if stim_type not in ("Synaptic", "SynapticPair"):
+            size = f"amplitude {I!r}"
+        elif type(syn) is synaptic.SynParams:
+            size = f"syn.gE={syn.gE!r}"
+        else:  # of a class of the caller's: not read once more
+            size = "the amplitude is syn.gE"
         named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
         # the solver's mark and the search that claimed the failure
         # (_bisect.solver_failed, Own.claim) stay on it: a search with no
@@ -1177,7 +1187,7 @@ def stimulus(
     if stim_type == "Events":
         if not syn.events:
             raise ValueError('"Events" needs at least one Event in syn.events')
-        events = synaptic.event_arrays(syn.events)
+        events = synaptic.event_arrays(tuple(syn.events))
         start, stop = float(events["t"].min()), float(events["t"].max())
     f = syn.f if stim_type == "sine" else None
     two_pi_f = 2 * np.pi * f if f is not None else None

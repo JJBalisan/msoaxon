@@ -1,18 +1,18 @@
-"""The sixth review of #431: read once, check, compute with what was checked.
+"""The sixth review of #431: check where a field is read, as it is then.
 
-A check of one reading says nothing of the next: a property of a class of
-the caller's may give another value each time, and a source that a search
-calls may change an object that was checked when the call was entered. So
-a value of the caller's is read once, checked there, and computed with as
-it was checked. tests/test_field_reads.py keeps the list of every read;
-here are the cases: an object whose field is a plain number at one
-reading and a recording object at the next, at every consumer, and the
-reproductions of the review. (Its first finding, a plain int in a
-source's events, is tests/test_source_kinds.py.)
+A source that a search calls may change an object of msoaxon's own class
+that was checked when the call was entered. So such an object is checked
+again where its fields are read. tests/test_field_reads.py keeps the
+list of every read; here are the reproductions of the review. (Its first
+finding, a plain int in a source's events, is tests/test_source_kinds.py.)
+
+The review also asked that a property of a class of the caller's, which
+may give another value at each reading, be read once. Since the eleventh
+review that is outside what 2.0 promises: an object of a class of the
+caller's is used as in 1.x (tests/test_field_read_counts.py).
 """
 
 import fractions
-import types
 import warnings
 
 import numpy as np
@@ -29,7 +29,7 @@ from msoaxon import (
     somatic,
     synaptic,
 )
-from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
+from msoaxon.synaptic import Fixed, PairSource, SynParams
 
 
 class Recorder:
@@ -65,121 +65,6 @@ VALUES = {
 }
 
 
-def turns(good, bad):
-    """A property that is `good` at one reading and `bad()` at the next."""
-    count = [0]
-
-    def read(_):
-        count[0] += 1
-        return good if count[0] % 2 else bad()
-
-    return property(read, lambda _, value: None)
-
-
-def settled(call, want):
-    """Calls four times: each is refused, or gives what the good value gives."""
-    for _ in range(4):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            try:
-                got = call()
-            except TypeError as error:
-                assert " must be " in str(error), error
-                continue
-        assert got == want
-
-
-# --- a field that changes between two readings ------------------------------
-
-
-@pytest.mark.parametrize("value", VALUES)
-@pytest.mark.parametrize("field", ["t", "g", "e_rev"])
-def test_an_event_that_says_another_value_each_time(field, value, unused):
-    kind = type("Turning", (Event,), {field: turns(5.0, VALUES[value])})
-    plain = Event(5.0, 1, 5.0, e_rev=5.0)
-
-    def event():
-        return kind(5.0, 1, 5.0, e_rev=5.0)
-
-    settled(lambda: Fixed((event(),))(0.0, 2.0), Fixed((plain,))(0.0, 2.0))
-    arrays = synaptic.event_arrays([plain])
-    for _ in range(4):
-        try:
-            got = synaptic.event_arrays([event()])
-        except TypeError:
-            continue
-        assert all(np.array_equal(got[k], arrays[k]) for k in arrays)
-    for search in (
-        lambda e: somatic.step_fires(Two(), 100.0, events=[e]),
-        lambda e: somatic.step_fires(Two(), 100.0, events=lambda d, a: [e]),
-        lambda e: coincidence.spiking_trials(Two(), [[e]], workers=1).tolist(),
-    ):
-        settled(lambda search=search: search(event()), search(plain))
-
-
-@pytest.mark.parametrize("value", VALUES)
-@pytest.mark.parametrize("field", ["dt", "g", "e_rev"])
-def test_an_inhibition_that_says_another_value_each_time(field, value, unused):
-    numbers = {"dt": 0.5, "g": 0.5, "e_rev": 0.5, "tau": (0.28, 1.5), "node": 1}
-    like = type("Like", (), {**numbers, field: turns(0.5, VALUES[value])})
-    plain = PairSource(inh=Inhibition(**numbers))
-
-    def source():
-        made = PairSource()
-        object.__setattr__(made, "inh", like())
-        return made
-
-    settled(lambda: source()(0.1, 1.0), plain(0.1, 1.0))
-    settled(
-        lambda: somatic.step_fires(Two(), 100.0, events=source()),
-        somatic.step_fires(Two(), 100.0, events=plain),
-    )
-
-
-@pytest.mark.parametrize("value", VALUES)
-@pytest.mark.parametrize("field", ["start", "node"])
-def test_a_source_that_says_another_value_each_time(field, value, unused):
-    good = {"start": 5.0, "node": 1}[field]
-    kind = type("Turning", (PairSource,), {field: turns(good, VALUES[value])})
-    settled(lambda: kind()(0.1, 1.0), PairSource()(0.1, 1.0))
-
-
-@pytest.mark.parametrize("value", VALUES)
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_a_cell_that_says_another_value_each_time(cell, value, unused):
-    kind = type("Turning", (cell,), {"v0": turns(cell().v0, VALUES[value])})
-
-    def made():
-        try:
-            return kind()
-        except TypeError:  # refused when made: the reading of its check
-            return None
-
-    want = somatic.step_fires(cell(), 100.0)
-    for _ in range(4):
-        given = made()
-        if given is not None:
-            settled(lambda given=given: somatic.step_fires(given, 100.0), want)
-
-
-@pytest.mark.parametrize("value", VALUES)
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_a_syn_that_says_another_value_each_time(cell, value, unused):
-    kind = type("Turning", (SynParams,), {"f": turns(200.0, VALUES[value])})
-
-    def run(syn):
-        t, x = msoaxon.run(cell(), "sine", 0.0, 0.5, 100.0, 0.5, syn=syn)
-        return t.tobytes(), x.tobytes()
-
-    want = run(SynParams())
-    for _ in range(4):
-        try:
-            syn = kind()
-        except TypeError:
-            continue
-        settled(lambda syn=syn: run(syn), want)
-
-
 # --- the reproductions of the review ----------------------------------------
 
 
@@ -190,21 +75,10 @@ def test_the_epsg_tau_of_any_syn_is_checked_by_every_run(
     stim, cell, value, unused
 ):
     # the stimulus is built with epsg_tau whatever the stimulus is
-    # (named as the argument since the eighth review: the model's wrapper
-    # checks the copy that it read, as it checks a SynParams itself)
-    syn = types.SimpleNamespace(epsg_tau=(VALUES[value](), 0.18))
+    syn = SynParams()
+    syn.epsg_tau = (VALUES[value](), 0.18)  # after the checks of SynParams()
     with pytest.raises(TypeError, match=r"^syn\.epsg_tau must be"):
         msoaxon.run(cell(), stim, 0.0, 0.1, 1.0, 0.1, syn=syn)
-
-
-@pytest.mark.parametrize("cell", [Two, Multi])
-def test_a_syn_that_is_only_like_one_runs_as_the_syn_it_is_like(cell):
-    like = types.SimpleNamespace(epsg_tau=(0.1, 0.3))
-    got = msoaxon.run(cell(), "EPSG", 0.0, 0.5, 30.0, 0.5, syn=like)
-    want = msoaxon.run(
-        cell(), "EPSG", 0.0, 0.5, 30.0, 0.5, syn=SynParams(epsg_tau=(0.1, 0.3))
-    )
-    assert all(np.array_equal(a, b) for a, b in zip(got, want, strict=True))
 
 
 READ_A_CRITERION = {
@@ -352,16 +226,15 @@ def test_no_float_is_advised_for_a_long_decimal_that_underflows():
     ("node", "advice"), [("2.5", None), (2.5 + 0j, None), ("2", "int")]
 )
 def test_a_compartment_of_an_event_is_never_told_float(node, advice):
-    like = types.SimpleNamespace(
-        t=5.0, node=node, g=1.0, tau=(0.1, 0.18), e_rev=0.0
-    )
+    event = Event(5.0, 1, 1.0)
+    object.__setattr__(event, "node", node)  # after the checks of Event()
     with pytest.raises(_checks.NotPlainError) as e:
-        synaptic.event_arrays([like])
+        synaptic.event_arrays([event])
     assert "float(...)" not in str(e.value)
     if advice:
         assert f"Pass {advice}(...)" in str(e.value)
-        like.node = int(node)
-        assert synaptic.event_arrays([like])["k"].tolist() == [1]
+        object.__setattr__(event, "node", int(node))
+        assert synaptic.event_arrays([event])["k"].tolist() == [1]
 
 
 def test_a_compartment_that_is_not_whole_counts_as_before():

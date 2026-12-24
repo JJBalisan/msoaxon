@@ -1,28 +1,26 @@
 """Every read of a field of an input object, and why it is safe (#431).
 
 The rule of #431 for objects that hold numbers (an Event, an Inhibition,
-a source, a SynParams, a Relative, a Spike, a cell): read once, check,
-compute with what was checked. A value of the caller's is read in one
-place, there it is checked, and what is computed with is the value that
-was read there, never a second reading (a property of a class of the
-caller's may say another value each time, and a source that is called in
-between may change an object that was checked when the call was entered).
+a source, a SynParams, a Relative, a Spike, a cell), since the eleventh
+review of #465:
 
-This test keeps that from being a claim. It finds, in the package's
-source, every place where an attribute with the name of such a field is
-read, and compares what it finds with the table below, function by
-function. Each entry says why the reads in that function are safe. A new
-read, in a new function or an old one, fails this test until it is put in
-the table with its reason. Reads by name through `_checks.fields_read`
-are the rule itself and need no entry.
+- An object of msoaxon's own class, the class itself, is checked whole
+  when a call is entered and again where its fields are read (a source
+  that is called in between may have changed it). It has no properties,
+  so two readings of a field with nothing in between are one value.
+- An object of a class of the caller's own, derived from one of these or
+  only like one, is outside what 2.0 promises. No check reads it, and
+  each function reads it where 1.x read it and as often
+  (tests/field_read_counts.py holds every such call against `main`).
 
-An object of a class of the caller's reaches these functions behind a view
-(_checks.view_of): an object of msoaxon's own that reads a field of the
-caller's object when it is first asked for, checks it then and keeps it.
-So a read of a field of a view is the kept, checked value at every reading
-but the first, which is the one reading; where a reason below says "a
-SynParams itself" or "Events themselves", a view stands for it.
-tests/test_field_read_counts.py counts the readings.
+This test keeps the first from being a claim, and shows where the second
+applies. It finds, in the package's source, every place where an
+attribute with the name of such a field is read, and compares what it
+finds with the table below, function by function. Each entry says why
+the reads in that function are safe. A new read, in a new function or an
+old one, fails this test until it is put in the table with its reason.
+Reads by name through `_checks.fields_read` are the check of an object
+of msoaxon's own class and need no entry.
 
 Not covered, a listed limit of 2.0 (docs/port.md): the fields of a
 multi.Membrane and of a multi.Morphology. Their names (rate, ih_rate,
@@ -47,27 +45,28 @@ FIELDS = {
     *("v0", "model_type", "morph", "membrane", "tol", "params"),
 }
 
-ONCE = (
-    "read once here, checked here, and computed with as it was checked "
-    "(a local; no second reading)"
-)
-MAKES_OWN = (
-    "the one reading of an object of the caller's: each field once, into an "
-    "object of msoaxon's own class (Inhibition, SynParams, Multi, Two "
-    "themselves), whose making checks what was read; through a view if the "
-    "object is of a class of the caller's"
+ONCE = "read once in this function, into a local, as in 1.x"
+CELL = (
+    "a cell: a Multi or a Two itself is frozen, and was checked when it was "
+    "made; a cell of a class of the caller's is read as in 1.x"
 )
 OWN_SYN = (
-    "the run's syn: a SynParams itself, from _common.own_syn or made by "
-    "msoaxon (event_syn, sweep_setting), with events from _own_events; the "
-    "run checks it (only_plain, check_events) and reads the same fields; or "
-    "a view of the caller's syn, which checks each field as it is first read"
+    "the run's syn. A SynParams itself (from _common.own_syn or made by "
+    "msoaxon: event_syn, sweep_setting) is checked by the run (only_plain, "
+    "check_events) before these reads. A syn of a class of the caller's is "
+    "read as in 1.x"
+)
+AS_1X = (
+    "an object of a class of the caller's, in the branch that is 1.x's "
+    "code statement for statement; or an object of msoaxon's own class "
+    "after its check in the same function"
 )
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
-    "a PairSource or a Fixed of the class itself, checked when the call was "
-    "entered, with an Inhibition itself and Events themselves or views of "
-    "the caller's (_checks.taken)"
+    "a PairSource or a Fixed of the class itself (the functions that read "
+    "these fields ask type(source) first), checked when the call was "
+    "entered and again at each call of it; its Inhibition, if of a class "
+    "of the caller's, is read as in 1.x"
 )
 REFERENCE = "msoaxon's own _Reference, made of checked numbers"
 STIMULUS = "msoaxon's own Stimulus, made by _common.stimulus of the run's syn"
@@ -96,13 +95,13 @@ READS = {
     "_common.py::_timing_quirk": (OWN_SYN, ["syn.epsg_tau", "syn.f"]),
     "_common.py::check_stimulus": (OWN_SYN, ["syn.epsg_tau"]),
     "_common.py::input_error": (OWN_SYN, ["syn.gE"]),
-    "_common.py::own_syn": (MAKES_OWN, ["syn.events"]),
+    "_common.py::own_syn": (OWN_SYN, ["syn.events"]),
     "_common.py::stimulus": (
         OWN_SYN,
         ["syn.VsynE", "syn.diff", "syn.epsg_tau", "syn.events", "syn.f"],
     ),
     "_common.py::warn_short_input": (OWN_SYN, ["syn.t_end"]),
-    "_dispatch.py::Stretch.of": (ONCE, ["e.g", "e.t"]),
+    "_dispatch.py::Stretch.of": (AS_1X, ["e.g", "e.t"]),
     "_dispatch.py::_cells_own": (
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
@@ -167,9 +166,14 @@ READS = {
         REFERENCE,
         ["ref.node", "ref.node2", "ref.tau"],
     ),
+    "coincidence.py::_events_pair": (
+        AS_1X,
+        ["e.e_rev", "e.g", "e.node", "e.tau"],
+    ),
+    "coincidence.py::_probability_events": (AS_1X, ["e.e_rev", "e.t"]),
     "coincidence.py::_resolve_criterion": (
-        REFERENCE,
-        ["ref.node", "ref.node2", "ref.tau"],
+        AS_1X,
+        ["criterion.fraction", "ref.node", "ref.node2", "ref.tau"],
     ),
     "coincidence.py::_respond": (OWN_SYN, ["syn.events"]),
     "coincidence.py::_source": (OWN_SOURCE, ["inh.node", "inh.tau"]),
@@ -215,7 +219,7 @@ READS = {
         ["np.diff", "s.time", "s.times"],
     ),
     "initiation.py::initiation_fractions": (BUNDLE, ["mem.morph"]),
-    "initiation.py::site_fractions": (ONCE, ["s.compartment"]),
+    "initiation.py::site_fractions": (AS_1X, ["s.compartment"]),
     "measure.py::train_resistance": (RESOLVED, ["cell.node", "cell.v0"]),
     "models.py::<module>": (OTHER, ["multi.membrane"]),
     "models.py::Multi.__post_init__": (
@@ -227,7 +231,7 @@ READS = {
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
     "models.py::_resolve": (
-        MAKES_OWN,
+        CELL,
         [
             "cell.membrane",
             "cell.model_type",
@@ -266,8 +270,42 @@ READS = {
         SELF_CHECK,
         ["self.e_rev", "self.g", "self.node", "self.t", "self.tau"],
     ),
-    "synaptic.py::Fixed.__call__": (ONCE, ["own.events"]),
-    "synaptic.py::PairSource.__call__": (ONCE, ["own.inh"]),
+    "synaptic.py::Fixed.__call__": (
+        AS_1X,
+        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau", "self.events"],
+    ),
+    "synaptic.py::PairSource.__call__": (
+        ONCE,
+        [
+            "inh.dt",
+            "inh.e_rev",
+            "inh.g",
+            "inh.node",
+            "inh.tau",
+            "self.inh",
+            "self.node",
+            "self.node2",
+            "self.pre",
+            "self.start",
+            "self.tau",
+        ],
+    ),
+    "synaptic.py::_pair_events": (
+        AS_1X,
+        [
+            "i.dt",
+            "i.e_rev",
+            "i.g",
+            "i.node",
+            "i.tau",
+            "self.inh",
+            "self.node",
+            "self.node2",
+            "self.pre",
+            "self.start",
+            "self.tau",
+        ],
+    ),
     "synaptic.py::SynParams.__post_init__": (OWN_SYN, ["self.epsg_tau"]),
     "synaptic.py::SynParams.only_plain": (
         OWN_SYN,
@@ -284,11 +322,11 @@ READS = {
     ),
     "synaptic.py::bilateral_events": (OWN_EVENTS, ["e.t"]),
     "synaptic.py::check_events": (
-        SELF_CHECK,
+        AS_1X,
         ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
     ),
     "synaptic.py::event_arrays": (
-        ONCE,
+        AS_1X,
         ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
     ),
     "synaptic.py::synaptic": (ONCE, ["syn.random_in"]),
@@ -348,7 +386,7 @@ def test_every_read_of_a_field_is_in_the_table_with_its_reason():
 
 def test_every_reason_is_one_of_the_table_s():
     reasons = {
-        *(ONCE, MAKES_OWN, OWN_SYN, OWN_EVENTS, OWN_SOURCE, REFERENCE),
+        *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENTS, OWN_SOURCE, REFERENCE),
         *(STIMULUS, RESOLVED, OWN_SPIKES, SELF_CHECK, TEXT, BUNDLE, OTHER),
     }
     assert {why for why, _ in READS.values()} <= reasons

@@ -1,6 +1,5 @@
 """Checks of single arguments, each naming the one at fault (#281)."""
 
-import copy
 import dataclasses
 import functools
 import inspect
@@ -80,7 +79,6 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     this one wrapper, and their warnings count its frame.
     """
     found = numeric_arguments(fn)
-    at_syn = found.names.index("syn") if "syn" in found.names else None
     # what a caller's **kw can hand on: not the model's leading arguments
     FORWARDED.update(
         name
@@ -91,16 +89,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
         refuse_mode(kw)
-        if at_syn is not None:
-            # the run's one reading of a syn that is no SynParams itself:
-            # the check below and the run then read msoaxon's own copy
-            if "syn" in kw:
-                kw["syn"] = READ_SYN[0](kw["syn"])
-            elif at_syn < len(args):
-                own = READ_SYN[0](args[at_syn])
-                if own is not args[at_syn]:
-                    args = (*args[:at_syn], own, *args[at_syn + 1 :])
-        args = plain_arguments(found, args, kw)
+        plain_arguments(found, args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
@@ -208,9 +197,6 @@ def own(cls: type) -> type:
     return cls
 
 
-# synaptic puts its reader of a run's syn here (no_mode): it imports this
-# module, not the other way round
-READ_SYN: list[Callable[[Any], Any]] = []
 # the ids of the input classes of which a run uses only some fields (a
 # SynParams): see _fields_of
 PARTLY_USED: set[int] = set()
@@ -296,9 +282,12 @@ def only_plain(
     list or tuple by tuple(...), keywords by dict(...). An error raised
     there comes out as it is.
 
-    For the objects that hold numbers the rule is: read once, check,
-    compute with what was checked (fields_read, synaptic._own_events,
-    _common.own_syn). tests/test_field_reads.py lists every read.
+    For the objects that hold numbers the rule is: an object of one of
+    msoaxon's input classes themselves is checked where it is an argument
+    and again where its fields are read (fields_read); an object of a
+    class of the caller's (derived from one, or only like one) is not
+    read by any check, and is used as in 1.x (is_input).
+    tests/test_field_reads.py lists every read.
 
     A value that is nan or inf is no business of this
     gate: +inf and nan are markers for some arguments, and the checks of
@@ -792,9 +781,6 @@ class Numbers(NamedTuple):
         whole: The names of the numbers that are whole by their annotation.
         single: The names of those that are one number by their
             annotation, never a list or an array of them.
-        holds: For an argument whose annotation names input classes
-            (events: tuple[Event, ...], criterion: float | Relative),
-            those classes (taken).
     """
 
     where: str
@@ -805,7 +791,6 @@ class Numbers(NamedTuple):
     also: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
     whole: frozenset[str] = frozenset()
     single: frozenset[str] = frozenset()
-    holds: Mapping[str, tuple[type, ...]] = types.MappingProxyType({})
 
 
 # what NumPy takes as a seed beside whole numbers
@@ -878,12 +863,6 @@ def numeric_arguments(
             _NOT_HANDED_ON.add(p.name)
             HANDED_ON.pop(p.name, None)
     FORWARDED.update(numeric)
-    holds = {
-        p.name: tuple(
-            dict.fromkeys(_input_classes(hints.get(p.name, p.annotation)))
-        )
-        for p in parameters
-    }
     return Numbers(
         where or fn.__name__,
         tuple(
@@ -897,7 +876,6 @@ def numeric_arguments(
         {name: also for name, also in numeric.items() if also},
         whole,
         single,
-        {name: classes for name, classes in holds.items() if classes},
     )
 
 
@@ -944,18 +922,12 @@ def _also(hint: Any) -> tuple[type, ...]:
 
 def plain_arguments(
     numbers: Numbers, args: Sequence[Any], kw: dict[str, Any]
-) -> Any:
+) -> None:
     """Raises TypeError for a number of a call that is not plain (#431).
 
-    It only looks (only_plain): no number is converted, so the function
-    gets its numbers as they were given. A value of a PLAIN type costs one
+    It only looks (only_plain): nothing is converted, so the function gets
+    its arguments as they were given. A value of a PLAIN type costs one
     look at its type, so a usual call pays next to nothing.
-
-    An input object of a class of the caller's (derived from Event,
-    SynParams, ...) is not read here: it is put behind a view, which
-    reads a field once when the function first uses it (taken). The
-    positional arguments are returned, with the view in them, and a
-    keyword is replaced in kw.
 
     Args:
         numbers: The function's numbers (numeric_arguments).
@@ -967,34 +939,21 @@ def plain_arguments(
     """
     names = numbers.names
     plain = _PLAIN_IDS
-    seen: dict[int, Any] = {}  # one view for one object in this call
     for at, value in enumerate(args):
         if id(type(value)) not in plain and at < len(names):
-            own = _argument(numbers, names[at], value, seen)
-            if own is not value:
-                args = (*args[:at], own, *args[at + 1 :])
+            _argument(numbers, names[at], value)
     for name, value in kw.items():
         if id(type(value)) not in plain:
-            own = _argument(numbers, name, value, seen)
-            if own is not value:
-                kw[name] = own  # the key is there: the dict keeps its size
-    return args
+            _argument(numbers, name, value)
 
 
-def _argument(
-    numbers: Numbers, name: str, value: Any, seen: dict[int, Any]
-) -> Any:
+def _argument(numbers: Numbers, name: str, value: Any) -> None:
     """plain_arguments for one argument whose type is not in PLAIN.
 
     A number of the function, or of what its **kw hands on (HANDED_ON),
     must be plain. Anything else is looked at for an input object (an
     Event, a Relative, a list of events): its numbers may have been set
     after it was made, and the function computes with them (held).
-
-    Returns:
-        The argument for the function to compute with: value itself, or
-        with a view in place of each object of a class of the caller's
-        (taken).
     """
     if name in numbers.numeric:
         also = numbers.also.get(name, ())
@@ -1005,291 +964,16 @@ def _argument(
         whole = name in _HANDED_WHOLE
         single = name in _HANDED_SINGLE
     else:
-        shown = _name_of(type(value)) if name == "self" else name
-        like = numbers.holds.get(name, ())
-        value = taken(value, 2, like, seen, shown, numbers.where)
-        held(shown, value, numbers.where)
-        return value
+        held(
+            _name_of(type(value)) if name == "self" else name,
+            value,
+            numbers.where,
+        )
+        return
     if not is_a(value, *also):
         only_plain(name, value, numbers.where, whole=whole, single=single)
     else:  # a Relative as the criterion
-        like = numbers.holds.get(name, ())
-        value = taken(value, 2, like, seen, name, numbers.where)
         held(name, value, numbers.where)
-    return value
-
-
-def taken(
-    value: Any,
-    _deep: int = 2,
-    like: tuple[type, ...] = (),
-    seen: dict[int, Any] | None = None,
-    name: str = "",
-    where: str = "",
-) -> Any:
-    """Returns an argument with the caller's input objects as views (#431).
-
-    An object of a class derived from an input class (an Event, an
-    Inhibition, a Relative, a PairSource, a Fixed, a SynParams) is not
-    read here. It is put behind a view (view_of): an object of msoaxon's
-    own that reads a field of the caller's object when the function first
-    asks for it, checks it then, and keeps it. So a call reads exactly
-    the fields that it uses, each once, and nothing else of the object:
-    no field that the function does not use, and no property that the
-    caller's class adds. The same object given twice (twice in a list)
-    is one view (`seen`, one dict for a call).
-
-    Such objects in a list or a tuple (of lists too), in the events of a
-    SynParams or a Fixed and as the inh of a PairSource likewise; the
-    list, the tuple or the holder is then a copy with the views.
-
-    Where one input class is expected (`like`: the class that the
-    argument's or the field's annotation names), an object that is only
-    like it is viewed in the same way, if its class or the object itself
-    holds the fields (_like): every field of the class, or, of a class of
-    which a run uses only some fields (a SynParams), any of them, the
-    others being the defaults.
-
-    Returned as it is: anything with no such object in it, and a source
-    of a class that has its own __call__ (the caller's function: it is
-    called, never read; what it returns is read once,
-    synaptic._own_events).
-    """
-    kind = type(value)
-    if id(kind) in _PLAIN_IDS or id(kind) in _VIEW_IDS:
-        return value
-    if seen is None:
-        seen = {}
-    if kind is list or kind is tuple:
-        fresh = None
-        for at, item in enumerate(value if _deep else ()):
-            if id(type(item)) not in _PLAIN_IDS:
-                own = taken(item, _deep - 1, like, seen, f"{name}[{at}]", where)
-                if own is not item:
-                    fresh = list(value) if fresh is None else fresh
-                    fresh[at] = own
-        return value if fresh is None else kind(fresh)
-    cls = input_class_of(value)
-    if cls is None:
-        if len(like) != 1 or not _like(value, like[0]):
-            return value
-        cls = like[0]
-    elif kind is cls:
-        return _taken_in(value, cls, seen, name, where)
-    elif _calls_itself(kind, cls):
-        return value
-    return view_of(value, cls, seen, name, where)
-
-
-def _calls_itself(kind: type, cls: type) -> bool:
-    """Whether a class derived from cls has a __call__ of its own."""
-    for base in _mro(kind):
-        if base is cls:
-            break
-        if "__call__" in _dict_of(base):
-            return True
-    return False
-
-
-def _taken_in(
-    value: Any, cls: type, seen: dict[int, Any], name: str, where: str
-) -> Any:
-    """Does taken for an object of an input class itself: what it holds.
-
-    Only the events of a SynParams or a Fixed and the inh of a PairSource
-    may be the caller's; with a view among them it is a copy.
-    """
-    known = _NUMERIC_FIELDS.get(id(cls))
-    fresh = None
-    for field, expected in (known[1] if known else _fields(cls))[1]:
-        if expected:
-            item = getattr(value, field)
-            own = taken(item, 1, expected, seen, f"{name}.{field}", where)
-            if own is not item:
-                fresh = copy.copy(value) if fresh is None else fresh
-                object.__setattr__(fresh, field, own)
-    return value if fresh is None else fresh
-
-
-def _like(value: Any, cls: type) -> bool:
-    """Whether value, no object of an input class, has the fields of cls.
-
-    Asked of its class and of what the object itself holds, without
-    reading a field: every field of cls, or any for a class in
-    PARTLY_USED. An object that gets its fields from a __getattr__ is
-    not seen here; the function that is given it reads it as it always
-    did (fields_read, synaptic._own_syn).
-    """
-    kind = type(value)
-    try:
-        own = object.__getattribute__(value, "__dict__")
-    except AttributeError:
-        own = {}
-    if type(own) is not dict:
-        return False
-    has = [
-        field.name in own or _defines(kind, field.name)
-        for field in dataclasses.fields(cls)
-    ]
-    return any(has) if id(cls) in PARTLY_USED else all(has)
-
-
-# id(an input class) -> its view class; and the ids of the view classes
-_VIEWS: dict[int, type] = {}
-_VIEW_IDS: set[int] = set()
-_VIEW = "_view"  # in a view's __dict__: (the object, name, where, seen)
-
-
-def is_view(value: Any, cls: type | None = None) -> bool:
-    """Whether value is a view (of an object like a cls, if cls is given)."""
-    if cls is None:
-        return id(type(value)) in _VIEW_IDS
-    return type(value) is _VIEWS.get(id(cls))
-
-
-def view_of(
-    value: Any, cls: type, seen: dict[int, Any], name: str, where: str
-) -> Any:
-    """Returns the view of a caller's object that is, or is like, a cls.
-
-    An object of a class derived from cls (so every function takes it
-    as a cls) that holds no field at first. Asked for a field of cls, or
-    for a name that cls does not have (the dt that a PairSource reads of
-    an Event given as its inh), it reads that of the caller's object,
-    once: a number field is checked as plain then (named as the entry
-    check names it: "events[0].g"), an input object in a field becomes a
-    view too, and what was read is kept, so every later reading is the
-    kept value. Nothing else of the caller's object is touched: its
-    methods are not called (but for a source's own __call__, which is
-    not viewed at all), and what cls itself defines is cls's.
-
-    One view for one object in a call: `seen` is the call's.
-    """
-    view = seen.get(id(value))
-    if view is None or type(view) is not _VIEWS.get(id(cls)):
-        view = object.__new__(_view_class(cls))
-        # the object is kept with it: its id stays its own while seen lives
-        object.__getattribute__(view, "__dict__")[_VIEW] = (
-            value,
-            name,
-            where,
-            seen,
-        )
-        seen[id(value)] = view
-    return view
-
-
-def viewed(value: Any, cls: type, name: str, where: str = "") -> Any:
-    """Returns value's view as a cls, or None if it is neither that nor like.
-
-    For a function that is handed what no entry check has looked at.
-    """
-    if is_view(value, cls):
-        return value
-    if is_a(value, cls) or _like(value, cls):
-        if type(value) is cls:
-            return None
-        return view_of(value, cls, {}, name, where)
-    return None
-
-
-def _view_class(cls: type) -> type:
-    """Makes, once, the class of the views of objects that are like a cls."""
-    known = _VIEWS.get(id(cls))
-    if known is not None:
-        return known
-    found = _NUMERIC_FIELDS.get(id(cls))
-    numeric, others = found[1] if found else _fields(cls)
-    numbers = {field: rest for field, *rest in numeric}
-    holders = dict(others)
-    partly = id(cls) in PARTLY_USED
-    defaults = {f.name: f.default for f in dataclasses.fields(cls)}
-    own = frozenset(dir(cls)) - numbers.keys() - holders.keys()
-
-    def read(self: Any, name: str) -> Any:
-        state = object.__getattribute__(self, "__dict__")
-        if name in state:
-            return state[name]
-        link = state.get(_VIEW)
-        if link is None or name in own or name[:2] == "__":
-            return object.__getattribute__(self, name)
-        value, path, where, seen = link
-        if partly:  # what an object that is only like one has not
-            value = getattr(value, name, _MISSING)
-            if value is _MISSING:
-                if name not in defaults:
-                    return object.__getattribute__(self, name)
-                value = defaults[name]
-        else:
-            value = getattr(value, name)  # the one reading
-        if name in numbers:
-            also, whole, single = numbers[name]
-            if id(type(value)) not in _PLAIN_IDS and not is_a(value, *also):
-                try:
-                    only_plain(
-                        f"{path}.{name}",
-                        value,
-                        where,
-                        whole=whole,
-                        single=single,
-                    )
-                except TooDeepError:
-                    if not partly:
-                        raise
-        elif name in holders:
-            value = taken(
-                value, 2, holders[name], seen, f"{path}.{name}", where
-            )
-        state[name] = value
-        return value
-
-    view = type(
-        f"_{cls.__name__}View",
-        (cls,),
-        {
-            "__getattribute__": read,
-            # for a worker process, where this class is made when the
-            # first view arrives
-            "__reduce__": lambda self: (
-                _revived,
-                (cls,),
-                dict(object.__getattribute__(self, "__dict__")),
-            ),
-            "__module__": __name__,
-            "__doc__": f"A view of a caller's object as a {cls.__name__}.",
-        },
-    )
-    _VIEWS[id(cls)] = view
-    _VIEW_IDS.add(id(view))
-    return view
-
-
-def _revived(cls: type) -> Any:
-    """Makes an empty view as a cls, for one that comes from another process."""
-    return object.__new__(_view_class(cls))
-
-
-def replaced(obj: Any, **changes: Any) -> Any:
-    """dataclasses.replace, of the caller's class for a view of its object.
-
-    What a function hands back to the caller (Fixed's events) is of the
-    class that the caller gave, made as dataclasses.replace makes it:
-    each field that its __init__ takes, read through the view (once),
-    and the class called with them.
-    """
-    link = (
-        object.__getattribute__(obj, "__dict__").get(_VIEW)
-        if id(type(obj)) in _VIEW_IDS
-        else None
-    )
-    if link is None or not dataclasses.is_dataclass(type(link[0])):
-        return dataclasses.replace(obj, **changes)
-    values = {
-        f.name: changes[f.name] if f.name in changes else getattr(obj, f.name)
-        for f in dataclasses.fields(type(link[0]))
-        if f.init
-    }
-    return type(link[0])(**values)
 
 
 def handed_on(
@@ -1351,32 +1035,39 @@ def _as_name(key: Any) -> str | None:
     return str.__str__(key) if is_a(key, str) else None
 
 
-def input_classes_of(value: Any) -> tuple[type, ...]:
-    """Returns every input class that value's class is, or is derived from."""
-    return tuple(base for base in _mro(type(value)) if id(base) in _HELD_IDS)
+def is_input(value: Any) -> bool:
+    """Whether value is an object of one of the input classes themselves.
 
-
-def input_class_of(value: Any) -> type | None:
-    """Returns the input class that value is an object of, or None.
-
-    The class itself or one derived from it: a function computes with
-    the fields of a Relative of the caller's own class as with any
-    other.
+    An Event, an Inhibition, a Relative, a PairSource, a Fixed or a
+    SynParams: only these are read and checked. An object of a class of
+    the caller's own, derived from one of them or only like one, is not:
+    it is used as in 1.x.
     """
-    for base in _mro(type(value)):
-        if id(base) in _HELD_IDS:
-            return base
-    return None
+    return id(type(value)) in _HELD_IDS
+
+
+def callers_own(value: Any) -> bool:
+    """Whether value is an object of a class of the caller's own.
+
+    Not None, not an object of a class of Python's or NumPy's (text, a
+    dict, a number, an array) and not one of an input class itself. Told
+    by the class alone: the object is not read.
+    """
+    kind = type(value)
+    if value is None or id(kind) in _HELD_IDS:
+        return False
+    module = _module_of(kind)
+    return not (type(module) is str and module in ("builtins", "numpy"))
 
 
 def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
     """Raises TypeError for a number that is not plain in an input object.
 
     For an argument that is an Event, an Inhibition, a Relative, a
-    PairSource, a Fixed or a SynParams of the class itself, or a list or
-    tuple of them (of lists of them too: the event lists of a trial).
-    Anything else passes unread, an object of a class derived from one
-    of them too: what uses a field of that reads it then (taken).
+    PairSource or a SynParams of the class itself, or a list or tuple of
+    them (of lists of them too: the event lists of a trial). Anything
+    else passes unread, an object of a class derived from one of them
+    too (is_input).
     """
     kind = type(value)
     if kind is list or kind is tuple:
@@ -1384,12 +1075,8 @@ def held(name: str, value: Any, where: str, _deep: int = 2) -> None:
             for at, item in enumerate(value):
                 if id(type(item)) not in _PLAIN_IDS:
                     held(f"{name}[{at}]", item, where, _deep - 1)
-    elif input_class_of(value) is not None:
-        # of the class itself: an object of a derived class is a view by
-        # now (taken), or a source with its own __call__, or lies deeper
-        # than taken looks; none of these is read here
-        if id(kind) in _HELD_IDS:
-            plain_fields(value, name, where)
+    elif id(kind) in _HELD_IDS:
+        plain_fields(value, name, where)
     elif _deep and is_a(value, tuple, list):
         # a named tuple of events, a list class of the caller's: read by
         # tuple's or list's own __iter__, not the class's
@@ -1491,18 +1178,33 @@ def numbers_first(
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        if own:
-            args = (*args[:1], *plain_arguments(looked, args[1:], kw))
-        else:
-            args = plain_arguments(looked, args, kw)
+        plain_arguments(looked, args[1:] if own else args, kw)
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
             name_caller(error, found)
             raise
 
-    checked.msoaxon_numbers = found  # type: ignore[attr-defined]
-    return checked
+    @functools.wraps(fn)
+    def checked_own(*args: Any, **kw: Any) -> Any:
+        # a source's call: (self, delay, amp), two floats in nearly every
+        # call of a search, which are plain without a further look
+        if not (
+            len(args) == 3
+            and type(args[1]) is float
+            and type(args[2]) is float
+            and not kw
+        ):
+            plain_arguments(looked, args[1:], kw)
+        try:
+            return fn(*args, **kw)
+        except (TypeError, ValueError) as error:
+            name_caller(error, found)
+            raise
+
+    made = checked_own if own else checked
+    made.msoaxon_numbers = found  # type: ignore[attr-defined]
+    return made
 
 
 # The fields of an input class: those that are numbers, each with the
@@ -1523,8 +1225,9 @@ _HELD_IDS: set[int] = set()
 def input_class(cls: type) -> type:
     """Marks a dataclass of inputs whose numbers a function computes with.
 
-    An object of it, or of a class derived from it, is then read
-    wherever it is an argument (held).
+    An object of it, the class itself, is then read wherever it is an
+    argument (held). An object of a class derived from it is not: it is
+    used as in 1.x (docs/port.md).
     """
     HELD.add(cls)
     _HELD_IDS.add(id(cls))
@@ -1574,8 +1277,8 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
     The fields annotated as numbers (_is_number), as plain_arguments reads
     a function's arguments (#431), and the input objects in its other
     fields (the inh of a PairSource, the events of a SynParams). Of an
-    object of an input class, the fields of every input class that its
-    class is derived from.
+    object of an input class itself: one of a class derived from it is
+    not read (is_input).
 
     Args:
         obj: The object.
@@ -1586,8 +1289,7 @@ def plain_fields(obj: Any, name: str = "", where: str = "") -> None:
         where: That function. Without it the message is about the field
             of the class, and stays so (settle): for a __post_init__.
     """
-    for cls in input_classes_of(obj) or (type(obj),):
-        _fields_of(obj, cls, name, where)
+    _fields_of(obj, type(obj), name, where)
 
 
 def _fields_of(obj: Any, cls: type, name: str, where: str) -> None:
@@ -1656,22 +1358,21 @@ def _held_as(
 ) -> None:
     """Checks an object in a field that is to hold one of these classes.
 
-    An object of such a class is read as that class's (plain_fields).
-    Anything else is not known to have the fields that the function
-    will read: an Event where an Inhibition is due has no checked dt,
-    whatever else of it was checked. So the fields that the expected
-    class declares are read from it by name, each as a number. What
-    holds the objects otherwise (a deque) has none of them and passes:
-    the function that reads it checks what it reads (fields_read).
+    An object of such a class itself is read as that class's
+    (plain_fields). An object of another input class is not known to
+    have the fields that the function will read: an Event where an
+    Inhibition is due has no checked dt, whatever else of it was checked.
+    So the fields that the expected class declares are read from it by
+    name, each as a number. Anything else passes unread: an object of a
+    class of the caller's is used as in 1.x, and what holds the objects
+    otherwise (a deque) is read by the function that uses it.
     """
-    if id(type(obj)) not in _HELD_IDS:
-        # of a class of the caller's (or a view of one): not read here.
-        # What uses a field of it reads it then, once, and checks it
-        # (view_of, fields_read)
-        return
-    if is_a(obj, *expected):
+    kind = type(obj)
+    if any(kind is cls for cls in expected):
         plain_fields(obj, name, where)
         return
+    if id(kind) not in _HELD_IDS:
+        return  # of a class of the caller's, or no input object: unread
     for cls in expected:
         known = _NUMERIC_FIELDS.get(id(cls))
         numeric, _ = known[1] if known else _fields(cls)
@@ -1688,35 +1389,6 @@ def _held_as(
             )
 
 
-def column(
-    name: str, field: str, values: list[Any], kind: type, where: str
-) -> None:
-    """Raises TypeError unless one field, read from every object, is plain.
-
-    fields_read for a list of objects of which a function has read the
-    same field: `values` are what it read, and what it computes with.
-    A list of nothing but `kind` (float or int itself) costs one pass
-    at C speed.
-
-    Args:
-        name: What holds the objects, for the message: "events".
-        field: The field.
-        values: Its value in each object, in their order.
-        kind: float or int: what nearly every value is.
-        where: The function.
-    """
-    if all(map(_is, map(type, values), itertools.repeat(kind))):
-        return
-    for i, value in enumerate(values):
-        only_plain(
-            f"{name}[{i}].{field}",
-            value,
-            where,
-            whole=kind is int,  # a compartment: the advice is int(...)
-            single=True,
-        )
-
-
 def fields_read(
     obj: Any,
     fields: tuple[str, ...],
@@ -1726,14 +1398,16 @@ def fields_read(
 ) -> tuple[Any, ...]:
     """Reads fields of an object once; returns them, checked as plain.
 
-    The rule for every function that computes with fields of an object it
-    was handed: read once, check, compute with what was checked. It reads
-    exactly the fields it uses, by name, whatever the object's class is
-    and whatever was checked before, and it computes with the values
-    returned here, not with a second reading: a class derived from Event
-    can add a dt, a property of such a class can give another value each
-    time, and what holds the events may be a deque, which no check at the
-    function's entry walks.
+    For a function that computes with fields of an object of one of
+    msoaxon's own input classes, the class itself: the object was checked
+    whole where the call was entered, but a source of the caller's that a
+    search calls may have set a field since, and what holds the events
+    may be a deque, which no check at the entry walks. So the fields that
+    are used are read here, checked, and computed with as returned.
+
+    Not for an object of a class of the caller's (derived from an input
+    class, or only like one): that is read where and as often as 1.x
+    read it, and is not checked (docs/port.md).
 
     Args:
         obj: The object.

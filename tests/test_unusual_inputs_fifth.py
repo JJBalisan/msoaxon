@@ -1,9 +1,10 @@
 """The fifth review of #431: the fields that are used are the fields checked.
 
 An object of an input class (an Event, an Inhibition) holds numbers that a
-caller can change after it was made, and a class derived from one can add
-fields of its own. So what reads a field checks that field, by name, when
-it reads it: being of a registered class says nothing about the value.
+caller can change after it was made. So what reads a field of such an
+object checks that field, by name, when it reads it. (An object of a class
+derived from one, which can add fields of its own, is used as in 1.x:
+the eleventh review, tests/test_field_read_counts.py.)
 Here are that rule for every reader and every field, the reproductions of
 the review, and its smaller findings: the classes of #479's helpers asked
 by identity, keywords read once in any form, and the advice for numbers
@@ -11,7 +12,6 @@ that a float cannot hold.
 """
 
 import collections
-import dataclasses
 import decimal
 import fractions
 import time
@@ -152,46 +152,6 @@ def test_a_source_checks_what_it_is_called_with(value, unused):
             source(0.0, VALUES[value]())
     with pytest.raises(TypeError, match="^delay must be"):
         PairSource()(VALUES[value](), 1.0)
-
-
-@dataclasses.dataclass(frozen=True)
-class Pulse(Event):
-    """An Event with a field that Event does not declare."""
-
-    dt: float = 0.0
-
-
-@pytest.mark.parametrize("value", VALUES)
-def test_a_field_that_the_given_class_adds_is_checked_where_read(value, unused):
-    # PairSource reads inh.dt: a Pulse is an Event, and Event has no dt
-    # an object of a class of the caller's is not read when the source is
-    # made (as on main): the call that reads its dt refuses it
-    made = PairSource(inh=Pulse(5.0, dt=VALUES[value]()))
-    with pytest.raises(TypeError, match=r"inh\.dt must be"):
-        made(0.0, 1.0)
-    pulse = Pulse(5.0)
-    source = PairSource(inh=pulse)
-    object.__setattr__(pulse, "dt", VALUES[value]())
-    with pytest.raises(TypeError, match=r"inh\.dt must be"):
-        source(0.0, 1.0)
-    with pytest.raises(TypeError, match=r"inh\.dt must be"):
-        coincidence.coincident_threshold(Two(), events=source)
-
-
-def test_a_plain_field_that_the_given_class_adds_is_taken():
-    source = PairSource(inh=Pulse(5.0, dt=0.5))
-    assert source(0.0, 1.0)[0].t == source.start + 0.5
-
-
-@pytest.mark.parametrize("value", VALUES)
-def test_a_field_added_to_an_inhibition_is_checked_where_read(value, unused):
-    @dataclasses.dataclass(frozen=True)
-    class Timed(Inhibition):
-        t: float = 0.0
-
-    with pytest.raises(TypeError, match=r"events\[0\]\.t must be"):
-        synaptic.event_arrays([Timed(t=VALUES[value]())])
-    assert synaptic.event_arrays([Timed(t=0.5)])["t"].tolist() == [0.5]
 
 
 class SaysFloat(type):
