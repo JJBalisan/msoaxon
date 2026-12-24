@@ -182,8 +182,10 @@ impl Model for TwoCptRhs {
     }
 }
 
-/// The initial step of every segment [ms] (diffsol's own guess would
-/// differ from scipy's; a small fixed one lets the error control grow it).
+/// What every segment hands diffsol as its initial step [ms]. Its size
+/// has no effect: diffsol's `set_step_size` reads only its sign (positive:
+/// forwards) and chooses the first step by its own heuristic (#439; see
+/// also #110).
 pub const H0: f64 = 1e-6;
 
 /// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
@@ -1137,9 +1139,8 @@ impl<R: Model> Integrator<R> {
             Some(c) if h > c => (t + c).min(t1),
             _ => t1,
         };
-        // set_step_size takes h0 only as its first guess, and its heuristic
-        // can return a step longer than a small cap, so the first stop
-        // follows the step it chose
+        // diffsol chooses the initial step from the state and tolerances.
+        // It can exceed a small cap, so the first stop follows that choice.
         let mut stop = next_stop(solver.state().h, t0);
         // from rest at an onset, that step can pass a whole short input
         // unseen (deep review B1); where diffsol cannot step that short
@@ -1283,7 +1284,8 @@ impl<R: Model> Integrator<R> {
     /// last state of the one before, and joins them, dropping each later
     /// segment's first row (the previous segment's last). It ends after
     /// the last segment or the first one an event stops. Each segment is a
-    /// fresh solve from `h0`, so the steps are `run`'s, segment by segment.
+    /// fresh solve with its own initial step, chosen as in `run`, so the
+    /// steps are `run`'s, segment by segment.
     ///
     /// On failure, returns the failing segment's bounds with the error.
     /// Panics if `edges` has fewer than two entries.
@@ -2230,8 +2232,8 @@ mod tests {
 
     #[test]
     fn a_falling_crossing_inside_a_hop_does_not_stop_the_run() {
-        // h0 above max_step: the first step is cut to a stop time one
-        // max_step ahead, and the crossing lies inside it
+        // diffsol's initial step exceeds max_step, so the first stop is
+        // one max_step ahead. The crossing lies inside it.
         let (t1, cap) = (5e-5, 1e-6);
         let mut it = Integrator::new(model()).unwrap();
         let (y0, free) = relaxing(&mut it, t1, cap, 2.0 * cap);
@@ -2911,7 +2913,7 @@ mod tests {
     #[test]
     fn a_rest_after_a_hop_too_short_to_step_ends_on_t1() {
         // at t0 = 1e5 diffsol cannot step 2.2e-9, more than the 1e-9 within
-        // which a run snaps to t1; h0 above the cap makes the first step a hop
+        // which a run snaps to t1. diffsol's initial step exceeds the cap.
         let (t0, cap) = (1e5, 1e-6);
         let mut it = Integrator::new(model()).unwrap();
         for rest in [-5e-10, 5e-10, 1.2e-9, 1.6e-9, 2e-9, 3e-9] {

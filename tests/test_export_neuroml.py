@@ -29,7 +29,6 @@ from scipy import sparse
 from msoaxon import constants as C, multi, synaptic, two
 
 NS = "{http://www.neuroml.org/schema/neuroml2}"
-NA = "na_inactivating"
 DENDRITES = multi.with_dendrites()
 KV7 = {  # with M at the density of the KLT it replaces
     "ais_klt_scale": 0.0,

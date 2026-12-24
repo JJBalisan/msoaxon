@@ -41,9 +41,10 @@ def sweep_setting(
         epsg_pair_dt: Spacing of the second-EPSG delay [ms].
 
     Returns:
-        (stop, syn, I_override); I_override is None unless the stimulus
-        fixes I (none does now: "Synaptic" used to pin it to 0, which
-        made the search report the ceiling).
+        (stop, syn, None). The third item was a fixed I ("Synaptic"
+        pinned it to 0, which made the search report the ceiling). No
+        stimulus fixes one now, so it is always None; it stays for
+        callers that unpack three items.
 
     Raises:
         ValueError: If the threshold search doesn't support stim_type,
@@ -119,8 +120,8 @@ def _search(
     _bisect.check_positive("zoom", zoom)
     location, previous, distance, first = max_I, 0.0, max_I, 0.0
     while distance > zoom and location <= max_I:
-        stop, syn, I_override = sweep_setting(stim_type, i, epsg_pair_dt)
-        I = location if I_override is None else I_override
+        stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
+        I = location
         # BinarySearch.m counts spikes in the full trace (count_spikes). The run
         # now stops at the first spike, so an early end is that count being
         # nonzero: any sampled crossing is a sign change the terminal event
@@ -143,9 +144,9 @@ def _point(
     """
     model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw = task
     cell = models._Resolved(model, V0, node, {"model_type": MODEL_TYPE, **kw})
-    stop, syn, I_override = sweep_setting(stim_type, i, epsg_pair_dt)
+    stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
     # every run in Rust (and none when the loop would run none)
-    if I_override is None and max_I > zoom > 0:
+    if max_I > zoom > 0:
         search = _dispatch.search(
             cell,
             stim_type,

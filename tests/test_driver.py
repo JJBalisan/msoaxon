@@ -810,6 +810,27 @@ def test_the_rust_event_trials_are_pythons_to_the_bit(
     assert got == want and 0 < sum(s for s, _ in got) < len(got)
 
 
+@pytest.mark.parametrize("model", ["multi", "two"])
+def test_the_event_columns_go_to_rust_by_name(model, monkeypatch):
+    # 439: a trial's table was the dictionary's values in its own order
+    cell = models._Resolved(model, -68.0, 3, {})
+    factor = coincidence._resolve_criterion(coincidence.FACTOR, cell)
+    t_end = coincidence.T_END
+
+    def trials():
+        run = _dispatch.event_trials(cell, EVENT_LISTS[1], t_end, factor=factor)
+        return run(EVENT_LISTS)
+
+    want = trials()
+    arrays = synaptic.event_arrays
+    monkeypatch.setattr(
+        synaptic,
+        "event_arrays",
+        lambda events: dict(reversed(arrays(events).items())),
+    )
+    assert trials() == want and 0 < sum(s for s, _ in want) < len(want)
+
+
 TRIALS = [
     (coincidence._bilateral_probability, ([-0.3, 0.4],), {"repeats": 2}),
     (coincidence._bilateral_probability, ([0.0],), {"seed": 7, "jitter": 0.1}),
