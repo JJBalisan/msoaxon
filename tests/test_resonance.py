@@ -467,7 +467,12 @@ TRAINS = {
 
 
 @pytest.mark.parametrize(
-    "f", [420.0, pytest.param(425.0, marks=pytest.mark.slow), 430.0]
+    "f",
+    [
+        pytest.param(420.0, marks=pytest.mark.slow),
+        pytest.param(425.0, marks=pytest.mark.slow),
+        430.0,
+    ],
 )
 def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
     """420, 425: narrow ranges are left out. 430: a wide one is kept."""
