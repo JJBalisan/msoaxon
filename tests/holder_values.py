@@ -644,7 +644,7 @@ NUMBERS = {
         np.array([[0.0, 2.0], [0.0, 0.0]]), k(1.0), "two"
     ),
     "spike_indices factor": lambda k: spiking.spike_indices(
-        [0.0, 2.0], [2.0, 2.0], factor=k(1.0)
+        [0.0, 2.0], [2.0, 2.0], criterion=k(1.0)
     ),
     "soma_voltage v0": lambda k: measure.soma_voltage(
         T3, X2, k(1.0), 0.0, 1.0, 0.5
