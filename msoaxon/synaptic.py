@@ -6,6 +6,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 
 import dataclasses
 import functools
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -708,6 +709,14 @@ def event_syn(
     return SynParams(t_end=t_end, events=tuple(source(delay, amp)))
 
 
+# One table at a time. threadpoolctl's limit is set and put back by the same
+# thread, with no other of msoaxon's between the two: overlapping limits in
+# several threads put back each other's count, and left BLAS at one thread
+# for the rest of the process (#433). Reentrant, for a signal's handler or a
+# finalizer that computes a table in the middle of one.
+_blas_lock = threading.RLock()
+
+
 def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     """Makes the synaptic conductance: filtered noise convolved with an EPSG.
 
@@ -772,7 +781,7 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with threadpool_limits(limits=1, user_api="blas"):
+    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
         rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
         g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller

@@ -71,10 +71,12 @@ def batch(
         quantity: A new-API entry point taking the cell first, e.g.
             somatic.rheobase_current; a module-level function when the
             cells run in worker processes.
-        cells: The models.Multi or models.Two cells.
+        cells: The models.Multi or models.Two cells: a list, or anything a
+            for loop reads (a generator too).
         seed: The base seed rows' seeds are spawned from.
         workers: Without an executor, the size of a pool made for this
-            call (default: all CPUs, or 1 in a process that
+            call: a whole number of at least 1 (2.0 is 2), or None
+            (default: all CPUs, or 1 in a process that
             multiprocessing started); 1 runs in-process, and so by
             default do the quantity's own trials (see map_tasks).
         executor: An existing pool, e.g. msoaxon.process_pool().
@@ -88,6 +90,7 @@ def batch(
             not take the cell and kw.
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
+    cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
@@ -102,4 +105,6 @@ def batch(
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)
         for cell, s in zip(cells, spawned, strict=True)
     ]
-    return _parallel.map_tasks(_row, tasks, workers, executor)
+    # About: so that map_tasks can name a quantity that no worker can find
+    rows = _parallel.About(_row, "quantity", quantity)
+    return _parallel.map_tasks(rows, tasks, workers, executor)
