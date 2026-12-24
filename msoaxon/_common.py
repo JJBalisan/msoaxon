@@ -1119,7 +1119,8 @@ class Stimulus:
         t_top: When the "ramp" reaches its peak [ms], start + 1 / slope;
             "ramp" only.
         t_end_local: When the "ramp" is cut off in multi.py [ms],
-            stop + _solve.RAMP_RISE; "ramp" only.
+            stop + _solve.RAMP_RISE; "ramp" only. No run reads it: Rust
+            works out its own from stop (#439).
         two_pi_f: Angular frequency of the sine [rad/s], 2 * pi * f;
             "sine" only.
         events: synaptic.event_arrays of the event list; "Events" only.

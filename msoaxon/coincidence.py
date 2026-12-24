@@ -389,6 +389,12 @@ def _check_site(
     their own compartments; the site is then only that of the spike a
     Relative criterion is measured against.
 
+    No public call reaches three of the four refusals (#439). The public
+    names take no stim since 2.0.0: theirs is _pair_stim's, "EPSGpair",
+    or "EPSGbilateral" where input_node2 is given without dt_inh or inh.
+    So only the refusal of a site with events can be raised by one. The
+    others hold for the bodies, which still take a stim.
+
     Args:
         stim: The call's.
         input_node2: The call's.

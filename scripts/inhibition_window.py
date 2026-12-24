@@ -57,7 +57,7 @@ from typing import Any
 import numpy as np
 
 import msoaxon
-from msoaxon import coincidence, measure, multi, synaptic
+from msoaxon import coincidence, measure, synaptic
 
 EPSG = (0.1, 0.3)  # Myoga et al 2014
 MARGIN = 0.03
@@ -98,27 +98,6 @@ def cells(v0: float) -> dict[str, msoaxon.Multi | msoaxon.Two]:
         name: msoaxon.Multi(v0, membrane=knobs or None)
         if model == "multi"
         else msoaxon.Two(v0, params=knobs or None)
-        for name, (model, knobs) in KNOBS.items()
-    }
-
-
-def configs(v0: float) -> dict[str, tuple[str, float, dict[str, Any]]]:
-    """Returns cells(v0) in the old functions' arguments.
-
-    Args:
-        v0: The resting potential [mV].
-
-    Returns:
-        name -> (model, v0, model_kw), a membrane built at v0 as "mem".
-    """
-    return {
-        name: (
-            model,
-            v0,
-            {"mem": multi.membrane(v0, **knobs)}
-            if model == "multi" and knobs
-            else dict(knobs),
-        )
         for name, (model, knobs) in KNOBS.items()
     }
 
