@@ -203,9 +203,13 @@ def test_an_infinite_max_step_is_still_no_limit(run):
     assert none[1].tobytes() == free[1].tobytes()
 
 
-@pytest.mark.parametrize("t_end", [5e-324, np.float16(1e-7)])
+@pytest.mark.parametrize("t_end", [5e-324])
 def test_a_default_max_step_that_rounds_to_zero_still_runs(t_end):
-    """mso_axon's default is 0.1 * t_end: 0 for these, and a valid call."""
+    """mso_axon's default is 0.1 * t_end: 0 for this, and a valid call.
+
+    np.float16(1e-7) was the other case: 0.1 times it was 0 in float16.
+    It is computed as a double now, and its default step is not 0.
+    """
     assert 0.1 * float(np.float64(5e-324)) == 0.0
     args = ("EPSG", 5.0, 6.0, 30.0, 3, "active-full", t_end, -68.0, 1)
     t, x = msoaxon.mso_axon(*args)

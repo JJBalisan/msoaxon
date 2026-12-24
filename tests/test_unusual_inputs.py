@@ -174,11 +174,17 @@ def test_a_run_takes_a_stop_on_spike_above_0(cell, level, no_run):
 
 
 @CELLS
-def test_a_stop_just_above_0_stops_after_the_step_in_both_models(cell):
+def test_a_stop_just_above_0_stops_at_the_first_crossing(cell):
     t, _ = msoaxon.run(
         cell, "step", 5.0, 30.0, 8000.0, 30.0, stop_on_spike=1e-9
     )
-    assert 5.0 < t[-1] < 6.0
+    if isinstance(cell, Multi):
+        # the default Multi is not at rest: its node rises 0.04 mV above
+        # the soma before the step, and the run stops there, as a run
+        # with no stretch before its stimulus does (the final review)
+        assert 0.0 < t[-1] < 1e-6
+    else:
+        assert 5.0 < t[-1] < 6.0
 
 
 # --- a negative pre-pulse -----------------------------------------------------
@@ -3322,18 +3328,12 @@ def advised(text):
     return found[0]
 
 
-# Where the advice gives a plain array and main computes with a list or a
-# tuple only: an array there fails on main as well, without the argument's
-# name. Reported, not changed here (plain inputs do what they did).
-AS_ON_MAIN = {
-    (f"{name}", "array giver of numbers")
-    for name in (
-        "train_resistance-probe_tau",
-        "coincidence_window_edges-reference",
-        "epsg_inv_peak-tau",
-        "epsg_unitary-tau",
-    )
-}
+# Where the advice gives a plain array and main computed with a list or
+# a tuple only. None is left: the four that were here (an array as
+# train_resistance's probe_tau, coincidence_window_edges' reference and
+# the tau of epsg_inv_peak and epsg_unitary) are taken since the final
+# review's fixes.
+AS_ON_MAIN: set[tuple[str, str]] = set()
 
 
 def same_outcome(got, usual):
