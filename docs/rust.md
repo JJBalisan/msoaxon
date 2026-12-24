@@ -31,7 +31,7 @@ judged by these:
 
 The published subthreshold resonance frequencies are expected to differ
 between platforms within their tolerance, by about 1 Hz, and the impedance by
-about 5 parts in 10,000 (see
+several parts in 10,000; these are the changes seen, not bounds (see
 [Somatic spike and resonance](spike-and-resonance.md#resonance), #518).
 
 `scripts/benchmark_search.py --check` is not among them. It runs every spike

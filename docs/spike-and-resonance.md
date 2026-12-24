@@ -306,16 +306,18 @@ width against a resonance, a mismatch of measure.
   2-compartment model at 350 Hz differs by 1.7 parts in 10,000. The rest was
   measured on Windows, by changing `v0` or the solver's tolerance in their
   last bits, which moves the steps too; another platform is expected to act
-  like such a change. |Z| then moved by up to 5.2 parts in 10,000
-  (2-compartment at 200 Hz; 3.0 for the 45-compartment at 350 Hz), so take
-  |Z| as the same across platforms to about 5 parts in 10,000. `f_res` is the
-  same to about 1 Hz, and each of the table's three can print one lower: the
+  like such a change. |Z| then moved by several parts in 10,000: by 5.2 for
+  the 2-compartment model at 200 Hz, by 3.0 for the 45-compartment at 350 Hz,
+  and by 6.2 for the 2-compartment at 199 Hz, the largest seen. `f_res` moved
+  by about 1 Hz, and each of the table's three printed one lower: the
   45-compartment's went from 363.3 to 362.2 Hz, the rest-rebalanced one's
-  from 366.8 to 366.3 Hz and the 2-compartment's from 354.9 to 354.5 Hz. Q,
-  the input resistance and the threshold frequencies kept the digits printed
-  here in every case checked. On one platform the results are the same from
-  run to run, in one process or several. A read that does not depend on the
-  steps is planned.
+  from 366.8 to 366.3 Hz and the 2-compartment's from 354.92 to 354.49 Hz.
+  These are the largest changes seen in the cases tried, not bounds. In
+  those cases Q and the input resistance kept the digits in the table, and
+  the table's threshold frequencies their whole hertz. A threshold printed
+  with more digits can change in its last one (see the sine scan's example
+  below). On one platform the results are the same from run to run, in one
+  process or several. A read that does not depend on the steps is planned.
   Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises
@@ -335,6 +337,8 @@ width against a resonance, a mismatch of measure.
   `r.freqs[r.thresholds.index(r.threshold)]`. For `Two()` with
   `freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2` the sine scan gives
   437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at 437.5 Hz needs 3469.2 pA.
+  The last printed digit of each can differ by one on another platform: with
+  the solver's tolerance changed in its last bit, 3488.1 read 3488.2 pA.
 - **Firing ranges (#305):** near resonance a train has no single threshold. The
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is
@@ -358,9 +362,9 @@ width against a resonance, a mismatch of measure.
 | 45-compartment, KLT replaced by its slope conductance (`klt_to_leak="slope"`) | 2.6 MΩ | none (Q 1.00) | none (2% dip at 154 Hz) | none (flat) |
 | 2-compartment (`TwoCpt.m`) | 2.4 MΩ | 355 Hz, 2.76 | 429 Hz | 419 Hz |
 
-The three subthreshold resonance frequencies are the same across platforms to
-about 1 Hz only: each can print one lower (362, 366 and 354 Hz). See
-"Subthreshold" above.
+The three subthreshold resonance frequencies can differ by about 1 Hz between
+platforms: in the cases tried each printed one lower (362, 366 and 354 Hz).
+See "Subthreshold" above.
 
 What it shows:
 

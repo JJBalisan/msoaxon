@@ -500,7 +500,7 @@ number:
 | coincident threshold of `Multi()`, delay 0, `rel_tol=1e-3`, `MSOAXON_MODE=exact` or `fast` | 48.007661 nS | 48.007855 nS |
 | `resonance.sine_threshold("two", 300, dur=20, rel_tol=1e-2)` | 4518.60 pA | 4484.92 pA |
 | `resonance.epsg_train_threshold("two", 400, dur=20, rel_tol=1e-2)` | 84.666 nS | 84.140 nS |
-| `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA |
+| `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA; the last digit of each can differ by one on another platform, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.677 µs, 3.2838 nS |
