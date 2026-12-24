@@ -501,8 +501,7 @@ def test_the_pages_do_not_say_an_old_name_still_works():
 
 T_END_LOCAL = (
     "Stimulus.t_end_local was removed in msoaxon 2.0; nothing replaces it: "
-    "msoaxon-core computes it (see the migration guide, "
-    "docs/migration-2.0.md)"
+    f"msoaxon-core computes it (see {_removed.GUIDE})"
 )
 
 
