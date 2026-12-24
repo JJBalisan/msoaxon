@@ -2129,15 +2129,17 @@ def _spike_height(
     # (a cell's: checked when a Multi or a Two itself was made, and as
     # in 1.x for a cell of a class of the caller's)
     node = _checks.whole_1x("node", node)
-    # and the cell's tol, as the model checks it: one that only equals a
-    # float has the float's key, and found a plain cell's height (#522)
-    _dispatch.plain_tol(model, model_kw)
     site |= {
         name: _checks.whole(name, value)
         for name, value in site.items()
         if name != "stim" and value is not None
     }
     key = _height_key(model, node, v0, epsg_tau, model_kw, **site)
+    # the cell's tol, as the model checks it, before the key is looked
+    # up: one that only equals a float has the float's key, and found a
+    # plain cell's height (#522). After the key is made: a tol that
+    # cannot be hashed is refused there, as it was
+    _dispatch.plain_tol(model, model_kw)
     height = _HEIGHTS.get(key)
     if height is not None:
         _dispatch.warn_again(
