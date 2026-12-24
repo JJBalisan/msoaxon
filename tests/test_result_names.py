@@ -12,8 +12,7 @@ import pickle
 import numpy as np
 import pytest
 
-from msoaxon import Two
-from msoaxon import coincidence as co
+from msoaxon import Two, coincidence as co
 
 GUIDE = "docs/migration-2.0.md"
 WINDOW = co.Window(0.2, 48.0)
@@ -115,7 +114,7 @@ def test_replace_and_the_class_refuse_an_old_name(result, old, new):
 @pytest.mark.parametrize("result", [WINDOW, EDGES])
 def test_a_result_survives_a_pickle_and_a_copy(result):
     for same in (
-        pickle.loads(pickle.dumps(result)),
+        pickle.loads(pickle.dumps(result)),  # noqa: S301
         copy.copy(result),
         copy.deepcopy(result),
     ):
@@ -129,6 +128,6 @@ def test_a_pickle_holds_the_values_and_no_field_name():
             data = pickle.dumps(result, protocol)
             for name in result._fields:
                 assert name.encode() not in data
-    same = pickle.loads(pickle.dumps(PRE))
+    same = pickle.loads(pickle.dumps(PRE))  # noqa: S301
     assert same.baseline == 48.0
     assert same.thresholds.tolist() == [50.0, 49.0]
