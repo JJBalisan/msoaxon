@@ -548,30 +548,24 @@ error is written or an input is read (nothing of it reaches a result):
 values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
 `with_dendrites()` and `with_axon()`), and again by each public function that
-is given one, because a field can be set on the object afterwards. Each
-public operation captures its inputs first: a `Multi` or a `Two` itself as
-its fields are when the function is entered, with the cell's `Morphology`
-itself, and an explicit membrane and morphology together. That is before the
-cell's settings are looked at again, before the names of a run's keywords are
-compared and before labels or events are consumed, so nothing that a
-setting's name or value, a keyword's name, labels or an event source do when
-they are read changes what the operation computes with.
+is given one, because a field can be set on the object afterwards. Built-in
+operations capture an exact cell and its exact morphology before revalidating
+the cell's settings or consuming labels or events. In `run`, the library also
+captures explicit membranes and morphologies before its keyword checks. Other
+public functions can hash caller-defined keyword names in their
+argument-validation decorators before capturing the cell (#519).
 A morphology supplied both directly and through a membrane is read once. A
 nested operation captures its own arguments independently.
 
-Tasks that go to an executor that you pass (a thread pool, a process pool or
-a class of your own) hold a membrane and a morphology that were made for that
-call, before the executor is handed anything. The membrane that msoaxon keeps
-for a cell between calls never leaves msoaxon this way, and changing what an
-executor was handed changes no later result. These objects are made without
-copying or pickling anything of yours: an object in a morphology's `key`
-stays the object that it is. A function of your own that `best_frequency`
-calls is given your cell and your `kw` values as they are, the same objects
-for every run, as in 1.x; so is an event source.
+Built-in work submitted to a caller's executor gets new exact membrane and
+morphology objects with separate numeric storage. The cache can supply a
+previous equal cell's morphology. A task can therefore retain another
+caller's key objects or subclass instance. This can prevent process
+submission or affect a later calculation (as in 1.x; #519, for 2.1). Custom
+callbacks receive the caller's own arguments.
 
-*Proposed limit, not yet decided by the owner.* The two paragraphs above
-cover what msoaxon is given and what it hands on as arguments. They do not
-cover a change to an object while a run that was given it is in flight; code
+*The limit of this.* The two paragraphs above cover what msoaxon is given
+and what it hands on as arguments. They do not cover a change to an object while a run that was given it is in flight; code
 that runs while Python itself binds a call's arguments, before msoaxon is
 entered; objects reached through a traceback or a frame; or a change to
 msoaxon's own module values, such as `multi.LUMPED`.
