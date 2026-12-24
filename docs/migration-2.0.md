@@ -8,7 +8,10 @@ Most code needs three changes:
    `v0`, `node`, `mem=` and `model_kw`.
 
 The new call gives the same number as the old one, to the last digit, except
-where this page says otherwise ("Numbers that change", at the end). Compare
+where this page says otherwise ("Numbers that change", at the end). One
+exception is general: a threshold search of a cell with changed settings can
+end on another value inside its tolerance (`rel_tol`) than 1.14.0's did; see
+"Late spikes" there. Compare
 the two with the same versions of numpy and scipy: another version of those can
 change the last few digits by itself.
 
@@ -555,3 +558,6 @@ took the same settings as `model_kw=`:
   8.86 nS with that stop and is 2.77 nS without it. 2.0 runs it to
   its end ([Validation](validation.md), "Settled stop, off"). This can
   change any threshold, window or spike count of a cell with changed settings.
+  Without that stop, a search of such a cell can also end on another value
+  inside its `rel_tol`, with no late spike in it: the rheobase of
+  `Multi(node=5)` goes from 3565.01 to 3564.83 pA.
