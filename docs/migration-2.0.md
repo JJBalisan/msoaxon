@@ -420,6 +420,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
 | `resonance.epsg_resonance("two", rates=...)`, a dict | `resonance.epsg_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` (`rates=` is still taken) |
 | `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)` with the same arguments, `model_kw` included: it runs both models, so it takes no cell |
+| `factor=` in `threshold.binary_search`, `spiking.spiking`, `spiking.spike_indices` and `spiking.count_spikes` | `criterion=` in `threshold.halving_threshold` and the three `spiking` functions, in the same place: a call that gives it by position is unchanged, and `factor=` is a `TypeError` that names `criterion=` |
 
 ## The MATLAB files
 

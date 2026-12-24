@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks
+from msoaxon import _checks, _keywords
 
 # model name -> number of columns spiking() examines; "Two" and "Mult" are
 # the names Spiking.m's callers used, kept for the scripts that port them
@@ -50,9 +50,9 @@ def _floats(
     return array
 
 
-@_checks.numbers_first
-def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
-    """Marks where each compartment first exceeds the soma by `factor`.
+@_keywords.checked
+def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
+    """Marks where each compartment first exceeds the soma by `criterion`.
 
     Marks the first sample of each excursion. Faithful to Spiking.m,
     including `reset` carrying over from one column to the next rather
@@ -60,7 +60,7 @@ def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
 
     Args:
         x: A run's state, voltages in the first columns.
-        factor: The spike criterion: compartment - soma [mV].
+        criterion: The spike criterion: compartment - soma [mV].
         model: "two" for the two-compartment model (2 columns) or
             "multi" for the 45-compartment one (45 columns); "Two" and
             "Mult" are accepted as aliases, the names Spiking.m used.
@@ -70,7 +70,7 @@ def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
 
     Raises:
         ValueError: If `model` is not one of those names, x is not a 2-D
-            array of finite numbers with that many columns, or factor is
+            array of finite numbers with that many columns, or criterion is
             not finite.
     """
     if model not in _NCOLS:
@@ -78,7 +78,7 @@ def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
             f"model must be one of {sorted(_NCOLS)}, got {model!r}"
         )
     ncols = _NCOLS[model]
-    _checks.check_finite(factor=factor)
+    _checks.check_finite(criterion=criterion)
     x = _floats("x", x, 2)
     if x.shape[1] < ncols:
         raise ValueError(
@@ -90,7 +90,7 @@ def spiking(x: np.ndarray, factor: float, model: str) -> np.ndarray:
     reset = False
     for j in range(ncols):
         for i in range(diff.shape[0]):
-            if diff[i, j] > factor and not reset:
+            if diff[i, j] > criterion and not reset:
                 spikes[i, j] = 1
                 reset = True
             if diff[i, j] <= 0:
@@ -115,30 +115,30 @@ def count_rising_edges(col: np.ndarray | Sequence[float]) -> int:
     return int(np.sum((col[1:] > 0) & (col[:-1] <= 0)))
 
 
-@_checks.numbers_first
+@_keywords.checked
 def spike_indices(
     soma: np.ndarray | Sequence[float],
     axon: np.ndarray | Sequence[float],
-    factor: float,
+    criterion: float,
 ) -> list[int]:
     """Returns the sample at which each spike is counted (BinarySearch.m).
 
-    A spike is the axon above the soma by `factor`; the counter re-arms
+    A spike is the axon above the soma by `criterion`; the counter re-arms
     once axon < soma. count_spikes is the length of this list.
 
     Args:
         soma: Soma voltage per sample [mV].
         axon: Axon voltage per sample [mV].
-        factor: The spike criterion: axon - soma [mV].
+        criterion: The spike criterion: axon - soma [mV].
 
     Returns:
         The index of each spike's first sample above the criterion.
 
     Raises:
         ValueError: If soma and axon are not one-dimensional, finite and
-            of one length, or factor is not finite.
+            of one length, or criterion is not finite.
     """
-    _checks.check_finite(factor=factor)
+    _checks.check_finite(criterion=criterion)
     soma = _floats("soma", soma, 1)
     axon = _floats("axon", axon, 1)
     if len(soma) != len(axon):
@@ -148,7 +148,7 @@ def spike_indices(
         )
     out, armed = [], True
     for i, (u1, u2) in enumerate(zip(soma, axon, strict=True)):
-        if u2 - u1 > factor and armed:
+        if u2 - u1 > criterion and armed:
             out.append(i)
             armed = False
         if u2 < u1:
@@ -156,19 +156,19 @@ def spike_indices(
     return out
 
 
-@_checks.numbers_first
-def count_spikes(soma: np.ndarray, axon: np.ndarray, factor: float) -> int:
+@_keywords.checked
+def count_spikes(soma: np.ndarray, axon: np.ndarray, criterion: float) -> int:
     """Counts spikes the way BinarySearch.m does (spike_indices).
 
     Args:
         soma: Soma voltage per sample [mV].
         axon: Axon voltage per sample [mV].
-        factor: The spike criterion: axon - soma [mV].
+        criterion: The spike criterion: axon - soma [mV].
 
     Returns:
         The number of spikes.
     """
-    return len(spike_indices(soma, axon, factor))
+    return len(spike_indices(soma, axon, criterion))
 
 
 @_checks.numbers_first
