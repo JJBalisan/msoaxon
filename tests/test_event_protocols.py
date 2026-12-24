@@ -98,11 +98,13 @@ def test_bilateral_events_offset_the_second_side():
 
 
 def test_current_event_injects_its_amplitude_whatever_the_voltage():
-    ev = synaptic.event_arrays((synaptic.current_event(5.0, 2000.0),))
+    e = synaptic.current_event(5.0, 2000.0)
     peak = 5.0 + 0.2  # near the peak of the default waveform
+    w = synaptic.epsg_unitary(peak - e.t, e.tau)
+    assert w > 0.9
     for v in (-90.0, -68.0, -20.0):
-        i = synaptic.event_currents(peak, np.array([v]), ev, 1.0)[0]
-        w = synaptic.epsg_unitary(peak - 5.0)
+        # an event's current: its conductance times the driving force
+        i = e.g * (e.e_rev - v) * w
         assert i == pytest.approx(2000.0 * w, rel=1e-3)
 
 

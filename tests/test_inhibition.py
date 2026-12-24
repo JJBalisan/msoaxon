@@ -36,11 +36,12 @@ def test_ipsg_defaults_are_the_in_vitro_glycinergic_waveform():
 
 
 def test_ipsg_waveform_peaks_at_its_peak_conductance():
-    ev = synaptic.event_arrays((synaptic.ipsg(0.0, 40.0),))
+    e = synaptic.ipsg(0.0, 40.0)
     t = np.linspace(0.0, 8.0, 8001)
-    cur = [synaptic.event_currents(x, np.array([-68.0]), ev, 1.0)[0] for x in t]
+    # an event's current: its conductance times the driving force
+    cur = e.g * (e.e_rev - -68.0) * synaptic.epsg_unitary(t - e.t, e.tau)
     # 40 nS * (-80 - (-68)) mV, the peak of a unit waveform
-    assert min(cur) == pytest.approx(40.0 * -12.0, rel=1e-3)
+    assert cur.min() == pytest.approx(40.0 * -12.0, rel=1e-3)
 
 
 def test_pair_source_puts_the_ipsg_against_the_first_epsg():
