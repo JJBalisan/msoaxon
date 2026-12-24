@@ -120,3 +120,53 @@ def test_a_plain_tol_of_numpy_s_runs_with_nothing_kept(kind):
     height = coincidence.axon_spike_height(cell)
     coincidence._HEIGHTS.clear()
     assert coincidence.axon_spike_height(KINDS[kind]()) == height
+
+
+# --- the review of #523: another refusal of the same call comes first -----
+# A call with a second value that is refused before any run ends as it
+# did before #522, with that value's error, whatever the tol is and
+# whatever is kept: only a call that finds a kept height is refused by
+# its tol, and one with such a second value never finds one.
+SECOND = {
+    "equal time constants": {"epsg_tau": (0.2, 0.2)},
+    "a second site in a Two": {"input_node2": 2},
+}
+BOTH = [
+    (kind, how, second)
+    for kind in OWN
+    for how in NOT_PLAIN
+    for second in SECOND
+    if kind == "OwnTwo" or second == "equal time constants"
+]
+
+
+def ends(kind, how, second):
+    """The class and the text of what the call with both ends with."""
+    cell = KINDS[kind]() if how is None else changed(kind, NOT_PLAIN[how])
+    with pytest.raises((TypeError, ValueError)) as caught:
+        coincidence.axon_spike_height(cell, **SECOND[second])
+    return type(caught.value), str(caught.value)
+
+
+@pytest.mark.parametrize(("kind", "how", "second"), BOTH)
+def test_a_second_refusal_comes_first_as_it_did(kind, how, second):
+    # the plain cell's error is that of the second value alone
+    alone = ends(kind, None, second)
+    assert alone[0] is ValueError
+    assert next(iter(SECOND[second])) in alone[1]
+    assert ends(kind, how, second) == alone
+    assert not coincidence._HEIGHTS
+
+
+@pytest.mark.parametrize(("kind", "how", "second"), BOTH)
+def test_a_second_refusal_comes_first_with_a_height_kept(kind, how, second):
+    first = ends(kind, how, second)
+    plain = coincidence.axon_spike_height(KINDS[kind]())
+    kept = dict(coincidence._HEIGHTS)
+    assert len(kept) == 1
+    # in each order, and the same as with nothing kept
+    assert ends(kind, None, second) == first
+    assert ends(kind, how, second) == first
+    assert ends(kind, None, second) == first
+    assert kept == coincidence._HEIGHTS
+    assert coincidence.axon_spike_height(KINDS[kind]()) == plain
