@@ -368,6 +368,51 @@ class _ConstantChangedError(Exception):
     """A module constant changed while _membrane built: keep nothing."""
 
 
+def _exact(value: Any, deep: int = 3) -> bool:
+    """Returns whether a setting's value is of an exact plain kind.
+
+    A float, an int, None or one of NumPy's real numbers (_checks.PLAIN),
+    text, or a tuple of these: a tuple itself or one of msoaxon's own
+    named tuples (constants.TwoGateH), three deep at most. Each by the
+    class itself (type() and id()): nothing of the value is called, and
+    only what is one of those tuples is iterated.
+    """
+    kind = type(value)
+    if id(kind) in _checks._PLAIN_IDS or kind is str:
+        return True
+    if not deep or not (kind is tuple or id(kind) in _checks._OWN_IDS):
+        return False
+    if not issubclass(kind, tuple):  # msoaxon's own float (DefaultTEnd)
+        return False
+    return all(_exact(inner, deep - 1) for inner in value)
+
+
+def _kept_for(v0: Any, knobs: Any) -> bool:
+    """Returns whether the kept membranes may be asked for these settings.
+
+    Only if v0 and every name and value of the settings are of an exact
+    plain kind (_exact; a flag for rebalance_rest). _membrane's key takes
+    1 for True, for a Fraction(1) and for whatever says that it equals 1
+    and has its hash, so a setting that multi.membrane() refuses found
+    the membrane kept for a plain cell (#519). What is not exact is not
+    looked up and not kept: it is built as with nothing kept.
+    """
+    if id(type(v0)) not in _checks._PLAIN_IDS or type(knobs) is not tuple:
+        return False
+    for pair in knobs:
+        if type(pair) is not tuple or len(pair) != 2:
+            return False
+        name, value = pair
+        if type(name) is not str:
+            return False
+        if not _exact(value) and not (
+            name == "rebalance_rest"
+            and (type(value) is bool or type(value) is np.bool_)
+        ):
+            return False
+    return True
+
+
 @functools.lru_cache(maxsize=32)
 def _membrane(
     v0: float,
@@ -384,6 +429,9 @@ def _membrane(
     less (#322). `constants` is _watch.key(), read once by the caller, so
     that a membrane is never reused under other constants (#321): an entry
     under constants since changed is right should they come back.
+    _resolve asks this only for settings of exact plain kinds (_kept_for);
+    for any other it calls the function itself (__wrapped__), after
+    hashing the arguments as this cache does (#519).
 
     Raises:
         _ConstantChangedError: If they are no longer those, as lru_cache keeps
@@ -393,6 +441,17 @@ def _membrane(
     if _watch.key() != constants:
         raise _ConstantChangedError
     return mem
+
+
+def _built(*key: Any) -> multi.Membrane:
+    """Returns _membrane's result with nothing kept and nothing looked up.
+
+    What that cache does when it holds nothing: it hashes its arguments,
+    then builds. For settings that are not of exact plain kinds
+    (_kept_for), which so end as they do in a first call (#519).
+    """
+    hash(key)
+    return _membrane.__wrapped__(*key)
 
 
 def _own_cell(cell: Any) -> Any:
@@ -453,7 +512,9 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             )
             contents = multi._contents(cell.morph or multi.LUMPED)
             try:
-                kw["mem"] = _membrane(*given, contents, _watch.key())
+                kept = _kept_for(given[0], given[2])
+                build = _membrane if kept else _built
+                kw["mem"] = build(*given, contents, _watch.key())
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
