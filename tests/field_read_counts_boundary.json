@@ -1884,6 +1884,11 @@
 "tol",
 "mso_axon"
 ],
+"changed | spike_criterion, a cell | CMulti.tol = a Fraction":[
+"NotPlainError",
+"tol",
+"mso_axon"
+],
 "changed | spike_criterion, a cell | CMulti.tol = text":[
 "NotPlainError",
 "tol",
@@ -1911,6 +1916,11 @@
 ],
 "changed | spike_criterion, a cell | CTwo.tol = True":[
 "TypeError",
+"tol",
+"two_cpt"
+],
+"changed | spike_criterion, a cell | CTwo.tol = a Fraction":[
+"NotPlainError",
 "tol",
 "two_cpt"
 ],
