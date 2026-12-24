@@ -358,3 +358,41 @@ def test_the_names_this_leaves_are_as_they_were():
 )
 def test_the_migration_guide_has_a_row_for_each_old_keyword(row):
     assert row in GUIDE.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize(
+    ("fn", "before", "old", "new", "value"), RENAMED[1:], ids=IDS[1:]
+)
+def test_batch_gives_the_new_keyword_at_one_worker_and_at_two(
+    fn, before, old, new, value, workers
+):
+    given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}
+    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
+        msoaxon.batch(
+            fn, [Two(), Two()], workers=workers, **given, **{old: value}
+        )
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize(
+    "scan",
+    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
+)
+def test_a_scan_refuses_an_old_f_at_one_worker_and_at_two(scan, workers):
+    with pytest.raises(TypeError, match="freqs="):
+        scan(Two(), f=1.0, workers=workers)
+
+
+def test_batch_rows_by_the_new_keyword_are_the_same_at_two_workers():
+    one, two = (
+        msoaxon.batch(
+            resonance.soma_impedance,
+            [Two(), Multi()],
+            workers=workers,
+            freq=350.0,
+        )
+        for workers in (1, 2)
+    )
+    assert one == two
+    assert [row["error"] for row in one] == [None, None]
