@@ -3333,18 +3333,12 @@ def advised(text):
     return found[0]
 
 
-# Where the advice gives a plain array and main computes with a list or a
-# tuple only: an array there fails on main as well, without the argument's
-# name. Reported, not changed here (plain inputs do what they did).
-AS_ON_MAIN = {
-    (f"{name}", "array giver of numbers")
-    for name in (
-        "train_resistance-probe_tau",
-        "coincidence_window_edges-reference",
-        "epsg_inv_peak-tau",
-        "epsg_unitary-tau",
-    )
-}
+# Where the advice gives a plain array and main computed with a list or
+# a tuple only. None is left: the four that were here (an array as
+# train_resistance's probe_tau, coincidence_window_edges' reference and
+# the tau of epsg_inv_peak and epsg_unitary) are taken since the final
+# review's fixes.
+AS_ON_MAIN: set[tuple[str, str]] = set()
 
 
 def same_outcome(got, usual):

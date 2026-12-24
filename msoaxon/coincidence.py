@@ -979,8 +979,7 @@ def _calibrate_gna2(
         raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
     _check_pair_delay(delay)
-    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 2:
-        raise ValueError(f"samples must be an int >= 2, got {samples!r}")
+    samples = _checks.count("samples", samples, 2)
     model_kw = dict(model_kw or {})
     if "gNa2" in model_kw:
         raise ValueError(
@@ -1608,13 +1607,18 @@ def _window_edges(
         source=source,
         named=named,
     )
-    best, th0 = reference or _best_delay(
-        models._Resolved(model, v0, node, model_kw),
-        epsg_tau,
-        rel_tol,
-        events=source,
-        criterion=factor,
-        named=named,
+    # `is None`, not its truth: a NumPy array of two has none
+    best, th0 = (
+        reference
+        if reference is not None
+        else _best_delay(
+            models._Resolved(model, v0, node, model_kw),
+            epsg_tau,
+            rel_tol,
+            events=source,
+            criterion=factor,
+            named=named,
+        )
     )
     nan = float("nan")
     if not np.isfinite(th0):
@@ -3587,7 +3591,8 @@ def calibrated_gna2(
             or delay or the bracket is not finite, delay is below -5 ms
             (see coincident_threshold()), ceiling is
             not above target, the bracket is not 0 < low < high, samples
-            is not an int >= 2, the cell's params set gNa2, the threshold at the
+            is not a whole number >= 2 (3.0 and np.int64(3) are whole
+            numbers), the cell's params set gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
             threshold does not cross the target between any two
             neighbouring samples, or the threshold at the gNa2 found
