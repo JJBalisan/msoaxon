@@ -793,7 +793,7 @@ def _check_numbers(field: dataclasses.Field, value: Any, where: str) -> None:
     elif name == "jac":
         if not issubclass(kind, sparse.sparray | sparse.spmatrix):
             _checks.only_plain(name, value, where, bools=True)
-    elif "ndarray" in str(field.type) and kind is not np.ndarray:
+    elif kind is not np.ndarray and "ndarray" in str(field.type):
         _checks.only_plain(name, value, where)
 
 
