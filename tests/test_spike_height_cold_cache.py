@@ -13,7 +13,7 @@ import fractions
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _checks, coincidence
+from msoaxon import Event, Multi, Two, _checks, coincidence
 from msoaxon.coincidence import Relative
 
 
@@ -32,6 +32,10 @@ NOT_PLAIN = {"a Fraction": fractions.Fraction, "a Decimal": decimal.Decimal}
 CALLS = {
     "spike_criterion": lambda c: coincidence.spike_criterion(c, Relative(0.5)),
     "axon_spike_height": coincidence.axon_spike_height,
+    # the height of the events' own source (_source_height), kept too
+    "a reference source": lambda c: coincidence.coincident_threshold(
+        c, events=[Event(5.0, 1, 1.0, (0.3, 1.0))], criterion=Relative(0.5)
+    ),
 }
 # the function that refuses a tol: the model of a class of the caller's
 # (as in 1.x up to there), the cell's own class for one of msoaxon's
