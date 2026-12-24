@@ -449,9 +449,9 @@ number, and it names that argument; each call's refusal (its class, the
 argument, the function) is recorded and asserted for that call, and the
 comparison fails for a difference anywhere else. 101 of the 552 ran in 1.x,
 with a `Fraction` (35), `True` (32), a masked array (20) or text (14) in the
-field; the others failed there too, later or with another error. In those
-that end at such a refusal a field is read less often than in 1.x, because
-the call ends earlier. In 482 more calls only the text of the error differs:
+field; the others failed there too, later or with another error. In 129 of the
+552 a field is read less often than in 1.x, because the call ends earlier;
+in the other 423 every field is read as often. In 482 more calls only the text of the error differs:
 it ends with the function that you called, `... (events[0] of step_fires())`.
 Its class is the same.
 
