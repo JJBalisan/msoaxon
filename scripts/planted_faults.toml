@@ -278,8 +278,8 @@ text = "impedance: the phase counts from time 0, not the sine's start"
 
 [[fault.P22.edit]]
 file = "msoaxon/resonance.py"
-old = 'return g, 2 * np.pi * f * (g - START) / 1000.0'
-new = 'return g, 2 * np.pi * f * g / 1000.0'
+old = 'return g, 2 * np.pi * freq * (g - START) / 1000.0'
+new = 'return g, 2 * np.pi * freq * g / 1000.0'
 
 [fault.P23]
 text = "criterion resolved with the default EPSG kinetics, not the caller's (threshold_curve)"
