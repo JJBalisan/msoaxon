@@ -87,7 +87,7 @@ ROWS = {
     "coincidence_window": (
         co.coincidence_window,
         (TWO, 1.3),
-        {**QUICK, "max_delay": 0.9, "threshold0": 48.3},
+        {**QUICK, "max_delay": 0.9, "threshold": 48.3},
     ),
     "coincidence_window, inh": (
         co.coincidence_window,
