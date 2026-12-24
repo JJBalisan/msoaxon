@@ -1,12 +1,13 @@
 """An event's current, written out for the tests (no test file of its own).
 
-    scale * g * (e_rev - v) * (exp(-t / decay) - exp(-t / rise)) / peak
+    scale * g * (e_rev - v) * (exp(-t / decay) - exp(-t / rise)) * inv_peak
 
-from the arrays of synaptic.event_arrays, t counted from the event's onset
-and the waveform's peak at rise * decay / (decay - rise) * log(decay / rise).
-Nothing here calls the package: the tests that use it hold the arrays, and
-so the events' constructors, against this formula. For time constants that
-are well apart (the near-equal ones have tests/test_epsg_near.py).
+currents() takes every factor from the arrays of synaptic.event_arrays, the
+ones the engine reads (t, k, g, rise, decay, inv_peak, e_rev), t counted from
+the event's onset. wave() is what a test expects of it, written out with the
+peak of its own: at rise * decay / (decay - rise) * log(decay / rise).
+Nothing here calls the package. For time constants that are well apart (the
+near-equal ones have tests/test_epsg_near.py).
 """
 
 import numpy as np
@@ -22,12 +23,24 @@ def wave(t, rise, decay):
 
 
 def currents(ev, t, v, scale=1.0):
-    """Each event's current [pA] at time t [ms], for voltages v [mV]."""
-    out = [
-        scale * g * (e_rev - x) * wave(t - onset, rise, decay)
-        for onset, g, rise, decay, e_rev, x in zip(
-            ev["t"], ev["g"], ev["rise"], ev["decay"], ev["e_rev"], v,
-            strict=True,
-        )
-    ]  # fmt: skip
-    return np.array(out)
+    """The current [pA] into each compartment at time t [ms].
+
+    Args:
+        ev: synaptic.event_arrays' result; all seven arrays are read.
+        t: Time [ms].
+        v: The voltage [mV] of each compartment, 0-based as ev["k"].
+        scale: Multiplies every event's peak.
+
+    Returns:
+        One current for each compartment of v: its events' sum.
+    """
+    assert set(ev) == {"t", "k", "g", "rise", "decay", "inv_peak", "e_rev"}
+    out = np.zeros(len(v))
+    for onset, k, g, rise, decay, inv_peak, e_rev in zip(
+        ev["t"], ev["k"], ev["g"], ev["rise"], ev["decay"], ev["inv_peak"],
+        ev["e_rev"], strict=True,
+    ):  # fmt: skip
+        late = max(t - onset, 0.0)
+        raw = np.exp(-late / decay) - np.exp(-late / rise)
+        out[k] += scale * g * (e_rev - v[k]) * raw * inv_peak
+    return out

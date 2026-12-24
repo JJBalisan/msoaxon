@@ -11,6 +11,7 @@ import collections
 import copy
 import dataclasses
 import importlib
+import inspect
 import pathlib
 import pickle
 import re
@@ -569,3 +570,22 @@ def test_no_field_takes_the_removed_fields_position():
         )
         with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
             _common.Stimulus(*values[:13], *more)
+
+
+def test_the_constructors_signature_is_its_fields():
+    """The metaclass's __call__ takes anything; the signature must not."""
+    sig = inspect.signature(_common.Stimulus)
+    fields = dataclasses.fields(_common.Stimulus)
+    assert list(sig.parameters) == [f.name for f in fields]
+    kind = inspect.Parameter
+    assert [p.kind for p in sig.parameters.values()] == (
+        [kind.POSITIONAL_OR_KEYWORD] * 13 + [kind.KEYWORD_ONLY] * 2
+    )
+    assert [p.default for p in sig.parameters.values()] == (
+        [kind.empty] * 5 + [None] * 10
+    )
+    assert [f.default for f in fields[5:]] == [None] * 10
+    values = list(vars(ramp()).values())
+    sig.bind(*values[:13], two_pi_f=1.5)
+    with pytest.raises(TypeError, match="too many positional arguments"):
+        sig.bind(*values[:14])

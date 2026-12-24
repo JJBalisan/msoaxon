@@ -38,6 +38,7 @@ def test_ipsg_defaults_are_the_in_vitro_glycinergic_waveform():
 
 def test_ipsg_waveform_peaks_at_its_peak_conductance():
     ev = synaptic.event_arrays((synaptic.ipsg(0.0, 40.0),))
+    assert ev["k"].tolist() == [0]  # the soma
     t = np.linspace(0.0, 8.0, 8001)
     cur = [event_current.currents(ev, x, [-68.0])[0] for x in t]
     # 40 nS * (-80 - (-68)) mV, the peak of a unit waveform

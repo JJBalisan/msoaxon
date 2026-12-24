@@ -106,6 +106,7 @@ def test_current_event_injects_its_amplitude_whatever_the_voltage():
     w = float(event_current.wave(0.2, 0.1, 0.18))
     assert 0.9 < w < 1.0
     assert ev["t"].tolist() == [5.0]
+    assert ev["k"].tolist() == [0]  # the soma
     for v in (-90.0, -68.0, -20.0):
         i = event_current.currents(ev, peak, [v])[0]
         assert i == pytest.approx(2000.0 * w, rel=1e-3)
