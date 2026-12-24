@@ -433,7 +433,11 @@ RESTS = (
 # NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR" turns them off, and
 # then they are. On Windows they are identical with AVX-512 on as well, and on
 # macOS and arm64 no rate of change differs (tests/test_reference.py in CI).
-AVX512 = sys.platform == "linux" and cpu.get("X86_V4", False)
+# NumPy names the feature X86_V4 from 2.4.0. An older one (2.0.0 is
+# supported) has no such name and uses the same functions under AVX512_SKX.
+AVX512 = sys.platform == "linux" and cpu.get(
+    "X86_V4", cpu.get("AVX512_SKX", False)
+)
 
 
 def _same(got, want, limit):
