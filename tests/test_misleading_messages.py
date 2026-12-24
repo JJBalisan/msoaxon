@@ -20,6 +20,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _pages,
     coincidence,
     constants,
     measure,
@@ -201,11 +202,7 @@ def test_the_soma_area_has_no_replacement(name):
     assert "No argument replaces it" in text
     assert "Instead: " not in text
     assert "changes the membrane area only" in text
-    assert (
-        "not the same model (docs/migration-2.0.md, online at "
-        "https://github.com/JJBalisan/msoaxon/blob/"
-        f"v{msoaxon.__version__}/docs/migration-2.0.md)"
-    ) in text
+    assert f"not the same model ({_pages.named('migration-2.0.md')})" in text
 
 
 @pytest.mark.repository("docs/")

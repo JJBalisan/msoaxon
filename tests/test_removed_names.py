@@ -164,23 +164,56 @@ def test_the_removed_names_are_all_listed():
 GUIDE = pathlib.Path(__file__).parents[1] / "docs" / "migration-2.0.md"
 
 
-def test_a_named_page_has_the_address_the_readme_links():
+def test_a_named_page_has_an_address_for_each_kind_of_version():
     # the wheel and the source package hold no docs/ (the final review of
-    # 2.0.0rc1): a message gives the file at the tag, as the README does
+    # 2.0.0rc1): a message gives the file in the repository too
     root = pathlib.Path(__file__).parents[1]
-    address = _pages.url("quickstart.md")
-    assert address == (
-        "https://github.com/JJBalisan/msoaxon/blob/"
-        f"v{msoaxon.__version__.partition('.dev')[0]}/docs/quickstart.md"
-    )
-    assert f"]({address})" in (root / "README.md").read_text(encoding="utf-8")
     with open(root / "pyproject.toml", "rb") as f:
         urls = tomllib.load(f)["project"]["urls"]
     assert urls["Repository"] == _pages.REPOSITORY
-    assert _pages.named("models.md") == (
-        f"docs/models.md, online at {_pages.url('models.md')}"
+    blob = "https://github.com/JJBalisan/msoaxon/blob"
+    # a release: its tag, as the README links
+    assert _pages.url("models.md", "2.0.0rc1") == (
+        f"{blob}/v2.0.0rc1/docs/models.md"
     )
-    assert (root / "docs" / "models.md").is_file()
+    assert _pages.named("models.md", "2.0.0") == (
+        f"docs/models.md, online at {blob}/v2.0.0/docs/models.md"
+    )
+    # a local build of a release: the release's tag
+    assert _pages.released("2.0.0rc1+local") == "2.0.0rc1"
+    assert _pages.url("models.md", "2.0.0rc1+local") == (
+        f"{blob}/v2.0.0rc1/docs/models.md"
+    )
+    # a development version has no tag: main, and the message says so
+    for version in ("2.0.0rc2.dev0", "1.15.0.dev0", "2.0.0rc2.dev0+local"):
+        assert _pages.released(version) is None
+        assert _pages.url("models.md", version) == (
+            f"{blob}/main/docs/models.md"
+        )
+        assert _pages.named("models.md", version) == (
+            "docs/models.md, development documentation on main at "
+            f"{blob}/main/docs/models.md"
+        )
+    # this source
+    version = msoaxon.__version__
+    assert _pages.url("quickstart.md") == _pages.url("quickstart.md", version)
+    assert _pages.named("quickstart.md") == (
+        _pages.named("quickstart.md", version)
+    )
+    guide = f"the migration guide, {_pages.named('migration-2.0.md')}"
+    assert guide == _removed.GUIDE
+    # only a release is held to the README's pinned links
+    if _pages.released() is not None:
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        assert f"]({_pages.url('quickstart.md')})" in readme
+
+
+@pytest.mark.repository("docs/models.md")
+@pytest.mark.parametrize(
+    "page", ["migration-2.0.md", "models.md", "quickstart.md"]
+)
+def test_a_page_that_a_message_names_exists(page):
+    assert (pathlib.Path(__file__).parents[1] / "docs" / page).is_file()
 
 
 def guide_rows() -> list[str]:
@@ -224,9 +257,7 @@ def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
     mod = __import__(f"msoaxon.{module}", fromlist=[name])
     text = (
         f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
-        "(see the migration guide, docs/migration-2.0.md, online at "
-        "https://github.com/JJBalisan/msoaxon/blob/"
-        f"v{msoaxon.__version__}/docs/migration-2.0.md)"
+        f"(see the migration guide, {_pages.named('migration-2.0.md')})"
     )
     with pytest.raises(AttributeError) as error:
         getattr(mod, name)
