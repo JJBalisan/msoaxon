@@ -11,6 +11,8 @@ import textwrap
 import matplotlib.pyplot as plt
 import pytest
 
+from msoaxon import _pages
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -106,3 +108,7 @@ def test_a_script_without_the_guard_is_told_so(tmp_path, method):
     said = "BrokenProcessPool: no worker process could start"
     assert done.stderr.count(said) == 1, done.stderr
     assert 'has no `if __name__ == "__main__":` guard' in done.stderr
+    assert (
+        f'("Many runs at once" shows how, in {_pages.named("quickstart.md")})'
+    ) in done.stderr
+    assert _pages.url("quickstart.md") in done.stderr

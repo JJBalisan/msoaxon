@@ -2938,7 +2938,15 @@ def coincident_threshold(
             the warning gives mostly ends the search with inf and no
             warning, but where the solver fails at an amplitude that
             search tries inside the range, it raises (see Raises).
-        input_node: Where the (first) EPSG enters, 1-indexed.
+        input_node: Where the (first) EPSG enters, 1-indexed. A spike
+            is counted at the cell's node, compared with the soma. An
+            input beyond that compartment can fire the axon further down
+            without meeting the criterion there. With the default cell
+            (node 3): at delay 0 ms, with the other arguments at their
+            defaults, input_node=3 gives 3.5310 nS and input_node=4
+            gives inf without a warning. With Multi(node=10),
+            input_node=4 gives 0.9897 nS. For an input in the axon, give
+            the cell a node beyond the input.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
@@ -2967,7 +2975,9 @@ def coincident_threshold(
         search steps up from `guess` to `ceiling`, then halves down from
         `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
-        reference fired at.
+        reference fired at. inf means that none of the amplitudes tried
+        met the criterion at the cell's node. The axon may still have
+        fired further down (see input_node).
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
