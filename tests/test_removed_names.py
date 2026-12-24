@@ -13,6 +13,7 @@ import importlib
 import pathlib
 import re
 import runpy
+import tomllib
 import warnings
 
 import numpy as np
@@ -23,6 +24,7 @@ from msoaxon import (
     Multi,
     Two,
     _dispatch,
+    _pages,
     _removed,
     coincidence as co,
     initiation,
@@ -162,6 +164,25 @@ def test_the_removed_names_are_all_listed():
 GUIDE = pathlib.Path(__file__).parents[1] / "docs" / "migration-2.0.md"
 
 
+def test_a_named_page_has_the_address_the_readme_links():
+    # the wheel and the source package hold no docs/ (the final review of
+    # 2.0.0rc1): a message gives the file at the tag, as the README does
+    root = pathlib.Path(__file__).parents[1]
+    address = _pages.url("quickstart.md")
+    assert address == (
+        "https://github.com/JJBalisan/msoaxon/blob/"
+        f"v{msoaxon.__version__.partition('.dev')[0]}/docs/quickstart.md"
+    )
+    assert f"]({address})" in (root / "README.md").read_text(encoding="utf-8")
+    with open(root / "pyproject.toml", "rb") as f:
+        urls = tomllib.load(f)["project"]["urls"]
+    assert urls["Repository"] == _pages.REPOSITORY
+    assert _pages.named("models.md") == (
+        f"docs/models.md, online at {_pages.url('models.md')}"
+    )
+    assert (root / "docs" / "models.md").is_file()
+
+
 def guide_rows() -> list[str]:
     """The table rows of the migration guide, the one the error names."""
     assert "docs/migration-2.0.md" in _removed.GUIDE
@@ -203,7 +224,9 @@ def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
     mod = __import__(f"msoaxon.{module}", fromlist=[name])
     text = (
         f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
-        "(see the migration guide, docs/migration-2.0.md)"
+        "(see the migration guide, docs/migration-2.0.md, online at "
+        "https://github.com/JJBalisan/msoaxon/blob/"
+        f"v{msoaxon.__version__}/docs/migration-2.0.md)"
     )
     with pytest.raises(AttributeError) as error:
         getattr(mod, name)

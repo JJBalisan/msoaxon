@@ -861,7 +861,9 @@ def test_stim_says_what_replaces_it(name):
         f"{name}() got an unexpected keyword argument 'stim'. stim= was "
         "removed in msoaxon 2.0; leave it out: a second site, input_node2, "
         "makes the pair bilateral (see the migration guide, "
-        "docs/migration-2.0.md). The keywords are: "
+        "docs/migration-2.0.md, online at "
+        "https://github.com/JJBalisan/msoaxon/blob/"
+        f"v{msoaxon.__version__}/docs/migration-2.0.md). The keywords are: "
     )
     fn = getattr(coincidence, name)
     assert listed(str(e)) == list(inspect.signature(fn).parameters)
