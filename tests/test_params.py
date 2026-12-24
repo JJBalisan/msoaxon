@@ -67,18 +67,55 @@ def test_equal_membranes_are_not_equal():
     assert hash(a) != hash(b)
 
 
-def test_dataclasses_declare_every_field():
-    for cls in (
-        _common.Stimulus,
-        multi.Morphology,
-        multi.Membrane,
-        two.TwoCptParams,
-    ):
-        for field in dataclasses.fields(cls):
-            assert field.type  # annotated
+def _whole(which):
+    """A valid one of each parameter class, as the package builds it."""
+    return {
+        "Stimulus": lambda: stimulus("EPSG"),
+        "Morphology": multi.with_dendrites,
+        "Membrane": lambda: multi.membrane(-68.0),
+        "TwoCptParams": lambda: two.get_params(-68.0, 3, 1, "active-full"),
+    }[which]()
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [_common.Stimulus, multi.Morphology, multi.Membrane, two.TwoCptParams],
+    ids=lambda cls: cls.__name__,
+)
+def test_dataclasses_declare_every_field(cls):
+    # 440: the old test only looped over the fields and so passed for a
+    # class without any, and tried one class with one argument
+    valid = _whole(cls.__name__)
+    assert type(valid) is cls
+    fields = [f for f in dataclasses.fields(cls) if f.init]
+    assert fields and len(fields) == len(dataclasses.fields(cls))
+    for field in fields:
+        assert field.type  # annotated
+    # no attribute beside the declared fields
+    assert set(vars(valid)) == {f.name for f in fields}
+    given = {f.name: getattr(valid, f.name) for f in fields}
+    cls(**given)  # all of them build one
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        cls(**given, not_a_field=1.0)
     # a missing field fails at construction, not inside a right-hand side
-    with pytest.raises(TypeError):
-        _common.Stimulus(**{"start": 1.0})
+    required = [
+        f.name
+        for f in fields
+        if f.default is dataclasses.MISSING
+        and f.default_factory is dataclasses.MISSING
+    ]
+    assert required
+    for name in required:
+        rest = {k: v for k, v in given.items() if k != name}
+        with pytest.raises(TypeError, match=rf"missing .*'{name}'"):
+            cls(**rest)
+    # and one with a default takes it
+    for name in set(given) - set(required):
+        rest = {k: v for k, v in given.items() if k != name}
+        default = next(f for f in fields if f.name == name)
+        built = getattr(cls(**rest), name)
+        if default.default is not dataclasses.MISSING:
+            assert built is default.default or built == default.default
 
 
 def test_stimulus_optional_fields():

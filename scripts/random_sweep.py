@@ -222,6 +222,28 @@ def sweep(
     }
 
 
+def away_from_rest(call: Any) -> tuple[Any, list[str]]:
+    """Returns call()'s result and the texts of its NotAtRestWarnings.
+
+    The sweep draws cells that start away from their rest on purpose, and
+    they warn with long texts, many of them different. They are taken out
+    here, for one line in their place. A pool hands each text on once, so
+    the texts are the distinct warnings, fewer than the cells that warned
+    (#440: 18 for the 31 such draws of the default seed). Every other warning
+    is issued again as it was, and a filter that makes any warning an
+    error still does.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        result = call()
+    texts = []
+    for w in caught:
+        if issubclass(w.category, _common.NotAtRestWarning):
+            texts.append(str(w.message))
+        else:
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    return result, texts
+
+
 def main(argv: list[str] | None = None) -> None:
     """Runs the sweep, prints it and saves random_sweep.json.
 
@@ -239,7 +261,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--workers", type=int, help="processes (default: all)")
     ap.add_argument("--quick", action="store_true", help="10 runs")
     a = ap.parse_args(argv)
-    found = sweep(10 if a.quick else a.runs, a.seed, a.workers)
+    found, drifting = away_from_rest(
+        lambda: sweep(10 if a.quick else a.runs, a.seed, a.workers)
+    )
+    if drifting:
+        print(
+            f"{len(drifting)} distinct NotAtRestWarning(s), from cells that "
+            f"the sweep draws away from their rest on purpose; the first: "
+            f"{drifting[0]}",
+            file=sys.stderr,
+        )
     print(
         f"{found['runs']} runs, seed {found['seed']}: {found['stable']} from a "
         f"stable rest, {len(found['past'])} of them past the golden tolerance, "
