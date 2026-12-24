@@ -29,6 +29,7 @@ from msoaxon import (
     _fast,
     _keywords,
     _removed,
+    _solve,
     coincidence,
     models,
     multi,
@@ -537,9 +538,14 @@ def ap_amplitude(
     _checks.check_finite(amp=amp)
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
-    t0, _ = _dispatch._run(
+    # where the step's spike is: asked as a search asks, so that a crossing
+    # before the step (a cell that is not at rest) does not end this run
+    first = _dispatch._run(
         models._Resolved(
-            cell.model, cell.v0, cell.node, {**cell.kw, "stop_on_spike": factor}
+            cell.model,
+            cell.v0,
+            cell.node,
+            {**cell.kw, "stop_on_spike": factor, "_decide": True},
         ),
         "step",
         START,
@@ -548,7 +554,10 @@ def ap_amplitude(
         T_END,
         input_node=1,
     )
-    ts = t0[-1]
+    if isinstance(first, _solve.Decision):
+        ts = np.float64(first.t_last)  # the type a run's last time has
+    else:  # a stand-in's (t, x)
+        ts = first[0][-1]
     if ts >= T_END:
         return None
     t, x = _dispatch._run(

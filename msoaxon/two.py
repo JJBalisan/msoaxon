@@ -1518,6 +1518,8 @@ def two_cpt(
         stop_on_spike: If given (mV, above 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
             t_end, at the crossing to within rounding (see mso_axon).
+            It is watched from t = 0, before the stimulus too; this
+            cell starts at its rest and does not move before its input.
         r1: Passive calibration: soma input resistance [MOhm] (TwoCpt.m:
             10; Goldwyn et al 2019: 8.5, with v0 = -58, see GOLDWYN_2019).
         tau_est: Passive calibration: soma time constant [ms] (TwoCpt.m:

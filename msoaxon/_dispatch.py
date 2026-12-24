@@ -476,6 +476,8 @@ def run(
             chooses its steps, and a stop on a spike ends it early), and
             nothing limits it: a max_step of 1e-7 ms takes hours. A Two
             needs a number for max_step; None is a Multi's default.
+            stop_on_spike is watched from t = 0, so a cell that fires
+            with no input stops before its stimulus (see mso_axon).
 
     Returns:
         The model's (t, x): times [ms] and the state, compartment

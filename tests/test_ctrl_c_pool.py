@@ -66,8 +66,16 @@ def test_a_terminals_ctrl_c_ends_the_call_at_once(kind, method, tmp_path):
     assert report["next"] == SQUARES
 
 
+# About 25 s a case, most of it waiting: slow (#341), but not on Windows,
+# where the script sees the interrupt otherwise (below) and no slow job runs
+ALONE_MARKS = [] if sys.platform == "win32" else [pytest.mark.slow]
+
+
 @pytest.mark.parametrize("method", METHODS)
-@pytest.mark.parametrize("kind", ["map_tasks", "batch"])
+@pytest.mark.parametrize(
+    "kind",
+    [pytest.param(kind, marks=ALONE_MARKS) for kind in ("map_tasks", "batch")],
+)
 def test_an_interrupt_of_the_script_alone_starts_no_more(
     kind, method, tmp_path
 ):
