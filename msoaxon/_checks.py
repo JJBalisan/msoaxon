@@ -1784,6 +1784,22 @@ def check_resolved(
     )
 
 
+def default_rng(seed: Any) -> np.random.Generator:
+    """np.random.default_rng(seed), with a RandomState on every NumPy.
+
+    NumPy takes a RandomState there from 2.2.0 and makes a Generator over
+    the RandomState's own bit generator. NumPy 2.0 and 2.1 raise a
+    TypeError ("SeedSequence expects int or sequence of ints for entropy
+    not RandomState(MT19937)"); for them this makes the same Generator.
+    """
+    try:
+        return np.random.default_rng(seed)
+    except TypeError:
+        if isinstance(seed, np.random.RandomState):
+            return np.random.Generator(seed._bit_generator)
+        raise
+
+
 def check_seed(
     name: str, value: Any, where: str = "", generator: bool = True
 ) -> None:

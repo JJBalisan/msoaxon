@@ -1928,7 +1928,7 @@ def _probability_trials(
         input_node2=input_node2,
     )
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     draws = []
     two_sites = _swapped(site) is not None
     for given in delays:
@@ -1981,7 +1981,7 @@ def _probability_events(
     without and 0.50 with a coincident IPSG of 0 nS).
     """
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     trials = []
     for d in delays:
         _check_delay(source, float(d))
@@ -2652,7 +2652,7 @@ def _bilateral_probability(
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
     _checks.check_seed("seed", seed)
-    rng = np.random.default_rng(seed)
+    rng = _checks.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = []
     # loops: on Python 3.11 a comprehension is a function of its own, and

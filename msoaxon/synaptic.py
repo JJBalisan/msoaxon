@@ -615,7 +615,7 @@ def fibre_events(
                 "n" if n < 0 else "release_p",
             )
         _checks.check_seed("rng", rng)
-        rng = np.random.default_rng(rng)
+        rng = _checks.default_rng(rng)
         if rate is None:
             times = (
                 t0 + jitter * rng.standard_normal(n)
@@ -689,7 +689,7 @@ def bilateral_events(
             raise ValueError(f"nodes must be two compartments, got {nodes!r}")
         nodes = [_checks.whole("nodes", node) for node in nodes]
         _checks.check_seed("rng", rng)
-        rng = np.random.default_rng(rng)
+        rng = _checks.default_rng(rng)
         first = fibre_events(n, rng, t0, node=nodes[0], **kw)
         second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
         return tuple(sorted(first + second, key=lambda e: e.t))
