@@ -16,15 +16,15 @@ threshold minimum 317 Hz. This module measures the same three in both models:
 Each takes a cell, a models.Multi or models.Two. best_frequency() is the scan
 over frequency that the three scans share.
 
-The stimulus is the models' "sine": a half-wave rectified sine, I * max(sin, 0),
-on from start to stop. There is no chirp (a new stim_type would need the Rust
-side), so the impedance comes from a series of runs, and the paper's own
-discrete-frequency protocol is a series too. Rectification does not bias the
-estimate: the half-wave sine is I/pi + (I/2) sin(wt) plus even harmonics, so
-over whole cycles the response at the fundamental divides by I/2, which is read
-off the stimulus itself, and the mean and harmonics are orthogonal to it. They
-do add a mean current of I/pi, 6 pA at the default 20 pA, about 20 uV across
-the soma. The paper's sine is symmetric apart from a hyperpolarising half
+The stimulus is the models' "sine": a half-wave rectified sine,
+amp * max(sin, 0), on from start to stop. There is no chirp (a new stimulus
+would need the Rust side), so the impedance comes from a series of runs, and
+the paper's own discrete-frequency protocol is a series too. Rectification
+does not bias the estimate: the half-wave sine is amp/pi + (amp/2) sin(wt)
+plus even harmonics, so over whole cycles the response at the fundamental
+divides by amp/2, which is read off the stimulus itself, and the mean and
+harmonics are orthogonal to it. They do add a mean current of amp/pi, 6 pA at
+the default 20 pA, about 20 uV across the soma. The paper's sine is symmetric apart from a hyperpolarising half
 scaled by 0.5; the rectified one is the nearest the models have.
 
 Spike resonance differs from the paper's in three ways: the criterion is the

@@ -71,7 +71,7 @@ either
   `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
   its delay, a second compartment and fixed-peak pre-pulses.
 
-The search runs a source with `I = 1` and the amplitude it is looking for, so
+The search runs a source with `amp = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and
 `scripts/benchmark_search.py --check` do not move), and `coincident_threshold`
 of a `PairSource`, or of two events with a peak of 1 nS, agrees with the
