@@ -429,7 +429,7 @@ it:
 
 Of the first 3,792, the result, the class of the error and the number of
 readings of each field are the same before and after, also in the 2,092 calls
-that fail on both, except in 550 calls, which end where "as in 1.x" ends:
+that fail on both, except in 552 calls, which end where "as in 1.x" ends:
 
 - A value of your object goes into an `Event` that msoaxon makes. A
   `PairSource` makes its EPSGs and its IPSG as `Event`s, of its own fields
@@ -444,14 +444,14 @@ that fail on both, except in 550 calls, which end where "as in 1.x" ends:
   other value that is no plain number, with a `NotPlainError`. 1.x refused it
   too, with a `ValueError`, after it had called the object's `repr()`.
 
-In each of the 550 the error is the refusal of a value that is no plain
+In each of the 552 the error is the refusal of a value that is no plain
 number, and it names that argument; each call's refusal (its class, the
 argument, the function) is recorded and asserted for that call, and the
-comparison fails for a difference anywhere else. 99 of the 550 ran in 1.x,
-with a `Fraction` (33), `True` (32), a masked array (20) or text (14) in the
-field; the others failed there too, later or with another error. In those
-that end at such a refusal a field is read less often than in 1.x, because
-the call ends earlier. In 482 more calls only the text of the error differs:
+comparison fails for a difference anywhere else. 101 of the 552 ran in 1.x,
+with a `Fraction` (35), `True` (32), a masked array (20) or text (14) in the
+field; the others failed there too, later or with another error. In 129 of the
+552 a field is read less often than in 1.x, because the call ends earlier;
+in the other 423 every field is read as often. In 482 more calls only the text of the error differs:
 it ends with the function that you called, `... (events[0] of step_fires())`.
 Its class is the same.
 
