@@ -7,11 +7,13 @@ caller's object, where an older result may be kept), and nothing of
 msoaxon's bookkeeping is on an object of a class of the caller's.
 """
 
+import ast
 import collections
 import copy
 import dataclasses
 import inspect
 import pickle
+import types
 from concurrent import futures
 
 import numpy as np
@@ -24,6 +26,7 @@ from msoaxon import (
     Multi,
     Two,
     _checks,
+    _dispatch,
     coincidence,
     constants,
     initiation,
@@ -32,6 +35,7 @@ from msoaxon import (
     multi,
     resonance,
     somatic,
+    two,
 )
 from msoaxon.synaptic import PairSource, SynParams
 
@@ -1918,4 +1922,608 @@ def test_a_morphology_s_numbers_are_checked_before_a_membrane_s_labels(name):
     object.__setattr__(morph, "labels", labels())
     object.__setattr__(apart, "n", 45.5)
     with pytest.raises((TypeError, ValueError), match=r"n of Morphology\(\)"):
+        TOGETHER[name](mem, apart)
+
+
+# === the seventh review of #498 ===============================================
+
+# --- P1a: an executor is handed nothing that a later run computes with --------
+
+
+class LookedError(Exception):
+    """Raised by an executor that only looks at what it is handed."""
+
+
+class Handed:
+    """An executor of the caller's that keeps what its map is handed."""
+
+    stops = False
+
+    def map(self, fn, *iterables, **kwargs):
+        tasks = [list(tasks) for tasks in iterables]
+        vars(self).setdefault("handed", []).append((fn, tasks))
+        if self.stops:
+            raise LookedError
+        return super().map(fn, *tasks, **kwargs)
+
+
+class Threads(Handed, futures.ThreadPoolExecutor):
+    pass
+
+
+class Processes(Handed, futures.ProcessPoolExecutor):
+    pass
+
+
+class Looking(Processes):
+    stops = True  # before anything is pickled or a process is started
+
+
+def reachable(value, found, seen):
+    # every Membrane and Morphology in what an executor was handed: in
+    # tuples, lists, dicts and the fields of msoaxon's own objects
+    if id(value) in seen:
+        return found
+    seen.add(id(value))
+    if isinstance(value, multi.Membrane | multi.Morphology):
+        found.append(value)
+    if isinstance(value, dict):
+        parts = list(value.values())
+    elif isinstance(value, tuple | list):
+        parts = list(value)
+    elif type(value).__module__.startswith("msoaxon."):
+        parts = list(getattr(value, "__dict__", {}).values())
+    else:
+        parts = []
+    for part in parts:
+        reachable(part, found, seen)
+    return found
+
+
+class Unmoved:
+    """An object of the caller's, in a key, that refuses to be copied."""
+
+    def __copy__(self):
+        raise AssertionError("the caller's object was asked for a copy")
+
+    def __deepcopy__(self, memo):
+        raise AssertionError("the caller's object was asked for a deep copy")
+
+
+def own_key():
+    return (Unmoved(), types.MappingProxyType({}))  # (that one: no pickle)
+
+
+def lumped(**fields):
+    return dataclasses.replace(multi.LUMPED, **fields)
+
+
+# the cells whose runs keep something: a membrane between calls, or a
+# checked morphology during one
+BOUND = {
+    "default morphology": lambda: Multi(membrane=SETTINGS),
+    "its own morphology": lambda: Multi(morph=lumped(), membrane=SETTINGS),
+    "no settings": lambda: Multi(morph=lumped()),
+    "a derived cell": lambda: Custom(morph=lumped(), membrane=SETTINGS),
+    "a caller's key": lambda: Multi(
+        morph=lumped(key=own_key()), membrane=SETTINGS
+    ),
+}
+
+CHANGES = (("g_klt", 0.25), ("g_ax", 0.5), ("cap", 2.0))
+
+
+def spoiled(handed, cell):
+    """Changes every Membrane and Morphology that an executor was handed.
+
+    Returns those that msoaxon keeps, which are left as they are: the
+    membrane of the cell between calls with its morphology, and the
+    default morphology.
+    """
+    kept = [multi.LUMPED, *reachable(models._resolve(cell).kw, [], set())]
+    found = reachable(handed, [], set())
+    assert found  # (the tasks do hold a membrane or a morphology)
+    ours = [b for b in found if any(b is own for own in kept)]
+    ours += [b for b in found if "_read" in vars(b) and b not in ours]
+    if not ours:
+        for bundle in found:
+            for field, by in CHANGES:
+                if hasattr(bundle, field):
+                    value = getattr(bundle, field) * by
+                    object.__setattr__(bundle, field, value)
+    return ours
+
+
+@pytest.mark.parametrize("pool", [Threads, Looking])
+@pytest.mark.parametrize("kind", BOUND)
+@pytest.mark.parametrize("name", EXECUTORS)
+def test_an_executor_is_handed_nothing_that_a_later_run_computes_with(
+    name, kind, pool
+):
+    models._membrane.cache_clear()
+    cell = BOUND[kind]()
+    first = shown(run_cell(cell))
+    want = shown(OPERATIONS[name](cell)) if pool is Threads else None
+    with pool(1) as held:
+        if pool is Looking:
+            with pytest.raises(LookedError):
+                EXECUTORS[name](cell, held)
+        else:  # run by the caller's threads, the result is the same
+            assert shown(EXECUTORS[name](cell, held)) == want
+    try:
+        assert spoiled(held.handed, cell) == []
+        assert shown(run_cell(cell)) == first
+        if want is not None:
+            assert shown(OPERATIONS[name](cell)) == want
+    finally:
+        models._membrane.cache_clear()
+    assert shown(run_cell(cell)) == first
+
+
+def test_both_passes_of_a_scan_are_handed_copies():
+    cell = Multi(membrane=SETTINGS)
+    first = shown(run_cell(cell))
+    with Threads(1) as pool:
+        resonance.best_frequency(
+            resonance.soma_impedance,
+            cell,
+            (100.0, 200.0, 400.0),
+            maximum=True,
+            executor=pool,
+            key=abs,
+            n_fine=2,
+        )
+    assert len(pool.handed) == 2  # (the coarse pass and the fine one)
+    assert spoiled(pool.handed, cell) == []
+    assert shown(run_cell(cell)) == first
+
+
+def test_trials_of_a_fixed_list_of_events_are_handed_copies():
+    cell = Multi(membrane=SETTINGS)
+    first = shown(run_cell(cell))
+    with Threads(1) as pool:
+        coincidence.spike_probability(
+            cell, [0.0], 40.0, n_trials=3, executor=pool, events=PAIR
+        )
+    assert spoiled(pool.handed, cell) == []
+    assert shown(run_cell(cell)) == first
+
+
+@pytest.mark.parametrize("kind", ["default morphology", "its own morphology"])
+def test_a_real_process_pool_of_the_caller_s_is_handed_copies(kind):
+    # the seventh review's sample: a pool sees its tasks before the pickle
+    models._membrane.cache_clear()
+    cell = BOUND[kind]()
+    first = run_cell(cell)
+    with Processes(1) as pool:
+        got = resonance.subthreshold_resonance_scan(
+            cell, freqs=(200.0,), executor=pool
+        )
+    want = resonance.subthreshold_resonance_scan(
+        cell, freqs=(200.0,), workers=1
+    )
+    assert shown(got) == shown(want)
+    assert spoiled(pool.handed, cell) == []
+    assert len(first[0]) == len(run_cell(cell)[0]) == 274
+    assert shown(run_cell(cell)) == shown(first)
+
+
+# --- P1b: what a caller's callback is given is the caller's own ---------------
+
+
+def test_a_custom_function_of_best_frequency_shares_the_caller_s_list():
+    # the seventh review's sample: one list for all runs, as in 1.x
+    log = []
+    cell = Multi()
+    other = object()
+
+    def record(given, f, *, log, other):
+        assert given is cell
+        assert other is own
+        log.append(f)
+        return len(log)
+
+    own = other
+    with futures.ThreadPoolExecutor(1) as pool:
+        result = resonance.best_frequency(
+            record,
+            cell,
+            (100.0, 200.0),
+            maximum=True,
+            executor=pool,
+            kw={"log": log, "other": other},
+        )
+    assert list(result.values) == [1, 2]
+    assert result.f_best == 200.0
+    assert log == [100.0, 200.0]
+
+
+class Closed:
+    """A callable of the caller's that refuses to show its attributes."""
+
+    def __getattribute__(self, name):
+        if name == "__dict__":
+            raise LookupError("the caller's object was looked into")
+        return object.__getattribute__(self, name)
+
+
+class ClosedFunction(Closed):
+    def __call__(self, cell, f, **kw):
+        return f
+
+
+class ClosedSource(Closed):
+    def __call__(self, delay, amp):
+        return two_events(delay, amp)
+
+
+def test_a_custom_function_of_best_frequency_is_not_looked_into():
+    nested = []
+    nested.append(nested)
+    cell = Multi()
+    with futures.ThreadPoolExecutor(1) as pool:
+        for fn, kw in (
+            (ClosedFunction(), {}),
+            (lambda cell, f, **kw: f, {"nested": nested}),
+        ):
+            result = resonance.best_frequency(
+                fn, cell, (200.0,), maximum=True, executor=pool, kw=kw
+            )
+            assert result.value == 200.0
+
+
+def test_an_events_source_is_not_looked_into():
+    want = coincidence.coincident_threshold_curve(
+        Multi(), [0.1], workers=1, events=two_events
+    )
+    with futures.ThreadPoolExecutor(1) as pool:
+        got = coincidence.coincident_threshold_curve(
+            Multi(), [0.1], executor=pool, events=ClosedSource()
+        )
+    assert shown(got) == shown(want)
+
+
+# --- P1c: the cell and its morphology are captured before a setting is read ---
+
+
+class Armed(str):
+    """A name of a class of the caller's that acts once when it is used."""
+
+    __slots__ = ("act",)
+
+    def fire(self):
+        act, self.act = getattr(self, "act", None), None
+        if act is not None:
+            act()
+
+    def __hash__(self):
+        self.fire()
+        return str.__hash__(self)
+
+    def __eq__(self, other):
+        self.fire()
+        return str.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self == other
+
+
+def quartered(morph, fired):
+    def act():
+        fired.append(True)
+        object.__setattr__(morph, "g_klt", morph.g_klt * 0.25)
+
+    return act
+
+
+@pytest.mark.parametrize("name", OPERATIONS)
+def test_a_setting_s_name_cannot_change_the_morphology_of_its_cell(name):
+    operation = OPERATIONS[name]
+    want = shown(operation(Multi(morph=lumped(), membrane=SETTINGS)))
+    models._membrane.cache_clear()
+    morph, fired = lumped(), []
+    key = Armed("ais_cap_scale")
+    cell = Multi(morph=morph, membrane={key: 1.0})
+    key.act = quartered(morph, fired)
+    assert shown(operation(cell)) == want
+    assert fired  # (the name was used, and the morphology changed)
+    changed = Multi(morph=lumped(g_klt=morph.g_klt), membrane=SETTINGS)
+    assert shown(operation(changed)) != want
+
+
+def test_the_seventh_review_s_threshold_with_a_setting_s_name():
+    want = coincidence.coincident_threshold(
+        Multi(morph=lumped(), membrane=SETTINGS), 0.1
+    )
+    models._membrane.cache_clear()
+    morph, fired = lumped(), []
+    key = Armed("ais_cap_scale")
+    cell = Multi(morph=morph, membrane={key: 1.0})
+    key.act = quartered(morph, fired)
+    assert coincidence.coincident_threshold(cell, 0.1) == want
+    assert fired
+
+
+@pytest.mark.parametrize("warm", [False, True], ids=["cold", "warm"])
+def test_settings_that_were_replaced_cannot_change_the_morphology(warm):
+    # the settings of a made cell, replaced by an object that acts when
+    # it is read: what was captured before is computed with
+    models._membrane.cache_clear()
+    morph = lumped()
+    cell = Multi(morph=morph, membrane=SETTINGS)
+    want = coincidence.coincident_threshold(
+        Multi(morph=lumped(), membrane=SETTINGS), 0.1
+    )
+    if warm:
+        assert coincidence.coincident_threshold(cell, 0.1) == want
+
+    class Settings:
+        def __iter__(self):
+            object.__setattr__(morph, "g_klt", multi.LUMPED.g_klt * 0.25)
+            return iter(SETTINGS.items())
+
+    object.__setattr__(cell, "membrane", Settings())
+    assert coincidence.coincident_threshold(cell, 0.1) == want
+    fresh = Multi(morph=lumped(g_klt=morph.g_klt), membrane=SETTINGS)
+    assert coincidence.coincident_threshold(fresh, 0.1) != want
+
+
+def test_the_keywords_of_best_frequency_cannot_change_its_cell():
+    def best(cell, kw):
+        return resonance.best_frequency(
+            resonance.soma_impedance,
+            cell,
+            (200.0,),
+            maximum=True,
+            key=abs,
+            workers=1,
+            kw=kw,
+        ).value
+
+    cell = Multi(morph=lumped())
+    changed = lumped(g_klt=multi.LUMPED.g_klt * 0.25)
+
+    class Keywords(dict):
+        def __bool__(self):
+            object.__setattr__(cell, "morph", changed)
+            return True
+
+    want = best(Multi(morph=lumped()), {})
+    assert best(cell, Keywords()) == want
+    assert best(Multi(morph=changed), {}) != want
+
+
+@pytest.mark.parametrize("what", ["v0", "morph"])
+def test_a_keyword_s_name_cannot_change_the_cell_of_a_run(what):
+    # a name of the caller's own class is compared when msoaxon looks
+    # for the keywords that it knows: the cell was captured before
+    mem, morph = a_pair()
+    cell = Multi(morph=morph)
+    want = together(Multi(morph=lumped()), a_pair()[0])
+    used = []
+
+    class Name(str):
+        __slots__ = ()
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            # (Python's own binding compares it with run's arguments)
+            if type(other) is str and str.__eq__(other, "mem") and not used:
+                used.append(True)
+                if what == "v0":
+                    object.__setattr__(cell, "v0", -62.0)
+                else:
+                    object.__setattr__(morph, "g_ax", morph.g_ax * 0.5)
+            return str.__eq__(self, other)
+
+    name = Name("mem")
+    t, x = msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, **{name: mem})
+    assert used
+    assert shown((t, x)) == want
+    assert together(Multi(morph=lumped(g_ax=morph.g_ax)), mem) != want
+    assert len(t) == 119
+    assert x[0, 0] == -68.0
+
+
+def test_a_parameter_s_name_cannot_change_a_two():
+    value = inspect.signature(two.get_params).parameters["gNa2"].default
+    want = shown(run_cell(Two(params={"gNa2": value})))
+    name = Armed("gNa2")
+    cell = Two(params={name: value})
+    name.act = lambda: object.__setattr__(cell, "v0", -50.0)
+    assert shown(run_cell(cell)) == want
+    assert getattr(name, "act", None) is None
+    assert shown(run_cell(Two(v0=-50.0, params={"gNa2": value}))) != want
+
+
+CAPTURES = {"_enter", "_resolve", "_captured", "_scan_on"}
+# what a function does before it captures its cell, and why that runs
+# nothing of the caller's
+BEFORE = {
+    # it raises: nothing is computed
+    "calibrated_gna2": "if not isinstance(cell, models.Two):",
+    # a plain number by then (the wrapper that checks the numbers)
+    "itd_tuning": "if kw.get('repeats', 1) != 1:",
+    # by identity: nothing of fn is called
+    "best_frequency": "ours = any((fn is own for own in _ON_CELL))",
+}
+ONLY_BINDS = (ast.Name, ast.Tuple, ast.Dict, ast.Constant, ast.expr_context)
+ACTS = (ast.Call, ast.Compare, ast.BoolOp, ast.IfExp, ast.Subscript)
+
+
+def place(node):
+    return (node.lineno, node.col_offset)
+
+
+def capture_of(stmt):
+    found = [
+        node
+        for node in ast.walk(stmt)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", getattr(node.func, "id", "")) in CAPTURES
+    ]
+    return min(found, key=place) if found else None
+
+
+def before_capture(fn):
+    """What fn does before it captures its cell, as source text."""
+    body = fn.body
+    if isinstance(body[0], ast.Expr) and isinstance(
+        body[0].value, ast.Constant
+    ):
+        body = body[1:]
+    early = []
+    for stmt in body:
+        capture = capture_of(stmt)
+        if capture is None:
+            binds = isinstance(stmt, ast.Assign | ast.AnnAssign) and all(
+                isinstance(node, ONLY_BINDS) for node in ast.walk(stmt.value)
+            )
+            if not binds:
+                early.append(ast.unparse(stmt).splitlines()[0])
+            continue
+        # in the capturing statement: what is evaluated before the call
+        early += [
+            ast.unparse(node)
+            for node in ast.walk(stmt)
+            if isinstance(node, ACTS)
+            and place(node) < place(capture)
+            and not any(sub is capture for sub in ast.walk(node))
+        ]
+        return early
+    return [*early, "(no capture)"]
+
+
+def test_every_public_function_captures_its_cell_first():
+    wrong = {}
+    for module in (
+        coincidence,
+        initiation,
+        measure,
+        resonance,
+        somatic,
+        _dispatch,
+    ):
+        tree = ast.parse(inspect.getsource(module))
+        for fn in tree.body:
+            if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_"):
+                continue
+            if module is _dispatch and fn.name != "run":
+                continue
+            given = [a.arg for a in (*fn.args.args, *fn.args.kwonlyargs)]
+            if "cell" not in given:
+                continue
+            early = [
+                line
+                for line in before_capture(fn)
+                if line != BEFORE.get(fn.name)
+            ]
+            if early:
+                wrong[fn.name] = early
+    assert wrong == {}
+
+
+# --- P1d: the cell's own node, which the sixth review's test let go -----------
+
+
+@pytest.mark.parametrize("node", [0, 46])
+def test_labels_cannot_change_the_node_of_the_cell_of_the_same_run(node):
+    mem, morph = a_pair()
+    cell = Multi(morph=morph)
+
+    def labels():
+        # (a run with such a node is refused: "node must be 1..45")
+        object.__setattr__(cell, "node", node)
+        yield from multi.LUMPED.labels
+
+    object.__setattr__(morph, "labels", labels())
+    t, _ = msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, mem=mem)
+    assert len(t) == 119
+    with pytest.raises(ValueError, match=r"node must be 1\.\.45"):
+        msoaxon.run(cell, "step", 0.0, 1.0, 1000.0, 1.0, mem=a_pair()[0])
+
+
+# --- P2: every array's dtype is checked before any labels are read ------------
+
+
+def raising_labels():
+    raise LookupError("labels first")
+    yield
+
+
+def retyped(name, dtype):
+    def change(bundle):
+        value = getattr(bundle, name)
+        object.__setattr__(bundle, name, value.astype(dtype))
+
+    return change
+
+
+def as_a_list_of_ints(mem):
+    object.__setattr__(mem, "g_klt", [1] * 45)
+
+
+def with_gates(mem):
+    gates = tuple(np.zeros(45, np.float32) for _ in range(3))
+    object.__setattr__(mem, "y0_gates", gates)
+
+
+def with_rest(mem):
+    object.__setattr__(mem, "v_rest", np.full(45, -68.0, np.float32))
+
+
+def with_g_m(mem):
+    object.__setattr__(mem, "g_m", np.zeros(45, np.float32))
+
+
+# a membrane's array of another dtype, and the message that names it
+WRONG_ARRAYS = {
+    "g_klt bool": (retyped("g_klt", bool), "g_klt must hold float64"),
+    "g_klt float32": (retyped("g_klt", np.float32), "g_klt must hold float64"),
+    "g_klt object": (retyped("g_klt", object), "g_klt must hold float64"),
+    "g_klt str": (retyped("g_klt", str), "g_klt must hold float64"),
+    "g_klt list": (as_a_list_of_ints, "g_klt must hold float64"),
+    "cap float32": (retyped("cap", np.float32), "cap must hold float64"),
+    "na_vhalf int": (retyped("na_vhalf", int), "na_vhalf must hold float64"),
+    "vlk float32": (retyped("vlk", np.float32), "vlk must hold float64"),
+    "y0_gates": (with_gates, "y0_gates must hold float64"),
+    "v_rest": (with_rest, "v_rest must hold float64"),
+    "g_m": (with_g_m, "g_m must hold float64"),
+}
+
+
+@pytest.mark.parametrize("wrong", WRONG_ARRAYS)
+@pytest.mark.parametrize("name", [*TOGETHER, *ALONE])
+def test_an_array_s_dtype_is_checked_before_labels_are_read(name, wrong):
+    change, message = WRONG_ARRAYS[wrong]
+    for labels in (None, raising_labels):
+        mem, morph = a_pair()
+        change(mem)
+        if labels is not None:
+            object.__setattr__(morph, "labels", labels())
+        with pytest.raises(TypeError, match=message):
+            if name in TOGETHER:
+                TOGETHER[name](mem, morph)
+            else:
+                ALONE[name](mem)
+
+
+# an array of a second morphology, given beside a membrane with its own
+WRONG_APART = {
+    "cap float32": (retyped("cap", np.float32), "cap must hold float64"),
+    "g_ax int": (retyped("g_ax", int), "g_ax must hold float64"),
+    "parent float": (retyped("parent", float), "parent must hold integers"),
+    "child bool": (retyped("child", bool), "child must hold integers"),
+}
+
+
+@pytest.mark.parametrize("wrong", WRONG_APART)
+@pytest.mark.parametrize("name", TOGETHER)
+def test_a_second_morphology_s_dtype_is_checked_before_labels(name, wrong):
+    change, message = WRONG_APART[wrong]
+    mem, morph = a_pair()
+    apart = lumped()
+    change(apart)
+    object.__setattr__(morph, "labels", raising_labels())
+    with pytest.raises(TypeError, match=message):
         TOGETHER[name](mem, apart)
