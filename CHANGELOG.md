@@ -60,9 +60,11 @@ instead:
   argument to use instead; the migration guide has the whole table. Six can
   still be set, and now work completely, in worker processes too: `multi.V_NA`,
   `V_K` and `V_H`, and the Q10 factors `constants._P_TEMP`, `_A_TEMP` and
-  `_U_TEMP`. A membrane built with `rebalance_rest=True` or `klt_to_leak=`
-  before a change of `V_NA`, `V_K` or `V_H` is refused; any other runs as
-  one built after the change (#410).
+  `_U_TEMP`. A membrane built with `rebalance_rest=True` or
+  `klt_to_leak="chord"` or `"slope"` is refused after a change of `V_NA` or
+  `V_K`, and after a change of `V_H` if its `ih_reversal` was the default
+  -35 mV. Other membranes can still run. Rebuild after changing `V_NA` or
+  `V_K` to check that `ih_reversal` remains between them (#410).
 - `coincidence.spike_criterion(criterion, cell)` and
   `calibrated_gna2(target, cell)`, the order of the names that 1.x had: the
   cell now comes first, as in the other quantities (#422).

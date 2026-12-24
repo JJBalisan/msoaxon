@@ -28,15 +28,15 @@ pre-stimulus runs and spike heights follow (#321), and so does every run: in
 this process, in the workers of `batch` and `map_tasks`, and in a pool from
 `process_pool` that you use with `submit` or `map` (each task carries the
 constants that differ from the import, and the worker puts them back after it,
-also when the task fails). A membrane that you built with
-`multi.membrane(rebalance_rest=True)` or with `klt_to_leak=` before a change of
-`V_NA`, `V_K` or `V_H` has its leak and its rest for the old potentials:
-`multi.mso_axon(mem=...)` refuses it with an error. Build it again, or give the
-cell `membrane=` settings, which it builds for the run. A membrane built
-without these two settings holds nothing that was computed from the three
-potentials: it is accepted, and its run is the run of one built after the
-change. A membrane that was given its own `ih_reversal` does not follow `V_H`,
-so a change of `V_H` does not refuse it.
+also when the task fails). A membrane built with `rebalance_rest=True` or
+`klt_to_leak="chord"` or `"slope"` has its leak and its rest for the potentials
+of the day it was built. It is refused by `multi.mso_axon(mem=...)` after a
+change of `V_NA` or `V_K`, and after a change of `V_H` if its `ih_reversal` was
+the default -35 mV. Build it again, or give the cell `membrane=` settings,
+which it builds for the run. Other membranes can still run. Rebuild after
+changing `V_NA` or `V_K` to check that `ih_reversal` remains between them: a
+membrane built with `ih_reversal=-85.0` still runs after `V_K` is set to -80,
+though `multi.membrane` then refuses to build it.
 
 Any other constant is refused with an error that says why and what to use
 instead, or that no argument replaces it. The import has put its value into a
@@ -508,10 +508,12 @@ function of your own keeps the call's pair (#428; the table in
 
 A spike is counted at the cell's `node`, compared with the soma. An input that
 enters the axon beyond that compartment can fire the axon further down without
-meeting the criterion there, and the search then returns `inf` with no warning.
-With the default cell, whose `node` is 3,
-`coincident_threshold(Multi(), 0.0, input_node=3)` is 3.5310 nS and
-`input_node=4` gives `inf`; `coincident_threshold(Multi(node=10), 0.0,
-input_node=4)` is 0.9897 nS. For an input in the axon, give the cell a `node`
-beyond the input. The same spike test is used by the other searches and by
-`spike_probability`.
+meeting the criterion there. For `coincident_threshold` with the default cell,
+whose `node` is 3: at delay 0 ms, with the other arguments at their defaults,
+`input_node=3` gives 3.5310 nS and `input_node=4` gives `inf` without a
+warning. With `Multi(node=10)`, `input_node=4` gives 0.9897 nS. `inf` means
+that none of the amplitudes tried met the criterion at the cell's node. The
+axon may still have fired further down. With `ceiling=math.inf` the same `inf`
+comes with a `SearchLimitWarning`. For an input in the axon, give the cell a
+`node` beyond the input. The same spike test is used by the other searches and
+by `spike_probability`.
