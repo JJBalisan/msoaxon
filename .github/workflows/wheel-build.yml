@@ -179,6 +179,9 @@ jobs:
                     cell, [0.1, 0.2], workers=2
                 )
                 assert curve[0] == th, (curve, th)
+                # the number itself, as the source package's test in
+                # wheels.yml: the pool alone agrees with any value
+                assert abs(th - 49.43) < 0.01, th
                 print(f"threshold(delay 0.1) {th}; pool ok")
                 print(msoaxon.__file__, file=sys.stderr)
 
