@@ -48,6 +48,27 @@ READ_ONCE = [
     "form | SynParams events | iterator",
 ]
 
+# A NumPy array is taken where main computed with a list or a tuple only
+# (the final review's search-3 and numbers-2): as the reference of
+# coincidence_window_edges, and as the time constants of epsg_inv_peak,
+# epsg_unitary and train_resistance's probe. Before, NumPy's error about
+# the truth value of an array.
+ARRAYS_TAKEN = [
+    f"holder | {call} | {dtype}"
+    for call, dtypes in {
+        "coincidence_window_edges reference": ("float32", "float64", "int"),
+        "epsg_inv_peak default": ("float32", "float64"),
+        "epsg_inv_peak near": ("float32", "float64"),
+        "epsg_inv_peak whole": ("float32", "float64", "int"),
+        "epsg_inv_peak": ("float32", "float64"),
+        "epsg_unitary tau by name": ("float32", "float64", "int"),
+        "epsg_unitary tau default": ("float32", "float64"),
+        "epsg_unitary tau": ("float32", "float64"),
+        "train_resistance probe_tau": ("float32", "float64", "int"),
+    }.items()
+    for dtype in dtypes
+]
+
 
 def test_no_plain_call_works_that_did_not_work():
     # a plain call that was refused before #431 is still refused
@@ -56,7 +77,7 @@ def test_no_plain_call_works_that_did_not_work():
         for case in holder_values.cases(plain=True)
         if case not in RECORD and holder_values.worked(outcome(case))
     ]
-    assert sorted(new) == READ_ONCE
+    assert sorted(new) == sorted(READ_ONCE + ARRAYS_TAKEN)
 
 
 @pytest.mark.parametrize("case", holder_values.cases(plain=False))
@@ -97,9 +118,10 @@ def test_every_plain_kind_has_calls_that_worked():
 
 
 def test_the_record_tells_a_tuple_from_a_list_where_the_code_does():
-    # the default time constants as a tuple take the waveform's stored
-    # normalisation, and anything else the calculated one, which differs
-    # in the last digits
+    # on main the default time constants as a tuple took the waveform's
+    # stored normalisation, and as a list the calculated one, which
+    # differs in the last digits: the record holds that. Both take the
+    # stored one now (the final review's numbers-2)
     call = "holder | epsg_unitary tau default | {}"
     assert call.format("list") not in RECORD[call.format("tuple")]["same"]
-    assert outcome(call.format("tuple")) != outcome(call.format("list"))
+    assert outcome(call.format("tuple")) == outcome(call.format("list"))

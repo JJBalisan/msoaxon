@@ -11,7 +11,10 @@ The new call gives the same number as the old one, to the last digit, except
 where this page says otherwise ("Numbers that change", at the end). One
 exception is general: a threshold search of a cell with changed settings can
 end on another value inside its tolerance (`rel_tol`) than 1.14.0's did; see
-"Late spikes" there. Compare
+"Late spikes" there. Two more depend on how a number is given, not on the
+call: a single number given as `np.float16`, `np.float32` or `np.longdouble`,
+and the default EPSG kinetics given as a list; see "Narrow NumPy numbers" and
+"The default kinetics in a list" there. Compare
 the two with the same versions of numpy and scipy: another version of those can
 change the last few digits by itself.
 
@@ -530,7 +533,14 @@ number:
   float or float64 delays differed only within rounding, about 1e-10 nS in
   the cases measured. A float32 or float16 delay at two different sites is
   now computed in double precision, which can change results at positive
-  delays too, also at mirror-image sites (the last row). Changing from 1.x's
+  delays too, also at mirror-image sites (the last row). At one site an
+  array of float32 or float16 delays is still computed in its own type. In
+  one trial without noise, `spike_probability(Two(), np.array([0.1],
+  dtype=np.float16), 49.23, n_trials=1, amp_cv=0, jitter=0)` gives
+  probability 0, and the same delay in a float64 array gives 1. With the
+  default noise and 200 trials the two give 0.47 and 0.485. Only a single
+  number is made a double (see "Narrow NumPy numbers" below). Changing from
+  1.x's
   exact mode can move a threshold further, as for any call (see the mode
   rows).
 - The `synaptic` row: the noise table of `Synaptic` and `SynapticPair` keeps
@@ -572,11 +582,17 @@ number:
   pair: `input_node` first for one, `input_node2` first for the other (0.6618
   + 0.1089 ms above). So the width does not depend on the order of the sites.
   At the mirror-image sites of `with_dendrites()` the two edges agree to about
-  1e-11 ms, and calls with one site are unchanged, to the bit.
+  1e-11 ms, and calls with one site are unchanged, to the bit, but for a
+  narrow NumPy number (below): `coincidence_window(Two(), np.float16(0.1))`
+  gave a width of 0.3512611260 ms and gives 0.3523384962 ms, the width for
+  the same margin as a Python float.
 - The `ramp2` rows: a negative `ramp2` now falls to its target and holds
   there. 1.x, as both MATLAB files, took `min(ramp, I)`, which for a negative
   `I` gave the whole current before the onset and a ramp that never stopped
-  falling after it. Positive ramps are unchanged, to the bit.
+  falling after it. Positive ramps are unchanged, to the bit, but for a
+  narrow NumPy number (below): `run(Two(), "ramp2", 5.0, np.float16(6.3),
+  3000.0, 10.0)` gave 335 samples and gives 338, as for the same end as a
+  Python float.
 - The `threshold0` row: an input that does not spike at delay 0 has no
   window, but 1.x bisected down to delay 0 and returned its last bracket.
   The width is now nan, as `coincidence_window_edges` gives nan edges. A
@@ -611,6 +627,27 @@ took the same settings as `model_kw=`:
 | `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
 | `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
 
+- **Narrow NumPy numbers:** a single real number given as `np.float16`,
+  `np.float32` or `np.longdouble`, or as a 0-d array of one, is used as the
+  double of its value, in every public function. Python computes with such a
+  number in its own type (`5.0 + np.float16(0.1)` is a float16), so a call ran
+  at another delay, time or amplitude than the one given:
+  `coincident_threshold(Two(), np.float16(0.1))` gave 49.2523 nS and gives
+  49.2045 nS, which is what the same value gives as a Python float. A call
+  with Python numbers or float64 is not changed. Not made doubles: the
+  numbers inside an array or a list of more than one (delays of a curve were
+  already taken one by one, the delays of `spike_probability` at one site
+  are not), the fields of an `Event`, a `PairSource` or a cell, and
+  `measure.soma_voltage`'s `t0`, `t1` and `dt`, where a float32 0.01 is the
+  0.01 it prints as.
+- **The default kinetics in a list:** `synaptic.epsg_inv_peak([0.1, 0.18])`
+  gave the exact peak factor, 4.6910833504174905, and gives MATLAB's
+  1 / 0.21317, 4.69109161701928, as the tuple `(0.1, 0.18)` always did (1.76e-6
+  apart in proportion). With it move `synaptic.epsg_unitary(t, [0.1, 0.18])`
+  and `measure.train_resistance(cell, probe_tau=[0.1, 0.18])`: for `Two()`
+  with `n=3`, `rin_rest` goes from 3.099959696165849 to 3.0999542334432113
+  MOhm. An array of the two, which raised, gives the tuple's numbers. No run
+  or search changes: they read the kinetics as a tuple, in any container.
 - **Late spikes (#363):** near an unstable rest a cell can hesitate for
   milliseconds and then fire. In the run of the third row the axon first rises
   10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
