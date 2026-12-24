@@ -213,7 +213,7 @@ use; below 1 pA `soma_impedance` also runs the membrane's drift without the
 sine and wants a response ten times it. A `delay_tol` above a `span` that is not 0 in `lowest_threshold`, a negative seed and a
 negative `syn.t_end` also raise, naming the argument.
 
-Five more, in the coincidence searches and the cells:
+Six more, in the coincidence searches, the cells and the pools:
 
 | 1.x | 2.0 |
 |---|---|
@@ -221,6 +221,7 @@ Five more, in the coincidence searches and the cells:
 | `multi.membrane(-60.0, rebalance_rest="False")`: any value that Python takes as true rebalanced the cell, this text too | a `ValueError`: `rebalance_rest` must be `True` or `False`. It is raised when the membrane is built: by `multi.membrane`, or by the first run or search of `Multi(membrane={"rebalance_rest": "False"})` |
 | `coincidence.threshold("two", -6.0)`, a plain pair with a delay below −5 ms: 95.5 nS, with the second EPSG starting before the run | `coincidence.coincident_threshold(Two(), -6.0)` is a `ValueError`; a delay of exactly −5 ms is taken. The same in `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`. The threshold searches with `events=synaptic.PairSource()` refused such an onset already; the event trials of `spike_probability` still move it to 0 ms |
 | `coincidence.threshold("multi", 0.0, v0=-60.0)`, a search on a 45-compartment cell whose start fires a spike in the far axon before the input: 46.748 nS, for the cell as that spike left it | `coincidence.coincident_threshold(Multi(v0=-60.0), 0.0)` raises `msoaxon.FiresWithoutInputError`, a `ValueError`, which names the compartment that crossed the criterion. The searches read every compartment before the input starts. `Multi(v0=-63.0)`, which does not cross it, is searched as before. Add `rebalance_rest=True` to the membrane for a cell at rest at that voltage |
+| `workers=0` (all CPUs) or a negative `workers` (which ran in the calling process), in `map_tasks` or any function with `workers` | a `ValueError` that says what to write: `workers=None` for all CPUs, `workers=1` for the calling process. `workers` is a whole number of at least 1, or None (#434) |
 | `coincidence.best_delay("two", span=5.5)`, which searches such delays | `coincidence.lowest_threshold(Two(), span=5.5)` is a `ValueError`: without `events` the `span` is 5 ms at most |
 
 ## Names that are gone

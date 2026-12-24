@@ -100,6 +100,10 @@ instead:
     `ValueError` (#430).
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
+- `workers=0` and a negative `workers`, in `map_tasks`, `batch` and every
+  function with `workers` (`ValueError`). `0` was all CPUs: write
+  `workers=None`. A negative number ran in the calling process: write
+  `workers=1` (#434).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(..., morph=mem.morph)`,
@@ -380,6 +384,22 @@ tables; the nightly check accepts either set as a whole (#318).
     the published 40 nS table, to the bit. The nightly check of the published
     numbers reads the new tables, and `tests/test_text_numbers.py` checks 24
     numbers of the text in the full test suite.
+- A comparison of msoaxon with the original 2020 MATLAB code, run for run on
+  one machine (#329). [docs/compare-matlab.md](docs/compare-matlab.md) gives
+  results, speed, accuracy, start-up, memory and the size of both projects,
+  with the cause of each difference, from one named run of the
+  `compare-matlab` workflow, which is started by hand. The MATLAB files are
+  the unchanged ones of tag v1.14.0. In that run the 45-compartment model's
+  thresholds are equal at all 25 delays and at all 100 delays of the larger
+  job, and one run of that model takes 141–556 ms in MATLAB and
+  4.09–19.9 ms in msoaxon over the eight inputs. These are new published
+  numbers. `docs/compare-matlab-run.md` is that run's page as
+  `scripts/compare_matlab/report.py` wrote it.
+  `docs/compare-matlab-residuals.md`, written by
+  `scripts/compare_matlab/residuals.py` from the same files, shows the cause
+  of what remains between the two codes at a tight tolerance. The scripts
+  are in `scripts/compare_matlab/`. The workflow no longer sets
+  `MSOAXON_MODE`, which only 1.x read (#440).
 
 ### Changed
 
@@ -542,6 +562,33 @@ tables; the nightly check accepts either set as a whole (#318).
   which costs one search more. For another reference, give the criterion in
   mV: `spike_criterion()` turns a `Relative` one into mV for the pair you
   name. [The migration guide](docs/migration-2.0.md) has the rest.
+- `map_tasks`, `batch` and every function with `workers`: `workers` must be a
+  whole number of at least 1 (an int, or a float or NumPy number that is
+  whole: `2.0` is 2), or None for all CPUs. `workers=0` and negative numbers
+  now raise a `ValueError` that says what to write (before, `0` was all CPUs
+  and `-1` ran in the calling process). `1.5` and `"2"` are refused too, with
+  "workers must be a whole number" (#434).
+- `scripts/random_sweep.py` prints one line for the `NotAtRestWarning`s of
+  the cells it draws away from their rest, with the number of distinct
+  warnings and the first text. Every other warning is shown as before (#440).
+- `scripts/planted_faults.py` (new, run by hand): plants one small fault at a
+  time in a copy of the code and says whether a test notices. Its 53 faults
+  are in `scripts/planted_faults.toml` (#440).
+- CI: dropped jobs are started again six times at most (it was three), and
+  only if the run has not moved on (#440). A restart that GitHub refuses
+  because the run has moved on is no longer a failure, and a push that
+  arrives during a restart is reported (#341). The nightly report closes its
+  issue with a comment when a green run reports and the newest run of the
+  same workflow and branch is green (#440). The check of test durations
+  names every test whose best time is over 20 s and at most 30 s, as a
+  warning and without failing, so a test is seen before it reaches the limit
+  of 30 s; the limit itself is as before (#341).
+- The migration guide's opening now says, as this changelog does, that a
+  threshold search of a cell with changed settings can end on another value
+  inside its `rel_tol` than 1.14.0's did (#449).
+- Tests: `BELOW_STEPS` is now in the list that holds Rust's constants against
+  Python's, with a test that only Rust's own constants are outside it;
+  `itd_tuning` has a value test with a curve that is not zero (#449).
 
 ### Fixed
 
@@ -855,6 +902,51 @@ tables; the nightly check accepts either set as a whole (#318).
   ignore
   `multi.V_NA`, `V_K` and `V_H`, and the README's links go to the release's
   pages.
+- `map_tasks` and `batch` take a generator of tasks or cells with a pool too
+  (before: "object of type 'generator' has no len()" with more than one
+  worker). For a pool that `map_tasks` makes itself, a generator is read whole
+  before the first task runs, so it must end; with `workers=1` each task is
+  read at its turn, as before, and a pool of your own (`executor=`) gets the
+  iterable as it is. A lambda, or a function defined inside another, that
+  would be sent to worker processes is refused with a `TypeError` that says
+  "a function at the top level of a module", before any worker process
+  starts (before: an error from pickle, after the pool had started). Only
+  these two are refused early: any other callable goes to the pool as
+  before, and `workers=1`, a single task and a thread pool run any function
+  (#434).
+- Threads and pools (#433; no wrong number was known from any of these):
+  - A quantity that makes a pool of its own by default, run through
+    `batch(..., executor=ThreadPoolExecutor(n))` or `map_tasks` with such an
+    executor, gets that thread's share of the CPUs for it, and no longer a
+    pool of all CPUs in every thread (3 threads on 32 CPUs: 3 pools of 10
+    processes, not of 32). A `workers=` that is asked for is used as given.
+    A quantity that you start in a thread yourself, without `executor=`,
+    still makes a pool of all CPUs.
+  - Two noise tables computed at the same time in two threads no longer
+    leave BLAS at one thread for the rest of the process: a process
+    computes one table at a time. The cost: threads that each need a new
+    table now wait for each other, so tables that are not cached come more
+    slowly from several threads than before (in the case measured, sixteen
+    new tables of 150 ms asked for by 4 threads took 0.935 s, and 0.284 s
+    before). Cached tables and worker processes are not affected.
+  - Where the platform's start method is fork (Linux before Python 3.14),
+    msoaxon no longer replaces the forkserver preload list that an
+    application set before: it adds its own modules to it.
+- `.github/third_party.py` takes a comment of a crate's source file as a
+  licence only when it has a copyright line and a licence grant together. A
+  comment with only a word like "permission" above the real block is passed
+  by, and a source file without such a block is an error. The notice itself
+  is unchanged (#463).
+- A search of a cell that fires with no input now gives that error on Python
+  3.11 also when the criterion is a `fractions.Fraction`: it gave a
+  `TypeError` about a format string there, since a Fraction takes a format
+  such as `.4g` only from Python 3.12. The criterion is still compared as it
+  was given, not as a float (#449).
+- A pool no longer takes a task for one of its own process by the process id
+  alone. In containers or on a cluster two processes can have the same id,
+  and such a task then ran on the worker's constants, not on the ones its
+  sender had changed. A process is now known by its id and a random mark of
+  its own. Where no two processes share an id, nothing changes (#449).
 
 ### Removed
 
