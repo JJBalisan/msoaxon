@@ -3581,7 +3581,8 @@ def calibrated_gna2(
             or delay or the bracket is not finite, delay is below -5 ms
             (see coincident_threshold()), ceiling is
             not above target, the bracket is not 0 < low < high, samples
-            is not an int >= 2, the cell's params set gNa2, the threshold at the
+            is not a whole number >= 2 (3.0 and np.int64(3) are whole
+            numbers), the cell's params set gNa2, the threshold at the
             bracket's low end is already at or below the target, or the
             threshold does not cross the target between any two
             neighbouring samples, or the threshold at the gNa2 found

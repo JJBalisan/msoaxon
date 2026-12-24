@@ -975,7 +975,11 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
 
     The default kinetics keep the MATLAB expression, 1 / EPSG_NORM, so
     results are unchanged; other (rise, decay) pairs are normalised
-    exactly.
+    exactly. The default kinetics are 0.1 and 0.18 in a tuple, a list or
+    an array. Before 2.0.0 only the tuple took the MATLAB expression: a
+    list of them took the exact peak, 1.76e-6 lower in proportion, and
+    an array raised. So for the list this result, epsg_unitary's and
+    measure.train_resistance's (as probe_tau) changed with 2.0.0.
 
     Args:
         tau: The (rise, decay) time constants [ms].
