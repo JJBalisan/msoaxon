@@ -36,6 +36,7 @@ import functools
 import inspect
 import math
 import numbers
+import operator
 import sys
 import types
 from collections.abc import Callable, Iterator
@@ -599,9 +600,17 @@ _INDICES = ("parent", "child", "lateral", "medial")
 
 
 def _is_fixed(a: np.ndarray) -> bool:
-    """Whether nobody can make a writable: its memory is a bytes object."""
+    """Whether nobody can make a writable: its memory is a bytes object.
+
+    Or that of an array on a bytes object, of which a is a view
+    (_own_leaf): numpy keeps the array as the view's base, and lets
+    neither be made writable.
+    """
+    base = a.base
+    if type(base) is np.ndarray:
+        base = base.base
     # an unpickled array may be writable all the same
-    return type(a.base) is bytes and not a.flags.writeable
+    return type(base) is bytes and not a.flags.writeable
 
 
 def _fixed(a: np.ndarray, dtype: Any = None) -> np.ndarray:
@@ -665,12 +674,31 @@ def _own_array(name: str, value: Any) -> np.ndarray:
     return _fixed(a)
 
 
+def _whole(value: Any) -> bool:
+    """Whether one plain number is a whole one, judged in its own kind.
+
+    An integer of any size is, without a conversion (10**321 is no
+    float); a floating number is asked in its own precision
+    (numpy.longdouble is not rounded to a double first). inf and nan are
+    not.
+    """
+    kind = type(value)
+    if kind is int or issubclass(kind, np.integer):
+        return True
+    if issubclass(kind, float):  # numpy.float64 too, and msoaxon's own
+        return value.is_integer()
+    if kind is np.ndarray and value.dtype.kind in "iu":
+        return True
+    return bool(np.isfinite(value) and np.trunc(value) == value)
+
+
 def _one_number(name: str, value: Any, where: str, whole: bool) -> None:
     """Raises TypeError unless value is one plain number (#487).
 
-    A Python int or float, a NumPy integer or floating scalar, or a 0-d
-    numpy.ndarray of a whole or real dtype; with `whole`, one whose value
-    is whole (45.0 is). It only looks: the value stays as it was given.
+    A Python int or float, a NumPy integer or floating scalar, a 0-d
+    numpy.ndarray of a whole or real dtype, or msoaxon's own float
+    (synaptic.DefaultTEnd); with `whole`, one whose value is whole (45.0
+    is, _whole). It only looks: the value stays as it was given.
 
     Raises:
         TypeError: As _checks.only_plain, for what is no plain number;
@@ -680,7 +708,7 @@ def _one_number(name: str, value: Any, where: str, whole: bool) -> None:
     kind = type(value)
     if kind is not float and kind is not int:
         _checks.only_plain(name, value, where, single=True, whole=whole)
-        if not issubclass(kind, np.generic) and not (
+        if not issubclass(kind, np.generic | float) and not (
             kind is np.ndarray and value.ndim == 0
         ):
             raise _checks.fault(
@@ -689,7 +717,7 @@ def _one_number(name: str, value: Any, where: str, whole: bool) -> None:
                 name,
                 where,
             )
-    if whole and not float(value).is_integer():
+    if whole and not _whole(value):
         raise _checks.fault(
             _checks.NotPlainError,
             f"{name} must be a whole number, got {_checks.shown(value)}",
@@ -717,8 +745,13 @@ def _check_numbers(field: dataclasses.Field, value: Any, where: str) -> None:
       plain array of numbers or bools;
     - fits, if a constants.GateFits itself: every number in it. A fits of
       a class of the caller's is left as it is, as in 1.x;
-    - a membrane's morph, if a Morphology itself: checked as a new one
-      is, without a change to it.
+    - a membrane's morph: an object that can be a morphology, by
+      _checks.callers_own (its numbers: _nested).
+
+    None is a value only where it is the field's default or a marker
+    (lateral, medial, g_m, v_rest, y0_gates; two_gate, e_h and ih_axon
+    of the fits; a reversal): a required array, the jac, a number of the
+    fits and the morph are refused as None.
 
     labels, key, settings and chain are not checked here.
 
@@ -734,27 +767,51 @@ def _check_numbers(field: dataclasses.Field, value: Any, where: str) -> None:
         _one_number(name, value, where, name == "n")
     elif name == "reversals" or (name == "y0_gates" and value is not None):
         _check_holder(name, value, where)
-    elif name == "jac":
-        if value is not None and not issubclass(
-            kind, sparse.sparray | sparse.spmatrix
-        ):
-            _checks.only_plain(name, value, where, bools=True)
     elif name == "fits":
         if kind is C.GateFits and value is not C.GATE_FITS:
-            for part in value:
-                _checks.only_plain(name, part, where)
+            _check_fits(value, where)
     elif name == "morph":
-        if (
-            kind is Morphology
-            and value.__dict__.get("_read") is not _checks.BUNDLE_READ
+        if not _checks.callers_own(value):
+            raise _checks.fault(
+                TypeError,
+                f"morph must be a Morphology, got {_checks.shown(value)}. "
+                "Pass multi.LUMPED or another Morphology",
+                name,
+                where,
+            )
+    elif value is None:
+        if name == "jac" or (
+            "ndarray" in str(field.type) and "None" not in str(field.type)
         ):
-            _freeze(_checks.own_copy(value))
-    elif (
-        "ndarray" in str(field.type)
-        and value is not None
-        and kind is not np.ndarray
-    ):
+            what = "a sparsity pattern" if name == "jac" else "numbers"
+            raise _checks.fault(
+                _checks.NotPlainError,
+                f"{name} must be {what}, got None: None is no default here",
+                name,
+                where,
+            )
+    elif name == "jac":
+        if not issubclass(kind, sparse.sparray | sparse.spmatrix):
+            _checks.only_plain(name, value, where, bools=True)
+    elif "ndarray" in str(field.type) and kind is not np.ndarray:
         _checks.only_plain(name, value, where)
+
+
+def _check_fits(fits: C.GateFits, where: str) -> None:
+    """_check_numbers, for a constants.GateFits itself that is not the default.
+
+    Every part is plain numbers; None only where the default fits hold
+    None (two_gate, e_h, ih_axon), and never inside a part.
+    """
+    for part, usual, name in zip(fits, C.GATE_FITS, fits._fields, strict=True):
+        if part is None and usual is not None:
+            raise _checks.fault(
+                _checks.NotPlainError,
+                f"fits must hold a number as its {name}, got None",
+                "fits",
+                where,
+            )
+        _checks.only_plain("fits", part, where)
 
 
 def _check_holder(name: str, value: Any, where: str) -> None:
@@ -762,11 +819,24 @@ def _check_holder(name: str, value: Any, where: str) -> None:
 
     The holder is a tuple or a list itself, read as a for loop reads it,
     or a numpy.ndarray itself of numbers (a row for each gate, for
-    y0_gates).
+    y0_gates). Reversals in an array are one number each: an array of
+    one dimension, or one with a row of one number for each (a column),
+    which 1.x ran too. One without a dimension, and one whose rows hold
+    more than one number, never ran.
     """
     kind = type(value)
     if kind is np.ndarray:
         _checks.only_plain(name, value, where)
+        if name == "reversals" and (
+            value.ndim == 0 or value.size != len(value)
+        ):
+            raise _checks.fault(
+                _checks.NotPlainError,
+                f"{name} must hold one number for each reversal, got an "
+                f"array of shape {value.shape}",
+                name,
+                where,
+            )
         return
     if kind is not tuple and kind is not list:
         raise _checks.fault(
@@ -790,8 +860,12 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
     A subclass may keep any array of its own: the type of those is kept.
     Of a Morphology or a Membrane itself the numbers are checked as plain
     first (#487): the fields that are one number, the reversals, the fits,
-    every array and a dense jac. An object of a class of the caller's is
-    not checked: it is taken as in 1.x.
+    every array and a dense jac. They are checked and converted as they
+    are read here once (_own_leaf): what a list holds when the check is
+    over is what becomes the array, whatever the caller's code does to
+    the list in between (labels that are a generator). A field that is
+    not converted stays the object that was given. An object of a class
+    of the caller's is not checked: it is taken as in 1.x.
 
     Raises:
         TypeError: As _own_array, for an array of Morphology or Membrane;
@@ -800,42 +874,130 @@ def _freeze(bundle: "Morphology | Membrane") -> None:
     own = Morphology if isinstance(bundle, Morphology) else Membrane
     if type(bundle) is not own:
         return _freeze_fields(bundle, own)
+    held = bundle.__dict__
+    values = {
+        name: held[name] if name == "morph" else _own_leaf(held[name], False)
+        for name in own.__dataclass_fields__
+        if name in held
+    }
+    # (a morphology of its own is checked with it, and then left)
+    return _checked(bundle, own, values, _nested(values))
+
+
+def _nested(values: dict[str, Any]) -> "Morphology | None":
+    """Returns the fields of a membrane's morphology, read once; or None.
+
+    Of a Morphology itself that is not msoaxon's checked copy already:
+    in a new object with its own storage (_own_leaf), not yet checked.
+    """
+    morph = values.get("morph")
+    if (
+        type(morph) is not Morphology
+        or morph.__dict__.get("_read") is _checks.BUNDLE_READ
+    ):
+        return None
+    return _snapshot(morph, Morphology)
+
+
+def _snapshot(bundle: Any, kind: type) -> Any:
+    """Returns a new object of `kind` with bundle's fields in its own storage.
+
+    Read once, each as it is at this moment, and nothing of the caller's
+    code runs: no check and no conversion yet (_checked).
+    """
+    own = object.__new__(kind)
+    given, held = bundle.__dict__, own.__dict__
+    for name in kind.__dataclass_fields__:
+        # (one that is missing: the class's default, or 1.x's error)
+        value = given[name] if name in given else getattr(bundle, name)
+        held[name] = value if name == "morph" else _own_leaf(value)
+    return own
+
+
+def _checked(
+    bundle: Any, own: type, values: dict[str, Any], inner: Any
+) -> None:
+    """Checks the numbers in `values`, then converts them into bundle.
+
+    `values` are the fields of bundle in msoaxon's own storage, `inner`
+    those of its morphology (_nested) or None. Every number of both is
+    checked before anything is converted, and the labels, whose
+    conversion can run code of the caller's, come last: by then no
+    number is in the caller's reach.
+
+    Raises:
+        TypeError: As _freeze.
+    """
     try:
-        # every check first: nothing is converted before a refusal
-        for field in dataclasses.fields(bundle):
-            value = getattr(bundle, field.name)
-            _check_numbers(field, value, own.__name__)
-        return _freeze_fields(bundle, own)
+        for bunch, kind in ((inner, Morphology), (values, own)):
+            if bunch is None:
+                continue
+            fields = bunch.__dict__ if bunch is inner else bunch
+            for field in dataclasses.fields(kind):
+                if field.name in fields:
+                    _check_numbers(field, fields[field.name], kind.__name__)
+        if inner is not None:
+            _freeze_fields(inner, Morphology, inner.__dict__)
+        _freeze_fields(bundle, own, values)
     except TypeError as error:
         # "rate of Membrane()": not of the function that was given it
         _checks.settle(error)
         raise
 
 
-def _freeze_fields(bundle: Any, own: type) -> None:
-    """_freeze, for the fields: 1.x's, statement for statement."""
-    for field in dataclasses.fields(bundle):
-        name, value = field.name, getattr(bundle, field.name)
-        if name not in own.__dataclass_fields__:  # a subclass's
-            if not isinstance(value, np.ndarray):
-                continue
-            fixed = _fixed(value)
-        elif name == "labels":
-            if isinstance(value, np.ndarray):
-                value = value.tolist()
-            fixed = tuple(map(_plain_label, value))
-        elif value is None:
-            continue
-        elif name == "jac":
-            fixed = _fixed_pattern(value)
-        elif name == "y0_gates":
-            fixed = tuple(_own_array(name, a) for a in value)
-        elif "ndarray" in str(field.type):
-            fixed = _own_array(name, value)
+def _freeze_fields(
+    bundle: Any, own: type, values: dict[str, Any] | None = None
+) -> None:
+    """_freeze, for the fields: 1.x's, statement for statement.
+
+    With `values` (of a Morphology or a Membrane itself, _checked) each
+    field is taken from there and not from bundle, and the labels are
+    converted last.
+    """
+    fields = dataclasses.fields(bundle)
+    if values is not None:
+        fields = sorted(fields, key=_is_labels)
+    for field in fields:
+        name = field.name
+        if values is None:
+            value = was = getattr(bundle, name)
+        elif name in values:
+            value, was = values[name], bundle.__dict__.get(name)
         else:
             continue
-        if fixed is not value:
+        fixed = _fixed_field(field, value, own)
+        # (a field that is not converted stays the object that it is)
+        if fixed is not value and fixed is not was:
             object.__setattr__(bundle, name, fixed)
+
+
+def _fixed_field(field: dataclasses.Field, value: Any, own: type) -> Any:
+    """Returns the value of one field as _freeze keeps it.
+
+    The value itself, if the field is not converted.
+    """
+    name = field.name
+    fixed = value
+    if name not in own.__dataclass_fields__:  # a subclass's
+        if isinstance(value, np.ndarray):
+            fixed = _fixed(value)
+    elif name == "labels":
+        if isinstance(value, np.ndarray):
+            value = value.tolist()
+        fixed = tuple(map(_plain_label, value))
+    elif value is None:
+        pass
+    elif name == "jac":
+        fixed = _fixed_pattern(value)
+    elif name == "y0_gates":
+        fixed = tuple(_own_array(name, a) for a in value)
+    elif "ndarray" in str(field.type):
+        fixed = _own_array(name, value)
+    return fixed
+
+
+def _is_labels(field: dataclasses.Field) -> bool:
+    return field.name == "labels"
 
 
 def _membrane_1x(**fields: Any) -> "Membrane":
@@ -854,30 +1016,41 @@ def _membrane_1x(**fields: Any) -> "Membrane":
     return mem
 
 
-def _own_leaf(value: Any) -> Any:
+def _own_leaf(value: Any, arrays: bool = True, deep: int = 0) -> Any:
     """Returns what a field holds as an object that the caller cannot reach.
 
-    For msoaxon's own copy of a Membrane or a Morphology, after its
-    check. An array is a view of its own on the same read-only bytes
-    (numpy lets the shape, strides and dtype of a read-only array be
-    set), or a _fixed copy if it is not _fixed; a list, a tuple and one
-    of msoaxon's named tuples are made again of their own leaves; a
-    sparse pattern is a new object with its own three arrays. A number,
-    text and None cannot be changed and are kept; so is an object of any
-    other class, and an array of objects, which only `settings` can hold.
+    For msoaxon's own reading of a Membrane or a Morphology, before its
+    check: nothing of the caller's code runs here. A list, a tuple and
+    one of msoaxon's own named tuples (every class of _checks.own, at
+    any depth: a GateFits, its TwoGateH, the HTau in that) are made
+    again of their own leaves; a tuple whose leaves are all kept is kept
+    itself. With `arrays`, for msoaxon's copy (_read_once): an array is a
+    view of its own on the same read-only bytes (numpy lets the shape,
+    strides and dtype of a read-only array be set), or a _fixed copy if
+    it is not _fixed, in its own dtype; a sparse pattern is a new object
+    with its own three arrays. A number, text and None cannot be changed
+    and are kept; so is an object of any other class, which the check
+    refuses where numbers are expected, and an array of objects, which
+    only `settings` can hold. What is nested deeper than an array can be
+    is kept too: the check refuses it.
     """
     kind = type(value)
     own = value
     if kind is np.ndarray:
-        if _is_fixed(value):
+        if not arrays:
+            pass
+        elif _is_fixed(value):
             own = value.view()
         elif not value.dtype.hasobject:
             own = _fixed(value)
-    elif kind is list or kind is tuple:
-        own = kind(map(_own_leaf, value))
-    elif kind is C.GateFits or kind is C.TwoGateH:
-        own = kind(*map(_own_leaf, value))
-    elif kind is sparse.csc_array:
+    elif kind is list or kind is tuple or _checks.own_tuple(kind):
+        if deep < _checks._DEEPEST:
+            parts = [_own_leaf(part, arrays, deep + 1) for part in value]
+            if kind is list:
+                own = parts
+            elif any(map(operator.is_not, parts, value)):
+                own = kind(parts) if kind is tuple else kind(*parts)
+    elif kind is sparse.csc_array and arrays:
         own = copy.copy(value)
         for name in ("data", "indices", "indptr"):
             setattr(own, name, _own_leaf(getattr(value, name)))
@@ -888,17 +1061,20 @@ def _read_once(bundle: Any) -> Any:
     """Returns the Membrane or Morphology that a function computes with (#487).
 
     An object of Membrane or Morphology itself is read once, into a copy
-    of msoaxon's own that the caller cannot reach. The copy is checked
-    as a new object is (_freeze), a membrane's morphology likewise, and
-    then holds its own storage for every value (_own_leaf). The function
-    reads the copy. So a field that was set after the object was made is
-    refused by name before anything is done with it, and nothing that the
-    caller's code does in the middle of a call, to its object or to what
-    a field of it holds, is computed with. The copy takes the fields
-    alone: its contents (_contents) are worked out of its own values, not
-    taken from the caller's object, which may remember those of an
-    earlier state. The copy is marked, and comes back as it is when a
-    function hands it on to another.
+    of msoaxon's own that the caller cannot reach: every value into the
+    copy's own storage first (_snapshot), those of a membrane's
+    morphology too, before anything is checked or converted. The copy is
+    then checked as a new object is (_checked) and the function reads
+    it. So a field that was set after the object was made is refused by
+    name before anything is done with it, and nothing that the caller's
+    code does in the middle of a call, to its object or to what a field
+    of it holds, is computed with. The copy takes the fields alone: its
+    contents (_contents) are worked out of its own values, not taken
+    from the caller's object, which may remember those of an earlier
+    state. The copy is marked, and comes back as it is when a function
+    hands it on to another. In a run (_checks.one_reading) an object is
+    read the first time it is asked for, and that copy is used until the
+    run is over; the caller's object gets no mark.
 
     Anything else is returned as it is: None, and an object of a class of
     the caller's (derived from one of the two), which is used as in 1.x.
@@ -909,23 +1085,23 @@ def _read_once(bundle: Any) -> Any:
     kind = type(bundle)
     if kind is not Membrane and kind is not Morphology:
         return bundle
-    given = bundle.__dict__
-    if given.get("_read") is _checks.BUNDLE_READ:
+    if bundle.__dict__.get("_read") is _checks.BUNDLE_READ:
         return bundle
-    own = object.__new__(kind)
+    seen = _checks.copies()
+    if seen is not None:
+        known = seen.get(id(bundle))
+        if known is not None and known[0] is bundle:
+            return known[1]
+    own = _snapshot(bundle, kind)
     held = own.__dict__
-    for name in kind.__dataclass_fields__:
-        # (one that is missing: the class's default, or 1.x's error)
-        held[name] = given[name] if name in given else getattr(bundle, name)
-    if kind is Membrane and type(held["morph"]) is Morphology:
-        held["morph"] = _read_once(held["morph"])  # first: checked once
-    _freeze(own)
-    for name in kind.__dataclass_fields__:
-        # (the labels are a tuple of plain text by now, the morphology is
-        # msoaxon's copy or of a class of the caller's)
-        if name not in ("labels", "morph"):
-            held[name] = _own_leaf(held[name])
+    inner = _nested(held)
+    _checked(own, kind, held, inner)
+    if inner is not None:
+        inner.__dict__["_read"] = _checks.BUNDLE_READ
+        held["morph"] = inner
     held["_read"] = _checks.BUNDLE_READ
+    if seen is not None:
+        seen[id(bundle)] = (bundle, own)
     return own
 
 

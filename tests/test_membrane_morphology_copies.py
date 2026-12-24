@@ -128,9 +128,7 @@ def test_the_copy_shares_no_object_that_can_be_changed():
     tau = list(base.fits.ih_tau)
     gates = base.fits.two_gate
     slow = gates.slow._replace(b=np.array(gates.slow.b))
-    fits = base.fits._replace(
-        ih_tau=tau, two_gate=gates._replace(slow=slow)
-    )
+    fits = base.fits._replace(ih_tau=tau, two_gate=gates._replace(slow=slow))
     mem = dataclasses.replace(base, fits=fits, rate=np.array(1.0))
     own = multi._read_once(mem)
     shared = []
@@ -595,19 +593,23 @@ def test_n_that_is_not_finite_is_no_whole_number(value):
 # --- one copy of an object in a run -------------------------------------------
 
 
+def run_cell(cell):
+    return msoaxon.run(cell, "step", 1.0, 1.6, 500.0, 2.0)
+
+
 def test_a_run_reads_a_membrane_and_a_morphology_once(monkeypatch):
     cell = Multi(membrane={"ais_cap_scale": 1.0})
-    run(None, cell)  # the cell's membrane is kept from here on
+    run_cell(cell)  # the cell's membrane is kept from here on
     read = []
-    freeze = multi._freeze
+    freeze = multi._checked
 
     def counted(bundle, *args):
         if type(bundle) in (multi.Membrane, multi.Morphology):
             read.append(type(bundle).__name__)
         return freeze(bundle, *args)
 
-    monkeypatch.setattr(multi, "_freeze", counted)
-    run(None, cell)
+    monkeypatch.setattr(multi, "_checked", counted)
+    run_cell(cell)
     assert sorted(read) == ["Membrane", "Morphology"]
 
 

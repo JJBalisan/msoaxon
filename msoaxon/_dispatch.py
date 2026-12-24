@@ -275,6 +275,7 @@ def _simulate(
         raise
 
 
+@_checks.one_reading
 def _run(
     cell: models.AnyCell,
     stim: str,
