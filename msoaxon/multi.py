@@ -1067,15 +1067,11 @@ def _examined(
             *stops[0],
         )
     for fields, kind in bunches:
-        for field in _fields_of(kind):
-            value = fields.get(field.name)
-            if value is None:
-                continue
-            if field.name == "y0_gates":
-                for part in value:
-                    _array_of(field.name, part)
-            elif "ndarray" in str(field.type):
-                _array_of(field.name, value)
+        for name in _arrays_of(kind):
+            value = fields.get(name)
+            if value is not None:
+                for part in value if name == "y0_gates" else (value,):
+                    _array_of(name, part)
 
 
 def _freeze_fields(
@@ -1145,6 +1141,16 @@ def _fields_of(own: type) -> tuple[dataclasses.Field, ...]:
 
 def _is_labels(field: dataclasses.Field) -> bool:
     return field.name == "labels"
+
+
+@functools.cache
+def _arrays_of(own: type) -> tuple[str, ...]:
+    """The fields of Morphology or of Membrane itself that hold arrays.
+
+    Those that _fixed_field converts with _own_array: y0_gates, a tuple
+    of arrays, is among them.
+    """
+    return tuple(f.name for f in _fields_of(own) if "ndarray" in str(f.type))
 
 
 def _membrane_1x(**fields: Any) -> "Membrane":
