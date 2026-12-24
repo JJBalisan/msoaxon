@@ -323,6 +323,13 @@ below: `f` of `resonance.impedance_times`, `soma_impedance` and
 `sine_threshold_current`, and `amplitude` of `coincidence.spike_probability`.
 `SynParams(f=...)` keeps its name.
 
+The same error comes where another function hands the keyword on:
+`msoaxon.batch(resonance.soma_impedance, cells, f=350.0)`, and
+`resonance.best_frequency(..., kw={"f": ...})`, each before any run. The
+scans set the frequency themselves and take neither `f` nor `freq`. No column
+of a `batch` row changes: its columns are the cell's fields and the result's
+fields, and none is named after an argument.
+
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
 new files can use `meta.get("mode")`.

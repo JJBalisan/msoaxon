@@ -24,9 +24,19 @@ DELAYS = [-0.2, 0.0, 0.1, 0.3]
 NOISE = {"n_trials": 30, "amp_cv": 0.2, "jitter": 0.05, "seed": 3}
 PROBABILITY = [0.5666666666666667, 0.9666666666666667, 0.7666666666666667, 0.3]
 SINE = {"dur": 20.0, "rel_tol": 1e-3}
-# the impedance at 350 Hz, as the bits of its two parts
-Z_TWO = ("0x1.a3e2419640375p+2", "-0x1.0e0b4c7fb022fp+1")
-Z_MULTI = ("0x1.9e52a6f8f63d6p+2", "-0x1.c738feb9eb3afp+0")
+# the impedance at 350 Hz [MOhm], with NumPy 2.5.3; its last digits
+# differ with the version of NumPy (2.0.0 moves the eleventh), so the
+# tests compare to NEAR. The comparison to the bit is in the pull
+# request, one script run before and after the rename
+Z_TWO = complex(
+    float.fromhex("0x1.a3e2419640375p+2"),
+    float.fromhex("-0x1.0e0b4c7fb022fp+1"),
+)
+Z_MULTI = complex(
+    float.fromhex("0x1.9e52a6f8f63d6p+2"),
+    float.fromhex("-0x1.c738feb9eb3afp+0"),
+)
+NEAR = 1e-9
 
 # function, the arguments before the renamed one, old name, new name, value
 RENAMED = [
@@ -105,14 +115,14 @@ def test_a_positional_frequency_gives_the_times_it_gave():
 
 def test_a_positional_frequency_gives_the_impedance_it_gave():
     z = resonance.soma_impedance(Two(), 350.0)
-    assert (z.real.hex(), z.imag.hex()) == Z_TWO
+    assert z == pytest.approx(Z_TWO, rel=NEAR)
     z = resonance.soma_impedance(Multi(), 350.0)
-    assert (z.real.hex(), z.imag.hex()) == Z_MULTI
+    assert z == pytest.approx(Z_MULTI, rel=NEAR)
 
 
 def test_a_positional_frequency_gives_the_sine_threshold_it_gave():
     got = resonance.sine_threshold_current(Two(), 400.0, **SINE)
-    assert got == 3512.077942489253
+    assert got == pytest.approx(3512.077942489253, rel=NEAR)
     assert resonance.sine_threshold_current(Two(), freq=400.0, **SINE) == got
 
 
@@ -200,8 +210,8 @@ def test_batch_takes_the_new_keyword():
         resonance.soma_impedance, [Two(), Multi()], workers=1, freq=350.0
     )
     assert [r["error"] for r in rows] == [None, None]
-    z = [(r["value"].real.hex(), r["value"].imag.hex()) for r in rows]
-    assert z == [Z_TWO, Z_MULTI]
+    assert rows[0]["value"] == pytest.approx(Z_TWO, rel=NEAR)
+    assert rows[1]["value"] == pytest.approx(Z_MULTI, rel=NEAR)
     rows = msoaxon.batch(
         coincidence.spike_probability,
         [Two()],

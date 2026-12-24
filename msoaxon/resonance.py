@@ -611,16 +611,16 @@ def best_frequency(
     key: Callable[[Any], float] = float,
     n_fine: int = N_FINE,
 ) -> Scan:
-    """Finds the frequency that extremises ``fn(cell, f, **kw)``, in two passes.
+    """Finds the frequency that extremises ``fn(cell, freq, **kw)``.
 
-    A coarse pass over `freqs`, then `n_fine` points between the
+    Two passes: a coarse one over `freqs`, then `n_fine` points between the
     extremum's two neighbours, and the vertex of a parabola over the five
     points around the best.
 
     Args:
         fn: soma_impedance, sine_threshold_current or
             epsg_train_threshold_conductance, or a function of one's own
-            that takes ``(cell, f, **kw)``.
+            that takes ``(cell, freq, **kw)``.
         cell: A models.Multi or models.Two.
         freqs: The coarse frequencies, increasing [Hz].
         maximum: True to find the largest key(fn(...)), False the
