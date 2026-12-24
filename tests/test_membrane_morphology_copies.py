@@ -145,6 +145,36 @@ def test_the_copy_shares_no_object_that_can_be_changed():
     assert np.array_equal(own.g_klt, mem.g_klt)
 
 
+def _from_the_second(a):
+    return np.frombuffer(a.tobytes(), a.dtype, offset=a.itemsize)
+
+
+def _every_second(a):
+    step = 2 * a.itemsize
+    return np.ndarray((a.size // 2,), a.dtype, a.tobytes(), 0, (step,))
+
+
+def _backwards(a):
+    last = (a.size - 1) * a.itemsize
+    return np.ndarray((a.size,), a.dtype, a.tobytes(), last, (-a.itemsize,))
+
+
+@pytest.mark.parametrize("view", [_from_the_second, _every_second, _backwards])
+def test_the_copy_of_an_array_on_bytes_holds_its_values(view):
+    # a read-only array on a bytes object may start anywhere in it and
+    # step as it likes: the copy's array has the same start and step
+    base = multi.membrane(-68.0)
+    other = view(np.arange(45.0))
+    assert multi._is_fixed(other)
+    assert not np.array_equal(other, np.arange(45.0)[: other.size])
+    mem = dataclasses.replace(base)
+    object.__setattr__(mem, "g_klt", other)
+    own = multi._read_once(mem)
+    assert own.g_klt is not other
+    assert np.array_equal(own.g_klt, other)
+    assert own.g_klt.strides == other.strides
+
+
 # --- 3: a class of the caller's is read, kept and copied as on main -----------
 
 
