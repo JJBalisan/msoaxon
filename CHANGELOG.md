@@ -107,12 +107,18 @@ instead:
   and is now checked (#434).
 - What is no plain number where a number is expected: a `range`, a
   generator, a `Fraction`, a `Decimal`, text such as `"0.2"`, `True` and
-  `False`. Some of these ran in 1.x: a `range` as `delays`, a `Fraction` as
-  a delay, `criterion=True`, which was 1 mV. Write `list(...)` or
-  `float(...)` of it, or the number (#431).
+  `False`. Some of these ran in 1.x: a `range` or a pandas Series as
+  `delays`, a `Fraction` as a delay, `criterion=True`, which was 1 mV.
+  Write `list(...)` or `float(...)` of it, or the number (#431).
 - A false value as `syn` or `inh`, which ran a default: `0`, `""`, `False`,
-  `[]` and `{}`. Only `None` is the default now. Leave the argument out, or
+  `[]` and `{}`. For the built-in kinds listed in the port notes, only
+  `None` selects the default. An object of your own class that says it is
+  false can still select the default, as in 1.x. Leave the argument out, or
   pass `synaptic.Inhibition()` for the result that `inh=0` gave (#431).
+- `nan` or `inf` where it gave a result with a `nan` in it, such as
+  `current_event(nan, 1.0)`, `PairSource()(nan, 1.0)`,
+  `sweep_x("EPSGpair", 2, nan)` and `matlab_round(1.1, -inf)`: a
+  `ValueError` that names the argument (#431).
 - `Multi(v0=60.0)` and any `v0` outside -150 to 50 mV, `stop_on_spike=0`
   or below in `msoaxon.run`, a negative `g_pre`, a `margin` below `rel_tol`
   where a window searches its own threshold, `passive_response` with
@@ -620,7 +626,9 @@ tables; the nightly check accepts either set as a whole (#318).
   - **Only plain numbers are taken.** Where a number or numbers are
     expected, msoaxon takes a Python `int` or `float`, a NumPy integer or
     floating scalar, a NumPy array (`numpy.ndarray` itself) of a whole or
-    real dtype, and a list or a tuple of these. Anything else is a
+    real dtype, and a list or a tuple of these. Msoaxon's own named tuples
+    holding numbers and `synaptic.DefaultTEnd` are taken too. Anything
+    else is a
     `msoaxon._checks.NotPlainError`, which is a `TypeError` and also a
     `ValueError`. It names the argument and the function and, for most
     kinds, says what to write: "delays must be a number, or a list, a tuple
@@ -631,11 +639,13 @@ tables; the nightly check accepts either set as a whole (#318).
     (node of Multi())". Refused are a `range`, a generator, an iterator, a
     set, a dict and its views, a `deque`, a `UserList`, a memoryview, an
     `array.array`, a sequence class of your own, an object that only has
-    `__float__`, `__index__` or `__array__`, a `Fraction`, a `Decimal`, a
+    `__float__`, `__index__` or `__array__`, a pandas Series (it ran as
+    `delays` in 1.14.0), a `Fraction`, a `Decimal`, a
     complex number, text and bytes, a date or a time span, an object of a
-    class derived from `list`, `tuple`, `int` or `float` (a named tuple, an
-    `IntEnum`), a masked array, a record array, a matrix, and an array of
-    objects, complex numbers, dates, text or records. `None` inside a list
+    class derived from `list`, `tuple`, `int` or `float` (a named tuple of
+    your own, an `IntEnum`), a masked array, a record array, a matrix, and
+    an array of objects, complex numbers, dates, text or records. `None`
+    inside a list
     of numbers is refused too: write `float("nan")` where a `nan` is a
     documented marker. Some of these ran before: `delays=range(3)`, a
     `Fraction` as a delay, and `criterion=True`, which was 1 mV.
@@ -648,9 +658,10 @@ tables; the nightly check accepts either set as a whole (#318).
     Fraction(1, 2): ... (criterion.fraction of spike_criterion())",
     "events[0].g must be a number, ... (events[0].g of
     coincident_threshold())". That is for objects of exactly these
-    classes. **An object of a class of your own**, derived from one of them
-    or only with the same fields, **is used as in 1.x**: its fields are not
-    checked. With `class MyEvent(Event)`,
+    classes. Fields of a class of your own are read as in 1.x, without a
+    check for plain numbers at entry. A value can still be refused when
+    passed on to a function or used to make an object of msoaxon's own.
+    With `class MyEvent(Event)`,
     `coincident_threshold(Two(), 0.0, events=(MyEvent(5.0, 2,
     Fraction(30)),))` still returns a threshold. A check of such objects is
     planned for 2.1 (issue #493).
@@ -658,7 +669,9 @@ tables; the nightly check accepts either set as a whole (#318).
     `Morphology` are not checked as plain numbers, as in 1.x (issue #487).
     And in a few places the text of a refusal can still run code of the
     caller's, such as the `repr()` of a value (issue #486).
-  - **Only `None` is the default `syn` and the default `inh`.** `0`, `""`,
+  - **`syn` and `inh`.** For the built-in kinds listed in the port notes,
+    only `None` selects the default. An object of your own class that says
+    it is false can still select the default, as in 1.x. `0`, `""`,
     `False`, `[]` and `{}` ran a default before: `msoaxon.run(...,
     syn=0)` ran as with no `syn`, and `coincidence_window(Two(), 0.03,
     inh=0)` gave the result of `inh=synaptic.Inhibition()`, not that of no
@@ -671,7 +684,7 @@ tables; the nightly check accepts either set as a whole (#318).
     object of one of msoaxon's six input classes in the wrong role: a
     `SynParams` as `inh`, an `Event` as `syn`. A `SynParams` as `inh`
     failed before too, with "'SynParams' object has no attribute 'dt'".
-    Any other object is used as in 1.x: `syn=iter([1.0])` fails with
+    Any other object is not refused by name: `syn=iter([1.0])` fails with
     Python's `AttributeError` for the field that is missing. The refusal by
     name is for the arguments `syn` and `inh`: `synaptic.synaptic(0)` and a
     `PairSource(inh=0)` that is called fail as in 1.x, with Python's
@@ -685,16 +698,15 @@ tables; the nightly check accepts either set as a whole (#318).
     margin below `rel_tol` is taken as before.
   - `measure.passive_response` needs `n_grid >= 400` (`measure.MIN_GRID`);
     it took 2.
-  - `initiation.spike_sites` refuses a state `x` that is no run on `morph`.
-    For 45 compartments it takes 45 columns (the voltages alone) or 315,
-    360 or 405, and it says to pass the `morph` that the run used.
-  - `t_end=None` and a `t_end` that is an array are a `ValueError` that
-    names the argument ("t_end must be a number", "t_end must be one
-    number") in `msoaxon.run`. They were Python's `TypeError` about a
-    comparison and NumPy's `ValueError` about the truth value of an array.
-    The same holds for a `max_step` or a cell's `tol` that is an array, for
-    `v0=None`, and for `max_step=None` given to a `Two`, which needs a
-    number. `tol=None` and a `Multi`'s `max_step=None` still run.
+  - `initiation.spike_sites` checks the number of columns against
+    `morph.n`. For 45 compartments it takes 45, 315, 360 or 405 columns,
+    and also accepts one column broadcast across the array. Equal widths
+    cannot establish which morphology the run used.
+  - Arrays of one or more dimensions for `t_end`, `max_step` or a cell's
+    `tol` now raise `ValueError` naming the argument. Zero-dimensional
+    numeric arrays still run. `t_end=None`, `v0=None` and `max_step=None`
+    for a `Two` now raise a named `ValueError` where they raised
+    `TypeError`.
   - `batch(..., seed=-1)` says "seed must be >= 0, got -1 (seed of
     batch())"; it said "expected non-negative integer". A seed that is a
     float is a `TypeError` that names the argument and what `batch` takes;
@@ -704,10 +716,20 @@ tables; the nightly check accepts either set as a whole (#318).
     called, `synaptic.synaptic`, `interp_g`, `epsg_inv_peak`,
     `epsg_unitary`, `epsg_near` and `epsg_floor`; for an infinite number of
     workers in `batch` and `process_pool`; and for a `chunksize` of
-    `map_tasks` that is not finite. `current_event(nan, 1.0)`,
-    `epsg_unitary(nan)` and `PairSource()(nan, 1.0)` returned a result with
-    the `nan` in it. Documented markers are kept: `inf` as `stop_on_spike`,
-    as `ceiling` and as the `t_end` of `event_syn`, and a `nan`
+    `map_tasks` that is not finite. `PairSource` checks delay and
+    amplitude. `Fixed` checks amplitude and ignores delay. The sweep
+    helpers require finite `i` and `epsg_pair_dt`. `event_currents` checks
+    its time, scale, voltages and the event values it reads.
+    `initial_state` requires finite `v0`, `matlab_round` finite `x` and
+    `digits`, and `soma_voltage` finite soma samples. In 1.14.0,
+    `current_event(nan, 1.0)`, `epsg_unitary(nan)` and
+    `PairSource()(nan, 1.0)` returned a result with the `nan` in it;
+    `sweep_setting("EPSGpair", 2, nan)[0]`, `sweep_x("EPSGpair", 2, nan)`,
+    `multi.initial_state(multi.LUMPED, multi.membrane(-68.0), nan)[0]` and
+    `matlab_round(1.1, -inf)` gave `nan`; `event_currents` with a `nan`
+    voltage gave `[nan]`; and `soma_voltage` gave a grid with `nan` for a
+    state with `nan` soma samples. Documented markers are kept: `inf` as
+    `stop_on_spike`, as `ceiling` and as the `t_end` of `event_syn`, and a `nan`
     `threshold0` given to `coincidence_window`, which gives a `nan` window.
   - A list that holds itself is a `ValueError` that names the argument:
     "delays must not contain itself, nor be nested more than 64 deep
@@ -1075,7 +1097,7 @@ tables; the nightly check accepts either set as a whole (#318).
     step at 0", though no `max_step` was given. It now names `t_end`:
     "t_end=1e-20 ms is too short for a run". A `max_step` that is too
     short is named with its value.
-- An error about an argument ends with the function that the caller used
+- More argument errors now name the function that the caller used
   (#431): "(stop_on_spike of msoaxon.run())", "I must be finite, got nan
   (amp of step_response())", "delays must be finite, got nan (itds of
   itd_tuning())". `passive_response` names an `amp` that is not finite for

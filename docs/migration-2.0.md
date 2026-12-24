@@ -230,7 +230,7 @@ pass instead:
 | a `Fraction`, a `Decimal`, `"0.2"`, an object with `__float__` | `float(...)` of it |
 | an `IntEnum`, a subclass of `int` or `float` of your own | `int(...)` or `float(...)` of it |
 | `True` or `False` for a number (they were 1 and 0) | the number |
-| `None` inside a list of numbers (NumPy read it as `nan`) | `float("nan")` where a `nan` is a documented marker |
+| `None` inside a list of numbers. `None` inside a list could become `nan` on conversion to float. In 1.14.0, `delays` in `coincident_threshold_curve` and `itds` in `itd_tuning` raised `TypeError` instead. | `float("nan")` where a `nan` is a documented marker |
 | `stop_on_spike=0` | a criterion above 0 |
 
 A NumPy `Generator`, `SeedSequence`, `BitGenerator` or `RandomState` is still
@@ -238,9 +238,10 @@ taken as a seed, and event sources, `Relative`, `Inhibition` and `SynParams`
 objects, option names, flags and `None` as a default are as they were. The
 numbers in an `Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`,
 `Relative`, `Spike`, `Multi` or `Two` follow the same rule. That is for
-objects of these classes themselves: an object of a class of your own (one
-derived from them, or one with the same fields) is used as in 1.x, its fields
-are not checked and may be read more than once. The whole rule, with what is
+objects of these classes themselves. Fields of a class of your own are read as
+in 1.x, without a check for plain numbers at entry. A value can still be
+refused when passed on to a function or used to make an object of msoaxon's
+own. The whole rule, with what is
 refused and what stays as it is, is in [the notes on the port](port.md).
 
 **Calls that ran in 1.x and are refused now**, besides the numbers above:
@@ -257,15 +258,17 @@ refused and what stays as it is, is in [the notes on the port](port.md).
 | `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold0=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
 | `measure.passive_response(Two(), n_grid=2)` | `n_grid` of at least 400 (`measure.MIN_GRID`) |
 | `synaptic.current_event(nan, 1.0)`, `synaptic.epsg_unitary(nan)`, `PairSource()(nan, 1.0)`: a result with the `nan` in it | a `ValueError` that names the argument |
+| `threshold.sweep_setting("EPSGpair", 2, nan)[0]`, `threshold.sweep_x("EPSGpair", 2, nan)`, `multi.initial_state(multi.LUMPED, multi.membrane(-68.0), nan)[0]`, `spiking.matlab_round(1.1, -inf)`: `nan`; `synaptic.event_currents` with a `nan` voltage: `[nan]`; `measure.soma_voltage` with `nan` soma samples: a grid with `nan` | a `ValueError` that names the argument |
 
-Only `None` is the default `syn` and the default `inh`. A `SynParams` given as
+For the built-in kinds listed in the port notes, only `None` selects the
+default. An object of your own class that says it is false can still select
+the default, as in 1.x. A `SynParams` given as
 `inh` did not run in 1.x either (`AttributeError: 'SynParams' object has no
 attribute 'dt'`); 2.0 refuses it by name, "inh must be an Inhibition", as it
 does each of msoaxon's six input classes in the wrong role. A `Decimal` as
 `criterion` did not run in 1.14.0 either, in `coincident_threshold` and in
 `somatic.rheobase_current` (Python's `TypeError`); 2.0 refuses it by name and
-says to pass `float(...)` of it. An object of a class of your own as `syn` or
-`inh` is used as in 1.x.
+says to pass `float(...)` of it.
 
 Six more, in the coincidence searches, the cells and the pools:
 
