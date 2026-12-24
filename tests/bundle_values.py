@@ -17,7 +17,7 @@ as `morph`.
 reduces the two files to what is the same on every machine: for each
 case, whether it ran or the class of its error, on `main` and here.
 tests/bundle_values_record.json.gz is that file, made on one machine
-from `main` at 5ae93717 and this checkout, and
+from `main` at d469ade5 and this checkout, and
 tests/test_bundle_values.py holds every case against it.
 """
 
@@ -38,7 +38,15 @@ import numpy as np
 from scipy import sparse
 
 import msoaxon
-from msoaxon import Event, Multi, _solve, initiation, models, multi
+from msoaxon import (
+    Event,
+    Multi,
+    _solve,
+    initiation,
+    models,
+    multi,
+    synaptic,
+)
 
 MODEL = "active-full"
 
@@ -115,6 +123,7 @@ NUMBERS = {
     "numpy.float32": np.float32,
     "numpy.int64": np.int64,
     "0-d array": lambda x: np.array(float(x)),
+    "msoaxon's own float": lambda x: synaptic.DefaultTEnd(float(x)),
     "text": str,
     "a Fraction": fractions.Fraction,
     "a Decimal": decimal.Decimal,
@@ -128,7 +137,7 @@ NUMBERS = {
     "a masked 0-d array": lambda x: masked(float(x)),
     "a 0-d array of a class": lambda x: np.array(float(x)).view(Sub),
 }
-PLAIN_NUMBERS = 6
+PLAIN_NUMBERS = 7
 # numbers: the plain forms first (PLAIN_ARRAYS of them)
 ARRAYS = {
     "an array": lambda a: np.array(a, copy=True),
@@ -146,6 +155,7 @@ ARRAYS = {
     ],
     "a list with True": lambda a: [True, *a.tolist()[1:]],
     "text": lambda a: "abc",
+    "None": lambda a: None,
 }
 PLAIN_ARRAYS = 3
 MEM_NUMBERS = ("v0", "na_act_vhalf", "na_act_k", "ih_vhalf", "rate", "ih_rate")
@@ -163,7 +173,11 @@ def others(own, base):
     """Values for the fields that are neither one number nor an array."""
     out = {}
     if own is multi.Morphology:
-        out["n"] = {**NUMBERS, "a float that is not whole": lambda x: x + 0.5}
+        out["n"] = {
+            **NUMBERS,
+            "a float that is not whole": lambda x: x + 0.5,
+            "a whole number too big for a float": lambda x: 10**321,
+        }
         out["chain"] = {
             "the int 1": lambda x: 1,
             "text": lambda x: "yes",
@@ -181,6 +195,7 @@ def others(own, base):
             "a csr_matrix": sparse.csr_matrix,
             "a coo_array": sparse.coo_array,
             "text": lambda x: "abc",
+            "None": lambda x: None,
         }
         return out
     fits = multi.C.GateFits
@@ -192,6 +207,17 @@ def others(own, base):
         "a GateFits with text": lambda x: x._replace(**{x._fields[0]: "1"}),
         "a GateFits with a list": lambda x: x._replace(ih_tau=list(x.ih_tau)),
         "a GateFits of a class": lambda x: type("Mine", (fits,), {})(*x),
+        "None": lambda x: None,
+        "a GateFits with None for a number": lambda x: x._replace(ih_k=None),
+        "a GateFits with None in a tuple": lambda x: x._replace(
+            ih_tau=(None, *x.ih_tau[1:])
+        ),
+    }
+    out["morph"] = {
+        "the int 0": lambda x: 0,
+        "no text": lambda x: "",
+        "False": lambda x: False,
+        "a list": lambda x: [x],
         "None": lambda x: None,
     }
     out["reversals"] = {
@@ -207,6 +233,13 @@ def others(own, base):
         "a masked array": lambda x: masked(
             [multi.V_NA, multi.V_K, multi.V_H], True
         ),
+        "a 0-d array": lambda x: np.array(multi.V_NA),
+        "an array of one row": lambda x: np.array(
+            [[multi.V_NA, multi.V_K, multi.V_H]]
+        ),
+        "an array of one column": lambda x: np.array(
+            [multi.V_NA, multi.V_K, multi.V_H]
+        )[:, None],
     }
     out["y0_gates"] = {
         "a list": list,
@@ -444,14 +477,15 @@ def _case(base, field, make, build, call):
 def is_plain(name):
     """Whether a case gives a value that its field takes, in a plain form.
 
-    One of the first six kinds of NUMBERS in a field that is one number,
+    One of the first seven kinds of NUMBERS in a field that is one number
+    (msoaxon's own float, synaptic.DefaultTEnd, is the seventh),
     or one of the first three forms of ARRAYS (an array of the field's
     own dtype, a list, a tuple) in an array field; and a copy. Not a
     plain numpy.ndarray of a dtype that the field does not take (a
     float32 or an int32 array: counted apart, under "the dtype"), and no
-    value of the other fields (n, chain, labels, jac, fits, reversals,
-    y0_gates), whatever it is: for those, every case is compared with
-    `main` one by one.
+    value of the other fields (n, chain, labels, jac, fits, morph,
+    reversals, y0_gates), whatever it is: for those, every case is
+    compared with `main` one by one.
     """
     parts = name.split(" | ")
     if parts[0] == "nothing":

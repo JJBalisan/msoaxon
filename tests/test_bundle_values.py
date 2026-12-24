@@ -1,11 +1,11 @@
 """The fields of a Membrane and a Morphology, held against `main` (#487).
 
-The table is tests/bundle_values.py: 22,259 calls, each with one field
+The table is tests/bundle_values.py: 24,323 calls, each with one field
 of a membrane or a morphology given a value of some kind, by one way of
 making the object, in one function that takes it; and what is no
 membrane or morphology where one is expected.
 bundle_values_record.json.gz says how each call ended on `main`
-(5ae93717) and how it ends here: that it ran, or the class of its error.
+(d469ade5) and how it ends here: that it ran, or the class of its error.
 Three things are held:
 
 - each call ends here as the record says (in 16 parts);
@@ -16,7 +16,7 @@ Three things are held:
   and run; the calls that ran on `main` and are refused now are
   counted, by the way the object was made; and the fields of an
   object of a class of the caller's and of a proxy were read as often
-  on `main` as here, each one, in every one of the 10,959 calls that
+  on `main` as here, each one, in every one of the 11,991 calls that
   read any (found by the script on one machine, each call starting
   with msoaxon's caches empty);
 - a membrane or a morphology itself with a plain value gives, to the
@@ -68,7 +68,7 @@ def moved(name):
 
 def test_the_record_is_of_this_table():
     assert sorted(CASES) == NAMES
-    assert len(NAMES) == 22259
+    assert len(NAMES) == 24323
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -87,16 +87,16 @@ def test_a_class_of_the_caller_s_ends_as_on_main():
         for name in NAMES
         if family(name) != "nothing" and not table.is_exact(name)
     ]
-    # 10,896 with a field given, 64 copies and proxies
-    assert len(theirs) == 10960
+    # 11,928 with a field given, 64 copies and proxies
+    assert len(theirs) == 11992
     assert [name for name in theirs if moved(name)] == []
     # and each field of theirs was read as often as on main
-    assert RECORD["reads"] == [10959, []]
+    assert RECORD["reads"] == [11991, []]
 
 
 def test_a_plain_value_ends_as_on_main_or_runs_now():
     plain = [name for name in NAMES if family(name) == ("itself", "plain")]
-    assert len(plain) == 2744  # 2,664 with a field given, 80 copies
+    assert len(plain) == 2912  # 2,832 with a field given, 80 copies
     other = {name: moved(name) for name in plain if moved(name)}
     # a list or a tuple set on the object after it was made: main never
     # made its array of it, and failed further on
@@ -116,9 +116,9 @@ def test_the_calls_that_ran_on_main_and_are_refused_now():
         for n in refused
     )
     assert by == {
-        "replace": 1395,
-        "set later": 1872,
-        "set after a use": 2046,
+        "replace": 1538,
+        "set later": 2015,
+        "set after a use": 2189,
         "nothing": 48,
     }
     # 499 of them are plain numpy arrays of a dtype that the field does
@@ -156,7 +156,7 @@ PAIRS = [
 
 @pytest.mark.parametrize("part", range(4))
 def test_a_plain_value_gives_what_1x_s_code_gives_to_the_bit(part):
-    assert len(PAIRS) == 1776
+    assert len(PAIRS) == 1888
     wrong, ran = [], 0
     for name, twin in PAIRS[part::4]:
         theirs = table.outcome(CASES[twin])
