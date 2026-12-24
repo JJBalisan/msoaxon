@@ -9,10 +9,12 @@ partials; every other refusal is Python's own, as before the hint.
 
 import asyncio
 import functools
+import gc
 import importlib
 import inspect
 import pkgutil
 import sys
+import threading
 import types
 from unittest import mock
 
@@ -25,9 +27,12 @@ from msoaxon import (
     _checks,
     _dispatch,
     _removed,
+    _watch,
     coincidence as co,
+    multi,
     resonance,
     somatic,
+    spiking,
 )
 
 GUIDE = "docs/migration-2.0.md"
@@ -614,11 +619,14 @@ def test_a_subclass_of_partial_gets_no_hint(kind):
     "module", [object(), Blank(), None, "msoaxon.somatic", mock.Mock()]
 )
 @pytest.mark.parametrize("kw", [{"node": 1}, {"unrelated": 1}])
-def test_a_module_that_was_replaced_gives_no_hint(module, kw, monkeypatch):
-    expected = mains(RHEOBASE, **kw)
+def test_what_sys_modules_holds_does_not_matter(module, kw, monkeypatch):
+    # sixth review: the decision does not read sys.modules (this test
+    # expected no hint for a module replaced there, when it was read)
+    before = batchs(RHEOBASE, **kw)
     monkeypatch.setitem(sys.modules, "msoaxon.somatic", module)
-    assert batchs(RHEOBASE, **kw) == expected
-    assert expected[1] == f"got an unexpected keyword argument {[*kw][0]!r}"
+    assert batchs(RHEOBASE, **kw) == before
+    assert before[0] is TypeError
+    assert ("node= was removed in msoaxon" in before[1]) is ("node" in kw)
 
 
 def test_a_module_that_no_longer_holds_the_function_gives_no_hint(monkeypatch):
@@ -973,3 +981,158 @@ def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
         lambda: msoaxon.batch(RHEOBASE, [Two()], workers=1, **{old: 1})
     )
     assert got == (TypeError, f"got an unexpected keyword argument {old!r}")
+
+
+# Sixth review of #513: the decision reads no dict that other code can
+# resize. msoaxon's modules give their own namespaces at import
+# (_removed.NAMESPACES), and sys.modules is not read at all.
+
+WINDOW_CALL = {"margin": 0.1, "threshold0": 48.0}
+
+
+def window_hint():
+    got = raised(
+        lambda: msoaxon.batch(
+            co.coincidence_window, [Two()], workers=1, **WINDOW_CALL
+        )
+    )
+    return got[0] is TypeError and "; use threshold= (see " in got[1]
+
+
+def in_the_decision():
+    """Whether a frame of batch's hint decision is running in this thread."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        if frame.f_globals is vars(_batch) and frame.f_code.co_name in (
+            "_hint",
+            "_owned",
+            "_held",
+            "_find",
+            "_names",
+        ):
+            return True
+        frame = frame.f_back
+    return False
+
+
+def test_a_collection_that_adds_a_module_in_the_decision_keeps_the_hint():
+    # as a finalizer that imports does: here every collection that starts
+    # inside the decision puts a new module into sys.modules
+    added = []
+
+    def collected(phase, info):
+        if phase == "start" and in_the_decision():
+            name = f"zz_review_{len(added)}"
+            sys.modules[name] = types.ModuleType(name)
+            added.append(name)
+
+    old = gc.get_threshold()
+    gc.callbacks.append(collected)
+    try:
+        gc.set_threshold(1, 1, 1)
+        hints = [window_hint() for _ in range(100)]
+    finally:
+        gc.set_threshold(*old)
+        gc.callbacks.remove(collected)
+        for name in added:
+            del sys.modules[name]
+    assert len(added) >= 100  # collections did start inside the decision
+    assert hints == [True] * 100
+
+
+def test_a_finalizer_that_imports_keeps_the_hint():
+    # the review's default_gc.py, with the collection forced to be due
+    class Pending:
+        def __init__(self):
+            self.cycle = self
+
+        def __del__(self):
+            import colorsys  # noqa: F401, PLC0415
+
+    hints = []
+    old = gc.get_threshold()
+    try:
+        for _ in range(100):
+            gc.collect()
+            sys.modules.pop("colorsys", None)
+            Pending()
+            gc.set_threshold(1, 1, 1)
+            hints.append(window_hint())
+            gc.set_threshold(*old)
+    finally:
+        gc.set_threshold(*old)
+    assert hints == [True] * 100
+
+
+def test_a_thread_that_changes_sys_modules_keeps_the_hint():
+    stop = threading.Event()
+
+    def change():
+        while not stop.is_set():
+            sys.modules["zz_review_thread"] = types.ModuleType("zz")
+            del sys.modules["zz_review_thread"]
+
+    worker = threading.Thread(target=change)
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)
+    worker.start()
+    try:
+        hints = [window_hint() for _ in range(100)]
+    finally:
+        stop.set()
+        worker.join()
+        sys.setswitchinterval(old)
+    assert hints == [True] * 100
+
+
+def test_the_decision_reads_only_what_msoaxon_registered():
+    assert not hasattr(_batch, "_find")
+    for fn in (_batch._hint, _batch._owned, _batch._held, _batch._names):
+        assert "sys" not in fn.__code__.co_names, fn.__name__
+    held = _removed.NAMESPACES
+    assert type(held) is list and len(held) >= 10
+    assert all(type(namespace) is dict for namespace in held)
+    names = {namespace["__name__"] for namespace in held}
+    assert {"msoaxon.spiking", "msoaxon.somatic", "msoaxon._dispatch"} <= names
+    assert all(name.startswith("msoaxon.") for name in names)
+    for namespace in held:  # the module's own dict, not a copy
+        assert vars(sys.modules[namespace["__name__"]]) is namespace
+
+
+def test_every_hinted_function_is_in_a_registered_namespace():
+    for case, (fn, _) in HINTED.items():
+        assert _batch._held(fn), case
+    assert _batch._held(msoaxon.run) and _batch._held(_dispatch.run)
+    assert _batch._held(msoaxon.mso_axon) and _batch._held(msoaxon.two_cpt)
+
+
+def test_a_function_defined_in_one_module_and_held_by_another_is_found():
+    # a decorated function is the wrapper, whose globals are the
+    # decorator's module; the module that holds it is what counts
+    fn = msoaxon.mso_axon
+    assert fn.__globals__ is not vars(multi)
+    assert vars(multi)["mso_axon"] is fn and _batch._held(fn)
+    got = raised(lambda: msoaxon.batch(fn, [Two()], workers=1, I=1))
+    assert got[0] is TypeError and "I= was removed in msoaxon 2.0" in got[1]
+
+
+def test_registering_a_module_twice_holds_it_once():
+    before = list(_removed.NAMESPACES)
+    _removed.register(spiking.__name__)  # as a reload of it would
+    assert len(_removed.NAMESPACES) == len(before)
+    assert all(a is b for a, b in zip(_removed.NAMESPACES, before, strict=True))
+
+
+@pytest.mark.parametrize("kind", [types.ModuleType, _watch._Watched])
+def test_a_module_put_into_sys_modules_is_not_msoaxons(kind, monkeypatch):
+    # the fifth review's msoaxon.zz_review: it never registered itself
+    alias = "msoaxon.zz_review"
+    custom = theirs(module=alias, name="custom")
+    module = kind(alias)
+    module.custom = custom
+    monkeypatch.setitem(sys.modules, alias, module)
+    assert not _batch._held(custom)
+    assert batchs(custom, node=1) == mains(custom, node=1)
+    assert batchs(custom, node=1)[1] == (
+        "got an unexpected keyword argument 'node'"
+    )
