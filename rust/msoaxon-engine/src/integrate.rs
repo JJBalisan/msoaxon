@@ -182,8 +182,10 @@ impl Model for TwoCptRhs {
     }
 }
 
-/// The initial step of every segment [ms] (diffsol's own guess would
-/// differ from scipy's; a small fixed one lets the error control grow it).
+/// What every segment hands diffsol as its initial step [ms]. Its size
+/// has no effect: diffsol's `set_step_size` reads only its sign (positive:
+/// forwards) and chooses the first step by its own heuristic (#439; see
+/// also #110).
 pub const H0: f64 = 1e-6;
 
 /// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
