@@ -69,6 +69,9 @@ def soma_voltage(
     except (TypeError, ValueError) as error:
         _checks.name_caller(error, _SOMA_VOLTAGE)
         raise
+    # one number that is no double is the double of its value, as at the
+    # entry of every public function: a longdouble gave longdouble samples
+    v0 = _checks.double(v0)
     # a float32 0.01 is taken as the 0.01 it prints as: its rounding would add
     # up along the grid, or make one more step of it
     t0, t1, dt = (

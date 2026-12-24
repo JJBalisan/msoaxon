@@ -354,7 +354,7 @@ ANY_LENGTH = ("requires", "tried")
 SCH = report.schemas(CJ)
 EMPTY_IS_VALID = ("last_warning", "toolboxes", "matlab_path")
 EMPTY_IS_VALID += ("synaptic_error", "extra_error")
-PARTS = 8  # the damaged files are shared out, so that each test stays short
+PARTS = 16  # the damaged files are shared out, so that each test stays short
 
 
 @pytest.mark.parametrize("part", range(PARTS))
@@ -386,7 +386,10 @@ def test_every_gap_is_an_incomplete_page(tmp_path, part):
         if not gaps:
             _, gaps = report.validate(tmp_path, CJ)
         assert gaps, (name, what)
-        if tried % 25 == 0:  # the whole page for one case in 25 (slow)
+        # the whole page for one case in 25 (slow); counted in the eight
+        # shares the cases once had, so that the same cases get a page
+        # however many parts there are
+        if ((seen - 1) // 8) % 25 == 0:
             page_text, complete = report.build_page(tmp_path, CJ)
             assert not complete, (name, what)
             assert "**INCOMPLETE.**" in page_text, (name, what)
