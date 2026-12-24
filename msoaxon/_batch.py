@@ -43,10 +43,6 @@ def _row(
     return {**row, **fields, "error": None}
 
 
-# The types of msoaxon's own modules: a plain one, or _watch's counted one
-_MODULES = (types.ModuleType, _watch._Watched)  # noqa: SLF001
-
-
 def _owned(
     quantity: object, kw: dict[str, Any]
 ) -> tuple[types.FunctionType, dict[str, Any]] | None:
@@ -60,9 +56,10 @@ def _owned(
       keywords are C slots there): a subclass may call something else.
     - What is under must be an exact function, so its __name__ is a str.
     - Its __module__ must be an exact str, and name a module of msoaxon's
-      that is an exact module (_MODULES), whose own dict holds this very
-      object under that name. functools.wraps copies the module and the
-      name, and both can be set by hand: neither makes that object.
+      that is an exact module (a plain one, or _watch's counted one), whose
+      own dict holds this very object under that name. functools.wraps
+      copies the module and the name, and both can be set by hand:
+      neither makes that object.
       __wrapped__ is not followed. msoaxon's decorated functions are the
       wrapper that their module holds, and a name given twice
       (msoaxon.run, msoaxon._dispatch.run) is one object.
@@ -80,7 +77,9 @@ def _owned(
     if type(name) is not str or not _checks.internal(name):
         return None
     module = sys.modules.get(name)
-    if type(module) not in _MODULES:
+    counted = _watch._Watched  # noqa: SLF001
+    kind = type(module)  # `is`, not `in`: that asks the class for ==
+    if kind is not types.ModuleType and kind is not counted:
         return None
     if vars(module).get(quantity.__name__) is not quantity:
         return None
