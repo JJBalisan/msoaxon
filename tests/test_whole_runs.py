@@ -18,6 +18,8 @@ test_solver_failure_is_reported, and in the crate (integrate.rs)
 a_run_starts_at_y0_and_ends_on_t1_exactly and its two-compartment twin.
 """
 
+import re
+
 import numpy as np
 import pytest
 
@@ -26,6 +28,7 @@ from msoaxon import (
     Multi,
     Two,
     _dispatch,
+    _removed,
     initiation,
     measure,
     models,
@@ -102,7 +105,7 @@ def refused(fn):
         rf"^{fn}\(\) got an unexpected keyword argument 'stop_on_spike'\. "
         "stop_on_spike= was removed in msoaxon 2.0; this function reads its "
         "runs whole, which a stop on a spike would cut short "
-        r"\(see the migration guide, docs/migration-2\.0\.md\)\. "
+        rf"\(see {re.escape(_removed.GUIDE)}\)\. "
         "The keywords are: "
     )
 
