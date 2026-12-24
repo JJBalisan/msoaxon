@@ -9,8 +9,9 @@ import pickle
 import signal
 import sys
 import threading
+import types
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
@@ -56,6 +57,11 @@ _one_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "one_worker", default=False
 )
 
+# the CPUs of a task that runs in a thread of the caller's ThreadPoolExecutor:
+# its share of them all, which a pool that the task makes by default gets
+# (#433). 0 anywhere else.
+_share: contextvars.ContextVar[int] = contextvars.ContextVar("share", default=0)
+
 
 def pool_context(
     method: str | None = None,
@@ -84,8 +90,33 @@ def pool_context(
     # and scipy already loaded instead of importing them itself (nearly fork's
     # start-up cost; the server runs no other threads, so forking it is safe).
     # No effect once the server is running.
-    ctx.set_forkserver_preload(_PRELOAD)
+    ctx.set_forkserver_preload(_with_ours(_preloaded()))
     return ctx
+
+
+def _preloaded() -> list[str]:
+    """The modules that the forkserver is set to import, by anyone.
+
+    multiprocessing has no call that reads the list, only one that replaces
+    it: this reads where that one writes. An empty list if a Python keeps it
+    elsewhere, which is what msoaxon assumed before (#433).
+    """
+    from multiprocessing import forkserver  # noqa: PLC0415  (not on Windows)
+
+    server = getattr(forkserver, "_forkserver", None)
+    found = getattr(server, "_preload_modules", None)
+    if not isinstance(found, list | tuple):
+        return []
+    return [name for name in found if isinstance(name, str)]
+
+
+def _with_ours(already: Sequence[str]) -> list[str]:
+    """The application's preload list with msoaxon's modules after it.
+
+    What the application set before stays, in its order: setting the list
+    replaces it, and msoaxon's alone would drop the application's (#433).
+    """
+    return [*already, *(name for name in _PRELOAD if name not in already)]
 
 
 def warning_filters() -> list[tuple[Any, ...]]:
@@ -152,6 +183,9 @@ _NO_WORKER = (
     'under that line (docs/quickstart.md, "Many runs at once", shows how). '
     "workers=1 needs no worker process"
 )
+
+# what an iterable of tasks gives when it has none
+_NO_TASK = object()
 
 # concurrent.futures refuses more on Windows, which cannot wait for more
 # processes at once
@@ -307,6 +341,9 @@ class _Deferred:
     own: bool = False
     constants: tuple[tuple[str, str, Any], ...] = ()
     sender: int = -1
+    # the CPUs for a pool that the task makes by default, when it runs in a
+    # thread of the sender's process (_thread_share); 0: no such limit
+    share: int = 0
 
     def __call__(self, task: Any) -> tuple[Any, list[tuple[str, Any]]]:
         """Returns (fn(task), the warnings it was due).
@@ -320,7 +357,13 @@ class _Deferred:
         outer = getattr(_common._deferred, "noted", None)
         noted = _common.Noted(self.filters, self.module, self.lineno)
         with _under(self.constants, self.sender):
-            return self._run(task, noted, outer)
+            if not self.share or os.getpid() != self.sender:
+                return self._run(task, noted, outer)
+            token = _share.set(self.share)  # this thread's own context
+            try:
+                return self._run(task, noted, outer)
+            finally:
+                _share.reset(token)
 
     def _run(
         self, task: Any, noted: Any, outer: Any
@@ -364,6 +407,119 @@ def _sendable() -> tuple[tuple[str, str, Any], ...]:
     return wanted
 
 
+def _whole(workers: Any) -> int | None:
+    """Returns workers as an int, or None for the default.
+
+    An int, or a float or NumPy number that is whole, as the other counts
+    of the package: 2.0 and numpy.int64(2) are 2.
+
+    Raises:
+        ValueError: If it is no whole number, or below 1.
+    """
+    if workers is None:
+        return None
+    number = _checks.whole("workers", workers)
+    if number < 1:
+        before = (
+            "0 was all CPUs before: pass None"
+            if number == 0
+            else "a negative number ran in this process before: pass 1"
+        )
+        raise ValueError(
+            f"workers must be >= 1, or None for all CPUs, got {workers!r} "
+            f"({before})"
+        )
+    return number
+
+
+@dataclasses.dataclass(frozen=True)
+class About:
+    """A function of msoaxon's own that works on a function of the caller's.
+
+    map_tasks' function, when what goes to the workers with every task is
+    an argument of the caller's: batch's quantity. So that _unfindable can
+    look at that, and name it.
+
+    Attributes:
+        fn: msoaxon's function of one task.
+        name: The caller's argument.
+        value: Its value.
+    """
+
+    fn: Callable[[Any], Any]
+    name: str
+    value: Any
+
+    def __call__(self, task: Any) -> Any:
+        """Returns fn(task)."""
+        return self.fn(task)
+
+
+def _unfindable(fn: Any) -> str | None:
+    """The error for a function that no worker process can find, or None.
+
+    Two cases only, which are known by the function's name, without sending
+    anything: a lambda, and a function defined inside another function.
+    pickle refuses both, in the pool, once the workers are running, and
+    names neither the argument nor the cause. Nothing is pickled here, and
+    every other callable (a partial, a method, an object with __call__ or
+    __reduce__) is left to the pool, as before. So is a function that is
+    defined under `if __name__ == "__main__":` only: it has an ordinary
+    name, and a spawned worker, which does not run that part of the script,
+    still fails to find it.
+    """
+    name, value = (fn.name, fn.value) if type(fn) is About else ("fn", fn)
+    if type(value) is not types.FunctionType:
+        return None
+    where = value.__qualname__
+    if "<lambda>" not in where and "<locals>" not in where:
+        return None
+    return (
+        f"{name} must be a function at the top level of a module, so that a "
+        f"worker process can import it, got {where}. A lambda or a function "
+        "defined inside another function cannot be sent to a worker. "
+        "workers=1 runs any function, in this process"
+    )
+
+
+def _findable(fn: Any, tasks: Iterable[Any]) -> Iterable[Any]:
+    """Returns the tasks for the caller's process pool, as they were given.
+
+    Raises:
+        TypeError: _unfindable(fn), if there is a task. With none nothing
+            is sent, and an empty tuple is returned. One task is enough to
+            know: no more is read, of an endless generator either.
+    """
+    problem = _unfindable(fn)
+    if not problem:
+        return tasks
+    if isinstance(tasks, Sized):
+        none = len(tasks) == 0
+    else:
+        none = next(iter(tasks), _NO_TASK) is _NO_TASK
+    if not none:
+        raise TypeError(problem)
+    return ()
+
+
+def _thread_share(pool: futures.Executor) -> int:
+    """The CPUs for each task of the caller's thread pool, or 0 for no limit.
+
+    A quantity that maps its own tasks makes a pool of all CPUs by default.
+    In each of a ThreadPoolExecutor's threads that was a pool of all CPUs
+    per thread: 96 worker processes for 3 threads on a computer of 32
+    (#433). Each thread's task now gets an equal share, at least 1, which
+    runs in the thread itself. Another executor gives no count of its
+    threads, and stays as it was.
+    """
+    if not isinstance(pool, futures.ThreadPoolExecutor):
+        return 0
+    threads = getattr(pool, "_max_workers", 0)
+    if not isinstance(threads, int) or threads < 1:
+        return 0
+    return max(1, _cpus() // threads)
+
+
 def _map(
     pool: futures.Executor,
     fn: Callable[[Any], Any],
@@ -390,6 +546,7 @@ def _map(
         own,
         _sendable(),
         os.getpid(),
+        _thread_share(pool),
     )
     try:
         done = list(pool.map(call, tasks, chunksize=chunksize))
@@ -412,7 +569,7 @@ def _map(
 
 def map_tasks(
     fn: Callable[[Any], Any],
-    tasks: Sequence[Any],
+    tasks: Iterable[Any],
     workers: int | None = None,
     executor: futures.Executor | None = None,
     chunksize: int = 1,
@@ -422,17 +579,30 @@ def map_tasks(
     Inside a worker process the default is in-process too: a quantity that
     maps its own tasks, run in a pool, would otherwise start one more pool
     of all CPUs in each worker (#241). It is in-process too for a call that
-    fn makes under workers=1 (#303). A call with workers (above 1) or an
-    executor of its own still uses them.
+    fn makes under workers=1 (#303). In a thread of a ThreadPoolExecutor
+    that is given here as `executor`, the default is that thread's share
+    of the CPUs (#433). A call with workers (above 1) or an executor of its
+    own still uses them.
 
     Args:
-        fn: The function to apply; it must be a module-level function
-            so the workers can import it.
-        tasks: The arguments, one per call.
+        fn: The function to apply; for worker processes it must be a
+            function at the top level of a module, so that they can import
+            it. A lambda and a function defined inside another are refused
+            by name before a pool starts; what else cannot be sent, the
+            pool reports.
+        tasks: The arguments, one per call: a list, or anything a for loop
+            reads (a generator too). In-process each is read when its turn
+            comes. For a pool that is made here, tasks without a length
+            are all read into a list before the first call, so a generator
+            must end (about 8 MB of the list for a million tasks). An
+            `executor` gets the iterable as it is, and may start tasks
+            while more are made.
         workers: Without an executor, the size of a pool made for this
-            call (default: all CPUs, or 1 in a process that
-            multiprocessing started or under another call's workers=1);
-            1 (or a single task) runs in-process.
+            call: a whole number of at least 1 (an int, or a float or NumPy
+            number that is whole: 2.0 is 2), or
+            None (default: all CPUs, or 1 in a process that
+            multiprocessing started or under another call's workers=1); 1
+            (or a single task) runs in-process.
         executor: An existing pool to run on. Scripts that make several
             parallel calls should open one process_pool() and pass it to
             each: a fresh pool per call re-imports msoaxon in every
@@ -443,8 +613,12 @@ def map_tasks(
         The results, in the order of `tasks`.
 
     Raises:
-        ValueError: If MSOAXON_MODE asks for a mode that is gone: here, once,
-            and not in each task or in a worker of the caller's own pool.
+        TypeError: If fn is a lambda or a function defined inside another
+            and would go to a worker process: before any process starts.
+        ValueError: If workers is no whole number or is below 1 (0 and
+            negative numbers too), or if MSOAXON_MODE asks for a mode that
+            is gone: here, once, and not in each task or in a worker of the
+            caller's own pool.
         KeyboardInterrupt: On Ctrl-C. On a pool made here, a terminal's
             Ctrl-C reaches the workers too: their later tasks raise it
             without running, and the pool has ended when it is raised. On
@@ -454,25 +628,36 @@ def map_tasks(
     """
     _checks.check_environment()
     if executor is not None:
+        _whole(workers)  # refused, though the executor has its own size
+        if isinstance(executor, futures.ProcessPoolExecutor):
+            tasks = _findable(fn, tasks)
         return _map(executor, fn, tasks, chunksize)
-    if not workers:
+    workers = _whole(workers)
+    if workers is None:
         # parent_process() is None in the main process, and in a spawned
         # child still importing the main script, where starting a pool must
         # go on raising the missing-__main__-guard error
         nested = multiprocessing.parent_process() is not None
         one = nested or _one_worker.get()
-        workers = 1 if one else _cpus()
+        workers = 1 if one else _share.get() or _cpus()
     elif workers == 1:  # asked for, so the default of fn's own calls
         token = _one_worker.set(True)
         try:
             return [fn(t) for t in tasks]
         finally:
             _one_worker.reset(token)
-    workers = min(workers, len(tasks))
+    if workers > 1:
+        if not isinstance(tasks, Sized):
+            # a pool needs their number, and its map reads them all at once:
+            # a generator is read whole here, before the first call
+            tasks = list(tasks)
+        workers = min(workers, len(tasks))
     if (
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject
-        return [fn(t) for t in tasks]
+        return [fn(t) for t in tasks]  # each task read at its turn
+    if problem := _unfindable(fn):
+        raise TypeError(problem)
     pool = process_pool(workers)
     try:
         done = _map(pool, fn, tasks, chunksize, own=True)
