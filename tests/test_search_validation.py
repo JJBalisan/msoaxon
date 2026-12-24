@@ -299,9 +299,9 @@ def test_a_max_delay_of_zero_still_runs():
     assert math.isnan(width)  # it still spikes there: documented
 
 
-@pytest.mark.parametrize("name", ["factor", "max_I", "epsg_pair_dt"])
+@pytest.mark.parametrize("name", ["criterion", "max_I", "epsg_pair_dt"])
 def test_halving_threshold_names_a_bad_argument(no_solver, name):
-    args = {"factor": 10.0, "max_I": 100.0, name: NAN}
+    args = {"criterion": 10.0, "max_I": 100.0, name: NAN}
     with pytest.raises(ValueError, match=f"^{name} must be finite, got nan"):
         threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
 
@@ -410,10 +410,10 @@ def test_a_search_over_a_pair_of_epsgs_needs_one(no_solver, cell, stim):
             call()
 
 
-@pytest.mark.parametrize("name", ["factor", "max_I", "zoom"])
+@pytest.mark.parametrize("name", ["criterion", "max_I", "zoom"])
 @pytest.mark.parametrize("bad", [0.0, -1.0])
 def test_halving_threshold_needs_positive_numbers(no_solver, name, bad):
-    args = {"factor": 10.0, "max_I": 100.0, name: bad}
+    args = {"criterion": 10.0, "max_I": 100.0, name: bad}
     with pytest.raises(ValueError, match=f"^{name} must be > 0"):
         threshold.halving_threshold("EPSG", 1, 3, workers=1, **args)
     with pytest.raises(ValueError, match="^n_points must be >= 0"):

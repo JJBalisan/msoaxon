@@ -13,6 +13,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _keywords,
     _parallel,
     _removed,
     models,
@@ -184,12 +185,12 @@ def _point(
     return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
 
 
-@_checks.numbers_first
+@_keywords.checked
 def halving_threshold(
     stim_type: str,
     n_points: int,
     node: int,
-    factor: float,
+    criterion: float,
     max_I: float,
     zoom: float = 1.0,
     epsg_pair_dt: float = 1 / 25,
@@ -211,7 +212,7 @@ def halving_threshold(
         stim_type: The stimulus being swept.
         n_points: The number of sweep points.
         node: The compartment compared with the soma, 1-indexed.
-        factor: The spike criterion: axon - soma [mV].
+        criterion: The spike criterion: axon - soma [mV].
         max_I: The search's starting value and ceiling.
         zoom: The search stops once its step is at most this.
         epsg_pair_dt: Spacing of the second-EPSG delay. BinarySearch.m
@@ -239,7 +240,7 @@ def halving_threshold(
         unless rounded is False.
 
     Raises:
-        ValueError: If zoom, factor or max_I is not > 0 and finite,
+        ValueError: If zoom, criterion or max_I is not > 0 and finite,
             zoom is not below max_I (the search would run nothing and
             give 0), epsg_pair_dt is not finite, or n_points is not a whole
             number >= 0 (checked before any run), or if MSOAXON_MODE asks
@@ -256,8 +257,14 @@ def halving_threshold(
     _checks.handed_on(
         "model_kw", kw, "halving_threshold", multi.mso_axon, two.two_cpt
     )
-    _checks.check_finite(factor=factor, max_I=max_I, epsg_pair_dt=epsg_pair_dt)
-    for name, value in (("zoom", zoom), ("factor", factor), ("max_I", max_I)):
+    _checks.check_finite(
+        criterion=criterion, max_I=max_I, epsg_pair_dt=epsg_pair_dt
+    )
+    for name, value in (
+        ("zoom", zoom),
+        ("criterion", criterion),
+        ("max_I", max_I),
+    ):
         _bisect.check_positive(name, value)
     if not zoom < max_I:  # deep review B4
         raise ValueError(
@@ -269,7 +276,7 @@ def halving_threshold(
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps
     tasks = [
-        (model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw)
+        (model, stim_type, i, node, criterion, max_I, zoom, epsg_pair_dt, kw)
         for model in ("multi", "two")
         for i in range(1, n_points + 1)
     ]
