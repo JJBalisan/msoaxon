@@ -145,6 +145,13 @@ is `f._replace(...)` now, `dataclasses.asdict(f)` is `f._asdict()`, and
 missing arguments): compute it again. `initiation.Spike` stays a frozen
 dataclass.
 
+A row of `msoaxon.batch(initiation.initiation_fractions, ...)` changes with it.
+The result was whole under `row["value"]`, which is a `KeyError` now: the row
+has the columns `n_spikes`, `ais`, `node1`, `node2` and `other` in its place, as
+for every named tuple, so `row["value"].ais` is `row["ais"]`. `distal` is a
+property, not a field, and has no column: `row["value"].distal` is
+`row["node1"] + row["node2"]`.
+
 ## Constants that a script sets
 
 1.x let a script rebind any module constant (`constants.G_NA = ...`). Most of
