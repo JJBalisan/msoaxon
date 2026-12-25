@@ -60,9 +60,9 @@ EPSGs that start together,
 
 | Both EPSGs at | `Multi()` | `Multi(membrane={"rebalance_rest": True})` | `Two()` |
 |---|---|---|---|
-| 0 ms | 46.212 nS | 48.067 nS | 47.757 nS |
-| 1 ms | 48.438 nS | 48.067 nS | 47.757 nS |
-| 5 ms (the usual start) | 48.008 nS | 48.067 nS | 47.757 nS |
+| 0 ms | 46.21 nS | 48.07 nS | 47.76 nS |
+| 1 ms | 48.44 nS | 48.07 nS | 47.76 nS |
+| 5 ms (the usual start) | 48.01 nS | 48.07 nS | 47.76 nS |
 
 The usual start is 5 ms: a plain pair and a `PairSource` put their first EPSG
 there, and the published numbers use it. To compare with them, start your
