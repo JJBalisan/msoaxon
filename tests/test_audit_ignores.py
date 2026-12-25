@@ -6,6 +6,7 @@ another version.
 """
 
 import datetime
+import functools
 import importlib.util
 import pathlib
 import subprocess
@@ -16,10 +17,6 @@ import pytest
 pytestmark = pytest.mark.repository(".github/workflows")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github" / "audit_ignores.py"
-
-spec = importlib.util.spec_from_file_location("audit_ignores", SCRIPT)
-audit_ignores = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(audit_ignores)
 
 ONE = """
 [[ignore]]
@@ -33,42 +30,52 @@ LOCK = {("pillow", "13.0.0"), ("numpy", "2.5.3")}
 DAY = datetime.date(2027, 1, 31)
 
 
+@functools.cache
+def load():
+    """The script as a module. The source package has no .github: there the
+    marker skips the tests, but only after this file is imported."""
+    spec = importlib.util.spec_from_file_location("audit_ignores", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_an_entry_gives_its_flag_up_to_its_day():
-    entries = audit_ignores.read(ONE)
+    entries = load().read(ONE)
     want = ["--ignore", "GHSA-rr9w-vmjp-9cg9"]
-    assert audit_ignores.flags(entries, LOCK, DAY) == want
+    assert load().flags(entries, LOCK, DAY) == want
     early = datetime.date(2026, 12, 25)
-    assert audit_ignores.flags(entries, LOCK, early) == want
-    fixed = audit_ignores.read(ONE + "until_fixed = true\n")
-    assert audit_ignores.flags(fixed, LOCK, DAY) == [
+    assert load().flags(entries, LOCK, early) == want
+    fixed = load().read(ONE + "until_fixed = true\n")
+    assert load().flags(fixed, LOCK, DAY) == [
         "--ignore-until-fixed",
         "GHSA-rr9w-vmjp-9cg9",
     ]
-    assert audit_ignores.flags([], LOCK, DAY) == []
+    assert load().flags([], LOCK, DAY) == []
 
 
 def test_the_day_after_it_fails():
-    entries = audit_ignores.read(ONE)
+    entries = load().read(ONE)
     late = DAY + datetime.timedelta(days=1)
-    with pytest.raises(audit_ignores.ListError, match="has passed") as e:
-        audit_ignores.flags(entries, LOCK, late)
+    with pytest.raises(load().ListError, match="has passed") as e:
+        load().flags(entries, LOCK, late)
     assert "pillow 13.0.0 GHSA-rr9w-vmjp-9cg9" in str(e.value)
     assert "2027-01-31" in str(e.value)
 
 
 def test_a_day_far_ahead_fails():
-    entries = audit_ignores.read(ONE)
-    today = DAY - datetime.timedelta(days=audit_ignores.MAX_DAYS + 1)
-    with pytest.raises(audit_ignores.ListError, match="days ahead"):
-        audit_ignores.flags(entries, LOCK, today)
-    near = DAY - datetime.timedelta(days=audit_ignores.MAX_DAYS)
-    assert audit_ignores.flags(entries, LOCK, near)
+    entries = load().read(ONE)
+    today = DAY - datetime.timedelta(days=load().MAX_DAYS + 1)
+    with pytest.raises(load().ListError, match="days ahead"):
+        load().flags(entries, LOCK, today)
+    near = DAY - datetime.timedelta(days=load().MAX_DAYS)
+    assert load().flags(entries, LOCK, near)
 
 
 def test_another_locked_version_fails():
-    entries = audit_ignores.read(ONE)
-    with pytest.raises(audit_ignores.ListError, match="does not hold"):
-        audit_ignores.flags(entries, {("pillow", "13.0.1")}, DAY)
+    entries = load().read(ONE)
+    with pytest.raises(load().ListError, match="does not hold"):
+        load().flags(entries, {("pillow", "13.0.1")}, DAY)
 
 
 @pytest.mark.parametrize(
@@ -85,39 +92,45 @@ def test_another_locked_version_fails():
         (ONE.replace('"13.0.0"', '"; rm"'), "is not one"),
         (ONE.replace('"pillow"', '"Pillow x"'), "is not one"),
         (ONE.replace("No repaired version exists.", "x"), "reason must be"),
+        (ONE.replace("No repaired version exists.", " " * 10), "reason must"),
+        (ONE.replace("No repaired version exists.", "x" + " " * 9), "reason"),
         (ONE + ONE, "listed twice"),
         (ONE + "\n[other]\na = 1\n", "unknown keys"),
         ("ignore = 3\n", "at most"),
         ("[[ignore]\n", "no TOML"),
-        (ONE + "#" * audit_ignores.MAX_BYTES, "bytes"),
     ],
 )
 def test_a_list_that_is_not_valid_is_refused(text, says):
-    with pytest.raises(audit_ignores.ListError, match=says):
-        audit_ignores.read(text)
+    with pytest.raises(load().ListError, match=says):
+        load().read(text)
+
+
+def test_a_list_that_is_too_long_is_refused():
+    with pytest.raises(load().ListError, match="bytes"):
+        load().read(ONE + "#" * load().MAX_BYTES)
 
 
 def test_too_many_entries_are_refused():
     many = "".join(
         ONE.replace("9cg9", f"{n:04d}".translate(str.maketrans("01", "cf")))
-        for n in range(2222, 2222 + audit_ignores.MAX_ENTRIES + 1)
+        for n in range(2222, 2222 + load().MAX_ENTRIES + 1)
     )
-    with pytest.raises(audit_ignores.ListError, match="at most"):
-        audit_ignores.read(many)
+    with pytest.raises(load().ListError, match="at most"):
+        load().read(many)
 
 
 def test_the_lock_is_read():
     text = '[[package]]\nname = "a"\nversion = "1"\n[[package]]\nname = "b"\n'
-    assert audit_ignores.locked(text) == {("a", "1")}
+    assert load().locked(text) == {("a", "1")}
 
 
 def test_the_repositorys_list_is_valid_and_fits_the_lock():
     """Each entry names a version that uv.lock holds, and is dated."""
-    entries = audit_ignores.read(audit_ignores.LIST.read_text("utf-8"))
-    lock = audit_ignores.locked(audit_ignores.LOCK.read_text("utf-8"))
+    entries = load().read(load().LIST.read_text("utf-8"))
+    lock = load().locked(load().LOCK.read_text("utf-8"))
     first = min(e["look_again"] for e in entries)
     # on the earliest day to look again: every entry still holds
-    found = audit_ignores.flags(entries, lock, first)
+    found = load().flags(entries, lock, first)
     assert len(found) == 2 * len(entries)
     assert {e["package"] for e in entries} == {
         "docutils",
@@ -137,13 +150,13 @@ def test_the_script_prints_one_line_or_fails(tmp_path):
         cwd=tmp_path,
     )
     today = datetime.datetime.now(datetime.UTC).date()
-    entries = audit_ignores.read(audit_ignores.LIST.read_text("utf-8"))
+    entries = load().read(load().LIST.read_text("utf-8"))
     if all(e["look_again"] >= today for e in entries):
         assert done.returncode == 0, done.stderr
         (line,) = done.stdout.splitlines()
-        assert line.split() == audit_ignores.flags(
+        assert line.split() == load().flags(
             entries,
-            audit_ignores.locked(audit_ignores.LOCK.read_text("utf-8")),
+            load().locked(load().LOCK.read_text("utf-8")),
             today,
         )
     else:

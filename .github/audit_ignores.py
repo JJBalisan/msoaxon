@@ -108,7 +108,7 @@ def _check(entry: dict[str, Any], where: str) -> None:
     ):
         if not form.fullmatch(entry[key]):
             raise ListError(f"{where}: {key} {entry[key]!r} is not one")
-    if not 10 <= len(entry["reason"]) <= 300:
+    if not 10 <= len(entry["reason"].strip()) <= 300:
         raise ListError(f"{where}: reason must be 10 to 300 characters")
     if entry.get("until_fixed") is False:
         raise ListError(f"{where}: leave until_fixed out, or true")
