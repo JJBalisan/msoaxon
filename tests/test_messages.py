@@ -889,15 +889,57 @@ def test_a_worker_that_cannot_start_in_a_whole_pool_says_why(
         assert e.value is error
 
 
+def _submit_breaks(monkeypatch, outcome):
+    """Makes the standard library's submit() find its pool broken.
+
+    It then raises outcome, or returns it if it is a future. No process
+    starts, so nothing depends on what a worker or the pool's thread did.
+    """
+
+    def submit(self, fn, /, *args, **kwargs):
+        self._broken = "a worker ended"
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(futures.ProcessPoolExecutor, "submit", submit)
+
+
 def test_a_pool_with_a_worker_that_was_ready_gets_no_advice(monkeypatch):
+    error = OSError("handle is closed")
+    _submit_breaks(monkeypatch, error)
     with _parallel.process_pool(2) as pool:
-        assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
-        pool._idle_worker_semaphore.acquire(timeout=30)  # so one more starts
-        _fail_to_start(monkeypatch, pool, OSError("handle is closed"))
+        pool._msoaxon_started.value = 1  # what a worker sets when it is ready
         with pytest.raises(BrokenProcessPool) as e:
             _parallel.map_tasks(abs, [1, 2], executor=pool)
-        assert "could start" not in str(e.value)
-        pool._broken = False  # it was not: its worker ends as usual
+    assert "could start" not in str(e.value)
+    assert e.value.__cause__ is error
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_task_sent_as_the_pool_breaks_is_answered_or_refused(
+    monkeypatch, answered
+):
+    # 3.11: the pool's thread answers the tasks it knows of. A later one
+    # would wait for ever, and its worker would never end
+    class Worker:
+        ended = 0
+
+        def terminate(self):
+            self.ended += 1
+
+    future, worker = futures.Future(), Worker()
+    if answered:
+        future.set_result(1)
+    _submit_breaks(monkeypatch, future)
+    with _parallel.process_pool(2) as pool:
+        pool._processes[1] = worker
+        if answered:
+            assert pool.submit(abs, -1) is future
+        else:
+            with pytest.raises(BrokenProcessPool, match="a worker ended"):
+                pool.submit(abs, -1)
+        assert worker.ended == 1
 
 
 def test_a_pool_of_the_callers_own_keeps_its_error(monkeypatch):
@@ -938,6 +980,24 @@ def test_a_broken_pool_shuts_down_though_its_pipe_closes(monkeypatch):
     assert pool._processes is None
 
 
+def test_a_whole_pools_error_at_its_shutdown_stays(monkeypatch):
+    pool = _parallel.process_pool(1)
+    error = OSError("the pipe's own")
+    calls = []
+
+    def wakeup():
+        calls.append(1)
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pool._executor_manager_thread_wakeup, "wakeup", wakeup)
+        with pytest.raises(OSError, match="the pipe's own") as e:
+            pool.shutdown()
+    assert e.value is error
+    assert len(calls) == 1  # not tried again
+    pool.shutdown()
+
+
 def _end_at_once(*_args):
     os._exit(3)
 
@@ -966,7 +1026,7 @@ def test_the_order_of_python_3_11_itself(monkeypatch, late):
             time.sleep(0.01)
         if not late:
             return start()
-        worker = pool._mp_context.Process(target=time.sleep, args=(20,))
+        worker = pool._mp_context.Process(target=time.sleep, args=(60,))
         worker.start()
         pool._processes[worker.pid] = worker
         begun.append(worker)

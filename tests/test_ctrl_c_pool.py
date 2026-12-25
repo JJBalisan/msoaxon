@@ -59,7 +59,9 @@ def interrupted(how: str, kind: str, method: str, tmp_path: Path) -> dict:
 @pytest.mark.parametrize("kind", ["map_tasks", "batch", "slow_result"])
 def test_a_terminals_ctrl_c_ends_the_call_at_once(kind, method, tmp_path):
     report = interrupted(TERMINAL, kind, method, tmp_path)
-    assert report["latency"] < 1.0  # s
+    # s. A call that waited for the running tasks, or for their results,
+    # takes the 3 s that they have left; ending the workers takes time too
+    assert report["latency"] < 2.5
     assert report["children"] == 0  # no worker left
     assert report["end"] == []  # no task went on
     assert report["start"] == [0, 1]  # and none started after
@@ -84,7 +86,8 @@ def test_an_interrupt_of_the_script_alone_starts_no_more(
     # holds 3 (workers + 1), which run too: 7 tasks, ending 15 s after the
     # interrupt (12 for the 3 rounds after the 3 s the first task had left)
     report = interrupted("main", kind, method, tmp_path)
-    assert report["latency"] < 4 * TASK + 1.0  # s
+    # s. All 12 tasks would take 6 rounds, 23 s after the interrupt
+    assert report["latency"] < 5 * TASK
     assert report["children"] == 0
     assert set(report["start"]) <= set(range(7))
     assert report["end"] == report["start"]
