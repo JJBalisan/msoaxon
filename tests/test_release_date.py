@@ -1,6 +1,7 @@
 """A release's dates are the day of its tag, as wheels.yml asks (#341)."""
 
 import datetime
+import functools
 import importlib.util
 import pathlib
 import subprocess
@@ -11,9 +12,6 @@ import pytest
 pytestmark = pytest.mark.repository(".github")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/release_date.py"
-_spec = importlib.util.spec_from_file_location("release_date", SCRIPT)
-release_date = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(release_date)
 
 CHANGELOG = """# Changelog
 
@@ -30,16 +28,42 @@ CITATION = "cff-version: 1.2.0\nversion: 2.0.0\ndate-released: 2027-01-31\n"
 OLD = "cff-version: 1.2.0\nversion: 1.14.0\ndate-released: 2026-12-21\n"
 
 
+@functools.cache
+def load():
+    """The script as a module. The source package has no .github: there the
+    marker skips the tests, but only after this file is imported."""
+    spec = importlib.util.spec_from_file_location("release_date", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def fault(tag, day, changelog=CHANGELOG, citation=CITATION):
-    with pytest.raises(release_date.DateError) as e:
-        release_date.check(tag, day, changelog, citation)
+    with pytest.raises(load().DateError) as e:
+        load().check(tag, day, changelog, citation)
     return str(e.value)
 
 
 def test_a_release_dated_the_day_of_its_tag_passes():
-    release_date.check("v2.0.0", "2027-01-31", CHANGELOG, CITATION)
+    load().check("v2.0.0", "2027-01-31", CHANGELOG, CITATION)
     # GitHub's time of the tag: its day counts
-    release_date.check("v2.0.0", "2027-01-31T23:59:59Z", CHANGELOG, CITATION)
+    load().check("v2.0.0", "2027-01-31T23:59:59Z", CHANGELOG, CITATION)
+
+
+@pytest.mark.parametrize(
+    ("time", "day"),
+    [
+        ("2027-01-31T00:30:00+02:00", "2027-01-30"),
+        ("2027-01-31T23:30:00-05:00", "2027-02-01"),
+        ("2027-02-01T00:30:00+02:00", None),
+        ("2027-01-30T23:30:00-05:00", None),
+    ],
+)
+def test_a_time_with_an_offset_counts_by_its_day_in_utc(time, day):
+    if day is None:
+        load().check("v2.0.0", time, CHANGELOG, CITATION)
+    else:
+        assert fault("v2.0.0", time).endswith(f"the tag was made {day}")
 
 
 @pytest.mark.parametrize("day", ["2027-01-30", "2027-02-01", "2026-01-31"])
@@ -51,7 +75,7 @@ def test_a_heading_of_another_day_fails(day):
 
 def test_a_release_candidate_is_checked_and_needs_no_citation():
     # CITATION.cff still names the last final release
-    release_date.check("v2.0.0rc1", "2026-12-28", CANDIDATE, OLD)
+    load().check("v2.0.0rc1", "2026-12-28", CANDIDATE, OLD)
     # the fault of 2.0.0rc1: a heading dated before the tag
     assert fault("v2.0.0rc1", "2026-12-29", CANDIDATE, OLD) == (
         "CHANGELOG.md dates 2.0.0rc1 2026-12-28, the tag was made 2026-12-29"
@@ -89,6 +113,13 @@ def test_a_final_release_needs_the_citation_to_agree(citation, line):
         ("v2.0.0", "", CHANGELOG, "is no day"),
         ("v2.0.0", "null", CHANGELOG, "is no day"),
         ("v2.0.0", "31 Jan 2027", CHANGELOG, "is no day"),
+        ("v2.0.0", "2027-01-31garbage", CHANGELOG, "is no day"),
+        ("v2.0.0", "2027-01-31\n", CHANGELOG, "is no day"),
+        ("v2.0.0", "2027-01-31T99:99:99Z", CHANGELOG, "is no day"),
+        ("v2.0.0", "2027-01-31T09:00:00", CHANGELOG, "is no day"),  # no zone
+        ("v2.0.0", "2027-02-30", CHANGELOG, "is no day"),
+        ("v2.0.0", "20270131", CHANGELOG, "is no day"),
+        ("v2.0.0", "0001-01-01T00:00:00+02:00", CHANGELOG, "is no day"),
         ("v2.0.0", "2027-01-31", "# Changelog\n", "has no heading"),
         ("v2.0.0", "2027-01-31", "## 2.0.0 (soon)\n", "is no day"),
         ("v2.0.0", "2027-01-31", "## 2.0.0 (31 January 2027)\n", "is no day"),
@@ -126,10 +157,10 @@ def test_the_script_reads_the_files_of_its_directory(tmp_path):
 
 def test_every_release_heading_of_the_changelog_can_be_read():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    found = release_date.HEADING.findall(text)
+    found = load().HEADING.findall(text)
     # the first releases were not tagged and have a month only
     dated = [(v, d) for v, d in found if "untagged" not in d]
     assert len(dated) > 10 and dated[0] == found[0]
     days = [datetime.datetime.strptime(d, "%d %b %Y").date() for _, d in dated]
     assert days == sorted(days, reverse=True)  # the newest first
-    assert release_date.heading(text) == (found[0][0], days[0])
+    assert load().heading(text) == (found[0][0], days[0])
