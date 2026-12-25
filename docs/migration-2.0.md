@@ -127,6 +127,12 @@ does.
   `stop_on_spike` 5.0 the initiation sites of
   `Multi()` counted 0 spikes instead of 25. Now `stop_on_spike=` is a
   `TypeError` that says why. Leave it out.
+- **`msoaxon.run` and `multi.mso_axon` watch `stop_on_spike` from t = 0**
+  (#510). Before, a cell that reached the criterion before its stimulus ran on
+  to `t_end`: `msoaxon.run(Multi(v0=-60.0, node=20), "step", 5.0, 15.0, 0.0,
+  20.0, stop_on_spike=10.0)` ended at 20 ms and now ends at 0.2596 ms. This
+  concerns a `Multi` that is not at rest, and the default `Multi()` with a
+  criterion of 0.042 mV or less. No search, threshold or probability changes.
 
 ## Results
 
