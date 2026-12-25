@@ -221,8 +221,14 @@ def _check_elsewhere(
     further down answers, can fire the axon without a spike at the node:
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
-    Dendrites are left out: an input there depolarises them with no spike.
-    A Two has one axon compartment, the one that the search reads.
+    A compartment counts if at one moment it stands `factor` above the
+    soma and above its own start, as before the input (#430): a soma that
+    falls below an axon at rest is no spike.
+
+    Left out, and inf is then the answer: a cell with no sodium current
+    (_has_sodium), which cannot fire; the dendrites, which an input there
+    depolarises with no spike; a Two, whose one axon compartment is the
+    one that the search reads.
 
     Raises:
         ValueError: If a compartment of the axon other than the cell's
@@ -232,7 +238,7 @@ def _check_elsewhere(
     if run is None:
         return
     largest_amp, (cell, stim, start, stop, amp, input_node, syn) = run
-    if models._kind(cell) != "multi":
+    if models._kind(cell) != "multi" or not _has_sodium(cell):
         return
     try:
         _, x = _dispatch._run(
@@ -245,11 +251,11 @@ def _check_elsewhere(
             return  # no more is known than the search found
         raise
     morph = (cell.kw or {}).get("morph")
-    morph = multi.LUMPED if morph is None else morph
+    morph = multi.LUMPED if morph is None else multi._read_once(morph)
     v = x[:, : morph.n]
-    rise = (v - v[:, :1]).max(axis=0)
+    above_soma = v - v[:, :1]
     node = _dispatch.axon_column(cell)
-    met = rise >= factor
+    met = ((above_soma >= factor) & (v - v[0] >= factor)).any(axis=0)
     met[[0, node]] = False
     for dendrite in (morph.lateral, morph.medial):
         if dendrite is not None:
@@ -257,7 +263,7 @@ def _check_elsewhere(
     if not met.any():
         return
     # rounded down: a rise just short of the criterion does not show as it
-    own = math.floor(rise[node] * 100) / 100
+    own = math.floor(above_soma[:, node].max() * 100) / 100
     raise ValueError(
         f"the search found no spike at the cell's node, compartment "
         f"{node + 1}, but the axon met the spike criterion at another "
@@ -268,6 +274,25 @@ def _check_elsewhere(
         "node that met the criterion, Multi(node=...) with one of those "
         "compartments, or give a lower criterion"
     )
+
+
+def _has_sodium(cell: models._Resolved) -> bool:
+    """Whether a resolved Multi has a sodium current, so that it can fire.
+
+    By its model_type, and by the densities of the membrane that the runs
+    use. Those are msoaxon's own, built for this call, or a Morphology
+    itself. An object of a class of the caller's is not read for this:
+    such a cell is taken to have one.
+    """
+    kw = cell.kw or {}
+    gates = multi.ACTIVE_GATES.get(kw.get("model_type"), multi.ALL_GATES)
+    if not gates[0]:  # the Na activation stands still
+        return False
+    held = kw.get("morph") if kw.get("mem") is None else kw["mem"]
+    held = multi.LUMPED if held is None else multi._read_once(held)
+    if type(held) not in (multi.Membrane, multi.Morphology):
+        return True
+    return bool(np.any(held.g_na > 0))
 
 
 def _compartments(numbers: np.ndarray) -> str:
@@ -3141,10 +3166,10 @@ def coincident_threshold(
         input_node: Where the (first) EPSG enters, 1-indexed. A spike
             is counted at the cell's node, compared with the soma. An
             input beyond that compartment can fire the axon further down
-            without meeting the criterion there. With the default cell
-            (node 3): at delay 0 ms, with the other arguments at their
-            defaults, input_node=3 gives 3.5310 nS and input_node=4
-            gives inf without a warning. With Multi(node=10),
+            without meeting the criterion there, which is an error (see
+            Raises). With the default cell (node 3): at delay 0 ms, with
+            the other arguments at their defaults, input_node=3 gives
+            3.5310 nS and input_node=4 raises. With Multi(node=10),
             input_node=4 gives 0.9897 nS. For an input in the axon, give
             the cell a node beyond the input.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -3176,8 +3201,9 @@ def coincident_threshold(
         `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
         reference fired at. inf means that none of the amplitudes tried
-        met the criterion at the cell's node. The axon may still have
-        fired further down (see input_node).
+        met the criterion at the cell's node, and that at the largest
+        that ran no other compartment of the axon met it either, or that
+        the cell has no sodium current and cannot fire.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
@@ -3189,6 +3215,15 @@ def coincident_threshold(
             the pair and the criterion is not Relative, or events is a
             plain tuple and delay is not 0.
         ValueError: If the cell fires with no input.
+        ValueError: If the search would return inf although another
+            compartment of a Multi's axon met the criterion: in one more
+            run at the largest amplitude that ran, it stood the criterion
+            above the soma and above its own start at one moment. The
+            message names the compartments. Give the cell one of them as
+            its node, or a lower criterion. (A compartment close to the
+            input can meet it by the input alone, with no spike.) Only
+            this function raises it: the curve, lowest_threshold(), the
+            windows and the other searches return inf.
         RuntimeError: If the solver fails on a run. With ceiling=inf that
             is a warning instead (see ceiling), unless the run at the
             guess itself fails (no amplitude ran: give a smaller guess)
@@ -3250,7 +3285,10 @@ def coincident_threshold_curve(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        An array of thresholds, one per delay.
+        An array of thresholds, one per delay. inf means that no amplitude
+        tried met the criterion at the cell's node. The axon may still
+        have fired at another compartment, where coincident_threshold()
+        raises and this function does not.
 
     Raises:
         ValueError: If rel_tol is not > 0, a delay of the EPSG pair is

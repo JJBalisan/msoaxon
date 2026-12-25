@@ -236,6 +236,12 @@ READS = {
         ],
     ),
     "coincidence.py::_best_delay": (OWN_SOURCE, ["source.inh", "source.pre"]),
+    "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
+    "coincidence.py::_check_elsewhere": (
+        BUNDLE,
+        ["morph.lateral", "morph.medial", "morph.n"],
+    ),
+    "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_driving": (
         OWN_SOURCE,
         ["inh.g", "source.inh", "source.pre"],
@@ -245,6 +251,7 @@ READS = {
         ["source.inh", "source.inh.dt", "source.inh.g", "source.pre"],
     ),
     "coincidence.py::_fires_alone": (TEXT, ["criterion.fraction"]),
+    "coincidence.py::_has_sodium": (BUNDLE, ["held.g_na"]),
     "coincidence.py::_height_key": (OTHER, ["_watch.key"]),
     "coincidence.py::_held": (
         OWN_SOURCE,

@@ -510,10 +510,23 @@ A spike is counted at the cell's `node`, compared with the soma. An input that
 enters the axon beyond that compartment can fire the axon further down without
 meeting the criterion there. For `coincident_threshold` with the default cell,
 whose `node` is 3: at delay 0 ms, with the other arguments at their defaults,
-`input_node=3` gives 3.5310 nS and `input_node=4` gives `inf` without a
-warning. With `Multi(node=10)`, `input_node=4` gives 0.9897 nS. `inf` means
-that none of the amplitudes tried met the criterion at the cell's node. The
-axon may still have fired further down. With `ceiling=math.inf` the same `inf`
-comes with a `SearchLimitWarning`. For an input in the axon, give the cell a
-`node` beyond the input. The same spike test is used by the other searches and
-by `spike_probability`.
+`input_node=3` gives 3.5310 nS and `input_node=4` is a `ValueError` that names
+the compartments that met the criterion. With `Multi(node=10)`, `input_node=4`
+gives 0.9897 nS. For an input in the axon, give the cell a `node` beyond the
+input.
+
+`coincident_threshold` raises that error where its search finds nothing at the
+`node`, but in a run at the largest amplitude that ran another compartment of
+the axon stood the criterion above the soma and above its own start (#506). It
+can also come from an input at the soma: with a short AIS
+(`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
+threshold at the `node`. A compartment close to the input can meet the
+criterion by the input alone, with no spike. `inf` stays the answer where no
+compartment met the criterion, and for a cell with no sodium current, which
+cannot fire. With `ceiling=math.inf` it comes with a `SearchLimitWarning`.
+
+The other searches (`coincident_threshold_curve`, `lowest_threshold`,
+`coincidence_window`, `rheobase_current` and the resonance searches) return
+`inf` in both cases: there it means that no amplitude tried met the criterion
+at the cell's `node`, and the axon may have fired elsewhere. The same spike test
+is used by them and by `spike_probability`.
