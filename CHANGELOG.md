@@ -896,9 +896,9 @@ tables; the nightly check accepts either set as a whole (#318).
   a `Multi` also `'Active-sodium'`, a spelling that only the two-compartment
   model takes) and a `tol` that is not one finite number above 0. Such a cell
   was made before and refused at its first use. The `ValueError` has the same
-  text and ends in the cell's name: "node must be 1..45 (1-indexed), got 46 (node of
-  Multi())". `dataclasses.replace` checks the same way. A cell out of a pickle,
-  one changed with `object.__setattr__` and one of a class of your own are
+  text and ends in the cell's name: "node must be 1..45 (1-indexed), got 46
+  (node of Multi())". `dataclasses.replace` checks the same way. A cell out of
+  a pickle, one changed with `object.__setattr__` and one of a class of your own are
   still refused at their use, and the ranges of the values in `membrane` and
   `params` are still checked there. The error for an unknown `model_type` of a
   `Multi`, or of `multi.mso_axon`, lists only the types that a `Multi` takes,
