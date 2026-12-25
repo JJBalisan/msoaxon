@@ -677,11 +677,10 @@ def best_frequency(
             the cell does (v0, node, model_kw) or the function's own first
             two arguments, before any run.
     """
-    on: Any = cell
     # by identity: a callback need not be hashable
     ours = any(fn is own for own in _ON_CELL)
-    if ours:  # the cell first: asking kw whether it is empty can run code
-        on = models._resolve(cell)
+    # the cell first: asking kw whether it is empty can run code
+    on: Any = models._resolve(cell) if ours else cell
     kw = kw or {}
     if ours:
         # a copy, as 1.x's: what key or fn do to the caller's kw later
@@ -727,9 +726,8 @@ def best_frequency(
     # what the runs are given: a function of the caller's its own cell
     # and kw as they are, as in 1.x; one of msoaxon's the resolved cell,
     # for an executor of the caller's as objects of this call alone
-    sent = on
-    if ours and executor is not None:
-        sent = on._replace(kw=models._handed(on.kw, executor))
+    mine = ours and executor is not None
+    sent = on._replace(kw=models._handed(on.kw, executor)) if mine else on
 
     def run(fs: np.ndarray) -> list[Any]:
         tasks = [(fn, sent, float(f), kw) for f in fs]
