@@ -165,8 +165,9 @@ instead:
   and a false value such as `""` or `0` as `morph=`, which ran the default
   morphology. "Changed" below has the rule (#487).
 - `dataclasses.replace`, `asdict` and `fields` on an `initiation.Fractions`,
-  which is a named tuple now: use `_replace`, `_asdict` and `_fields`. A pickle
-  of one made by 1.x does not load (#438).
+  which is a named tuple now: a `TypeError` of Python's own. Use `_replace`,
+  `_asdict` and `_fields`. A pickle of one made by 1.x does not load, and in
+  `msoaxon.batch` the fields are columns, not one object under `value` (#438).
 - `coincidence.coincident_threshold` where the axon of a `Multi` that can fire
   met the criterion only at another compartment than the cell's `node`, such as
   `coincident_threshold(Multi(), 0.0, input_node=4)`: a `ValueError`, where it
@@ -189,7 +190,8 @@ soma's last voltage is -68.12 mV instead of -66.83 mV.
 A check for `None` on the result of `somatic.ap_amplitude` never matches now,
 and raises nothing: write `not r.fired` for `r is None`, and `not r.distinct`
 for `r.amplitude is None`. `if r:` is true for every step now: write
-`if r.fired:` (#438, under "Changed").
+`if r.fired:`. The result has an eighth field, so unpacking it into seven names
+is a `ValueError` (#438, under "Changed").
 
 **Results that can differ from 1.14.0's:**
 
