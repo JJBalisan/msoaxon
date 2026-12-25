@@ -716,7 +716,7 @@ def _check_event(
         raise ValueError(
             f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
         )
-    if not 0 <= t < t_end:
+    if not _checks.starts_in_run(t, t_end):
         raise ValueError(
             f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
         )
@@ -762,7 +762,7 @@ def check_events(
             raise ValueError(
                 f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
-        if not 0 <= e.t < t_end:
+        if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
                 f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
             )

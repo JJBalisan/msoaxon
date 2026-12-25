@@ -2185,3 +2185,13 @@ def check_run(t: Any, x: Any, n: int = 1) -> tuple[int, ...]:
             f"columns, got shape {shape}"
         )
     return shape
+
+
+def starts_in_run(t_ms: float, t_end_ms: float) -> bool:
+    """Whether an input that starts at t_ms starts within the run.
+
+    The run lasts from 0 to t_end_ms, the end excluded: the one rule
+    for an Event's onset (synaptic.check_events), for the second EPSG
+    of a plain pair and for a sweep's (#459).
+    """
+    return 0 <= t_ms < t_end_ms

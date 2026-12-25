@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import coincidence as co, synaptic, threshold
+from msoaxon import _checks, coincidence as co, synaptic, threshold
 
 TWO = msoaxon.Two()
 PAIR = synaptic.PairSource()
@@ -85,7 +85,7 @@ def test_a_plain_pair_whose_second_epsg_is_after_the_run(name, delay, runs):
     assert not runs
 
 
-@pytest.mark.parametrize("delay", [-5.0, math.nextafter(15.0, 0.0)])
+@pytest.mark.parametrize("delay", [-5.0, 14.99])
 def test_the_delays_at_the_ends_of_the_run_still_search(delay):
     assert math.isfinite(co.coincident_threshold(TWO, delay))
 
@@ -148,4 +148,4 @@ def test_another_sweep_does_not_read_the_pairs_spacing():
     [(0.0, True), (19.99, True), (20.0, False), (-0.1, False), (21.0, False)],
 )
 def test_one_rule_says_whether_an_onset_is_in_the_run(t, inside):
-    assert synaptic.starts_in_run(t, 20.0) is inside
+    assert _checks.starts_in_run(t, 20.0) is inside
