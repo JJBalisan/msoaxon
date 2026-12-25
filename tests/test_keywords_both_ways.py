@@ -187,7 +187,7 @@ NEW = {
 }
 STARS = ("bilateral_spike_probability", "fibre_window", "itd_tuning")
 PARTS = ("model", "node", "v0", "model_kw")
-MODE = "^mode='exact': native is the only mode"
+MODE = "^mode= was removed in .*: native is the only mode"
 ENV = "^MSOAXON_MODE=exact: native is"
 
 

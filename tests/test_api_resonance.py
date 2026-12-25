@@ -159,9 +159,9 @@ def test_the_scans_refuse_a_mode():
         R.spike_resonance_scan,
         R.epsg_resonance_scan,
     ):
-        with pytest.raises(TypeError, match="^mode='exact': native is the"):
+        with pytest.raises(TypeError, match="^mode= was removed in"):
             scan(Two(), freqs=(3.0, 1.0), mode="exact")
-    with pytest.raises(TypeError, match="^mode='fast': native is the"):
+    with pytest.raises(TypeError, match="^mode= was removed in"):
         R.best_frequency(
             R.soma_impedance,
             Two(),
@@ -170,7 +170,7 @@ def test_the_scans_refuse_a_mode():
             kw={"mode": "fast"},
             workers=1,
         )
-    with pytest.raises(TypeError, match="^mode='exact': native is the"):
+    with pytest.raises(TypeError, match="^mode= was removed in"):
         threshold.halving_threshold(
             "step", 0, 3, 30.0, 15000.0, model_kw={"mode": "exact"}
         )
@@ -301,7 +301,7 @@ def test_best_frequency_refuses_in_1xs_order(fn, monkeypatch):
         best(fn, (3.0, 1.0), v0=1, mode="exact")
     with pytest.raises(ValueError, match="freqs must be in increasing"):
         best(fn, (3.0, 1.0), mode="exact", model=1)
-    with pytest.raises(TypeError, match="^mode='exact'"):
+    with pytest.raises(TypeError, match="^mode= was removed in"):
         best(fn, (280.0, 350.0), mode="exact", model=1)
     monkeypatch.setenv(_checks.MODE_ENV, "exact")
     with pytest.raises(TypeError, match=DUPLICATE.format("node")):
@@ -326,7 +326,7 @@ def test_a_scan_binds_its_old_arguments_after_the_modes(fn, monkeypatch):
     for given in cases:
         with pytest.raises(TypeError, match=DUPLICATE.format(*given)):
             scan(fn, (3.0, 1.0), **given)  # before the grid is looked at
-        with pytest.raises(TypeError, match="^mode='exact'"):
+        with pytest.raises(TypeError, match="^mode= was removed in"):
             scan(fn, (3.0, 1.0), mode="exact", **given)
         with monkeypatch.context() as m:
             m.setenv(_checks.MODE_ENV, "exact")

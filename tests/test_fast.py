@@ -32,6 +32,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _parallel,
+    _removed,
     _solve,
     coincidence,
     constants,
@@ -778,8 +779,8 @@ TAKES_MODE = {
 @pytest.mark.parametrize("name", TAKES_MODE)
 def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
     message = (
-        f"mode={mode!r}: native is the only mode since msoaxon 2.0.0. Leave "
-        "mode out (msoaxon 1.x has the other modes)"
+        "mode= was removed in msoaxon 2.0; leave it out: native is the only "
+        f"mode (see {_removed.GUIDE})."
     )
     with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
         TAKES_MODE[name](mode=mode)
