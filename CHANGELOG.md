@@ -164,6 +164,9 @@ instead:
   such as `dataclasses.replace(mem, rate="2")` or a masked array of densities,
   and a false value such as `""` or `0` as `morph=`, which ran the default
   morphology. "Changed" below has the rule (#487).
+- `dataclasses.replace`, `asdict` and `fields` on an `initiation.Fractions`,
+  which is a named tuple now: use `_replace`, `_asdict` and `_fields`. A pickle
+  of one made by 1.x does not load (#438).
 - `coincidence.coincident_threshold` where the axon of a `Multi` that can fire
   met the criterion only at another compartment than the cell's `node`, such as
   `coincident_threshold(Multi(), 0.0, input_node=4)`: a `ValueError`, where it
@@ -902,6 +905,14 @@ tables; the nightly check accepts either set as a whole (#318).
   fire, and for a `ceiling` below 1e-300, with which the search makes no run.
   The curve, `lowest_threshold`, the windows and the other searches still give
   an `inf` threshold. No finite answer changes.
+- `initiation.Fractions`, the result of `site_fractions` and
+  `initiation_fractions`, is a named tuple like msoaxon's other results; it was
+  a frozen dataclass (#438). Its fields, their order and `distal` are unchanged.
+  It now unpacks, and has `_replace`, `_asdict` and equality with a tuple.
+  `dataclasses.replace`, `asdict` and `fields` no longer work on it, and a
+  pickle of a `Fractions` made by 1.x does not load. In `msoaxon.batch` a row of
+  `initiation_fractions` has the five fields as columns, where the whole result
+  was under `value`. `initiation.Spike` stays a frozen dataclass.
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in
