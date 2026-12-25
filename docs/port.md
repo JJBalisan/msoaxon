@@ -709,5 +709,5 @@ Two kinds of function do not follow it:
   the height, or the conductance, that they were asked for does not exist.
 
 `ap_amplitude`'s `trace` is no number and can be `None`: without
-`with_trace=True`, since it was not asked for, and for a step that does not fire,
-with `with_trace=True` too. Read `fired` before you use it.
+`with_trace=True`, since it was not asked for, and for a step that does not
+fire, with `with_trace=True` too. Read `fired` before you use it.
