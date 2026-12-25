@@ -215,7 +215,10 @@ def halving_threshold(
         zoom: The search stops once its step is at most this.
         epsg_pair_dt: Spacing of the second-EPSG delay. BinarySearch.m
             uses 1/25; the EPSGpair_Thresholds*.jpg plots in the repo
-            were made with 0.1 and 11 points.
+            were made with 0.1 and 11 points. For "EPSGpair" the
+            second EPSG of point i starts at 5 + (i - 1) *
+            epsg_pair_dt ms and has to start within the run (0 to
+            20 ms) at every point: refused before any run (#459).
         rounded: Apply BinarySearch.m's rounding (to 1 for EPSGpair, to
             10 otherwise).
         workers: Processes for the independent sweep points (default:
@@ -272,6 +275,18 @@ def halving_threshold(
             "last, with no run"
         )
     n_points = _checks.count("n_points", n_points, 0)
+    if stim == "EPSGpair" and n_points > 1:
+        # the last point's second EPSG is the furthest from the first (#459)
+        onset = START + (n_points - 1) * epsg_pair_dt
+        if not _checks.starts_in_run(onset, T_END):
+            raise ValueError(
+                f"epsg_pair_dt={epsg_pair_dt!r} with n_points={n_points} "
+                f"puts the second EPSG of point {n_points} at {onset:g} ms, "
+                f"outside the run (0 to {T_END:g} ms): the first EPSG "
+                f"starts at {START:g} ms and the second of point i at "
+                f"{START:g} + (i - 1) * epsg_pair_dt. Give a spacing or a "
+                "number of points that keeps it inside"
+            )
     # multi-compartment points first: they take ~10x longer, so starting them
     # early keeps the pool busy while the cheap two-compartment points fill the
     # gaps

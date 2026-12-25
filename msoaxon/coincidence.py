@@ -449,6 +449,21 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
         )
 
 
+def _outside_run(i: int, t_ms: float, delay_ms: float) -> str:
+    """The refusal of event i, which this delay puts outside the run.
+
+    Its first half is synaptic.check_events' own. The delay is named
+    because a search tries delays that nobody gave (#505).
+    """
+    return (
+        f"events[{i}].t must be in [0, t_end={T_END}), got {t_ms} at "
+        f"delay={delay_ms!r} ms: every event must be inside the run at "
+        "each delay that is given or that a search tries (a search "
+        "tries negative delays too), so place the events with room "
+        f"for them (the default onset is {START:g} ms)"
+    )
+
+
 def _check_onsets(events: Sequence[Any], delay: float) -> None:
     """Rejects events of a source that `delay` puts outside the run (#505).
 
@@ -477,17 +492,10 @@ def _check_onsets(events: Sequence[Any], delay: float) -> None:
                 t = synaptic._event_read(e, f"events[{i}]", "")[0]
             except (TypeError, ValueError):
                 return  # not plain: the run says so, in its own words
-            if not 0 <= t < T_END:
+            if not _checks.starts_in_run(t, T_END):
                 first = (i, t)
     if first is not None:
-        i, t = first
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={T_END}), got {t} at "
-            f"delay={delay!r} ms: every event must be inside the run at "
-            "each delay that is given or that a search tries (a search "
-            "tries negative delays too), so place the events with room "
-            f"for them (the default onset is {START:g} ms)"
-        )
+        raise ValueError(_outside_run(*first, delay))
 
 
 def _check_pair_delay(delay: float, name: str = "delay") -> None:
@@ -507,6 +515,59 @@ def _check_pair_delay(delay: float, name: str = "delay") -> None:
             f"starts at {START:g} ms, so the second would start before the "
             f"run, at {START + delay:g} ms"
         )
+    if delay > 0 and not _checks.starts_in_run(START + delay, T_END):
+        raise ValueError(
+            f"{name} must be < {T_END - START:g} ms, got {delay!r}: the first "
+            f"EPSG starts at {START:g} ms and the run ends at {T_END:g} ms, "
+            f"so the second would start at {START + delay:g} ms, not within "
+            "the run"
+        )
+
+
+def _check_in_run(
+    source: synaptic.Source | None,
+    delays: Sequence[float] | np.ndarray,
+    finite_only: bool = False,
+) -> None:
+    """Rejects a delay at which a PairSource's event is outside the run.
+
+    Before any run (#459): a search refused such a delay only when it
+    reached it, and spike_probability clipped the onset to 0 ms. As
+    _check_source does at delay 0: a PairSource itself is called, with an
+    amplitude of 1, and its events are checked. A source of the caller's
+    own is not called here. Nor is an Inhibition of a class of the
+    caller's read, which would be one time more than in 1.x (its onset
+    needs its dt): the source is called without it, for its pre-pulses
+    and its pair, and that IPSG's onset is left to _check_onsets and the
+    run.
+
+    finite_only is for spike_probability, whose trials refuse an onset
+    that is not finite by 1.x's own check and message: events with such
+    an onset are left to it.
+
+    Raises:
+        ValueError: If an onset is outside the run; see also
+            synaptic.check_events.
+    """
+    if type(source) is synaptic.PairSource:
+        inh = source.inh
+        theirs = inh is not None and type(inh) is not synaptic.Inhibition
+        if theirs:
+            source = dataclasses.replace(source, inh=None)
+        for d in delays:
+            events = source(float(d), 1.0)
+            onsets = [
+                synaptic._event_read(e, f"events[{i}]", "")[0]
+                for i, e in enumerate(events)
+            ]
+            if finite_only and not all(map(math.isfinite, onsets)):
+                continue
+            for i, t in enumerate(onsets):
+                if not _checks.starts_in_run(t, T_END):
+                    # the IPSG left out comes before the pair, the last two
+                    left_out = theirs and i >= len(events) - 2
+                    raise ValueError(_outside_run(i + left_out, t, float(d)))
+            synaptic.check_events(events, None, T_END)
 
 
 # what a message calls the search: the public function and its settings
@@ -768,6 +829,7 @@ def _threshold(
     _check_delay(source, delay)
     if source is None:
         _check_pair_delay(delay)
+    _check_in_run(source, (delay,))
     first_guess, guess = guess, _bisect.start(guess, ceiling)
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
 
@@ -1158,6 +1220,7 @@ def _threshold_curve(
         _check_delay(source, float(d))
         if source is None:
             _check_pair_delay(float(d), "each delay")
+    _check_in_run(source, delays)
     site = {"stim": stim, "input_node": input_node, "input_node2": input_node2}
     cell = models._Resolved(model, v0, node, model_kw or {})
     shown = _given(
@@ -1509,6 +1572,7 @@ def _best_delay(
     _bisect.check_positive("rel_tol", rel_tol)
     source = _source(events)
     _check_source(source)
+    _check_in_run(source, (-span, span))
     if source is None and span > START:  # the delays tried go down to -span
         raise ValueError(
             f"span must be <= {START:g} ms for the EPSG pair, got {span!r}: "
@@ -2031,6 +2095,8 @@ def _probability_events(
     without and 0.50 with a coincident IPSG of 0 nS).
     """
     _checks.check_seed("seed", seed)
+    # the source's own timing, before the jitter and its clip at 0 ms
+    _check_in_run(source, delays, finite_only=True)
     rng = _checks.default_rng(seed)
     trials = []
     for d in delays:
@@ -2883,6 +2949,7 @@ def _prepulse_thresholds(
     sources.insert(0, synaptic.PairSource(tau=tuple(epsg_tau)))
     for source in sources:
         _check_source(source)
+        _check_in_run(source, (delay,))
     # a Relative criterion's reference is each source's own: the plain
     # pair's, then the pair's with each pre-pulse (#428). A float is itself
     named = _given(
@@ -2979,7 +3046,9 @@ def coincident_threshold(
     Args:
         cell: The model: a models.Multi or models.Two.
         delay: Time from the first EPSG onset to the second [ms]; negative:
-            the second leads. The first starts at 5 ms, so not below -5.
+            the second leads. The first starts at 5 ms and the run ends
+            at 20 ms, so from -5 to below 15: the second EPSG has to
+            start within the run (#459).
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
         guess: The first amplitude tried; one above `ceiling` starts the
@@ -3039,9 +3108,10 @@ def coincident_threshold(
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
             and finite (checked before any run, a Relative criterion's
-            included), delay is not finite or, for the EPSG pair, below
-            -5 ms (the second EPSG would start before the run; events
-            refuse an onset before 0 themselves), ceiling is nan, input_node
+            included), delay is not finite or, for the EPSG pair, outside
+            -5 to below 15 ms (the second EPSG would start outside the
+            run; the events of a synaptic.PairSource are checked at
+            the delay before any run too), ceiling is nan, input_node
             (other than 1) or input_node2 is given where events replace
             the pair and the criterion is not Relative, or events is a
             plain tuple and delay is not 0.
@@ -3110,7 +3180,9 @@ def coincident_threshold_curve(
 
     Raises:
         ValueError: If rel_tol is not > 0, a delay of the EPSG pair is
-            below -5 ms (see coincident_threshold()), input_node (other
+            outside -5 to below 15 ms, or puts an event of a
+            synaptic.PairSource outside the run (see
+            coincident_threshold()), input_node (other
             than 1) or
             input_node2 is given where events replace the pair and the
             criterion is not Relative, or events is a plain tuple and a
@@ -3650,8 +3722,8 @@ def calibrated_gna2(
 
     Raises:
         ValueError: If target, rel_tol or ceiling is not > 0 and finite,
-            or delay or the bracket is not finite, delay is below -5 ms
-            (see coincident_threshold()), ceiling is
+            or delay or the bracket is not finite, delay is outside -5 to
+            below 15 ms (see coincident_threshold()), ceiling is
             not above target, the bracket is not 0 < low < high, samples
             is not a whole number >= 2 (3.0 and np.int64(3) are whole
             numbers), the cell's params set gNa2, the threshold at the
@@ -3732,7 +3804,8 @@ def spike_probability(
     that delay (see coincidence_window()) and amplitude, with the same noise:
     every onset moves by N(0, jitter) ms, those of inhibitory events (a
     reversal below 0 mV) by N(0, inh_jitter) instead if that is given.
-    The delays are signed, and onsets are kept at or after 0.
+    The delays are signed. An onset before 0 ms that the jitter gives, or a
+    source of your own, is moved to 0 ms (see Raises).
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -3772,9 +3845,16 @@ def spike_probability(
             is not finite, one of the last three is negative, or
             n_trials is not a whole number >= 1 (checked before any
             run), if a delay of the EPSG pair (no events, dt_inh or inh)
-            is below -5 ms (see coincident_threshold()), or if input_node
+            is outside -5 to below 15 ms (see coincident_threshold()),
+            if a delay puts an event of a synaptic.PairSource, or of
+            the pair that dt_inh or inh builds, outside the run
+            (checked before the jitter), or if input_node
             (other than 1) or input_node2 is given
-            with events, which they would not apply to.
+            with events, which they would not apply to. An onset before
+            0 ms is not refused but moved to 0 ms where the jitter put
+            it there, and where it comes from a function of your own, a
+            class derived from PairSource, a tuple of events or, for
+            the IPSG alone, an Inhibition of a class of your own.
     """
     return _probability_trials(
         models._enter(cell, fn="spike_probability", run={"max_step": max_step}),
