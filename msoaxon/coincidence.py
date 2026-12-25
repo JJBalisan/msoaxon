@@ -474,6 +474,21 @@ def _check_pair_delay(delay: float, name: str = "delay") -> None:
         )
 
 
+def _outside_run(i: int, t_ms: float, delay_ms: float) -> str:
+    """The refusal of event i, which this delay puts outside the run.
+
+    Its first half is synaptic.check_events' own. The delay is named
+    because a search tries delays that nobody gave (#505).
+    """
+    return (
+        f"events[{i}].t must be in [0, t_end={T_END}), got {t_ms} at "
+        f"delay={delay_ms!r} ms: every event must be inside the run at "
+        "each delay that is given or that a search tries (a search "
+        "tries negative delays too), so place the events with room "
+        f"for them (the default onset is {START:g} ms)"
+    )
+
+
 def _check_in_run(
     source: synaptic.Source | None,
     delays: Sequence[float] | np.ndarray,
@@ -493,13 +508,17 @@ def _check_in_run(
     made, so their t is read as it is.
 
     Raises:
-        ValueError: See synaptic.check_events.
+        ValueError: If an onset is outside the run; see also
+            synaptic.check_events.
     """
     if type(source) is synaptic.PairSource:
         for d in delays:
             events = source(float(d), 1.0)
             if finite_only and not all(math.isfinite(e.t) for e in events):
                 continue
+            for i, e in enumerate(events):
+                if not _checks.starts_in_run(e.t, T_END):
+                    raise ValueError(_outside_run(i, e.t, float(d)))
             synaptic.check_events(events, None, T_END)
 
 
