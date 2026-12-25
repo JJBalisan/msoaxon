@@ -998,7 +998,8 @@ def test_a_whole_pools_error_at_its_shutdown_stays(monkeypatch):
     pool.shutdown()
 
 
-def _end_at_once(*_args):
+def _end_when_told(go):
+    go.wait(60)
     os._exit(3)
 
 
@@ -1008,22 +1009,25 @@ def _end_at_once(*_args):
 )
 @pytest.mark.parametrize("late", [False, True], ids=["fails", "starts"])
 def test_the_order_of_python_3_11_itself(monkeypatch, late):
-    # The first worker ends at once. The start of the second waits until the
-    # pool's thread has closed the queue, and then fails, as it did in CI;
-    # or it had just got through, and nobody would end that worker or answer
-    # its task.
+    # The first worker ends once the start of the second has begun. That one
+    # waits until the pool's thread has closed the queue, and then fails, as
+    # it did in CI; or it had just got through, and nobody would end that
+    # worker or answer its task.
     pool = _parallel.process_pool(2)
-    pool._initializer = _end_at_once
+    go = pool._mp_context.Event()
+    pool._initializer, pool._initargs = _end_when_told, (go,)
     start = pool._spawn_process
-    begun = []
+    begun, closed = [], []
 
     def second():
         if not begun:
             begun.append(1)
             return start()
+        go.set()
         end = time.monotonic() + 60
         while not pool._call_queue._closed and time.monotonic() < end:
             time.sleep(0.01)
+        closed.append(pool._call_queue._closed)
         if not late:
             return start()
         worker = pool._mp_context.Process(target=time.sleep, args=(60,))
@@ -1036,6 +1040,8 @@ def test_the_order_of_python_3_11_itself(monkeypatch, late):
     monkeypatch.setattr(_parallel, "process_pool", lambda workers: pool)
     with pytest.raises(BrokenProcessPool, match="usual cause"):
         _parallel.map_tasks(abs, [1, 2], workers=2)
+    assert closed == [True]  # the order was this one
+    assert len(begun) == 1 + late
     # ended, and not waited for until it had slept enough: that gives 0
     assert all(worker.exitcode for worker in begun[1:])
 

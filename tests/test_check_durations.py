@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -12,42 +13,46 @@ SCRIPT = pathlib.Path(__file__).with_name("check_durations.py")
 _spec = importlib.util.spec_from_file_location("check_durations", SCRIPT)
 check_durations = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_durations)
-LIMIT = 0.5
 
-ALWAYS = "def test_long():\n    time.sleep(0.8)\n"
-# a runner's hiccup: slow the first time only
-ONCE = """
-def test_long():
-    ran = pathlib.Path("ran")
-    if not ran.exists():
-        ran.touch()
-        time.sleep(0.8)
-"""
-NEVER = "def test_long():\n    pass\n"
+# The times of a suite's run are given (set_times). Only the second look, a
+# test run alone, is timed, and a slow computer can only make that longer: so
+# what must be over a limit sleeps past a short one, and what must be under
+# it does nothing and has 30 s.
+SLOW = "def test_long():\n    time.sleep(0.2)\n"
+FAST = "def test_long():\n    pass\n"
 IN_CLASSES = """
 class TestOuter:
     class TestInner:
         def test_long(self):
-            time.sleep(0.8)
+            time.sleep(0.2)
 """
 
 
+def set_times(junit, seconds):
+    """Writes the given seconds of each test into pytest's report."""
+    tree = ET.parse(junit)  # noqa: S314  (pytest wrote it)
+    cases = {c.attrib["name"]: c for c in tree.iter("testcase")}
+    for name, time in seconds.items():
+        cases[name].set("time", str(time))
+    tree.write(junit)
+
+
 @pytest.mark.parametrize(
-    ("body", "test", "code", "runs_again"),
+    ("body", "first", "limit", "test", "code", "runs_again"),
     [
-        (ALWAYS, "test_long", 1, True),
-        (ONCE, "test_long", 0, True),
-        (NEVER, "test_long", 0, False),
-        (IN_CLASSES, "TestOuter::TestInner::test_long", 1, True),
+        (SLOW, 0.2, 0.1, "test_long", 1, True),
+        (FAST, 31.0, 30.0, "test_long", 0, True),  # a runner's hiccup
+        (FAST, 1.0, 30.0, "test_long", 0, False),
+        (IN_CLASSES, 0.2, 0.1, "TestOuter::TestInner::test_long", 1, True),
     ],
     ids=["always", "once", "never", "in classes"],
 )
 def test_only_a_test_that_is_slow_every_time_fails(
-    body, test, code, runs_again, tmp_path
+    body, first, limit, test, code, runs_again, tmp_path
 ):
     (tmp_path / "tests").mkdir()
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
-    source = f"import pathlib\nimport time\n\n\n{body}"
+    source = f"import time\n\n\n{body}"
     (tmp_path / "tests" / "test_x.py").write_text(source)
     # a file skipped whole is in the report too, with no test to time
     skipped = "import pytest\n\npytest.importorskip('no_such_module')\n"
@@ -68,7 +73,8 @@ def test_only_a_test_that_is_slow_every_time_fails(
 
     suite = python("-m", "pytest", "-q", "-n", "0", "--junitxml=junit.xml")
     assert suite.returncode == 0, suite.stdout
-    r = python(str(SCRIPT), "junit.xml", "--limit", str(LIMIT))
+    set_times(tmp_path / "junit.xml", {"test_long": first})
+    r = python(str(SCRIPT), "junit.xml", "--limit", str(limit))
     assert r.returncode == code, r.stdout + r.stderr
     assert (f"tests/test_x.py::{test}: " in r.stdout) == runs_again
     assert ("split it, or mark it slow" in r.stdout) == bool(code)
@@ -84,13 +90,12 @@ def test_a_run_without_tests_fails(tmp_path):
 # --- the tests near the limit are named, and pass (#341) ----------------------
 
 NEAR = """
-import time
 import pytest
 
 
 @pytest.mark.parametrize("seconds", [0.0, 0.3, 0.45])
 def test_takes(seconds):
-    time.sleep(seconds)
+    pass
 """
 
 
@@ -121,6 +126,8 @@ def run_near(tmp_path, *args, github=False, summary=None):
 
     suite = python("-m", "pytest", "-q", "-n", "0", "--junitxml=junit.xml")
     assert suite.returncode == 0, suite.stdout
+    times = {f"test_takes[{s}]": s for s in (0.0, 0.3, 0.45)}
+    set_times(tmp_path / "junit.xml", times)
     return python(str(SCRIPT), "junit.xml", *args)
 
 
