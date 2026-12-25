@@ -47,7 +47,12 @@ CALLS = {
     "passive_response": measure.passive_response,
     "soma_impedance": lambda c: resonance.soma_impedance(c, 300.0),
     "best_frequency": lambda c: resonance.best_frequency(
-        resonance.soma_impedance, c, [100.0, 200.0, 300.0], key=abs, workers=1
+        resonance.soma_impedance,
+        c,
+        [100.0, 200.0, 300.0],
+        key=abs,
+        maximum=True,
+        workers=1,
     ),
     "spike_probability": lambda c: coincidence.spike_probability(
         c, [0.0], 30.0, n_trials=2, workers=1
@@ -118,7 +123,7 @@ def test_the_value_found_is_the_value_to_give():
 
 def test_nobody_else_can_ask_for_the_exception():
     with pytest.raises(TypeError):
-        msoaxon.run(Two(node=7), "step", 0.2, 0.6, 50.0, 1.0, uncalibrated=True)
+        msoaxon.run(Two(), "step", 0.2, 0.6, 50.0, 1.0, uncalibrated=True)
     with pytest.raises(ValueError, match="uncalibrated"):
         Two(node=7, params={"uncalibrated": True})
 
