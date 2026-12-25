@@ -199,10 +199,17 @@ def test_a_morphology_of_a_class_of_the_callers_is_not_read_at_build():
     read.clear()
     cell = Multi(node=46, morph=shape)
     assert [key for key in read if not key.startswith("__")] == []
-    # the most a morphology allows is checked; which it is, at the use
-    with pytest.raises(ValueError, match=r"1\.\.46 .*got 47 \(node of Mul"):
-        Multi(node=47, morph=shape)
     assert step(cell)[0].size
+    # its labels say which the last node is: that waits for the use
+    beyond = Multi(node=47, morph=shape, model_type="passive")
+    assert [key for key in read if not key.startswith("__")] == []
+    assert at_use(beyond) == (
+        "node must be 1..46 (1-indexed), got 47 (node of msoaxon.run())"
+    )
+    # and nothing else does
+    for bad in ({"model_type": "bogus"}, {"tol": 0.0}):
+        with pytest.raises(ValueError, match=r"of Multi\(\)\)$"):
+            Multi(node=47, morph=shape, **bad)
 
 
 def test_nothing_is_built_or_looked_up_when_a_cell_is_made(monkeypatch):
