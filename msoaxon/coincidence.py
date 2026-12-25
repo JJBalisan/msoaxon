@@ -213,9 +213,9 @@ def _respond(
         if search and type(source) is not synaptic.PairSource:
             return None
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
-        _check_onsets(syn.events, delay)
         if stretch is not None and not search:
             extra["check_quiet"] = stretch.of(syn.events, I, T_END)
+        _check_onsets(syn.events, delay)  # last: what the run would refuse
         out = run(
             cell,
             "Events",
@@ -455,25 +455,39 @@ def _check_onsets(events: Sequence[Any], delay: float) -> None:
     The models refuse such an onset too, with the first half of this
     message. A search over the delay tries delays of its own, negative
     ones too, so the delay belongs in the message: a source whose first
-    event is at 0 ms has no room for a negative one. Only an Event
-    itself is read here, once (synaptic._event_read); an
-    event of a class of the caller's is left to the run, read as in 1.x.
+    event is at 0 ms has no room for a negative one.
+
+    It stands in for the run's own refusal and for nothing else, so it
+    runs nothing of the caller's and comes after every read that the
+    search makes before the run. Only a list of Events themselves is
+    looked at: with one event of a class of the caller's in it, reading
+    that event can change what a later one holds, and the run reads them
+    in its own order (first review of #529); such a list is left to the
+    run, as is an Event whose numbers are not plain.
 
     Raises:
         ValueError: If an Event's onset is not in [0, T_END).
     """
-    for i, e in enumerate(events):
+    first = None  # the first onset outside the run, with its index
+    for i, e in enumerate(events):  # once: the holder may be read once
         if type(e) is not synaptic.Event:
-            continue
-        t = synaptic._event_read(e, f"events[{i}]", "")[0]
-        if not 0 <= t < T_END:
-            raise ValueError(
-                f"events[{i}].t must be in [0, t_end={T_END}), got {t} at "
-                f"delay={delay!r} ms: every event must be inside the run at "
-                "each delay that is given or that a search tries (a search "
-                "tries negative delays too), so place the events with room "
-                f"for them (the default onset is {START:g} ms)"
-            )
+            return
+        if first is None:
+            try:
+                t = synaptic._event_read(e, f"events[{i}]", "")[0]
+            except (TypeError, ValueError):
+                return  # not plain: the run says so, in its own words
+            if not 0 <= t < T_END:
+                first = (i, t)
+    if first is not None:
+        i, t = first
+        raise ValueError(
+            f"events[{i}].t must be in [0, t_end={T_END}), got {t} at "
+            f"delay={delay!r} ms: every event must be inside the run at "
+            "each delay that is given or that a search tries (a search "
+            "tries negative delays too), so place the events with room "
+            f"for them (the default onset is {START:g} ms)"
+        )
 
 
 def _check_pair_delay(delay: float, name: str = "delay") -> None:

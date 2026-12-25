@@ -781,11 +781,6 @@ class Stretch:
                 if g != 0
             ]
             own = min(real) if real else float(t_end)
-            if not 0 <= own <= t_end:
-                # an onset outside the run (or nan): the run refuses such
-                # events itself, and says so; as a stretch it would reach
-                # mso_axon as an _until that is refused by that name (#505)
-                return True
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
                     self._inert(e, i)
@@ -925,7 +920,12 @@ def response(
     quiet = _or(a["check_quiet"], False)
     syn = _or(a["syn"], None)
     fixed = type(quiet) is float or type(quiet) is Kept
-    if fixed and stim == "Events" and models._kind(cell) == "multi":
+    # A stretch that is no time of the run (before 0 ms, nan) came from an
+    # onset outside it: the run refuses such events itself, by their
+    # index. Handed on, mso_axon would refuse the private _until by that
+    # name first (#505); so it is not, and the run is checked as a Two's
+    held = fixed and 0 <= float(quiet) < float("inf")
+    if held and stim == "Events" and models._kind(cell) == "multi":
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())
         if inert and syn is not None:
