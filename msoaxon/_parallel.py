@@ -334,13 +334,47 @@ class _Pool(futures.ProcessPoolExecutor):
     the model it has now, not the defaults a worker imported, nor what an
     earlier task left. A pool of another kind is served through map_tasks,
     as before.
+
+    A pool that breaks during a submit() raises BrokenProcessPool there, as
+    one that broke before does. Python 3.12 or newer sees to that itself.
+    On 3.11 the pool's own thread does not wait for submit(): it closes the
+    pipes that the start of a worker still uses, which was an OSError
+    ("handle is closed"), a TypeError or a RuntimeError.
     """
 
     def submit(  # type: ignore[override]
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
     ) -> futures.Future[Any]:
         """Returns the future of fn(*args, **kw), run under the constants."""
-        return super().submit(_Carry(fn, _sendable(), _here()), *args, **kw)
+        call = _Carry(fn, _sendable(), _here())
+        try:
+            future = super().submit(call, *args, **kw)
+        except Exception as e:
+            if isinstance(e, BrokenProcessPool) or not self._broken:
+                raise
+            raise BrokenProcessPool(self._broken) from e
+        if self._broken:
+            # 3.11: the pool's thread may have been past this worker and this
+            # task already. It would wait for the one without end, and never
+            # answer the other
+            for worker in list((self._processes or {}).values()):
+                worker.terminate()
+            if not future.done():
+                raise BrokenProcessPool(self._broken)
+        return future
+
+    def shutdown(
+        self, wait: bool = True, *, cancel_futures: bool = False
+    ) -> None:
+        """Ends the pool, also while its own thread closes a broken one."""
+        try:
+            super().shutdown(wait, cancel_futures=cancel_futures)
+        except Exception:
+            if not self._broken:
+                raise
+            # 3.11: the pipe closed between the look at it and its use. The
+            # second look finds it closed
+            super().shutdown(wait, cancel_futures=cancel_futures)
 
 
 @dataclasses.dataclass(frozen=True)

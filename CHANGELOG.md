@@ -984,8 +984,8 @@ tables; the nightly check accepts either set as a whole (#318).
   CPUs a call with more than 61 tasks no longer fails, and on Linux a cluster
   job uses only the CPUs it was given (#371).
 - A script without `if __name__ == "__main__":` that uses worker processes ends
-  in one error that names this as the usual cause. The quickstart explains it
-  (#422).
+  in one error that names this as the usual cause, also when the pool breaks
+  while a worker starts. The quickstart explains it (#422).
 - `threshold_curve_width` and `spike_sites` read a field of a packed NumPy
   record array right. They gave a width of -3e231 ms for 3 ms, or missed a spike
   (#417).
