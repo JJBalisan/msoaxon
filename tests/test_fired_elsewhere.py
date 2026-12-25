@@ -6,12 +6,14 @@ nothing, and coincident_threshold raises instead of returning inf. Which
 compartments fire is tested, not by how many mV.
 """
 
+import dataclasses
 import math
 import warnings
 
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import _dispatch, coincidence, models, multi, somatic, synaptic
 
 Multi, Two = models.Multi, models.Two
@@ -152,6 +154,50 @@ def test_the_advice_of_the_message_gives_a_threshold():
 )
 def test_inf_stays_where_no_compartment_met_the_criterion(cell, kw):
     assert coincidence.coincident_threshold(cell, **kw) == math.inf
+
+
+def no_sodium():
+    """The default morphology with no Na in any compartment."""
+    return dataclasses.replace(
+        multi.LUMPED, g_na=np.zeros_like(multi.LUMPED.g_na)
+    )
+
+
+@pytest.mark.parametrize("ceiling", [2000.0, 200.0])
+@pytest.mark.parametrize("input_node", [1, 4, 45])
+@pytest.mark.parametrize(
+    "cell",
+    [
+        *(
+            Multi(model_type=kind)
+            for kind in (
+                *("passive", "active-KLT", "active-H"),
+                *("active-KLT+H", "active-KHT"),
+            )
+        ),
+        Multi(morph=no_sodium()),
+        Multi(morph=no_sodium(), membrane={"soma_klt_scale": 0.5}),
+    ],
+    ids=["passive", "KLT", "H", "KLT+H", "KHT", "no-Na", "no-Na-membrane"],
+)
+def test_a_cell_with_no_sodium_current_keeps_inf(cell, input_node, ceiling):
+    # it cannot fire: its inf is the true answer, whatever the input lifts
+    got = coincidence.coincident_threshold(
+        cell, input_node=input_node, ceiling=ceiling
+    )
+    assert got == math.inf
+
+
+def test_a_soma_that_falls_below_a_resting_axon_is_no_spike():
+    # the KLT cell with sodium in the soma only: its soma falls 10 mV at
+    # 2000 nS, and the far axon stays where it is
+    g_na = np.zeros_like(multi.LUMPED.g_na)
+    g_na[0] = 1e-6
+    cell = Multi(morph=dataclasses.replace(multi.LUMPED, g_na=g_na))
+    _, x = msoaxon.run(cell, "EPSGpair", 5.0, 5.0, 2000.0, 20.0)
+    v = x[:, :45]
+    assert (v[:, 1:] - v[:, :1]).max() > 10.0
+    assert coincidence.coincident_threshold(cell) == math.inf
 
 
 def test_a_dendrite_that_the_input_depolarises_is_not_the_axon():
