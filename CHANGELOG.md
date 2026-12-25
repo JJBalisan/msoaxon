@@ -186,6 +186,11 @@ holds for reading densities from `mem.morph.g_h`, `g_kht`, `g_lk` or `cap`: read
 `mem.g_h` and so on. In the example tried, with `ih_density_scale=1.5`, the
 soma's last voltage is -68.12 mV instead of -66.83 mV.
 
+A check for `None` on the result of `somatic.ap_amplitude` never matches now,
+and raises nothing: write `not r.fired` for `r is None`, and `not r.distinct`
+for `r.amplitude is None`. `if r:` is true for every step now: write
+`if r.fired:` (#438, under "Changed").
+
 **Results that can differ from 1.14.0's:**
 
 - **Everything that ran in exact or fast mode** now runs in native mode. Native
@@ -913,6 +918,20 @@ tables; the nightly check accepts either set as a whole (#318).
   pickle of a `Fractions` made by 1.x does not load. In `msoaxon.batch` a row of
   `initiation_fractions` has the five fields as columns, where the whole result
   was under `value`. `initiation.Spike` stays a frozen dataclass.
+- `somatic.ap_amplitude` always returns a `SpikeAmplitude` (#438). For a step
+  that does not fire it returned `None`; now every number in the result is
+  `nan`. For a spike without a distinct inflection `amplitude`, `t_inflection`
+  and `v_inflection` were `None`; now they are `nan`. A new last field, `fired`,
+  says whether the step fired. **Old checks raise nothing:** `r is None` is
+  never true now, so write `not r.fired`, and `not r.distinct` for `r.amplitude
+  is None`; `if r:` is true for every step, so write `if r.fired:`. Unpacking
+  into seven names is a `ValueError`. In `msoaxon.batch` a step that does not
+  fire gives the same columns as any other, not `{"value": None}`. No number of
+  a step that fires changes.
+- One table in [the notes on the port](docs/port.md), "When there is no
+  result", says what each function returns then: `inf` for a threshold that was
+  not found, `nan` for a derived number (#438). It also has the one search that
+  raises, `coincident_threshold` where the axon fired elsewhere (#506).
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in

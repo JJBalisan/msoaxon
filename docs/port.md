@@ -679,6 +679,7 @@ without a check.
 | Function | Where there is no result | It gives |
 |---|---|---|
 | `somatic.rheobase_current`, `coincidence.coincident_threshold`, `resonance.sine_threshold_current`, `resonance.epsg_train_threshold_conductance` | nothing fires up to the ceiling | `inf` |
+| `coincidence.coincident_threshold` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
 | `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | the same, at one delay or pre-pulse | `inf` in that place |
 | `coincidence.lowest_threshold` | nothing fires at any delay | `threshold` `inf`, `delay` `nan` |
 | `coincidence.coincidence_window` | nothing fires | `threshold` `inf`, `width` `nan` |
@@ -693,6 +694,11 @@ without a check.
 | `initiation.spike_sites` | there is no spike | an empty list |
 | `somatic.ap_amplitude` | the step does not fire | `fired` False and every number `nan` |
 | | it fires, but the inflection is not distinct | `distinct` False; `amplitude`, `t_inflection` and `v_inflection` `nan` |
+
+In this table a cell "fires" when the compartment that the spike test reads, the
+cell's `node`, meets the criterion. Only `coincident_threshold` looks at the rest
+of the axon where its search finds nothing. With `inf` from another search the
+axon may have fired elsewhere ([the models page](models.md)).
 
 Two kinds of function do not follow it:
 
