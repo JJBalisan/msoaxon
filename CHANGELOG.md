@@ -703,6 +703,10 @@ tables; the nightly check accepts either set as a whole (#318).
 - Tests: the record of what each call with a changed membrane or morphology
   ends in now holds with the oldest NumPy and SciPy that msoaxon takes too,
   which end 82 of its 24,327 calls in another way (#502).
+- Tests: three engine tests catch the three deliberate faults that no test had
+  noticed: a search's runs that ignore `max_step`, a trial that stops as settled
+  at the whole criterion, and a pair's peak without the time before the input
+  (#488).
 - Unusual inputs that ran before are refused now, each before any run
   (#431). [The notes on the port](docs/port.md) have the whole rule, and
   [the migration guide](docs/migration-2.0.md) says what to write instead.
