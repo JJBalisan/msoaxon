@@ -6,6 +6,7 @@ closest first; a refused import is reported once, whichever process.
 """
 
 import ast
+import errno
 import importlib.util
 import inspect
 import multiprocessing
@@ -13,8 +14,10 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 import traceback
 import typing
+from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
@@ -822,6 +825,159 @@ def test_no_worker_at_all_names_the_usual_cause(monkeypatch, cause):
             with pytest.raises(BrokenProcessPool, match="usual cause") as e:
                 _parallel.map_tasks(abs, [1, 2], executor=pool)
             assert type(e.value.__cause__) is cause
+
+
+# What starting a worker can raise once the pool's own thread has found the
+# pool broken: Python 3.11 closes the pipes while submit() still uses them.
+AFTER_THE_BREAK = [
+    OSError("handle is closed"),
+    OSError(errno.EBADF, "Bad file descriptor"),
+    TypeError("an integer is required"),  # the pipe's number is None by then
+    ValueError("Queue is closed"),
+    RuntimeError("cannot schedule new futures after shutdown"),
+]
+
+
+def _fail_to_start(monkeypatch, pool, error, broken=True):
+    """Makes the pool's next start of a worker raise error."""
+
+    def start():
+        if broken:
+            pool._broken = "a worker ended"
+        raise error
+
+    monkeypatch.setattr(pool, "_spawn_process", start)
+
+
+@pytest.mark.parametrize("error", AFTER_THE_BREAK, ids=repr)
+def test_a_pool_that_breaks_while_a_worker_starts_names_the_cause(
+    monkeypatch, error
+):
+    with _parallel.process_pool(2) as pool:
+        _fail_to_start(monkeypatch, pool, error)
+        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+    assert e.value.__cause__.__cause__ is error
+
+
+def test_the_pool_that_map_tasks_makes_says_so_too(monkeypatch):
+    error = OSError("handle is closed")
+    make = _parallel.process_pool
+
+    def broken_pool(workers):
+        pool = make(workers)
+        _fail_to_start(monkeypatch, pool, error)
+        return pool
+
+    monkeypatch.setattr(_parallel, "process_pool", broken_pool)
+    with pytest.raises(BrokenProcessPool, match="usual cause"):
+        _parallel.map_tasks(abs, [1, 2], workers=2)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(errno.EMFILE, "Too many open files"), MemoryError("no memory")],
+    ids=repr,
+)
+def test_a_worker_that_cannot_start_in_a_whole_pool_says_why(
+    monkeypatch, error
+):
+    with _parallel.process_pool(2) as pool:
+        _fail_to_start(monkeypatch, pool, error, broken=False)
+        with pytest.raises(type(error)) as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+        assert e.value is error
+
+
+def test_a_pool_with_a_worker_that_was_ready_gets_no_advice(monkeypatch):
+    with _parallel.process_pool(2) as pool:
+        assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
+        pool._idle_worker_semaphore.acquire(timeout=30)  # so one more starts
+        _fail_to_start(monkeypatch, pool, OSError("handle is closed"))
+        with pytest.raises(BrokenProcessPool) as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+        assert "could start" not in str(e.value)
+        pool._broken = False  # it was not: its worker ends as usual
+
+
+def test_a_pool_of_the_callers_own_keeps_its_error(monkeypatch):
+    context = multiprocessing.get_context("spawn")
+    with futures.ProcessPoolExecutor(2, mp_context=context) as pool:
+        error = OSError("handle is closed")
+        _fail_to_start(monkeypatch, pool, error)
+        with pytest.raises(OSError, match="handle is closed") as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+        assert e.value is error
+
+
+def test_an_error_of_the_callers_tasks_stays_in_a_broken_pool():
+    def tasks():
+        raise OSError("the tasks' own")
+        yield
+
+    with _parallel.process_pool(2) as pool:
+        pool._broken = "a worker ended"
+        with pytest.raises(OSError, match="the tasks' own"):
+            _parallel._map(pool, abs, tasks(), 1)
+
+
+def test_a_broken_pool_shuts_down_though_its_pipe_closes(monkeypatch):
+    # 3.11: the pool's thread closes the pipe between the look and the use
+    pool = _parallel.process_pool(1)
+    calls = []
+
+    def wakeup():
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("handle is closed")
+
+    monkeypatch.setattr(pool._executor_manager_thread_wakeup, "wakeup", wakeup)
+    pool._broken = "a worker ended"
+    pool.shutdown()
+    assert len(calls) == 2
+    assert pool._processes is None
+
+
+def _end_at_once(*_args):
+    os._exit(3)
+
+
+@pytest.mark.skipif(
+    sys.version_info >= (3, 12),
+    reason="the pool's thread waits for submit() there",
+)
+@pytest.mark.parametrize("late", [False, True], ids=["fails", "starts"])
+def test_the_order_of_python_3_11_itself(monkeypatch, late):
+    # The first worker ends at once. The start of the second waits until the
+    # pool's thread has closed the queue, and then fails, as it did in CI;
+    # or it had just got through, and nobody would end that worker or answer
+    # its task.
+    pool = _parallel.process_pool(2)
+    pool._initializer = _end_at_once
+    start = pool._spawn_process
+    begun = []
+
+    def second():
+        if not begun:
+            begun.append(1)
+            return start()
+        end = time.monotonic() + 60
+        while not pool._call_queue._closed and time.monotonic() < end:
+            time.sleep(0.01)
+        if not late:
+            return start()
+        worker = pool._mp_context.Process(target=time.sleep, args=(20,))
+        worker.start()
+        pool._processes[worker.pid] = worker
+        begun.append(worker)
+        return None
+
+    monkeypatch.setattr(pool, "_spawn_process", second)
+    monkeypatch.setattr(_parallel, "process_pool", lambda workers: pool)
+    with pytest.raises(BrokenProcessPool, match="usual cause"):
+        _parallel.map_tasks(abs, [1, 2], workers=2)
+    # ended, and not waited for until it had slept enough: that gives 0
+    assert all(worker.exitcode for worker in begun[1:])
 
 
 def test_the_preload_is_msoaxon_modules_that_import_cleanly():
