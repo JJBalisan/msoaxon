@@ -678,6 +678,9 @@ tables; the nightly check accepts either set as a whole (#318).
 - Tests: `BELOW_STEPS` is now in the list that holds Rust's constants against
   Python's, with a test that only Rust's own constants are outside it;
   `itd_tuning` has a value test with a curve that is not zero (#449).
+- Tests: the record of what each call with a changed membrane or morphology
+  ends in now holds with the oldest NumPy and SciPy that msoaxon takes too,
+  which end 82 of its 24,327 calls in another way (#502).
 - Unusual inputs that ran before are refused now, each before any run
   (#431). [The notes on the port](docs/port.md) have the whole rule, and
   [the migration guide](docs/migration-2.0.md) says what to write instead.
