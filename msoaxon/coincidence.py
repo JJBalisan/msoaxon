@@ -535,7 +535,11 @@ def _check_in_run(
     reached it, and spike_probability clipped the onset to 0 ms. As
     _check_source does at delay 0: a PairSource itself is called, with an
     amplitude of 1, and its events are checked. A source of the caller's
-    own is not called here.
+    own is not called here. Nor is an Inhibition of a class of the
+    caller's read, which would be one time more than in 1.x (its onset
+    needs its dt): the source is called without it, for its pre-pulses
+    and its pair, and that IPSG's onset is left to _check_onsets and the
+    run.
 
     finite_only is for spike_probability, whose trials refuse an onset
     that is not finite by 1.x's own check and message: events with such
@@ -546,6 +550,10 @@ def _check_in_run(
             synaptic.check_events.
     """
     if type(source) is synaptic.PairSource:
+        inh = source.inh
+        theirs = inh is not None and type(inh) is not synaptic.Inhibition
+        if theirs:
+            source = dataclasses.replace(source, inh=None)
         for d in delays:
             events = source(float(d), 1.0)
             onsets = [
@@ -556,7 +564,9 @@ def _check_in_run(
                 continue
             for i, t in enumerate(onsets):
                 if not _checks.starts_in_run(t, T_END):
-                    raise ValueError(_outside_run(i, t, float(d)))
+                    # the IPSG left out comes before the pair, the last two
+                    left_out = theirs and i >= len(events) - 2
+                    raise ValueError(_outside_run(i + left_out, t, float(d)))
             synaptic.check_events(events, None, T_END)
 
 
@@ -3794,7 +3804,8 @@ def spike_probability(
     that delay (see coincidence_window()) and amplitude, with the same noise:
     every onset moves by N(0, jitter) ms, those of inhibitory events (a
     reversal below 0 mV) by N(0, inh_jitter) instead if that is given.
-    The delays are signed, and onsets are kept at or after 0.
+    The delays are signed. An onset before 0 ms that the jitter gives, or a
+    source of your own, is moved to 0 ms (see Raises).
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -3837,10 +3848,13 @@ def spike_probability(
             is outside -5 to below 15 ms (see coincident_threshold()),
             if a delay puts an event of a synaptic.PairSource, or of
             the pair that dt_inh or inh builds, outside the run
-            (checked before the jitter, whose own moves are still
-            clipped at 0 ms), or if input_node
+            (checked before the jitter), or if input_node
             (other than 1) or input_node2 is given
-            with events, which they would not apply to.
+            with events, which they would not apply to. An onset before
+            0 ms is not refused but moved to 0 ms where the jitter put
+            it there, and where it comes from a function of your own, a
+            class derived from PairSource, a tuple of events or, for
+            the IPSG alone, an Inhibition of a class of your own.
     """
     return _probability_trials(
         models._enter(cell, fn="spike_probability", run={"max_step": max_step}),

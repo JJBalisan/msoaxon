@@ -109,6 +109,37 @@ def test_the_built_in_pair_is_not_clipped_to_the_start(how, runs):
     assert not runs
 
 
+def own_pair(delay, amp):
+    return PAIR(delay, amp)
+
+
+class Derived(synaptic.PairSource):
+    pass
+
+
+class OwnInhibition(synaptic.Inhibition):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("events", "delay"),
+    [
+        (own_pair, -6.0),
+        (Derived(), -6.0),
+        ((synaptic.Event(-1.0, 1, 1.0),), 0.0),
+        (synaptic.PairSource(inh=OwnInhibition(dt=-6.0)), 0.0),
+    ],
+    ids=["function", "derived", "tuple", "own Inhibition"],
+)
+def test_an_onset_of_the_callers_own_is_still_clipped(events, delay):
+    # documented, and as in 1.x: spike_probability refuses these no more
+    # than it did
+    got = co.spike_probability(
+        TWO, [delay], 96.0, events=events, jitter=0, n_trials=1, workers=1
+    )
+    assert np.isfinite(got).all()
+
+
 def test_a_jittered_onset_is_still_clipped():
     # documented, and unchanged: the pair is inside the run, its jitter
     # may put an onset before 0 ms, which is clipped to 0
