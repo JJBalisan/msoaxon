@@ -60,7 +60,8 @@ G_LK = np.concatenate([[0.0005, 0.0005, 0.0005], _alternating(0.0002, 0.05)])
 # float gives 0.04632679. Now each such number is the double of its value
 # (_checks.double); a voltage is then `mv` in the body. An array of several
 # numbers stays as it is. A Python float, the usual argument, costs one
-# look at its type. No run calls these functions: Rust has the gates.
+# look at its type. The steps of a run call none of these functions: Rust has
+# the gates. The set-up of a run can call some, as a `Two`'s does with minf.
 _d = _checks.double
 
 
