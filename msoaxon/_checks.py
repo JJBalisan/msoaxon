@@ -1291,17 +1291,67 @@ def doubles(
     )
 
 
-def _renamed(error: TypeError, fn: Callable[..., Any]) -> TypeError | None:
+def _taken(fn: Callable[..., Any]) -> frozenset[str] | None:
+    """The names fn takes by keyword; None if it takes any (a **kw)."""
+    parameters = inspect.signature(fn).parameters.values()
+    if any(p.kind is p.VAR_KEYWORD for p in parameters):
+        return None
+    return frozenset(
+        p.name
+        for p in parameters
+        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+    )
+
+
+def _refused(kw: Mapping[Any, Any], taken: frozenset[str] | None) -> str | None:
+    """The keyword of kw that Python refuses first, if the keys show it.
+
+    Python refuses the first key that the function does not take. Only a
+    plain str is looked at: its type is tested first, and then it is looked
+    up in `taken`, which holds msoaxon's own names, so no method of a
+    caller's key runs here. A key of another type ends the pass with None:
+    whether Python takes it cannot be known without its methods.
+    """
+    if taken is None:
+        return None
+    for key in kw:
+        if type(key) is not str:
+            return None
+        if key not in taken:
+            return key
+    return None
+
+
+def _renamed(
+    error: TypeError,
+    fn: Callable[..., Any],
+    kw: Mapping[Any, Any],
+    taken: frozenset[str] | None,
+) -> TypeError | None:
     """The error for a keyword of fn that 2.0.0 renamed, or None.
 
     Only such a keyword changes what fn says (_removed.KEYWORDS): the
-    refusal of any other one stays Python's.
+    refusal of any other one stays Python's. Which keyword was refused is
+    read from the call's own keys (_refused), never from the error's text
+    (#525): a key that is no plain str can put any name there. The text
+    only has to agree, so that the error is the refusal of that keyword.
+
+    Args:
+        error: A TypeError caught around the call of fn.
+        fn: The wrapper called.
+        kw: The call's keywords.
+        taken: The names fn takes by keyword (_taken).
     """
+    name = _refused(kw, taken)
+    if name is None:
+        return None
     # here, after the error: _keywords imports this module
     from msoaxon import _keywords, _removed  # noqa: PLC0415
 
+    if _removed.keyword(fn, name) is None:
+        return None
     bad = _keywords.unexpected(error)
-    if bad is None or _removed.keyword(fn, bad[1]) is None:
+    if bad is None or bad[1] != name:
         return None
     return _keywords.explain(error, fn)
 
@@ -1312,13 +1362,14 @@ def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
     For a public function that has no other wrapper and needs none:
     nothing else about it changes.
     """
+    taken = _taken(fn)
 
     @functools.wraps(fn)
     def named(*args: Any, **kw: Any) -> Any:
         try:
             return fn(*args, **kw)
         except TypeError as error:
-            better = _renamed(error, named)
+            better = _renamed(error, named, kw, taken)
             if better is None:
                 raise
             raise better from None
@@ -1345,6 +1396,7 @@ def numbers_first(
     # a method by its class: "PairSource.__call__"
     found = numeric_arguments(fn, where or fn.__qualname__)
     looked = found._replace(names=found.names[1:]) if own else found
+    taken = _taken(fn)
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
@@ -1353,7 +1405,7 @@ def numbers_first(
         try:
             return fn(*args, **kw)
         except TypeError as error:
-            better = _renamed(error, checked)
+            better = _renamed(error, checked, kw, taken)
             if better is None:
                 name_caller(error, found)
                 raise
