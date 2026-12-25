@@ -341,6 +341,9 @@ READS = {
         SELF_CHECK,
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
+    # of a Morphology itself, as a cell is made with a node outside 1 to
+    # 45 (#438); the use reads its own copy
+    "models.py::_last_node": (SELF_CHECK, ["shape.labels"]),
     "models.py::_membrane": (OTHER, ["_watch.key"]),
     "models.py::_resolve": (
         CELL,
@@ -356,6 +359,11 @@ READS = {
             "kw['mem'].morph",
             "mem.morph",
         ],
+    ),
+    # of a Multi or a Two itself, as it is made (#438)
+    "models.py::_runnable": (
+        SELF_CHECK,
+        ["cell.model_type", "cell.morph", "cell.node", "cell.tol"],
     ),
     "multi.py::_densities": (
         BUNDLE,

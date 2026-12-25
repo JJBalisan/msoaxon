@@ -84,6 +84,13 @@ own copy of its settings: a list or array among `params` or `membrane` (such as
 `ih_tau_fit`) becomes a tuple, and a dict, a set, a
 masked value or an object of your own class there is a `ValueError`.
 
+A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
+`node` outside the model's range (1 to 45 for a `Multi`, to 46 on a morphology
+with a hillock; 2 to 45 for a `Two`), an unknown `model_type` and a `tol` that
+is not > 0, with a `ValueError` that ends in `(node of Multi())`. The ranges
+of the values in `membrane` and `params` are checked at the first use, where
+the cell is built.
+
 A function that takes a cell takes all else by keyword now, but for the one or
 two arguments that every call needs (a delay, a frequency, a current): each table
 shows which.

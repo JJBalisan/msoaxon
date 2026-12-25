@@ -33,7 +33,10 @@ CELLS = [
     Two(params={"gC": 56.4, "r1": 10.0}),
     Two(node=5),
 ]
-BAD = Multi(node=99)  # passive_response raises ValueError for it
+BAD = Multi()  # passive_response raises ValueError for it
+# no cell is made with this node (#438): it is set behind the cell's back,
+# as an old pickle could hold it, and refused at each use as it always was
+object.__setattr__(BAD, "node", 99)
 
 
 class Draws(NamedTuple):

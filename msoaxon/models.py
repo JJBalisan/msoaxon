@@ -175,7 +175,8 @@ class Multi:
             leak reversal is v0 but the cell rests near -68 mV whatever v0
             is, so another v0 drifts first, and warns
             (msoaxon.NotAtRestWarning).
-        node: The readout compartment, 1-indexed.
+        node: The readout compartment, 1-indexed: 1 to 45, and to 46 on
+            a morphology with a hillock.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
             is LUMPED. Two with the same contents are equal, so the
@@ -183,7 +184,13 @@ class Multi:
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs, a list or array in them as a tuple; None
             is the default membrane.
-        tol: The BDF's rtol = atol (multi.RTOL).
+        tol: The BDF's rtol = atol (multi.RTOL), > 0; None is the model's.
+
+    Raises:
+        ValueError: When a Multi is made with a node outside that range,
+            an unknown model_type or a tol that is not > 0 (#438), beside
+            what __post_init__ refuses. A cell of a class of your own is
+            checked at its first use, as each cell is at every use.
     """
 
     v0: float = -68.0
@@ -258,12 +265,19 @@ class Two:
             value in that range runs: far below rest a gate is shut, and
             get_params then says which (at -150 mV, the KHT gate).
         node: The axon compartment whose coupling constants and channel
-            fractions set the second compartment (see two.two_cpt).
+            fractions set the second compartment (see two.two_cpt), 2 to
+            45.
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
             gNa2, ...), stored as sorted (name, value) pairs, a list or
             array in them as a tuple.
-        tol: The BDF's rtol = atol (two.RTOL).
+        tol: The BDF's rtol = atol (two.RTOL), > 0; None is the model's.
+
+    Raises:
+        ValueError: When a Two is made with a node outside that range, an
+            unknown model_type or a tol that is not > 0 (#438), beside
+            what __post_init__ refuses. A cell of a class of your own is
+            checked at its first use, as each cell is at every use.
     """
 
     v0: float = -68.0
@@ -315,8 +329,96 @@ class Two:
             _common.check_v0(self.v0, "Two")
 
 
+# the model types of both models by hash: what nearly every new cell is
+# asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
+_MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
+
+
+def _last_node(shape: Any) -> int | None:
+    """Returns the last node of a Multi with this morphology, if known.
+
+    45, and one more with a hillock, which the labels say. They are read
+    of a Morphology itself whose labels are a tuple of plain text, so
+    that nothing of a caller's is asked. None for any other: the use
+    reads it, once, and checks the node then.
+    """
+    if shape is None:
+        return constants.N_CPT
+    labels = shape.labels if type(shape) is multi.Morphology else None
+    if type(labels) is not tuple:
+        return None
+    if not all(type(label) is str for label in labels):
+        return None
+    return constants.N_CPT + ("hillock" in labels)
+
+
+def _runnable(cell: Any) -> None:
+    """Refuses a new Multi or Two that no run takes (#438).
+
+    A node out of the model's range, an unknown model_type and a tol that
+    is not one number > 0, each as the first run would refuse it, here where the
+    cell is written. For a cell of the class itself, once, as it is made
+    (_names_keywords): the check at each use is the models' own, as it
+    was (_own_cell does not come here), so a cell that was changed behind
+    the dataclass's back, or came out of a pickle, is refused at its use.
+
+    Nothing of a caller's is asked. The fields are the cell's own, plain
+    by __post_init__. A model_type that is neither text, bytes, a bool
+    nor a plain number is left to the use, which compares it as it always did. A
+    Multi's last node is one more with a hillock, which the morphology's
+    labels say (_last_node): they are read only for a node outside 1 to
+    45. A morphology of a class of the caller's is not read before the
+    use, which then checks the node.
+
+    Raises:
+        ValueError: For one of the three.
+    """
+    node, mode, tol = cell.node, cell.model_type, cell.tol
+    if (
+        type(mode) is str
+        and mode in _MODEL_TYPES
+        and 2 <= node <= constants.N_CPT
+        and (tol is None or (type(tol) is float and tol > 0))
+    ):  # what nearly every cell is: a cell is made in about a microsecond
+        return
+    where = type(cell).__name__
+    low = 1 if where == "Multi" else 2
+    if not low <= node <= constants.N_CPT:
+        top = _last_node(cell.morph) if low == 1 else constants.N_CPT
+        if top is not None and not low <= node <= top:
+            raise ValueError(
+                f"node must be {low}..{top} (1-indexed), got {node}"
+                f"{_checks._of('node', where)}"
+            )
+    plain = id(type(mode)) in _checks._PLAIN_IDS or any(
+        type(mode) is own for own in (str, bool, np.bool_, bytes)
+    )
+    if plain and mode not in _common.MODEL_TYPES:
+        raise ValueError(
+            f"unknown model type {mode!r}; expected one of "
+            f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
+        )
+    if low == 1 and type(mode) is str and mode not in multi.ACTIVE_GATES:
+        # a Two's own spelling, which mso_axon refuses in these words
+        raise ValueError(
+            f"unknown model type {mode!r}{_checks._of('model_type', where)}"
+        )
+    if isinstance(tol, list | tuple | np.ndarray):  # plain_fields let it by
+        raise ValueError(
+            f"tol must be one number, got {tol!r}{_checks._of('tol', where)}"
+        )
+    if tol is not None and not tol > 0:
+        raise ValueError(
+            f"tol must be > 0, got {tol!r}{_checks._of('tol', where)}"
+        )
+
+
 def _names_keywords(cls: type) -> None:
-    """Makes the cell class say which keywords it takes when given another."""
+    """Makes the cell class say which keywords it takes when given another.
+
+    And refuse, made, what no run takes (_runnable): a cell of the class
+    itself only, one of a class of the caller's is made as in 1.x.
+    """
     init = cls.__init__
 
     @functools.wraps(init)
@@ -328,6 +430,8 @@ def _names_keywords(cls: type) -> None:
             if better is None:
                 raise
             raise better from None
+        if type(self) is cls:
+            _runnable(self)
 
     cls.__init__ = named  # type: ignore[misc]
 
