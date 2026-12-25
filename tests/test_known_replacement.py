@@ -150,7 +150,8 @@ def test_the_order_is_told_by_the_type_alone():
 
 RUN = {"start": 5.0, "stop": 10.0, "node": 3, "t_end": 12.0, "v0": -68.0}
 MODEL = {**RUN, "amp": 60.0, "model_type": "active-full", "input_node": 1}
-# (call, the old keyword, the keyword that was guessed beside the hint)
+# (call, the old keyword). The run's, itd_tuning's and the scan's texts are
+# made elsewhere and had no guess: they stay so
 GUESSED = {
     "mso_axon stim_type": (
         lambda: multi.mso_axon(stim_type="EPSG", **MODEL),
@@ -168,11 +169,11 @@ GUESSED = {
         lambda: msoaxon.run(Two(), "step", 5.0, 10.0, 60.0, 12.0, node=3),
         "node",
     ),
-    "itd_tuning node": (
-        lambda: coincidence.itd_tuning(Two(), [0.0], n_trials=1, node=3),
-        "node",
+    "itd_tuning mem": (
+        lambda: coincidence.itd_tuning(Two(), [0.0], n_trials=1, mem={}),
+        "mem",
     ),
-    "scan model": (
+    "scan mem": (
         lambda: resonance.subthreshold_resonance_scan(
             Two(), freqs=(300.0,), workers=1, mem={}
         ),

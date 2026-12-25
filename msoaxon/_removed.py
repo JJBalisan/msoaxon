@@ -116,6 +116,11 @@ KEYWORDS.update(
         )
     }
 )
+# this one reads two runs, and the soma's spike in both
+KEYWORDS["somatic.ap_amplitude"] = {
+    "stop_on_spike": "this function needs the whole spike, which a stop on a "
+    "spike would cut short"
+}
 # the spike criterion is criterion in every public function (#438)
 KEYWORDS.update(
     {
@@ -160,6 +165,18 @@ CELL_KEYWORDS: dict[str, str] = {
     "node": "set it on the cell you pass, as in Two(node=...) or "
     "Multi(node=...)",
     "mode": "leave it out: native is the only mode",
+}
+
+# the public functions that take no cell and yet had 1.x's mode=, among the
+# models' keywords: CELL_KEYWORDS' sentence for it is theirs too. (The
+# models themselves refuse it first: _checks.refuse_mode.)
+NATIVE_ONLY = ("threshold.halving_threshold",)
+
+# The functions of 1.14.0 that 2.0.0 turned round (#323), by
+# "module.function": what 1.14.0 took first, and 2.0.0 after the cell
+TURNED: dict[str, str] = {
+    "coincidence.spike_criterion": "criterion",
+    "coincidence.calibrated_gna2": "target",
 }
 
 
@@ -254,18 +271,54 @@ def _takes_a_cell(fn: Callable[..., object]) -> bool:
     return first == "cell"
 
 
+def _where(fn: Callable[..., object]) -> str:
+    """Returns fn's name in the tables here: "module.function"."""
+    return f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+
+
+def old_order(
+    fn: Callable[..., object], args: tuple[Any, ...], kw: dict[Any, Any]
+) -> str | None:
+    """The sentence for a refused call in the order of 1.14.0, or None.
+
+    For the functions of TURNED, and only after the call failed: the cell
+    came second there, by position or by name. The classes of the two are
+    asked, not the objects (_checks.is_a), and kw's plain str keys.
+    """
+    second = TURNED.get(_where(fn))
+    if second is None or not args:
+        return None
+    # here, after the error: models imports _keywords, which imports this
+    from msoaxon import _checks, models  # noqa: PLC0415
+
+    names = {key: value for key, value in kw.items() if type(key) is str}
+    if second in names:
+        return None
+    cell = args[1] if len(args) == 2 else names.get("cell")
+    kinds = (models.Multi, models.Two)
+    if _checks.is_a(args[0], *kinds) or not _checks.is_a(cell, *kinds):
+        return None
+    return (
+        f"{fn.__name__}() takes the cell first in msoaxon 2.0: the order of "
+        f"its first two arguments changed. Write {_where(fn)}(cell, "
+        f"{second}) (see {GUIDE})"
+    )
+
+
 def keyword(fn: Callable[..., object], name: str) -> str | None:
     """The sentence for a keyword of fn that 2.0.0 removed, or None.
 
     For _keywords.explain, which puts it before the keywords fn takes.
     """
-    where = f"{fn.__module__.removeprefix('msoaxon.')}.{fn.__name__}"
+    where = _where(fn)
     new = RENAMED_KEYWORDS.get(where, {}).get(name)
     if new is not None:
         return f"{name}= {_RENAMED}; use {new}= (see {GUIDE})."
     instead = KEYWORDS.get(where, {}).get(name)
     if instead is None:
-        return cell_keyword(name) if _takes_a_cell(fn) else None
+        if _takes_a_cell(fn) or (name == "mode" and where in NATIVE_ONLY):
+            return cell_keyword(name)
+        return None
     return f"{name}= {_fate(instead)}; {instead} (see {GUIDE})."
 
 
