@@ -553,7 +553,10 @@ tables; the nightly check accepts either set as a whole (#318).
   the pre-pulse table cannot be compared with Franken et al. 2015. No result of
   the model changes.
 - A release tag must be on `main`. Its files are built without a cache by tools
-  of fixed versions, and hashed before any other program runs (#422).
+  of fixed versions, and hashed before any other program runs (#422). The newest
+  release heading of this changelog must be the tag's version with the tag's day
+  in UTC, and for a final release `CITATION.cff` must name that version and day
+  too; otherwise nothing is released (#341).
 - In the 45-compartment model, an input at an `input_node` other than 1 that
   does not enter as its arguments say now issues `msoaxon.StimulusWarning`
   with what really enters: a `"step"` always, and a `"ramp"`, `"ramp2"`,
@@ -660,7 +663,8 @@ tables; the nightly check accepts either set as a whole (#318).
 - CI: dropped jobs are started again six times at most (it was three), and
   only if the run has not moved on (#440). A restart that GitHub refuses
   because the run has moved on is no longer a failure, and a push that
-  arrives during a restart is reported (#341). The nightly report closes its
+  arrives during a restart is reported, as is a branch that cannot be read
+  after it (#341). The nightly report closes its
   issue with a comment when a green run reports and the newest run of the
   same workflow and branch is green (#440). The check of test durations
   names every test whose best time is over 20 s and at most 30 s, as a
