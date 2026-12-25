@@ -1347,6 +1347,10 @@ tables; the nightly check accepts either set as a whole (#318).
   the call's own keys of exact type `str`. A call where a key of another type
   comes before the refused one gets Python's own error, unchanged. Ordinary
   calls give the same errors as before.
+- The engine's refusal of an unknown stimulus says `stim` (#526): `unknown stim
+  "x"`, where it said `unknown stim_type "x"`, for both models. The public
+  functions refuse an unknown stimulus before the engine sees it, so only a
+  direct call of `msoaxon_core` reaches this text. Only the text changes.
 - Two results that depended on what had run before, for cells of a class of
   your own. No number changes, and plain values, NumPy's too, are as before.
   - With a `tol` that is a `Fraction`, a `Decimal` or a complex number equal to
