@@ -17,6 +17,7 @@ membrane).
 """
 
 import inspect
+import math
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -435,7 +436,25 @@ def _rest(cell: models._Resolved, t: np.ndarray, x: np.ndarray) -> float:
 
 @_checks.own
 class SpikeAmplitude(NamedTuple):
-    """ap_amplitude's result [mV, ms].
+    """ap_amplitude's result [mV, ms], whether the step fired or not.
+
+    A number that does not exist is nan, as in msoaxon's other results,
+    and never None. Up to 2.0.0rc1 the whole result was None for a step
+    that does not fire: `r is None` is never true now, and a tuple with
+    fields is always true, so ask `r.fired`.
+
+    ================  =============  ===================  ===============
+    field             does not fire  fires, not distinct  fires, distinct
+    ================  =============  ===================  ===============
+    fired             False          True                 True
+    distinct          False          False                True
+    peak_above_rest   nan            a number             a number
+    t_spike           nan            a number             a number
+    amplitude         nan            nan                  a number
+    t_inflection      nan            nan                  a number
+    v_inflection      nan            nan                  a number
+    trace             None           if asked for         if asked for
+    ================  =============  ===================  ===============
 
     peak_above_rest is the soma's peak above v0, the potential the cell
     rests at. A Multi that does not start at rest (another v0 than -68 mV
@@ -453,13 +472,14 @@ class SpikeAmplitude(NamedTuple):
     for such a sweep.
     """
 
-    amplitude: float | None
+    amplitude: float  # nan unless distinct
     distinct: bool
-    peak_above_rest: float
-    t_spike: float
-    t_inflection: float | None
-    v_inflection: float | None
+    peak_above_rest: float  # nan unless fired
+    t_spike: float  # nan unless fired
+    t_inflection: float  # nan unless distinct
+    v_inflection: float  # nan unless distinct
     trace: tuple[np.ndarray, np.ndarray] | None  # with_trace=True only
+    fired: bool  # last, so that the others keep their places
 
 
 @_keywords.checked
@@ -470,7 +490,7 @@ def ap_amplitude(
     criterion: coincidence.Criterion = FACTOR,
     with_trace: bool = False,
     max_step: float | None = None,
-) -> SpikeAmplitude | None:
+) -> SpikeAmplitude:
     """Measures the somatic spike amplitude from the inflection point.
 
     The inflection exists only for part of the range of step sizes. In the
@@ -479,8 +499,8 @@ def ap_amplitude(
     (d2V/dt2 never rises above ~0 before the peak). Above it the axon crosses
     the criterion so early that the takeoff falls in the first CHARGING ms,
     which the search skips, and the picker would land on the upstroke next to
-    the peak. In both cases the step still fires, so the result is not None,
-    but `distinct` is False and the inflection fields are None instead of a
+    the peak. In both cases the step still fires, so `fired` is True, but
+    `distinct` is False and the inflection fields are nan instead of a
     number from the wrong feature. The limits move with the membrane and the
     criterion: with KLT removed the inflection stays distinct up to 10x.
 
@@ -514,12 +534,15 @@ def ap_amplitude(
 
     Returns:
         SpikeAmplitude(amplitude, distinct, peak_above_rest, t_spike,
-        t_inflection, v_inflection, trace) in mV and ms, where trace =
-        (t, x) is the finely sampled run up to 2 ms after the spike, and
-        None unless with_trace. `distinct` says whether the soma has an
-        inflection; when it is False, amplitude, t_inflection and
-        v_inflection are None, while peak_above_rest and t_spike are
-        still valid. None if the step doesn't fire. peak_above_rest is the
+        t_inflection, v_inflection, trace, fired) in mV and ms, where
+        trace = (t, x) is the finely sampled run up to 2 ms after the
+        spike, and None unless with_trace. `fired` says whether the step
+        fires; when it is False every number is nan, and trace is None,
+        as there is no spike to sample. `distinct` says whether the soma
+        has an inflection; when it is False, amplitude, t_inflection and
+        v_inflection are nan, while peak_above_rest and t_spike are still
+        valid if the step fired. The result is never None: test
+        `r.fired`, not `r is None`. peak_above_rest is the
         soma's peak above v0 where the cell starts at rest: every Two, and
         a Multi at -68 mV or with rebalance_rest. A Multi that starts away
         from its rest (msoaxon.NotAtRestWarning) drifts before the step,
@@ -559,7 +582,16 @@ def ap_amplitude(
     else:  # a stand-in's (t, x)
         ts = first[0][-1]
     if ts >= T_END:
-        return None
+        return SpikeAmplitude(
+            amplitude=math.nan,
+            distinct=False,
+            peak_above_rest=math.nan,
+            t_spike=math.nan,
+            t_inflection=math.nan,
+            v_inflection=math.nan,
+            trace=None,
+            fired=False,
+        )
     t, x = _dispatch._run(
         models._Resolved(
             cell.model, cell.v0, cell.node, {**cell.kw, "max_step": 0.005}
@@ -586,13 +618,14 @@ def ap_amplitude(
         )
 
     result = {
-        "amplitude": None,
+        "amplitude": math.nan,  # the one nan object: equal results are ==
         "distinct": False,
         "peak_above_rest": V[i_pk] - _rest(cell, t, x),
         "t_spike": ts,
-        "t_inflection": None,
-        "v_inflection": None,
+        "t_inflection": math.nan,
+        "v_inflection": math.nan,
         "trace": (t, x),
+        "fired": True,
     }
     if win.size == 0:
         return done(result)
