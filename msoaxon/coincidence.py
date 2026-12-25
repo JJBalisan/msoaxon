@@ -504,8 +504,7 @@ def _check_in_run(
 
     finite_only is for spike_probability, whose trials refuse an onset
     that is not finite by 1.x's own check and message: events with such
-    an onset are left to it. They are the Events the source has just
-    made, so their t is read as it is.
+    an onset are left to it.
 
     Raises:
         ValueError: If an onset is outside the run; see also
@@ -514,11 +513,15 @@ def _check_in_run(
     if type(source) is synaptic.PairSource:
         for d in delays:
             events = source(float(d), 1.0)
-            if finite_only and not all(math.isfinite(e.t) for e in events):
+            onsets = [
+                synaptic._event_read(e, f"events[{i}]", "")[0]
+                for i, e in enumerate(events)
+            ]
+            if finite_only and not all(map(math.isfinite, onsets)):
                 continue
-            for i, e in enumerate(events):
-                if not _checks.starts_in_run(e.t, T_END):
-                    raise ValueError(_outside_run(i, e.t, float(d)))
+            for i, t in enumerate(onsets):
+                if not _checks.starts_in_run(t, T_END):
+                    raise ValueError(_outside_run(i, t, float(d)))
             synaptic.check_events(events, None, T_END)
 
 
