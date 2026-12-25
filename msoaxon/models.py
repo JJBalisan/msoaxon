@@ -329,6 +329,10 @@ class Two:
             _common.check_v0(self.v0, "Two")
 
 
+# the model types by hash: what nearly every new cell is asked (_runnable)
+_MODEL_TYPES = frozenset(_common.MODEL_TYPES)
+
+
 def _last_node(shape: Any) -> int | None:
     """Returns the last node of a Multi with this morphology, if known.
 
@@ -368,8 +372,15 @@ def _runnable(cell: Any) -> None:
     Raises:
         ValueError: For one of the three.
     """
-    where = type(cell).__name__
     node, kind, tol = cell.node, cell.model_type, cell.tol
+    if (
+        type(kind) is str
+        and kind in _MODEL_TYPES
+        and 2 <= node <= constants.N_CPT
+        and (tol is None or tol > 0)
+    ):  # what nearly every cell is: a cell is made in about a microsecond
+        return
+    where = type(cell).__name__
     low = 1 if where == "Multi" else 2
     if not low <= node <= constants.N_CPT:
         top = _last_node(cell.morph) if low == 1 else constants.N_CPT
