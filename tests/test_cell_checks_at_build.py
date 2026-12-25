@@ -119,8 +119,27 @@ def test_an_unknown_model_type_is_refused_at_build(name, kind):
 
 @pytest.mark.parametrize("name", KINDS)
 @pytest.mark.parametrize("kind", _common.MODEL_TYPES)
-def test_every_model_type_is_made(name, kind):
-    assert KINDS[name](model_type=kind).model_type == kind
+def test_every_model_type_of_the_model_is_made(name, kind):
+    if name == "Multi" and kind not in multi.ACTIVE_GATES:
+        pytest.skip("the two-compartment model's own spelling")
+    cell = KINDS[name](model_type=kind)
+    assert cell.model_type == kind
+    assert step(cell)[0].size
+
+
+def test_the_two_s_own_spelling_is_no_model_type_of_a_multi():
+    # TwoCpt.m's 'Active-sodium': mso_axon has refused it at each run
+    assert set(_common.MODEL_TYPES) - set(multi.ACTIVE_GATES) == {
+        "Active-sodium"
+    }
+    made = Multi()
+    object.__setattr__(made, "model_type", "Active-sodium")
+    assert at_use(made) == "unknown model type 'Active-sodium'"
+    with pytest.raises(ValueError) as caught:
+        Multi(model_type="Active-sodium")
+    assert str(caught.value) == (
+        "unknown model type 'Active-sodium' (model_type of Multi())"
+    )
 
 
 @pytest.mark.parametrize("name", KINDS)
