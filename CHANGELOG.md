@@ -164,6 +164,9 @@ instead:
   such as `dataclasses.replace(mem, rate="2")` or a masked array of densities,
   and a false value such as `""` or `0` as `morph=`, which ran the default
   morphology. "Changed" below has the rule (#487).
+- A `Multi(...)` or a `Two(...)` with a `node`, a `model_type` or a `tol` that
+  no run takes: the `ValueError` now comes where the cell is made, not at its
+  first use (#438).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(...,
@@ -860,6 +863,17 @@ tables; the nightly check accepts either set as a whole (#318).
     whose last point leaves the run.
 
   No published number uses such a delay.
+- `Multi(...)` and `Two(...)` refuse, where the cell is made, what no run takes
+  (#438): a `node` outside the model's range (1 to 45 for a `Multi`, to 46 on a
+  morphology with a hillock; 2 to 45 for a `Two`), an unknown `model_type` (for
+  a `Multi` also `'Active-sodium'`, a spelling that only the two-compartment
+  model takes) and a `tol` that is not one number above 0. Such a cell was made
+  before and refused at its first use. The `ValueError` has the same text and
+  ends in the cell's name: "node must be 1..45 (1-indexed), got 46 (node of
+  Multi())". `dataclasses.replace` checks the same way. A cell out of a pickle,
+  one changed with `object.__setattr__` and one of a class of your own are
+  still refused at their use, and the ranges of the values in `membrane` and
+  `params` are still checked there. No result changes.
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in
