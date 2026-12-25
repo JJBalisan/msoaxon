@@ -200,6 +200,7 @@ def test_a_morphology_of_a_class_of_the_callers_is_not_read_at_build():
     cell = Multi(node=46, morph=shape)
     assert [key for key in read if not key.startswith("__")] == []
     assert step(cell)[0].size
+    read.clear()
     # its labels say which the last node is: that waits for the use
     beyond = Multi(node=47, morph=shape, model_type="passive")
     assert [key for key in read if not key.startswith("__")] == []
