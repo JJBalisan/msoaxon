@@ -7,7 +7,9 @@ name: audit
 # opens an issue (nightly-report.yml; a run by hand does not), and blocks
 # nothing: it is not a pull request's check and not in the `coverage` gate.
 # Dependabot proposes the updates. `uv audit` reports advisories only: a
-# withdrawn Python package is not red.
+# withdrawn Python package is not red. The few findings that are ignored are
+# listed in .github/audit-ignores.toml, each by its advisory, with its reason
+# and a day to look again (#473).
 on:
   schedule:
     - cron: "23 5 * * 1"  # UTC; off the hour, when the queue is long
@@ -56,5 +58,14 @@ jobs:
           # `uv audit` is experimental, so its uv is a fixed one
           version: "0.13.12"  # see wheel-build.yml
           require-checksums: true
-      # --locked: uv.lock as it is, and red if it no longer fits pyproject.toml
-      - run: uv audit --locked --preview-features audit-command
+      # --locked: uv.lock as it is, and red if it no longer fits pyproject.toml.
+      # The flags are `--ignore <advisory>` for each entry of
+      # .github/audit-ignores.toml, nothing else (the script checks the ids):
+      # one advisory of one locked version, so another finding is still red.
+      # The script fails, and the job with it, once an entry's day to look
+      # again has passed or uv.lock holds another version.
+      - run: |
+          set -euo pipefail
+          ignores=$(uv run --no-project python -I .github/audit_ignores.py)
+          read -ra flags <<< "$ignores"
+          uv audit --locked --preview-features audit-command "${flags[@]}"

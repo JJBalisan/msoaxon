@@ -1,0 +1,64 @@
+# The findings of the weekly audit (audit.yml) that are ignored, each by its
+# advisory and for one locked version only (#473). `.github/audit_ignores.py`
+# reads this file and fails the job when an entry's `look_again` day has
+# passed, or when uv.lock no longer holds that version: an ignore is then
+# looked at again, or taken out. Any other finding, also a new one in the
+# same package, still turns the job red.
+#
+# package, version: as in uv.lock.
+# advisory: the id that `uv audit` prints.
+# reason: why it is ignored, in one sentence or two.
+# look_again: the last day the ignore holds (YYYY-MM-DD, UTC).
+# until_fixed (optional, true): the ignore also ends when the advisory names
+#   a repaired version (`uv audit --ignore-until-fixed`).
+
+[[ignore]]
+package = "docutils"
+version = "0.22.4"
+advisory = "GHSA-c3cf-rq9c-2hg9"
+reason = "Locked for Python 3.11 and 3.12 only, where Sphinx needs docutils<0.23: it is for building the documentation on those Pythons."
+look_again = 2027-01-31
+
+[[ignore]]
+package = "docutils"
+version = "0.22.4"
+advisory = "GHSA-v94f-35v7-v735"
+reason = "Locked for Python 3.11 and 3.12 only, where Sphinx needs docutils<0.23: it is for building the documentation on those Pythons."
+look_again = 2027-01-31
+
+[[ignore]]
+package = "soupsieve"
+version = "2.10"
+advisory = "GHSA-7g44-g9rc-x53w"
+reason = "Locked for Python below 3.11.5 only: it is for building the documentation on those Pythons."
+look_again = 2027-01-31
+
+[[ignore]]
+package = "soupsieve"
+version = "2.10"
+advisory = "GHSA-6655-6qjp-jx7x"
+reason = "Locked for Python below 3.11.5 only: it is for building the documentation on those Pythons."
+look_again = 2027-01-31
+
+[[ignore]]
+package = "soupsieve"
+version = "2.10"
+advisory = "GHSA-mmhr-3c5m-f64f"
+reason = "Locked for Python below 3.11.5 only: it is for building the documentation on those Pythons."
+look_again = 2027-01-31
+
+[[ignore]]
+package = "pillow"
+version = "13.0.0"
+advisory = "GHSA-rr9w-vmjp-9cg9"
+reason = "No repaired version exists. Pillow comes with Matplotlib; msoaxon's wheel does not fix its version."
+look_again = 2027-01-31
+until_fixed = true
+
+[[ignore]]
+package = "tables"
+version = "3.11.1"
+advisory = "GHSA-3r7g-mq96-7hhc"
+reason = "No repaired version exists. It is locked for the optional NeuroML tests only; msoaxon's wheel does not require it."
+look_again = 2027-01-31
+until_fixed = true
