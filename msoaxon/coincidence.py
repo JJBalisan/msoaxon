@@ -3760,8 +3760,9 @@ def coincidence_window_edges(
             max_delay is not finite and >= 0, the threshold of a
             reference is not > 0 (inf and nan give nan edges), or its
             delay is not finite where its threshold is. Also if a delay
-            that is tried puts an event outside the run: for max_delay
-            that is known only after the search for the best delay.
+            that is tried puts an event outside the run. That is seen only
+            when the delay is tried: after the search for the best delay,
+            or with a reference after the run at its delay.
     """
     return _window_edges(
         models._enter(
