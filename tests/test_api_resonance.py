@@ -178,9 +178,9 @@ def test_the_scans_refuse_a_mode():
 
 # the signatures 2.0.0 has; the old names' arguments reached the same runs
 SIGNATURES = {
-    R.impedance_times: "f * settle cycles",
-    R.soma_impedance: "cell f * amp settle cycles max_step",
-    R.sine_threshold_current: "cell f * dur rel_tol guess ceiling max_step",
+    R.impedance_times: "freq * settle cycles",
+    R.soma_impedance: "cell freq * amp settle cycles max_step",
+    R.sine_threshold_current: "cell freq * dur rel_tol guess ceiling max_step",
     R.epsg_train_events: "rate * dur input_node",
     R.epsg_train_threshold_conductance: "cell rate * dur rel_tol guess ceiling "
     "max_step",
@@ -258,8 +258,8 @@ class Pool(futures.Executor):
 
 SHORT = {"dur": 5.0, "rel_tol": 1e-2}
 THRESHOLDS = {
-    R.soma_impedance: ({}, "f"),
-    R.sine_threshold_current: (SHORT, "f"),
+    R.soma_impedance: ({}, "freq"),
+    R.sine_threshold_current: (SHORT, "freq"),
     R.epsg_train_threshold_conductance: (SHORT, "rate"),
 }
 SCANS = {

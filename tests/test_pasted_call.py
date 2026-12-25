@@ -1255,7 +1255,7 @@ def test_a_value_of_the_callers_class_is_a_part_to_replace(kind):
     )
     assert shown == {
         "delays": value,
-        "amplitude": 50.0,
+        "amp": 50.0,
         "seed": value,
         "epsg_tau": value,
     }
@@ -1269,7 +1269,7 @@ def test_a_value_of_the_callers_class_is_a_part_to_replace(kind):
     )
     assert message.startswith(
         "coincidence.spike_probability(Two(v0=-68.0, node=3), "
-        f"delays=<a {name}>, amplitude=50.0, epsg_tau=<a {name}>, "
+        f"delays=<a {name}>, amp=50.0, epsg_tau=<a {name}>, "
         f"seed=<a {name}>) (the cell is shown as code to paste"
     )
 

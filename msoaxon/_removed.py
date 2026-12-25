@@ -86,6 +86,11 @@ KEYWORDS: dict[str, dict[str, str]] = {
 # keywords 2.0.0 renamed, by "module.function": old name -> new name (#438)
 RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
     "coincidence.coincidence_window": {"threshold0": "threshold"},
+    # a frequency is freq and the size of an input is amp everywhere
+    "resonance.impedance_times": {"f": "freq"},
+    "resonance.soma_impedance": {"f": "freq"},
+    "resonance.sine_threshold_current": {"f": "freq"},
+    "coincidence.spike_probability": {"amplitude": "amp"},
 }
 # the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
 # them (#438)
@@ -111,7 +116,6 @@ KEYWORDS.update(
         )
     }
 )
-
 # the spike criterion is criterion in every public function (#438)
 KEYWORDS.update(
     {

@@ -179,7 +179,7 @@ ASSUME_ONE = [
     (somatic.rheobase_current, "events", 1e6, {"events": source(0.0, 1.0)}),
 ]
 TRAINS = [
-    (SINE, "", 2e4, {"f": 300.0}),
+    (SINE, "", 2e4, {"freq": 300.0}),
     (RATE, "", 2e3, {"rate": 300.0}),
     (Q.spike_resonance_scan, "", 2e4, SCAN),
     (Q.epsg_resonance_scan, "", 2e3, SCAN),
