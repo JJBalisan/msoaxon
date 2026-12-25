@@ -373,10 +373,10 @@ def _runnable(cell: Any) -> None:
     Raises:
         ValueError: For one of the three.
     """
-    node, kind, tol = cell.node, cell.model_type, cell.tol
+    node, mode, tol = cell.node, cell.model_type, cell.tol
     if (
-        type(kind) is str
-        and kind in _MODEL_TYPES
+        type(mode) is str
+        and mode in _MODEL_TYPES
         and 2 <= node <= constants.N_CPT
         and (tol is None or tol > 0)
     ):  # what nearly every cell is: a cell is made in about a microsecond
@@ -391,16 +391,16 @@ def _runnable(cell: Any) -> None:
                 f"{_checks._of('node', where)}"
             )
     if (
-        type(kind) is str or id(type(kind)) in _checks._PLAIN_IDS
-    ) and kind not in _common.MODEL_TYPES:
+        type(mode) is str or id(type(mode)) in _checks._PLAIN_IDS
+    ) and mode not in _common.MODEL_TYPES:
         raise ValueError(
-            f"unknown model type {kind!r}; expected one of "
+            f"unknown model type {mode!r}; expected one of "
             f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
         )
-    if low == 1 and type(kind) is str and kind not in multi.ACTIVE_GATES:
+    if low == 1 and type(mode) is str and mode not in multi.ACTIVE_GATES:
         # a Two's own spelling, which mso_axon refuses in these words
         raise ValueError(
-            f"unknown model type {kind!r}{_checks._of('model_type', where)}"
+            f"unknown model type {mode!r}{_checks._of('model_type', where)}"
         )
     if tol is not None and not tol > 0:
         raise ValueError(
