@@ -567,9 +567,10 @@ tables; the nightly check accepts either set as a whole (#318).
   `"SynapticPair"`, `amp` is required but ignored: the same area factor
   applies to the conductance set by `SynParams.gE`. In the default morphology
   the factor is 1/422 at compartment 3 and 1/4220 at a node of Ranvier; the
-  text gives the number to multiply by. A `"step"` enters the soma. No result changes: this
-  is `msoAxon.m`'s behaviour, kept. EPSGs, `Events` and every `Two` do not
-  warn about the input site; the warnings about the timing of an input (#412,
+  text gives the number to multiply by. A `"step"` enters the soma. No result
+  changes: this is `msoAxon.m`'s behaviour, kept. EPSGs, `Events` and every
+  `Two` do not warn about the input site; the warnings about the timing of an
+  input (#412,
   under "Added") still apply. The docstrings of `msoaxon.run` and
   `multi.mso_axon` and [the models page](docs/models.md) now say so, and that
   a `"sine"` is half-wave rectified in both models, with a mean of `amp`/π
