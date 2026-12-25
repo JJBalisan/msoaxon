@@ -366,8 +366,9 @@ def _runnable(cell: Any) -> None:
     is not one finite number > 0, each as the first run would refuse
     it, here where the cell is written. For a cell of the class itself,
     once, as it is made (_names_keywords): the check at each use is the
-    models' own, as it was (_own_cell does not come here), so a cell that was changed behind
-    the dataclass's back, or came out of a pickle, is refused at its use.
+    models' own, as it was (_own_cell does not come here), so a cell
+    that was changed behind the dataclass's back, or came out of a
+    pickle, is refused at its use.
 
     Nothing of a caller's is asked. The fields are the cell's own, plain
     by __post_init__. A model_type that is neither text, bytes, a bool
