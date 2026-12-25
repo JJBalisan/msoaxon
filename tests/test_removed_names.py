@@ -262,7 +262,7 @@ def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
     module, name = old_name.rsplit(".", 1)
     mod = __import__(f"msoaxon.{module}", fromlist=[name])
     text = (
-        f"{old_name} was removed in msoaxon 2.0; use {GONE[old_name]} "
+        f"{old_name} was renamed in msoaxon 2.0; use {GONE[old_name]} "
         f"(see the migration guide, {_pages.named('migration-2.0.md')})"
     )
     with pytest.raises(AttributeError) as error:
@@ -327,7 +327,7 @@ def test_the_migration_guide_names_each_removed_helper(old_name):
 )
 def test_the_initiation_names_are_gone_from_the_package_too(name):
     new = GONE[f"initiation.{name}"]
-    text = f"msoaxon.{name} was removed in msoaxon 2.0; use {new} "
+    text = f"msoaxon.{name} was renamed in msoaxon 2.0; use {new} "
     with pytest.raises(AttributeError, match=f"^{re.escape(text)}"):
         getattr(msoaxon, name)
     with pytest.raises(ImportError, match=f"^{re.escape(text)}"):
