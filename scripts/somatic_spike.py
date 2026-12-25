@@ -88,7 +88,7 @@ def main() -> None:
                     **{
                         key: float(v)
                         for key, v in r.items()
-                        if key != "distinct"
+                        if key not in ("distinct", "fired")
                     },
                     "trace": {
                         "t_ms": plotting.compact(t[keep]),
