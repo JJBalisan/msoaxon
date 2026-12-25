@@ -680,7 +680,7 @@ without a check.
 |---|---|---|
 | `somatic.rheobase_current`, `coincidence.coincident_threshold`, `resonance.sine_threshold_current`, `resonance.epsg_train_threshold_conductance` | nothing fires up to the ceiling | `inf` |
 | `coincidence.coincident_threshold` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
-| `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | the same, at one delay or pre-pulse | `inf` in that place |
+| `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | nothing fires up to the ceiling at one delay or pre-pulse | `inf` in that place |
 | `coincidence.lowest_threshold` | nothing fires at any delay | `threshold` `inf`, `delay` `nan` |
 | `coincidence.coincidence_window` | nothing fires | `threshold` `inf`, `width` `nan` |
 | | it still spikes at `max_delay` | `width` `nan` |
@@ -708,5 +708,6 @@ Two kinds of function do not follow it:
   `Relative` criterion, and `coincidence.calibrated_gna2` raise a `ValueError`:
   the height, or the conductance, that they were asked for does not exist.
 
-`ap_amplitude`'s `trace` is `None` without `with_trace=True`. That is an option
-that was not asked for, not a missing result.
+`ap_amplitude`'s `trace` is no number and can be `None`: without
+`with_trace=True`, since it was not asked for, and for a step that does not fire,
+with `with_trace=True` too. Read `fired` before you use it.
