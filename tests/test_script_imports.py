@@ -6,6 +6,7 @@ where they draw, in the main process. somatic_spike.py opens no pool but
 follows the same rule.
 """
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -56,6 +57,7 @@ def test_analysis_scripts_import_without_matplotlib(script):
 
 
 def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
+    """Besides them, only a folder of its own for matplotlib (#549)."""
     limits = {
         "OPENBLAS_NUM_THREADS": "1",
         "OMP_NUM_THREADS": "2",
@@ -67,7 +69,10 @@ def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
     # what a shell may hold that would change a script's results
     monkeypatch.setenv("MSOAXON_MODE", "exact")
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
-    bare = {"MPLBACKEND": "Agg", "PATH": ""}
+    monkeypatch.setenv("MPLCONFIGDIR", "elsewhere")
+    folder = script_env.script_env()["MPLCONFIGDIR"]
+    assert folder != "elsewhere" and os.path.isdir(folder)
+    bare = {"MPLBACKEND": "Agg", "MPLCONFIGDIR": folder, "PATH": ""}
     assert script_env.script_env() == bare  # as on CI, which sets no limit
     for name, value in limits.items():
         monkeypatch.setenv(name, value)
