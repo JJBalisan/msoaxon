@@ -242,6 +242,7 @@ READS = {
         ],
     ),
     "coincidence.py::_best_delay": (OWN_SOURCE, ["source.inh", "source.pre"]),
+    "coincidence.py::_check_in_run": (OWN_SOURCE, ["source.inh"]),
     "coincidence.py::_driving": (
         OWN_SOURCE,
         ["inh.g", "source.inh", "source.pre"],
