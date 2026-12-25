@@ -380,14 +380,17 @@ def test_two_calls_cannot_wait_for_each_others_integrators():
             assert "run without a stimulus" in refused(call, a, b)
             assert "run with a stimulus" in refused(call, none, other)
             assert refused(call, a, none) is None
-            # before any lock: a busy one is refused at once, not waited for
-            runs = threading.Thread(
-                target=lambda: b.run_segments(Y0, [0.0, 5000.0], *TOLS)
-            )
-            runs.start()
-            assert "run without a stimulus" in refused(call, a, b)
-            assert runs.is_alive()
-            runs.join()
+            # before any lock: asked in the middle of b's own run, where a
+            # lock of b is a RuntimeError ("busy")
+
+            def handler():
+                if not busy(lambda: b.nnz):
+                    return  # the run has not begun yet
+                assert "run without a stimulus" in refused(call, a, b)
+                raise Done
+
+            run = lambda: b.run_segments(Y0, [0.0, 10 * LONG], *TOLS)
+            assert stopped(run, handler)
     """)
 
 
