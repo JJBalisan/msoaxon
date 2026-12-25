@@ -56,8 +56,10 @@ def test_replace_and_asdict():
     assert SOME._replace(ais=0.75).ais == 0.75
     assert SOME._replace(ais=0.75).n_spikes == 8
     assert SOME._asdict() == dict(zip(FIELDS, SOME, strict=True))
-    assert copy.replace(SOME, other=0.0).other == 0.0
-    with pytest.raises(ValueError, match="unexpected field"):
+    if hasattr(copy, "replace"):  # Python 3.13 and later
+        assert copy.replace(SOME, other=0.0).other == 0.0
+    # a TypeError since Python 3.13, a ValueError before
+    with pytest.raises((TypeError, ValueError), match="unexpected field"):
         SOME._replace(distal=0.5)  # a property, no field
 
 
