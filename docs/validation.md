@@ -189,7 +189,8 @@ a sweep shows it once. The results stay as above.
 - `TwoCpt.m` has calibrated axonal Na (`gNa2`) only for nodes 3 (119) and 5
   (25.5). Every other node gets the placeholder 140, so 2-CPT runs at those
   nodes use an uncalibrated value. `two_cpt(..., gNa2=...)`
-  replaces it, and a `Two` at such a node is refused without one (#438). The calibration also looks to be for −68 mV, where 118 nS
+  replaces it, and a `Two` with axonal Na is refused at such a node without
+  one (#438). The calibration also looks to be for −68 mV, where 118 nS
   reproduces the 45-compartment threshold at node 3 (`TwoCpt.m` doesn't say how it
   got 119). At −58 mV the model recalibrates its other conductances but keeps 119
   nS, as `GOLDWYN_2019` does: its threshold is 28.5 nS against the rebalanced

@@ -89,12 +89,13 @@ a set, a masked value or an object of your own class there is a `ValueError`.
 
 `TwoCpt.m` calibrated the axonal Na conductance, `gNa2`, for nodes 3 and 5 only,
 and gives every other node 140 nS. A `Two` at another node ran with that value
-without a word; it is now a `ValueError` where the cell is used, whatever its
-`model_type`, unless its `params` give `gNa2`. For 1.x's result, write
+without a word; it is now a `ValueError` where the cell is used, unless its
+`params` give `gNa2`. For 1.x's result, write
 `Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
 `coincidence.calibrated_gna2(Two(node=7), target)`, which takes the cell without
-one. A model type without an Na current, such as `"active-H"`, does not use the
-value: give any, for example `params={"gNa2": 0.0}`. `two.two_cpt` and
+one. This holds for the model types with axonal Na, `"active-full"` and
+`"Active-sodium"`. The others, such as `"active-H"`, do not use the value: their
+cells run at any node without it, as in 1.x. `two.two_cpt` and
 `two.get_params` are as they were.
 
 A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
@@ -487,7 +488,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 |---|---|
 | `coincidence.threshold("two", 0.1, rel_tol=1e-3)` | `coincidence.coincident_threshold(Two(), 0.1, rel_tol=1e-3)` |
 | `coincidence.threshold("two", 0.1, model_kw={"max_step": 0.01})` | `coincidence.coincident_threshold(Two(), 0.1, max_step=0.01)` |
-| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9, params={"gNa2": 140.0}), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
+| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
 | `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, threshold)` |
@@ -777,7 +778,7 @@ took the same settings as `model_kw=`:
 | `coincidence.coincident_threshold(late, 0.0)` | 9.5519 nS | 9.1549 nS |
 | `coincidence.coincidence_window(late, 0.03)` | width 0.14020 ms, th0 9.5519 nS | 0.13641 ms, 9.1549 nS |
 | `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
-| `somatic.rheobase_current(Two(node=9, model_type="active-H", params={"gNa2": 140.0}))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
+| `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
 
 - **Narrow NumPy numbers:** a single real number given as `np.float16`,
   `np.float32` or `np.longdouble`, or as a 0-d array of one, is used as the

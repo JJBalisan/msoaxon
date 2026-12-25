@@ -268,9 +268,11 @@ class Two:
             fractions set the second compartment (see two.two_cpt), 2 to
             45. Only 3 and 5 are calibrated: TwoCpt.m gives them their own
             axonal Na conductance (gNa2), and every other node 140 nS. A
-            Two at another node is refused where it is used, whatever its
-            model_type, unless params gives gNa2;
-            coincidence.calibrated_gna2 finds a value (#438).
+            Two at another node whose model_type has axonal Na
+            ('active-full' and 'Active-sodium') is refused where it is
+            used, unless params gives gNa2; coincidence.calibrated_gna2
+            finds a value (#438). The other types do not use gNa2, and
+            run at any node without it.
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
             gNa2, ...), stored as sorted (name, value) pairs, a list or
@@ -336,9 +338,9 @@ class Two:
 # the model types of both models by hash: what nearly every new cell is
 # asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
 _MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
-# those in which a Two has no Na (two._channels): 'active-sodium' too, as
+# those in which a Two has Na (two._channels): not 'active-sodium', as
 # TwoCpt.m spells its own 'Active-sodium'
-_WITHOUT_NA = frozenset(_common.MODEL_TYPES) - {"active-full", "Active-sodium"}
+_WITH_NA = ("Active-sodium", "active-full")
 
 
 def _last_node(shape: Any) -> int | None:
@@ -654,18 +656,23 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
 
 
 def _check_calibrated(cell: _Resolved) -> _Resolved:
-    """Returns a resolved Two, refused if its axonal Na is not calibrated.
+    """Returns a resolved Two, refused if it has an uncalibrated axonal Na.
 
     TwoCpt.m calibrated gNa2 for nodes 3 and 5, and gives every other
     node 140 nS, which ran without a word (#438). At its use and not
     where the cell is made, since coincidence.calibrated_gna2, which
     finds the value to give, takes the cell that has none. A gNa2 of None
-    is none given. Asked of what _resolve read, so no field of the cell
-    is read for it; a node that no run takes is left to the model's own
+    is none given. A model_type without axonal Na does not use the value,
+    so its cell passes as it is: nothing is filled in, and
+    two.get_params gives it 0 nS. The type is compared as two._channels
+    compares it, so the two agree for whatever a caller's cell holds.
+    Asked of what _resolve read, so no field of the cell is read for it;
+    a node or a model_type that no run takes is left to the model's own
     check.
 
     Raises:
-        ValueError: For another node than 3 and 5, and no gNa2.
+        ValueError: For another node than 3 and 5, a model_type with
+            axonal Na and no gNa2.
     """
     node = cell.node
     if (
@@ -674,18 +681,12 @@ def _check_calibrated(cell: _Resolved) -> _Resolved:
         or not 2 <= node <= constants.N_CPT
         or node in (3, 5)
         or cell.kw.get("gNa2") is not None
+        or cell.kw["model_type"] not in _WITH_NA
     ):
         return cell
-    what = f"a Two at node {node} has no calibrated axonal Na conductance: "
-    mode = cell.kw.get("model_type")
-    if type(mode) is str and mode in _WITHOUT_NA:
-        raise ValueError(  # calibrated_gna2 would find none: it never fires
-            f"{what}TwoCpt.m gives one for nodes 3 and 5 only. Model type "
-            f"{mode!r} does not use it, so any value will do: give "
-            'params={"gNa2": 0.0}'
-        )
     raise ValueError(
-        f"{what}TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
+        f"a Two at node {node} has no calibrated axonal Na conductance: "
+        "TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
         'uncalibrated, to every other. Give it as params={"gNa2": ...} '
         "[nS]; coincidence.calibrated_gna2(cell, target) finds the one at "
         "which this cell's pair threshold is `target`"

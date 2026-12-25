@@ -21,13 +21,9 @@ def step(cell, amp):
 @pytest.mark.parametrize(
     "cell",
     [
-        msoaxon.Two(
-            model_type="active-H", node=9, params={"gNa2": 140.0}
-        ),  # the cells of #339
-        msoaxon.Two(
-            model_type="active-H", node=11, v0=-63.0, params={"gNa2": 140.0}
-        ),
-        msoaxon.Two(model_type="active-KLT", node=9, params={"gNa2": 140.0}),
+        msoaxon.Two(model_type="active-H", node=9),  # the cells of #339
+        msoaxon.Two(model_type="active-H", node=11, v0=-63.0),
+        msoaxon.Two(model_type="active-KLT", node=9),
         msoaxon.Multi(model_type="active-H"),
         msoaxon.Multi(model_type="active-KLT"),
     ],

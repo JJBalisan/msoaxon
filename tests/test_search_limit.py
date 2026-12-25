@@ -43,8 +43,7 @@ from msoaxon import (
     synaptic,
 )
 
-# the cell of #429; its gNa2 is not used without Na, but asked for (#438)
-SILENT = Two(model_type="active-H", node=9, params={"gNa2": 140.0})
+SILENT = Two(model_type="active-H", node=9)  # the cell of #429
 SILENT_MULTI = Multi(model_type="active-H")
 FAILED = "integration failed on [5.0, 20.0]: diffsol: too much"
 NUMBER = r"(\d[\d.]*(?:e[+-]?\d+)?)"
