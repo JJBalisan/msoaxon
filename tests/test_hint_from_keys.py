@@ -13,7 +13,7 @@ import pathlib
 import pytest
 
 import msoaxon
-from msoaxon import _removed
+from msoaxon import _checks, _removed
 
 OLD = [
     *{name for names in _removed.KEYWORDS.values() for name in names},
@@ -25,7 +25,12 @@ MODULES = sorted(
     for path in pathlib.Path(msoaxon.__file__).parent.glob("*.py")
     if path.stem[0] != "_"
 )
-WRAPPERS = ("numbers_first.<locals>.checked", "renamed.<locals>.named")
+WRAPPERS = (
+    "numbers_first.<locals>.checked",
+    "renamed.<locals>.named",
+    "checked.<locals>.wrapper",
+    "no_mode.<locals>.checked",
+)
 
 
 def wrapped():
@@ -42,8 +47,16 @@ def wrapped():
 WRAPPED = wrapped()
 
 
+def hands_on(fn):
+    """Whether fn takes any keyword (**kw): Python refuses none for it."""
+    kinds = [p.kind for p in inspect.signature(fn).parameters.values()]
+    return inspect.Parameter.VAR_KEYWORD in kinds
+
+
 def old_names(fn):
     taken = inspect.signature(fn).parameters
+    if hands_on(fn):
+        return []
     return [
         name
         for name in OLD
@@ -147,36 +160,55 @@ def test_a_key_that_calls_itself_an_old_name_gets_no_hint(where, old):
     got = outcome(fn, {alias(old): 1})
     assert got == outcome(inspect.unwrap(fn), {alias(old): 1})
     assert got[0] is TypeError
-    assert got[1].endswith(f"got an unexpected keyword argument {old!r}")
+    if not hands_on(fn):
+        assert got[1].endswith(f"got an unexpected keyword argument {old!r}")
     after = outcome(fn, {alias(old): 1, old: 1})
     assert after == outcome(inspect.unwrap(fn), {alias(old): 1, old: 1})
 
 
 def compared(fn, first, name):
-    """What a call with a key of name's hash gives, and what it compared."""
-    calls = []
+    """What a call with a key of name's hash gives."""
     kw = {first: 1} if first else {}
-    kw[colliding(name, calls)] = 1
-    before = len(calls)
-    return outcome(fn, kw), calls[before:]
+    kw[colliding(name, [])] = 1
+    return outcome(fn, kw)
 
 
 @pytest.mark.parametrize(("where", "old"), EVERY)
-def test_a_key_with_the_hash_of_an_old_name_is_not_compared(where, old):
+def test_a_key_with_the_hash_of_an_old_name_gets_no_hint(where, old):
     fn = WRAPPED[where]
-    # The wrapper's check of the numbers compares each key with names of
-    # its own, and its copy of the keywords lets the dict compare two keys
-    # of one hash. Both are the same for a name that is no old one: the
-    # hint adds no comparison.
-    got, calls = compared(fn, None, old)
-    assert got == compared(inspect.unwrap(fn), None, old)[0]
-    assert calls == compared(fn, None, "no_old_name")[1]
-    got, calls = compared(fn, old, old)
-    assert calls == compared(fn, "no_old_name", "no_old_name")[1]
+    assert compared(fn, None, old) == compared(inspect.unwrap(fn), None, old)
+    got = compared(fn, old, old)
     if (where, old) in HINTED:
         assert f" {_removed.keyword(fn, old)} " in got[1]
     else:
-        assert got == compared(inspect.unwrap(fn), old, old)[0]
+        # no old name of this function: at most the keywords it takes
+        plain = compared(inspect.unwrap(fn), old, old)
+        assert got[0] is plain[0] and got[1].startswith(plain[1])
+        assert "msoaxon 2.0" not in got[1]
+
+
+def test_the_pass_over_the_keys_runs_no_method_of_a_key():
+    # The wrappers' check of the numbers and Python's own binding compare
+    # keys, as they did; how often depends on the hash seed. The pass that
+    # decides the hint is asked here alone.
+    names = frozenset({"freq", "cell"})
+    calls = []
+    key = colliding("f", calls)
+    for kw, found in (
+        ({"f": 1, key: 1}, "f"),
+        ({key: 1, "f": 1}, None),
+        ({"freq": 1, key: 1}, None),
+        ({"freq": 1, "f": 1, key: 1}, "f"),
+    ):
+        before = len(calls)
+        assert _checks.refused(kw, names) == found
+        assert calls[before:] == []
+    for method in ("__eq__", "__str__", "__repr__"):
+        assert _checks.refused({raising(method): 1}, names) is None
+    assert _checks.refused({"freq": 1, "cell": 1}, names) is None
+    assert _checks.refused({}, names) is None
+    # a function that takes any keyword refuses none
+    assert _checks.refused({"f": 1}, None) is None
 
 
 @pytest.mark.parametrize("method", ["__eq__", "__str__", "__repr__"])
