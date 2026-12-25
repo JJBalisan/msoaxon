@@ -136,6 +136,15 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+`initiation.Fractions`, a frozen dataclass before, is a named tuple too. Its
+fields, their order and `distal` are as they were. `dataclasses.replace(f, ...)`
+is `f._replace(...)` now, `dataclasses.asdict(f)` is `f._asdict()`, and
+`dataclasses.fields(f)` is `f._fields`; setting a field is still an
+`AttributeError`, no longer a `dataclasses.FrozenInstanceError`. A pickle of a
+`Fractions` made by an earlier version does not load (a `TypeError` about 5
+missing arguments): compute it again. `initiation.Spike` stays a frozen
+dataclass.
+
 ## Constants that a script sets
 
 1.x let a script rebind any module constant (`constants.G_NA = ...`). Most of
