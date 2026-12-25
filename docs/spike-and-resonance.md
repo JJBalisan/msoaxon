@@ -336,7 +336,8 @@ width against a resonance, a mismatch of measure.
   a frequency nearby: for a threshold result `r`,
   `r.freqs[r.thresholds.index(r.threshold)]`. For `Two()` with
   `freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2` the sine scan gives
-  437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at 437.5 Hz needs 3469.2 pA.
+  437.5 Hz and 3488.1 pA, the run at 450 Hz; a run at the fitted frequency
+  itself (437.518 Hz) needs 3469.2 pA.
   The last printed digit of each can differ on another platform: with
   the solver's tolerance changed in its last bit, 3488.1 read 3488.2 pA.
 - **Firing ranges (#305):** near resonance a train has no single threshold. The
