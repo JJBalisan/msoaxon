@@ -15,6 +15,11 @@ search found no spike at the cell's node, but the axon met the criterion at
 other compartments (#506). Its text is an answer like any other: a complete
 run has to show both, at the amplitude it names. These draws are counted.
 
+A train's threshold is the lower edge of the lowest firing range at least
+0.1% wide: narrower ones below it are left out on purpose (#305). Where the
+input just below such a threshold fires, or the one at the ceiling of an inf,
+complete runs measure the range it lies in. These draws are counted too.
+
 Cells with an unstable rest are skipped and counted: they can leave it at any
 time, so whether they fire is up to the solver's rounding.
 """
@@ -36,6 +41,7 @@ from msoaxon import (
     SynParams,
     Two,
     UnstableRestWarning,
+    _bisect,
     coincidence,
     resonance,
     run,
@@ -121,13 +127,15 @@ class Question:
 
     `claims` turns the answer into (fires or not, input) pairs; `nothing` is
     the input at amplitude 0, which fires where the search says so. `at`
-    gives the input of an amplitude, for coincident_threshold's error.
+    gives the input of an amplitude, for coincident_threshold's error and a
+    train's firing ranges; `top` is the ceiling of a train's search.
     """
 
     ask: collections.abc.Callable
     claims: collections.abc.Callable
     nothing: tuple
     at: collections.abc.Callable | None = None
+    top: float | None = None
 
 
 def around(at, ceiling):
@@ -302,7 +310,7 @@ def ask_train(rng, cell, _by):
         at = train
     ask = functools.partial(ask, cell, rate, dur=dur, rel_tol=1e-4)
     at = functools.partial(at, rate, dur)
-    return Question(ask, around(at, ceiling), at(0.0))
+    return Question(ask, around(at, ceiling), at(0.0), at, ceiling)
 
 
 QUESTIONS = (
@@ -394,21 +402,74 @@ def met_at(cell, stimulus, criterion, compartments):
     return [c for c, m in zip(compartments, met.any(axis=0), strict=True) if m]
 
 
+# A firing range narrower than this, over its lower edge, may be left out. One
+# under MIN_WIDTH (0.1%) always is. The value that the search tests can lie up
+# to EDGE_TOL (0.01%) above the range's edge, and the points that test the
+# width start there: so a range up to 0.11% wide can tip either way.
+LEFT_OUT = (1 + _bisect.MIN_WIDTH) * (1 + _bisect.EDGE_TOL) - 1
+# the steps along a range, over the amplitude; a gap narrower than this is not
+# seen, and the range then measures wider, which is the strict side
+RANGE_STEP = 1e-5
+RANGE_EDGE = 1e-7  # and the bracket of its edges
+
+
+def range_end(fired, x, sign):
+    """The end of the firing range around x, up (+1) or down (-1).
+
+    (last amplitude that fires, first silent one), or None if it goes on for
+    more than LEFT_OUT, in steps of RANGE_STEP.
+    """
+    yes = x
+    for k in range(1, int(LEFT_OUT / RANGE_STEP) + 2):
+        no = x * (1 + sign * k * RANGE_STEP)
+        if not fired(no):
+            break
+        yes = no
+    else:
+        return None
+    while abs(no - yes) > RANGE_EDGE * x:
+        middle = (no + yes) / 2
+        yes, no = (middle, no) if fired(middle) else (yes, middle)
+    return yes, no
+
+
+def left_out(cell, criterion, question, found):
+    """Whether a train's search may leave out what fires below its answer.
+
+    That is the firing range around the input just below the threshold found,
+    or around the ceiling of an inf (such a range may end above it). It has to
+    be narrower than LEFT_OUT, and silent before the threshold begins.
+    """
+
+    def fired(amp):
+        return fires(cell, question.at(amp), criterion + SLACK)
+
+    nothing = np.isinf(found)
+    x = question.top if nothing else found * (1 - OFF)
+    above = range_end(fired, x, 1)
+    if above is None or not (nothing or above[1] < found):
+        return False
+    below = range_end(fired, x, -1)
+    return below is not None and above[0] / below[0] - 1 < LEFT_OUT
+
+
 def wrong_claims(cell, criterion, question, on_reference=False, counts=None):
     """The claims of the search's answer that a whole run contradicts.
 
-    `counts`, if given, counts the answers that are #506's error.
+    `counts`, if given, counts the answers that are #506's error, and those of
+    a train's search with a narrow range left out below them (left_out).
     """
-    wrong = []
+    wrong, found = [], None
     try:
-        claims = question.claims(question.ask())
+        found = question.ask()
+        claims = question.claims(found)
     except FiresWithoutInputError:
         claims = [(True, question.nothing)]
     except ValueError as error:
-        found = elsewhere(cell, criterion, question, error)
-        if found is None:
+        said = elsewhere(cell, criterion, question, error)
+        if said is None:
             raise
-        stimulus, others = found
+        stimulus, others = said
         claims = [(False, stimulus)]
         axon = [c for c in others if c not in (1, cell.node)]
         if axon != others or not met_at(
@@ -420,13 +481,28 @@ def wrong_claims(cell, criterion, question, on_reference=False, counts=None):
     judges = [(fires, claims)]
     if on_reference:
         judges.append((reference_fires, claims[:2]))
-    return wrong + [
+    wrong += [
         (judge.__name__, wanted, stimulus)
         for judge, them in judges
         for wanted, stimulus in them
         if wanted
         != judge(cell, stimulus, criterion + (-SLACK if wanted else SLACK))
     ]
+    trains = (
+        resonance.sine_threshold_current,
+        resonance.epsg_train_threshold_conductance,
+    )
+    silent = [claim for claim in wrong if claim[1] is False]
+    if (
+        silent
+        and found is not None
+        and question.ask.func in trains
+        and left_out(cell, criterion, question, found)
+    ):
+        wrong = [claim for claim in wrong if claim[1] is not False]
+        if counts is not None:
+            counts["narrow range left out"] += 1
+    return wrong
 
 
 def rests(cell):
@@ -473,7 +549,7 @@ def test_random_searches_agree_with_whole_runs(part):
 
 def asked(cell, search, at, top=2000.0, **kw):
     ask = functools.partial(search, cell, **kw)
-    return cell, 10.0, Question(ask, around(at, top), at(0.0), at)
+    return cell, 10.0, Question(ask, around(at, top), at(0.0), at, top)
 
 
 def two_dips(cell, inh):
@@ -529,6 +605,17 @@ def question_503(search=None):
     return Question(ask, around(at, 2000.0), at(0.0), at)
 
 
+def narrow_range(f=297.3783502349319, dur=27.494424650851236):
+    """Draw 169 of seed 51800000004.
+
+    It fires from 6916.52 to 6922.70 pA, a range 0.089% wide, is silent up to
+    6924.46 pA and fires from there on, where the threshold is.
+    """
+    ask = functools.partial(resonance.sine_threshold_current, freq=f, dur=dur)
+    at = functools.partial(sine, f, dur)
+    return asked(Multi(-58.0, 6, membrane=REST), ask, at, 2e4, rel_tol=1e-4)
+
+
 together = functools.partial(pair, 0.0)
 THRESHOLD = coincidence.coincident_threshold
 FIXED = {
@@ -550,6 +637,7 @@ FIXED = {
         somatic.rheobase_current,
         step,
     ),
+    "#305, a range left out": narrow_range(),
     # an error: the axon fires, but not at the cell's node
     "#506": (DRAW_503, 20.0, question_503()),
 }
@@ -662,6 +750,119 @@ def test_the_other_searches_give_inf_where_a_spike_is_elsewhere():
         ).threshold,
     ]
     assert found == [np.inf] * 4
+
+
+def test_a_narrow_range_below_a_threshold_is_counted():
+    counts = collections.Counter()
+    assert not wrong_claims(*narrow_range(), counts=counts)
+    assert counts == {"narrow range left out": 1}
+
+
+def answering(monkeypatch, found, search="sine_threshold_current"):
+    monkeypatch.setattr(resonance, search, lambda *_a, **_kw: found)
+
+
+@pytest.mark.parametrize("times", [1.0005, 1.01])
+def test_a_threshold_inside_a_wide_range_is_wrong(times, monkeypatch):
+    # real runs: the upper range of the draw goes on for more than 1%
+    found = times * 6924.74
+    answering(monkeypatch, found)
+    cell, criterion, question = narrow_range()
+    assert wrong_claims(cell, criterion, question) == [
+        ("fires", False, question.at(found * (1 - OFF)))
+    ]
+
+
+def test_a_threshold_above_a_range_wider_than_the_margin_is_wrong(monkeypatch):
+    # real runs, 1 Hz below the draw: it fires from 6929.26 to 6937.16 pA,
+    # 0.114% wide, and then from 6938.34 pA on
+    answering(monkeypatch, 6938.48)
+    cell, criterion, question = narrow_range(f=296.3783502349319)
+    assert wrong_claims(cell, criterion, question) == [
+        ("fires", False, question.at(6938.48 * (1 - OFF)))
+    ]
+
+
+SEARCHES = [
+    ("sine_threshold_current", sine),
+    ("epsg_train_threshold_conductance", train),
+]
+
+
+@pytest.fixture
+def ranged(monkeypatch):
+    """Runs that fire in the ranges given; returns what the check counts."""
+
+    def look(found, ranges, search="sine_threshold_current", kind=sine):
+        def fires(_cell, stimulus, _criterion):
+            amp = stimulus[3] if kind is sine else stimulus[-1].events[0].g
+            return any(lo <= amp < hi for lo, hi in ranges)
+
+        monkeypatch.setitem(globals(), "fires", fires)
+        answering(monkeypatch, found, search)
+        ask = functools.partial(getattr(resonance, search), Two(), 300.0)
+        at = functools.partial(kind, 300.0, 20.0)
+        question = Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
+        counts = collections.Counter()
+        wrong = wrong_claims(Two(), 10.0, question, counts=counts)
+        assert bool(counts) is not bool(wrong)
+        return wrong, question
+
+    return look
+
+
+@pytest.mark.parametrize(("search", "kind"), SEARCHES)
+@pytest.mark.parametrize(
+    ("width", "left"),
+    [(1e-5, 1), (9.9e-4, 1), (1.09e-3, 1), (1.11e-3, 0), (2e-3, 0), (0.1, 0)],
+)
+def test_only_a_range_narrower_than_the_margin_is_left_out(
+    width, left, search, kind, ranged
+):
+    # the range ends 0.0299% below the threshold, just above the input tried
+    top = 1000 * (1 - 2.99e-4)
+    ranges = [(top / (1 + width), top), (999.99, np.inf)]
+    wrong, question = ranged(1000.0, ranges, search, kind)
+    assert wrong == (
+        [] if left else [("fires", False, question.at(1000 * (1 - OFF)))]
+    )
+
+
+def test_a_range_that_reaches_the_threshold_is_not_left_out(ranged):
+    # 0.05% wide below the threshold found, with no silent stretch after it
+    wrong, _ = ranged(1000.0, [(999.5, np.inf)])
+    assert [claim[:2] for claim in wrong] == [("fires", False)]
+    # nor does one that is narrow, with the threshold inside it
+    wrong, _ = ranged(1000.0, [(999.5, 1000.31)])
+    assert [claim[:2] for claim in wrong] == [("fires", False)]
+
+
+@pytest.mark.parametrize(
+    ("ranges", "left"),
+    [
+        ([(1999.5, 2000.5)], True),  # 0.05% wide, around the ceiling
+        ([(1999.5, 2003.0)], False),  # 0.175%, most of it above
+        ([(1997.0, 2000.5)], False),  # 0.175%, most of it below
+        ([(1500.0, np.inf)], False),
+    ],
+)
+def test_inf_leaves_out_only_a_narrow_range_at_the_ceiling(
+    ranges, left, ranged
+):
+    wrong, question = ranged(np.inf, ranges)
+    assert wrong == ([] if left else [("fires", False, question.at(2000.0))])
+
+
+def test_the_other_searches_may_leave_out_no_range(ranged, monkeypatch):
+    ranged(1000.0, [(999.5, 999.8), (999.99, np.inf)])  # sets fires
+    monkeypatch.setattr(
+        coincidence, "coincident_threshold", lambda *_a, **_kw: 1000.0
+    )
+    ask = functools.partial(coincidence.coincident_threshold, Two(), 0.0)
+    at = functools.partial(sine, 300.0, 20.0)  # which fires reads
+    question = Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
+    (claim,) = wrong_claims(Two(), 10.0, question)
+    assert claim[:2] == ("fires", False)
 
 
 # Draw 782 of seed 51072790285. Its rebalanced rest is stable with every
