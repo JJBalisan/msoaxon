@@ -1301,7 +1301,7 @@ def test_as_an_error_it_fails_its_own_row_of_a_batch_only(workers):
         good, bad = msoaxon.batch(
             initiation.initiation_fractions, cells, workers=workers, t_end=40.0
         )
-    assert good["error"] is None and good["value"].n_spikes >= 5
+    assert good["error"] is None and good["n_spikes"] >= 5
     assert "ShortLeadWarning" in bad["error"] and SHORT in bad["error"]
 
 

@@ -2831,7 +2831,7 @@ OWN_CLASSES = {
     "PrepulseThresholds", "HTau", "TwoGateH", "GateFits", "SomaGrid",
     "Passive", "Tuning", "TrainResistance", "_Resolved", "_Densities",
     "Scan", "SubthresholdResonance", "ThresholdResonance", "Response",
-    "SpikeAmplitude", "DefaultTEnd",
+    "SpikeAmplitude", "DefaultTEnd", "Fractions",
 }  # fmt: skip
 
 

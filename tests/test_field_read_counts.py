@@ -22,6 +22,7 @@ and every count, is the script run on both checkouts on one machine.
 """
 
 import collections
+import dataclasses
 import fractions
 import gzip
 import json
@@ -33,7 +34,17 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Event, Multi, Two, _checks, _dispatch, coincidence, synaptic
+from msoaxon import (
+    Event,
+    Multi,
+    Two,
+    _checks,
+    _dispatch,
+    coincidence,
+    initiation,
+    somatic,
+    synaptic,
+)
 from msoaxon.coincidence import Relative
 from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
 
@@ -194,6 +205,102 @@ def test_only_a_float_is_compared_to_a_tolerance():
         assert not close(rounded(long), rounded(other), tol)
 
 
+def _rounded(value):
+    return table._rounded(table.digest(value))
+
+
+def _others(cls, values):
+    """Results that differ from cls(*values) in one thing each.
+
+    A field's value, a field's name, the order of two fields (with their
+    values, and without), a field too many or too few.
+    """
+    names = list(cls._fields)
+    n = len(names)
+
+    def made(names, values):
+        return collections.namedtuple(cls.__name__, names)(*values)
+
+    for i in range(n):
+        old = values[i]
+        for new in (1.5, True, False, None, math.nan):
+            if not (new is old or (new != new and old != old)):
+                yield made(names, [*values[:i], new, *values[i + 1 :]])
+        yield made([*names[:i], "another", *names[i + 1 :]], values)
+        for j in range(i + 1, n):
+            at = list(range(n))
+            at[i], at[j] = j, i
+            order = [names[k] for k in at]
+            yield made(order, [values[k] for k in at])
+            yield made(order, values)
+    yield made([*names, "more"], [*values, 0.0])
+    yield made(names[:-1], values[:-1])
+    yield tuple(values)
+    yield None
+
+
+def _passes(result, recorded, name, monkeypatch, where):
+    """Whether a result, its class being msoaxon's, is what is recorded."""
+    with monkeypatch.context() as patch:
+        if hasattr(result, "_fields"):
+            patch.setattr(where, type(result).__name__, type(result))
+        want = table.as_now(recorded, name)
+        return close(_rounded(result), want, (1e-12, 0.0))
+
+
+def test_a_fractions_is_held_against_the_recorded_dataclass(monkeypatch):
+    # The record has it by field name; it is a named tuple now (#438)
+    name = "site_fractions | a Spike"
+    values = (8, 0.5, 0.25, 0.125, 0.0625)
+    old = dataclasses.make_dataclass("Fractions", table.FRACTIONS)(*values)
+    recorded = _rounded(old)
+    assert recorded == [
+        "Fractions",
+        {
+            "n_spikes": "8",
+            "ais": ["float", "0.5"],
+            "node1": ["float", "0.25"],
+            "node2": ["float", "0.125"],
+            "other": ["float", "0.0625"],
+        },
+    ]
+    now = collections.namedtuple("Fractions", table.FRACTIONS)
+    assert _passes(now(*values), recorded, name, monkeypatch, initiation)
+    for other in _others(now, values):
+        assert not _passes(other, recorded, name, monkeypatch, initiation)
+
+
+def test_a_step_that_does_not_fire_is_held_against_none(monkeypatch):
+    # ap_amplitude gave None; it gives a SpikeAmplitude now (#438)
+    name = "ap_amplitude | a Relative"
+    now = collections.namedtuple("SpikeAmplitude", table.NOT_FIRED)
+    values = tuple(table.NOT_FIRED.values())
+    assert _passes(now(*values), "None", name, monkeypatch, somatic)
+    for other in _others(now, values):
+        if other is None:  # as before, where the class is as before
+            continue
+        assert not _passes(other, "None", name, monkeypatch, somatic)
+    monkeypatch.setattr(somatic, "SpikeAmplitude", now)
+    assert not close("None", table.as_now("None", name), (1e-12, 0.0))
+    # and None of any other call is None
+    assert table.as_now("None", "run Two step | a syn") == "None"
+
+
+def test_a_step_that_fires_has_the_recorded_fields_and_fired(monkeypatch):
+    name = "ap_amplitude | a Relative"
+    names = tuple(table.NOT_FIRED)
+    assert names[-1] == "fired"
+    values = (40.5, True, 33.25, 7.5, 7.25, -50.5, None)
+    old = collections.namedtuple("SpikeAmplitude", names[:-1])(*values)
+    now = collections.namedtuple("SpikeAmplitude", names)
+    recorded = _rounded(old)
+    assert _passes(now(*values, True), recorded, name, monkeypatch, somatic)
+    for other in _others(now, (*values, True)):
+        if getattr(other, "_fields", None) == names[:-1]:
+            continue  # the class as it was, which the record is of
+        assert not _passes(other, recorded, name, monkeypatch, somatic)
+
+
 @pytest.mark.parametrize(
     ("mode", "name"),
     [(mode, name) for mode in table.MODES for name in sorted(MAIN[mode])],
@@ -220,7 +327,9 @@ def test_a_call_does_with_a_caller_s_object_what_main_does(mode, name):
     assert found["fields"] == main["fields"]
     assert found.get("reads") == main.get("reads")
     tol = table.tolerance(name)
-    assert close(found.get("result"), main.get("result"), tol)
+    # (two results have another type now: table.as_now)
+    want = table.as_now(main.get("result"), name)
+    assert close(found.get("result"), want, tol)
     # where a trace spikes is a decision: whole numbers, exactly
     assert found.get("spikes") == main.get("spikes")
 
