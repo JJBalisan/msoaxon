@@ -299,8 +299,8 @@ These are no numbers, and stay as they are:
   taken too, but its numbers are not checked in 2.0: see below;
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
-- a `Morphology` and a `Membrane` (their own fields are not checked in 2.0:
-  see the limit below);
+- A `Morphology` and a `Membrane` are objects whose numeric fields follow the
+  rules below when the object is of the exact msoaxon class.
 - option names, such as `"active-full"` or `klt_to_leak="chord"`;
 - `None` where it is a default, as the whole argument. Inside a list or a
   tuple of numbers it is refused: write `float("nan")` where a `nan` is a
@@ -531,14 +531,10 @@ error is written or an input is read (nothing of it reaches a result):
 
 - An argument that is no number (a cell, a morphology, a model type or another
   option) is refused by its own check, and that may show the value as `repr()`
-  writes it and compare it with `==`. One exception, part of the limit on
-  `Membrane` and `Morphology` below (issue #487), by where the value is
-  given: `Multi(morph=0)` and `Multi(morph="")` are refused (1.x made the
-  cell and ran the default). `multi.mso_axon(..., morph=0)`, `morph=""` there
-  and in `multi.membrane` are taken as left out and run `multi.LUMPED`, as in
-  1.x. And an object of a class derived from `Morphology` or `Membrane` that
-  says it is false (`__bool__`) is taken as left out everywhere, also in a
-  `Multi`: the default runs in its place, without an error, as in 1.x.
+  writes it and compare it with `==`. `Multi(morph=0)`,
+  `multi.membrane(-68.0, morph=0)` and `multi.mso_axon(..., morph=0)` refuse
+  the argument. The same applies to an empty string. An object of a
+  caller-defined class that evaluates to false retains 1.x's behaviour.
 - What holds input objects is read as Python reads it: a field by attribute
   access (a property of your class runs), a holder that is no list or tuple (a
   deque, a named tuple) by `tuple(...)`, and keywords by `dict(...)`. An error
@@ -550,32 +546,102 @@ error is written or an input is read (nothing of it reaches a result):
   that was given it is running, and a change to msoaxon's own classes, are
   outside all of this.
 
-One limit of 2.0 does reach results. **The fields of a `Membrane` and of a
-`Morphology` are not checked as plain numbers**, in any object of these
-classes, not only in one of a class derived from them. `multi.membrane()`,
-`with_dendrites()` and `with_axon()` check their arguments, so a membrane or a
-morphology that they made holds plain values. But one that is made or changed
-by hand, with `dataclasses.replace` or the class itself, is taken as it is:
+**The fields of a `Membrane` and of a `Morphology` are checked as plain
+values** (#487), in an object of one of these two classes itself: when it is
+made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
+`with_dendrites()` and `with_axon()`), and again by each public function that
+is given one, because a field can be set on the object afterwards. Built-in
+operations capture an exact cell and its exact morphology before revalidating
+the cell's settings or consuming labels or events. In `run`, the library also
+captures explicit membranes and morphologies before its keyword checks. Other
+public functions can hash caller-defined keyword names in their
+argument-validation decorators before capturing the cell (#519).
+A morphology supplied both directly and through a membrane is read once. A
+nested operation captures its own arguments independently.
+
+Built-in work submitted to a caller's executor gets new exact membrane and
+morphology objects with separate numeric storage. The cache can supply a
+previous equal cell's morphology. A task can therefore retain another
+caller's key objects or subclass instance. This can prevent process
+submission or affect a later calculation (as in 1.x; #519, for 2.1). Custom
+callbacks receive the caller's own arguments.
+
+*The limit of this.* The two paragraphs above cover what msoaxon is given
+and what it hands on as arguments. They do not cover a change to an object while a run that was given it is in flight; code
+that runs while Python itself binds a call's arguments, before msoaxon is
+entered; objects reached through a traceback or a frame; or a change to
+msoaxon's own module values, such as `multi.LUMPED`.
+
+Numeric arrays are copied by value in C order, preserving their
+dtype, shape and values. So are a 0-d array, the numbers in a list and
+inside gate fits, and the three arrays of a scipy `csc_array`: the operation
+computes with its own checked copy, and its cache keys use the copy's values,
+so changing the original object after an earlier use can change a result that
+1.x reused from the earlier state. A cached membrane may retain its checked
+morphology. The cache tells an exact morphology from an object of a class of the
+caller's by the identity of the class, a plain whole number: a class can
+define hashing and equality of its own (in a metaclass), and the cache calls
+neither, so no such method can receive the cached copy. A list, a tuple or a
+named tuple nested more than 64 deep in a field (`fits`, `y0_gates`,
+`settings`, `key`) is refused by name, when the object is made and when it is
+read: none is used without being examined and copied. Every number, the
+depth of nesting and the dtype of every array, of all the objects of a call
+(a membrane's morphology too), are checked before anything is converted, and
+so before any labels are read: an array of another dtype is refused by its
+name whatever the labels do. A sparsity pattern is converted after these
+checks, and that can follow the labels of another object of the same call.
+A number given as a 0-d array is copied when the object is made:
+the object holds an equal 0-d array of its own, not the one that was given.
+The error names the field and the class (`rate of Membrane()`):
 
 - a number field (`rate`, `ih_rate`, `v0`, `na_act_vhalf`, `na_act_k`,
-  `ih_vhalf`) is converted with `float()` where it is used, and the numbers in
-  `fits` are not checked either. `dataclasses.replace(mem, rate="2")` and
-  `rate=Fraction(2)` run, and give the result of `rate=2.0`; so do `True` (as
-  1.0) and an object with `__float__`;
-- an array field is converted with `np.asarray`, and only its dtype is checked
-  (float64, or integers for `parent`, `child`, `lateral` and `medial`). A masked
-  array loses its mask: `dataclasses.replace(multi.LUMPED, g_klt=masked)` with
-  every value masked and 0.0 underneath gives the morphology with no KLT. An
-  array of a class derived from `numpy.ndarray` is copied into a plain one;
-- an object of a class derived from `Membrane` or `Morphology` is read where
-  its fields are used, each time: a property of it runs, and may give another
-  value at each reading.
+  `ih_vhalf`, and `n` of a morphology) must be one plain number: a Python
+  `int` or `float`, a NumPy integer or floating scalar, a 0-d
+  `numpy.ndarray` of such a dtype, or `synaptic.DefaultTEnd`. Text (`rate="2"`), a `Fraction`, a
+  `Decimal`, a complex number, an object with `__float__`, `True`, a masked
+  value, a 0-d array of a class derived from `numpy.ndarray`, `None`, and a
+  list, a tuple or an array of one number are refused. `n` must also be whole
+  in value, judged in the number's own kind: `45.5` is refused, `45.0` is
+  taken, and so is an `int` of any size. An accepted scalar keeps its original
+  representation, including `synaptic.DefaultTEnd`. The check does not convert
+  it to a Python `float` or `int`;
+- an array field must be a `numpy.ndarray` itself, or a list or a tuple of
+  plain numbers; its dtype is checked as before (float64, or integers for
+  `parent`, `child`, `lateral` and `medial`, which number compartments), now
+  also for an array set on the object after it was made. A masked array, an
+  array of a class derived from `numpy.ndarray`, a generator, text, and a list
+  that holds `True` or a `Fraction` are refused. So is a `jac` that is no
+  scipy sparse array or matrix and no plain array or list of numbers or bools,
+  and a scipy `csc_array` whose `data`, `indices` or `indptr` is no plain
+  array (a masked one), whose shape is no tuple of whole numbers, or that
+  scipy cannot make again from those parts (index arrays that do not fit
+  each other). Such a pattern is refused when the morphology is made, and
+  when a membrane is made of a morphology that holds it.
+  `None` is taken only where it is the field's default (`lateral`, `medial`,
+  `g_m`, `v_rest`, `y0_gates`): a required array and the `jac` are refused as
+  `None`;
+- `reversals` and `y0_gates` must be a tuple or a list itself, or a
+  `numpy.ndarray` itself of numbers: each of the reversals `None` (the marker
+  of a reversal that was given) or one plain number, each of `y0_gates` as an
+  array field. A deque, a generator, a masked array, an array of objects and
+  a holder of a class of your own are refused before they are read. An
+  array of reversals must have at least one dimension and one element per
+  entry along its first axis. The number of reversals is not checked here;
+- the numbers in `fits`, when it is a `constants.GateFits` itself, are plain
+  numbers, with `None` only where the default fits hold it (`two_gate`, `e_h`,
+  `ih_axon`). The `morph` of a membrane must be an object that can be a
+  morphology: `0`, `""`, `False`, a list and `None` are refused by name, and
+  a membrane is not made of a `Morphology` itself that would be refused;
+- Where `mem` or `morph` is optional, only `None` selects the default. The
+  cell and membrane builders, `multi.mso_axon`, and `msoaxon.run` with a
+  `Multi` reject built-in values such as `0`, `False` and empty text by name.
 
-msoaxon 1.x did not check these fields either, and 2.0 before #431 behaves the
-same: nothing here is new, and nothing here is fixed. Until it is (planned for 2.1, with these classes in
-`tests/test_field_reads.py`), give `float(...)` values and plain arrays when
-you make one by hand: float64 arrays, and arrays of integers for `parent`,
-`child`, `lateral` and `medial`, which number compartments.
+An object of a class of the caller's, derived from `Membrane` or `Morphology`
+or only like one, is outside this and is used as in 1.x: its fields are not
+checked, they are read where and as often as 1.x read them (a property of it
+runs each time), it keeps every attribute of its own, and one that is false to
+Python is taken as not given. `labels`, `key`, `settings` and `chain` are not
+checked as numbers; a `fits` that is no `GateFits` itself is used as it is.
 
 A keyword that a function hands on to another is checked when the function is
 entered, also when there is nothing to compute, and the error names the
