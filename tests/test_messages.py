@@ -966,7 +966,7 @@ def test_the_order_of_python_3_11_itself(monkeypatch, late):
             time.sleep(0.01)
         if not late:
             return start()
-        worker = pool._mp_context.Process(target=time.sleep, args=(600,))
+        worker = pool._mp_context.Process(target=time.sleep, args=(20,))
         worker.start()
         pool._processes[worker.pid] = worker
         begun.append(worker)
@@ -976,7 +976,8 @@ def test_the_order_of_python_3_11_itself(monkeypatch, late):
     monkeypatch.setattr(_parallel, "process_pool", lambda workers: pool)
     with pytest.raises(BrokenProcessPool, match="usual cause"):
         _parallel.map_tasks(abs, [1, 2], workers=2)
-    assert not any(worker.is_alive() for worker in begun[1:])
+    # ended, and not waited for until it had slept enough: that gives 0
+    assert all(worker.exitcode for worker in begun[1:])
 
 
 def test_the_preload_is_msoaxon_modules_that_import_cleanly():
