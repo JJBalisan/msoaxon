@@ -1162,24 +1162,29 @@ def test_the_threshold_beside_the_fitted_frequency_is_run_there():
     # The page gives the fitted frequency to one decimal, 437.5 Hz, and the
     # current a run at it needs. A run at 437.5 Hz itself needs 0.1 pA less,
     # so the sentence has to say which of the two it ran: this computes the
-    # one at the fit. A printed digit may differ by one on another platform,
-    # as the page says, so each number is held to one unit of its last digit.
+    # one at the fit, with the unrounded r.f_best. A printed digit may differ
+    # by one on another platform, as the page says, so each number is held to
+    # one unit of its last digit. That is also the distance between the two
+    # runs (3469.24 and 3469.14 pA on Windows), so the numbers alone cannot
+    # tell them apart: the sentence must name r.f_best, and the run is made
+    # there.
     page = (REPO / "docs" / "spike-and-resonance.md").read_text("utf-8")
     said = re.search(
         r"the sine scan gives ([\d.]+) Hz and ([\d.]+) pA, the run at "
-        r"([\d.]+) Hz; a run at the fitted frequency itself \(([\d.]+) Hz\) "
-        r"needs ([\d.]+) pA\.",
+        r"([\d.]+) Hz; a run at the unrounded fitted frequency "
+        r"\(`r\.f_best`\) needs ([\d.]+) pA\.",
         " ".join(page.split()),
     )
     assert said, "the sentence on the sine scan of Two() has changed"
-    f_page, best_page, at_page, fit_page, needs_page = map(float, said.groups())
+    f_page, best_page, at_page, needs_page = map(float, said.groups())
     cell = msoaxon.Two()
     kw = {"dur": 20, "rel_tol": 1e-2}
     r = resonance.spike_resonance_scan(
         cell, freqs=(300, 400, 500), n_fine=3, workers=1, **kw
     )
     assert r.f_best == pytest.approx(f_page, abs=0.1)
-    assert r.f_best == pytest.approx(fit_page, abs=0.001)
+    assert f"{r.f_best:.1f}" == f"{f_page:.1f}"
+    assert r.f_best != f_page  # the fit is no round number
     assert r.threshold == pytest.approx(best_page, abs=0.1)
     assert r.freqs[r.thresholds.index(r.threshold)] == at_page
     needs = resonance.sine_threshold_current(cell, r.f_best, **kw)
