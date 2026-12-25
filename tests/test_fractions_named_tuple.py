@@ -98,7 +98,7 @@ def test_it_survives_a_pickle_and_a_copy(result):
 
 
 def test_a_pickle_of_the_dataclass_it_was_does_not_load(monkeypatch):
-    # what 2.0.0rc1 and before wrote: the class by name and its __dict__
+    # what 1.x wrote: the class by name and its __dict__
     @dataclasses.dataclass(frozen=True)
     class Fractions:
         n_spikes: int
