@@ -30,12 +30,14 @@ old one, fails this test until it is put in the table with its reason.
 Reads by name through `_checks.fields_read` are the check of an object
 of msoaxon's own class and need no entry.
 
-Not covered, a listed limit of 2.0 (docs/port.md): the fields of a
-multi.Membrane and of a multi.Morphology. Their names (rate, ih_rate,
-g_klt and the others) are not in FIELDS below, their reads are not
-listed, and their values are not checked as plain: a membrane made by
-hand with rate="2" runs as rate=2.0, as on `main`. Only `morph` and
-`v0`, which a Multi has too, are found here (reason BUNDLE).
+The fields of a multi.Membrane and of a multi.Morphology are in FIELDS
+too (#487). A public function reads an object of one of these two
+classes itself once, into msoaxon's own checked copy
+(multi._read_once), and the functions below it read the copy (reason
+BUNDLE). The scan knows names, not objects: it cannot tell a copy from
+the caller's object, so that each of these functions is given the copy
+is what tests/test_membrane_morphology_fields.py and the table of
+tests/bundle_values.py hold.
 """
 
 import ast
@@ -52,6 +54,39 @@ FIELDS = {
     *("t_end", "freq", "gE", "VsynE", "random_in", "diff", "f", "epsg_tau"),
     *("compartment", "time", "times"),
     *("v0", "model_type", "morph", "membrane", "tol", "params"),
+    # and of Membrane and Morphology (#487)
+    *(
+        "cap",
+        "chain",
+        "child",
+        "fits",
+        "g_ax",
+        "g_h",
+        "g_kht",
+        "g_klt",
+        "g_lk",
+        "g_m",
+        "g_na",
+        "ih_rate",
+        "ih_vhalf",
+        "jac",
+        "key",
+        "labels",
+        "lateral",
+        "medial",
+        "n",
+        "na_act_k",
+        "na_act_vhalf",
+        "na_vhalf",
+        "parent",
+        "rate",
+        "reversals",
+        "sa",
+        "settings",
+        "v_rest",
+        "vlk",
+        "y0_gates",
+    ),
 }
 
 ONCE = (
@@ -94,9 +129,20 @@ SELF_CHECK = (
 )
 TEXT = "for the text of a message, or the names of keywords, only"
 BUNDLE = (
-    "a Membrane or a Morphology: known by isinstance. Its fields are not "
-    "checked as plain and not read once, in any object of these classes: a "
-    "listed limit of 2.0"
+    "a Membrane or a Morphology. One of the class itself is msoaxon's own "
+    "copy, made once by multi._read_once in the public function that was "
+    "entered and checked as a copy (#487), or a membrane that msoaxon made "
+    "itself of the copy (mso_axon's default one, a cell's). One of a class "
+    "of the caller's is read as in 1.x"
+)
+MADE = (
+    "what msoaxon made itself: the densities that membrane() computed of "
+    "a checked morphology, the membrane that it has just built of them, "
+    "LUMPED, a module's own parameters"
+)
+IS_NONE = (
+    "asks only whether a field is None (Membrane.blocks, a property of "
+    "any object of the class): no value of it is computed with"
 )
 OTHER = "no input object: a module, a NumPy function, a range, a result"
 
@@ -123,20 +169,57 @@ READS = {
         ["cell.membrane", "cell.morph", "cell.params"],
     ),
     "_dispatch.py::_removed_keyword": (TEXT, ["cell.params"]),
-    "_dispatch.py::_warn_if_proximal_ais": (BUNDLE, ["mem.morph"]),
+    "_dispatch.py::_warn_if_proximal_ais": (
+        BUNDLE,
+        ["mem.morph", "shape.labels"],
+    ),
     "_dispatch.py::_node": (ONCE, ["cell.node"]),
     "_dispatch.py::describe": (
         TEXT,
-        ["cell.membrane", "cell.morph", "cell.params"],
+        ["cell.membrane", "cell.morph", "cell.params", "mem.settings"],
     ),
+    "_dispatch.py::event_trials": (BUNDLE, ["morph.n"]),
     "_dispatch.py::response": (OWN_SYN, ["syn.events"]),
     "_fast.py::_build": (
         STIMULUS,
-        ["s.VsynE", "s.diff", "s.epsg_tau", "s.events", "s.f", "s.start"],
+        [
+            "mem.cap",
+            "mem.fits",
+            "mem.g_h",
+            "mem.g_kht",
+            "mem.g_klt",
+            "mem.g_lk",
+            "mem.g_m",
+            "mem.g_na",
+            "mem.ih_rate",
+            "mem.na_vhalf",
+            "mem.vlk",
+            "morph.child",
+            "morph.g_ax",
+            "morph.parent",
+            "morph.sa",
+            "s.VsynE",
+            "s.diff",
+            "s.epsg_tau",
+            "s.events",
+            "s.f",
+            "s.start",
+        ],
     ),
     "_fast.py::_build_two": (
         STIMULUS,
         ["s.VsynE", "s.diff", "s.epsg_tau", "s.events", "s.start", "s.t_end"],
+    ),
+    "_fast.py::_set_fits": (BUNDLE, ["cell.fits", "cell.ih_vhalf"]),
+    "_fast.py::_gating": (
+        BUNDLE,
+        [
+            "mem.fits",
+            "mem.ih_rate",
+            "mem.na_act_k",
+            "mem.na_act_vhalf",
+            "mem.rate",
+        ],
     ),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
     "coincidence.py::_as_floats": (
@@ -162,6 +245,7 @@ READS = {
         ["source.inh", "source.inh.dt", "source.inh.g", "source.pre"],
     ),
     "coincidence.py::_fires_alone": (TEXT, ["criterion.fraction"]),
+    "coincidence.py::_height_key": (OTHER, ["_watch.key"]),
     "coincidence.py::_held": (
         OWN_SOURCE,
         ["inh.tau", "source.inh", "source.pre", "source.tau"],
@@ -218,6 +302,7 @@ READS = {
         ],
     ),
     "coincidence.py::_threshold": (OTHER, ["_bisect.start"]),
+    "constants.py::<module>": (OTHER, ["pathlib.Path(__file__).parent"]),
     "initiation.py::Fractions.distal": (OTHER, ["self.node2"]),
     "initiation.py::_ais_led": (
         OWN_SPIKES,
@@ -225,10 +310,12 @@ READS = {
     ),
     "initiation.py::_at_start": (
         OWN_SPIKES,
-        ["s.compartment", "s.time", "s.times"],
+        ["morph.labels", "s.compartment", "s.time", "s.times"],
     ),
+    "initiation.py::_check_columns": (BUNDLE, ["morph.labels", "morph.n"]),
     "initiation.py::_doubts": (OWN_SPIKES, ["s.compartment", "w.compartment"]),
     "initiation.py::_risen": (OTHER, ["np.diff"]),
+    "initiation.py::_sites": (BUNDLE, ["morph.labels"]),
     "initiation.py::_travelled_from": (
         OWN_SPIKES,
         ["s.compartment", "s.times", "wide.times"],
@@ -242,6 +329,7 @@ READS = {
         ONCE,
         ["s.compartment", "s.time", "s.times"],
     ),
+    "initiation.py::spike_sites": (BUNDLE, ["morph.labels", "morph.n"]),
     "measure.py::train_resistance": (RESOLVED, ["cell.node", "cell.v0"]),
     "models.py::<module>": (OTHER, ["multi.membrane"]),
     "models.py::Multi.__post_init__": (
@@ -252,9 +340,11 @@ READS = {
         SELF_CHECK,
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
+    "models.py::_membrane": (OTHER, ["_watch.key"]),
     "models.py::_resolve": (
         CELL,
         [
+            "_watch.key",
             "cell.membrane",
             "cell.model_type",
             "cell.morph",
@@ -266,16 +356,81 @@ READS = {
             "mem.morph",
         ],
     ),
-    "multi.py::_evolving": (BUNDLE, ["mem.morph"]),
+    "multi.py::_densities": (
+        BUNDLE,
+        [
+            "morph.cap",
+            "morph.g_h",
+            "morph.g_kht",
+            "morph.g_klt",
+            "morph.g_lk",
+            "morph.g_na",
+            "morph.labels",
+            "morph.n",
+        ],
+    ),
+    "multi.py::_contents": (BUNDLE, ["bundle.labels"]),
+    "multi.py::_check_channel_knobs": (BUNDLE, ["morph.lateral"]),
+    "multi.py::Membrane.blocks": (IS_NONE, ["self.fits", "self.g_m"]),
+    "multi.py::_evolving": (
+        BUNDLE,
+        ["mem.fits", "mem.g_m", "mem.morph", "mem.morph.n"],
+    ),
     "multi.py::_first_input": (STIMULUS, ["s.events"]),
     "multi.py::_in_order": (OTHER, ["np.diff"]),
-    "multi.py::_instability": (BUNDLE, ["mem.morph", "mem.v0"]),
+    "multi.py::_instability": (
+        BUNDLE,
+        ["mem.morph", "mem.morph.labels", "mem.morph.n", "mem.v0"],
+    ),
+    "multi.py::moves_klt": (BUNDLE, ["mem.settings"]),
+    "multi.py::_warns.wrapper": (MADE, ["mem.y0_gates"]),
+    "multi.py::_morphology": (BUNDLE, ["mem.morph"]),
+    "multi.py::_membrane_for": (BUNDLE, ["mem.morph"]),
+    "multi.py::membrane": (
+        BUNDLE,
+        ["d.g_lk", "d.g_m", "morph.labels", "morph.lateral", "morph.n"],
+    ),
+    "multi.py::jac_sparsity": (
+        BUNDLE,
+        ["morph.child", "morph.jac", "morph.n", "morph.parent"],
+    ),
+    "multi.py::initial_state": (
+        BUNDLE,
+        ["mem.fits", "mem.g_m", "mem.v_rest", "mem.y0_gates", "morph.n"],
+    ),
+    "multi.py::check_built_now": (BUNDLE, ["_read_once(mem).reversals"]),
+    "multi.py::_warn_not_at_rest": (BUNDLE, ["mem.settings"]),
+    "multi.py::_unstable_rest": (
+        BUNDLE,
+        ["_watch.key", "mem.settings", "mem.y0_gates"],
+    ),
+    "multi.py::_solve_rest.unpack": (MADE, ["d.g_m"]),
+    "multi.py::_solve_rest.residual": (BUNDLE, ["morph.n"]),
+    "multi.py::_solve_rest": (BUNDLE, ["mem.vlk", "morph.n"]),
+    "multi.py::_klt_to_leak": (MADE, ["d.g_klt", "d.g_lk"]),
+    "multi.py::_ionic": (
+        MADE,
+        ["d.g_h", "d.g_kht", "d.g_klt", "d.g_m", "d.g_na"],
+    ),
     "multi.py::mso_axon": (
         OWN_SYN,
-        ["mem.morph", "s.events", "s.start", "syn.events"],
+        [
+            "morph.labels",
+            "morph.n",
+            "morph.sa",
+            "s.events",
+            "s.start",
+            "syn.events",
+        ],
     ),
     "multi.py::rest_jacobian": (BUNDLE, ["mem.morph", "mem.v0"]),
-    "multi.py::starts_at_rest": (BUNDLE, ["mem.v0"]),
+    "multi.py::starts_at_rest": (
+        BUNDLE,
+        ["mem.v0", "mem.v_rest", "mem.y0_gates"],
+    ),
+    "plotting.py::version.ask": (OTHER, ["pathlib.Path(__file__).parent"]),
+    "multi.py::with_dendrites": (MADE, ["LUMPED.labels"]),
+    "multi.py::with_axon": (MADE, ["LUMPED.jac", "LUMPED.labels"]),
     "resonance.py::_threshold": (OTHER, ["_bisect.start"]),
     "resonance.py::epsg_train_threshold_conductance": (
         OWN_EVENTS,
@@ -362,10 +517,12 @@ READS = {
     "synaptic.py::synaptic": (ONCE, ["syn.random_in"]),
     "threshold.py::sweep_setting": (OWN_SYN, ["syn.f"]),
     "threshold.py::sweep_x": (OWN_SYN, ["syn.f"]),
+    "two.py::_warn_if_unstable": (OTHER, ["_watch.key"]),
     "two.py::applied_current": (
         STIMULUS,
         ["s.VsynE", "s.diff", "s.epsg_tau", "s.start", "s.t_end"],
     ),
+    "two.py::initial_state": (MADE, ["P.ih_vhalf"]),
     "two.py::two_cpt": (OWN_SYN, ["s.events", "s.start", "syn.events"]),
 }
 
@@ -420,6 +577,7 @@ def test_every_reason_is_one_of_the_table_s():
         *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENTS, OWN_SOURCE),
         REFERENCE,
         *(STIMULUS, RESOLVED, OWN_SPIKES, SELF_CHECK, TEXT, BUNDLE, OTHER),
+        *(MADE, IS_NONE),
     }
     assert {why for why, _ in READS.values()} <= reasons
 
@@ -430,6 +588,7 @@ def test_every_reason_is_one_of_the_table_s():
 MANY = {
     *(AS_1X, CELL, OWN_SYN, OWN_SOURCE, OWN_EVENTS, OWN_SPIKES),
     *(REFERENCE, STIMULUS, RESOLVED, SELF_CHECK, TEXT, BUNDLE, OTHER),
+    *(MADE, IS_NONE),
 }
 
 
