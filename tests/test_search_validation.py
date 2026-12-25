@@ -272,10 +272,11 @@ def test_a_fixed_list_has_no_delay_to_vary(no_solver):
 
 
 def test_what_a_search_refuses_a_probability_may_take():
-    """Its onsets are clipped at 0 ms, and the somatic runs are longer."""
+    """The somatic runs are longer. A source's own onset before 0 ms was
+    clipped there by spike_probability, and is refused since #459."""
     early = synaptic.PairSource(inh=synaptic.Inhibition(dt=-50.0))
-    p = coincidence.spike_probability(Two(), [0.0], 90.0, events=early, **ONE)
-    assert p[0] == 1.0
+    with pytest.raises(ValueError, match=r"events\[0\]\.t must be in \[0, "):
+        coincidence.spike_probability(Two(), [0.0], 90.0, events=early, **ONE)
     late = (synaptic.Event(90.0),)
     assert somatic.step_fires(Two(), 200.0, events=late)
     assert somatic.rheobase_current(Two(), guess=100.0, events=late) < 200.0
