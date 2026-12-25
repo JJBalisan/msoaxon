@@ -43,6 +43,7 @@ from msoaxon import (
     UnstableRestWarning,
     _bisect,
     coincidence,
+    multi,
     resonance,
     run,
     somatic,
@@ -63,6 +64,7 @@ ON_REFERENCE = 0.15  # share of the draws of events
 MOST_SKIPPED = 0.3  # share of the draws
 T_END = coincidence.T_END
 REST = {"rebalance_rest": True}
+COMPARTMENTS = multi.LUMPED.n
 
 
 # --- inputs: (stimulus, start, stop, amplitude, end, SynParams) --------------
@@ -128,7 +130,7 @@ class Question:
     `claims` turns the answer into (fires or not, input) pairs; `nothing` is
     the input at amplitude 0, which fires where the search says so. `at`
     gives the input of an amplitude, for coincident_threshold's error and a
-    train's firing ranges; `top` is the ceiling of a train's search.
+    train's firing ranges; `top` is the ceiling of those two's searches.
     """
 
     ask: collections.abc.Callable
@@ -183,7 +185,7 @@ def ask_pair(rng, cell, by):
     delay = rng.uniform(0, 1)
     ask = functools.partial(coincidence.coincident_threshold, cell, delay, **by)
     at = functools.partial(pair, delay)
-    return Question(ask, around(at, 2000.0), at(0.0), at)
+    return Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
 
 
 def inhibition(rng):
@@ -201,7 +203,7 @@ def ask_held(rng, cell, by):
         coincidence.coincident_threshold, cell, delay, events=source, **by
     )
     at = functools.partial(pair, delay, **held)
-    return Question(ask, around(at, 2000.0), at(0.0), at)
+    return Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
 
 
 def ask_window(rng, cell, by):
@@ -369,8 +371,10 @@ ELSEWHERE = re.compile(
 def elsewhere(cell, criterion, question, error):
     """(input, other compartments) of the error of #506; None for another.
 
-    Only coincident_threshold may raise it, and only of this cell's node and
-    of this criterion.
+    Only coincident_threshold may raise it, and only of this cell's node, of
+    this criterion and at the ceiling: a search with a finite ceiling finds
+    nothing only after a run there, and a failure of the solver on its way is
+    a RuntimeError. One that names less gave up early.
     """
     found = ELSEWHERE.fullmatch(str(error))
     if (
@@ -380,13 +384,15 @@ def elsewhere(cell, criterion, question, error):
         or not isinstance(cell, Multi)
         or int(found["node"]) != cell.node
         or found["criterion"] != f"{criterion:g}"
+        or question.top is None
+        or found["amp"] != f"{question.top:g}"
     ):
         return None
     others = []
     for part in found["others"].split(", "):
         first, _, last = part.partition(" to ")
         others += range(int(first), int(last or first) + 1)
-    return question.at(float(found["amp"])), others
+    return question.at(question.top), others
 
 
 def met_at(cell, stimulus, criterion, compartments):
@@ -471,7 +477,8 @@ def wrong_claims(cell, criterion, question, on_reference=False, counts=None):
             raise
         stimulus, others = said
         claims = [(False, stimulus)]
-        axon = [c for c in others if c not in (1, cell.node)]
+        # compartment 1 is the soma; no draw has a morphology of its own
+        axon = [c for c in others if 1 < c <= COMPARTMENTS and c != cell.node]
         if axon != others or not met_at(
             cell, stimulus, criterion - SLACK, axon
         ):
@@ -602,7 +609,7 @@ def question_503(search=None):
         criterion=20.0,
     )
     at = functools.partial(pair, delay, **HELD_503)
-    return Question(ask, around(at, 2000.0), at(0.0), at)
+    return Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
 
 
 def narrow_range(f=297.3783502349319, dur=27.494424650851236):
@@ -687,19 +694,20 @@ def test_the_error_where_the_node_fired_is_wrong(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("old", "new", "others", "amp"),
+    ("old", "new", "others"),
     [
-        # 1 nS fires nothing
-        ("at 2000 nS", "at 1 nS", [*range(4, 46)], 1.0),
         # compartment 3 is the one between, which does not reach 20 mV
-        ("compartments 4 to 45", "compartment 3", [3], 2000.0),
+        ("compartments 4 to 45", "compartment 3", [3]),
         # neither the soma nor the node is another compartment of the axon
-        ("compartments 4 to 45", "compartments 1, 4 to 45", None, 2000.0),
-        ("compartments 4 to 45", "compartments 2, 4 to 45", None, 2000.0),
+        ("compartments 4 to 45", "compartments 1, 4 to 45", None),
+        ("compartments 4 to 45", "compartments 2, 4 to 45", None),
+        # nor is a column of the run that is no compartment
+        ("compartments 4 to 45", "compartments 0, 4 to 45", None),
+        ("compartments 4 to 45", "compartments 4 to 46", None),
     ],
 )
 def test_the_error_where_no_other_compartment_fired_is_wrong(
-    old, new, others, amp, monkeypatch
+    old, new, others, monkeypatch
 ):
     text = error_503()
     assert text.count(old) == 1
@@ -709,7 +717,34 @@ def test_the_error_where_no_other_compartment_fired_is_wrong(
     ((judge, named, stimulus),) = wrong_claims(DRAW_503, 20.0, question)
     assert judge == "met_at"
     assert others is None or named == others
-    assert stimulus == question.at(amp)
+    assert stimulus == question.at(2000.0)
+
+
+def test_the_error_of_a_cell_that_fires_nowhere_is_wrong(monkeypatch):
+    search = raising(error_503())
+    monkeypatch.setattr(coincidence, "coincident_threshold", search)
+    question = question_503()
+    cell = dataclasses.replace(DRAW_503, model_type="active-KLT")
+    assert wrong_claims(cell, 20.0, question) == [
+        ("met_at", [*range(4, 46)], question.at(2000.0))
+    ]
+
+
+def test_the_error_of_a_search_that_gave_up_early_still_fails(monkeypatch):
+    # the threshold is 53.48 nS: at 50 only compartments past the node fire
+    search = coincidence.coincident_threshold
+    cell, delay = Multi(-68.0, 2, membrane=REST), 0.0
+    assert search(cell, delay) == pytest.approx(53.48, rel=1e-3)
+
+    def early(*args, **kw):
+        return search(*args, ceiling=50.0, **kw)
+
+    monkeypatch.setattr(coincidence, "coincident_threshold", early)
+    at = functools.partial(pair, delay)
+    ask = functools.partial(coincidence.coincident_threshold, cell, delay)
+    question = Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
+    with pytest.raises(ValueError, match="at 50 nS, the largest amplitude"):
+        wrong_claims(cell, 10.0, question)
 
 
 def test_any_other_error_still_fails(monkeypatch):
@@ -722,6 +757,8 @@ def test_any_other_error_still_fails(monkeypatch):
         text + ".",
         text.replace("compartment 2", "compartment 3"),
         text.replace("rose 20 mV", "rose 10 mV"),
+        text.replace("at 2000 nS", "at 1999 nS"),
+        text.replace("at 2000 nS", "at 1 nS"),
     ]
     for other in others:
         search = raising(other)
