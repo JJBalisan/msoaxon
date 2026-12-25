@@ -249,7 +249,7 @@ TABLE = {
     ),
     "coincidence.spike_probability": Row(
         "coincidence._probability_trials",
-        "cell delays amplitude * n_trials amp_cv jitter epsg_tau seed "
+        "cell delays amp * n_trials amp_cv jitter epsg_tau seed "
         "workers executor input_node input_node2 criterion events "
         "dt_inh inh inh_jitter max_step",
         cell_kw="max_step",

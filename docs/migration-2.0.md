@@ -359,6 +359,27 @@ the next `case`: it treats a missing attribute as no match. Write
 t)`, which is unchanged. `Window.th0` on the class itself, not on a result, gives
 Python's own `AttributeError`.
 
+Four arguments have a new name as well (#438): a frequency is `freq` and the
+size of an input is `amp` in every function now. The old keyword raises a
+`TypeError` that gives the new one:
+
+```text
+TypeError: soma_impedance() got an unexpected keyword argument 'f'. f= was renamed in msoaxon 2.0; use freq= (see the migration guide, docs/migration-2.0.md). The keywords are: ...
+```
+
+A call that gives the argument by position needs no change and gives the
+same numbers: `soma_impedance(Two(), 350.0)`. The four are in the tables
+below: `f` of `resonance.impedance_times`, `soma_impedance` and
+`sine_threshold_current`, and `amplitude` of `coincidence.spike_probability`.
+`SynParams(f=...)` keeps its name.
+
+The same error comes where another function hands the keyword on:
+`msoaxon.batch(resonance.soma_impedance, cells, f=350.0)`, and
+`resonance.best_frequency(..., kw={"f": ...})`, each before any run. The
+scans set the frequency themselves and take neither `f` nor `freq`. No column
+of a `batch` row changes: its columns are the cell's fields and the result's
+fields, and none is named after an argument.
+
 `plotting.meta()`, and so the `meta` part of a figure's JSON file, has no
 `mode` now, only `script`, `args` and `version`. A script that reads old and
 new files can use `meta.get("mode")`.
@@ -411,7 +432,7 @@ input_node2=b`.
 ## Coincidence
 
 All arguments after the cell, and after `delay`, `delays`, `margin` or
-`amplitude`, are keywords now.
+`amp` (1.x's `amplitude`), are keywords now.
 
 | 1.x | 2.0 |
 |---|---|
@@ -427,7 +448,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
 | `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first |
 | `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(Two(v0, node, ...), target, ...)`: the cell comes first; a `Two` only, whose `params` may not set `gNa2` |
-| `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amplitude, ...)` |
+| `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amp, ...)` |
+| `coincidence.spike_probability(cell, delays, amplitude=x)` | `coincidence.spike_probability(cell, delays, amp=x)`; by position, as in the row above, nothing changes |
 | `coincidence.trial_spikes("two", event_lists)` | `coincidence.spiking_trials(Two(), event_lists)` |
 | `coincidence.bilateral_probability("two", delays, ...)` | `coincidence.bilateral_spike_probability(Two(), delays, ...)` |
 | `coincidence.fibre_window_trials("two", delays, ...)` | `coincidence.fibre_window(Two(), delays, ...)`, a `FibreWindow(probability, summaries)` |
@@ -461,6 +483,9 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | 1.x | 2.0 |
 |---|---|
 | `resonance.sample_times(f)` | `resonance.impedance_times(f)` |
+| `resonance.impedance_times(f=x)` | `resonance.impedance_times(freq=x)`; by position nothing changes |
+| `resonance.soma_impedance(cell, f=x)` | `resonance.soma_impedance(cell, freq=x)`; by position nothing changes |
+| `resonance.sine_threshold_current(cell, f=x)` | `resonance.sine_threshold_current(cell, freq=x)`; by position nothing changes |
 | `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
 | `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
 | `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j. The last two digits of these can differ between platforms, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
@@ -468,7 +493,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
 | `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), rate)` |
-| `resonance.scan(fn, "two", freqs, True, key=abs)`, a dict | `resonance.best_frequency(fn, Two(), freqs, maximum=True, key=abs)`, a `Scan`; `fn` is one of the new functions, or your own `fn(cell, f, **kw)` |
+| `resonance.scan(fn, "two", freqs, True, key=abs)`, a dict | `resonance.best_frequency(fn, Two(), freqs, maximum=True, key=abs)`, a `Scan`; `fn` is one of the new functions, or your own `fn(cell, freq, **kw)`, called with the frequency by position |
 | `resonance.subthreshold("two", freqs=...)`, a dict | `resonance.subthreshold_resonance_scan(Two(), freqs=...)`, a `SubthresholdResonance` |
 | `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
 | `resonance.epsg_resonance("two", rates=...)`, a dict | `resonance.epsg_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` (`rates=` is still taken) |

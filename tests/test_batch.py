@@ -257,7 +257,7 @@ def test_seeds_spawned_and_rerunnable():
         (
             coincidence.spike_probability,
             Two(),
-            {"delays": [0.1], "amplitude": 50, "n_trials": 4, "amp_cv": 0.2},
+            {"delays": [0.1], "amp": 50, "n_trials": 4, "amp_cv": 0.2},
         ),
     ],
 )
@@ -303,7 +303,7 @@ def test_spike_probability_rows_rerun_alone_whatever_the_workers():
     # #219: a real seeded quantity. Under 17 trials a row is one task, so
     # spike_probability opens no pool of its own inside a row
     cells = [Two(), Two()]
-    kw = {"delays": [0.2, 0.3], "amplitude": 75.0, "n_trials": 5}
+    kw = {"delays": [0.2, 0.3], "amp": 75.0, "n_trials": 5}
     kw["amp_cv"] = 0.1
     rows, pooled = (
         msoaxon.batch(
@@ -344,7 +344,7 @@ def test_a_quantity_starts_no_pool_inside_a_batch_worker(own):
     # pool of its own by default. own: the caller's plain executor, whose
     # workers do not run worker_init
     cells = [Two(), Two()]
-    kw = {"delays": [0.2], "amplitude": 75.0, "n_trials": 17, "amp_cv": 0.1}
+    kw = {"delays": [0.2], "amp": 75.0, "n_trials": 17, "amp_cv": 0.1}
     if own:
         with futures.ProcessPoolExecutor(
             2, mp_context=_parallel.pool_context()

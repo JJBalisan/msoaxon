@@ -169,7 +169,7 @@ SEARCHES = [
     (resonance.spike_resonance_scan, (), {"freqs": (100.0, NAN)}, "freqs"),
     (resonance.subthreshold_resonance_scan, (), {"n_fine": 4.5}, "n_fine"),
     (coincidence.spike_probability, ([0.0, NAN], 60.0), {}, "delays"),
-    (coincidence.spike_probability, ([0.0], NAN), {}, "amplitude"),
+    (coincidence.spike_probability, ([0.0], NAN), {}, "amp"),
     (coincidence.spike_probability, ([0.0], 60.0), {"amp_cv": NAN}, "amp_cv"),
     (coincidence.spike_probability, ([0.0], 60.0), {"jitter": NAN}, "jitter"),
     (somatic.rheobase_current, (), {"guess": INF}, "guess"),
@@ -184,9 +184,9 @@ SEARCHES = [
     (measure.train_resistance, (), {"amp": NAN}, "amp"),
     (measure.train_resistance, (), {"probe": NAN}, "probe"),
     (measure.train_resistance, (), {"probe_tau": (2.0, INF)}, "probe_tau"),
-    (resonance.soma_impedance, (INF,), {}, "f"),
+    (resonance.soma_impedance, (INF,), {}, "freq"),
     (resonance.soma_impedance, (200.0,), {"amp": INF}, "amp"),
-    (resonance.sine_threshold_current, (INF,), {}, "f"),
+    (resonance.sine_threshold_current, (INF,), {}, "freq"),
     (resonance.sine_threshold_current, (200.0,), {"ceiling": NAN}, "ceiling"),
     (resonance.epsg_train_threshold_conductance, (INF,), {}, "rate"),
     (
@@ -329,7 +329,7 @@ def test_a_windows_reference_threshold_is_positive(no_solver, bad):
 def test_train_and_sample_times_need_finite_numbers():
     with pytest.raises(ValueError, match="^rate must be finite"):
         resonance.epsg_train_events(NAN)
-    with pytest.raises(ValueError, match="^f must be finite"):
+    with pytest.raises(ValueError, match="^freq must be finite"):
         resonance.impedance_times(NAN)
     with pytest.raises(ValueError, match="^input_node must be a whole"):
         resonance.epsg_train_events(300.0, input_node=1.5)
@@ -429,7 +429,7 @@ def test_trains_and_sample_times_need_a_train():
             {"dur": -1.0},
             "dur must be >= 0",
         ),
-        (resonance.impedance_times, (-1.0,), {}, "f must be > 0"),
+        (resonance.impedance_times, (-1.0,), {}, "freq must be > 0"),
         (resonance.impedance_times, (9.0,), {"settle": -1.0}, "settle must be"),
         (resonance.impedance_times, (9.0,), {"cycles": 1.5}, "cycles must be"),
     ):

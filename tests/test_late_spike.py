@@ -43,7 +43,7 @@ def sine(amp):
     return "sine", 5.0, 5.0 + DUR, amp, t_end, SynParams(t_end=t_end, f=F)
 
 
-SINE = functools.partial(resonance.sine_threshold_current, f=F, dur=DUR)
+SINE = functools.partial(resonance.sine_threshold_current, freq=F, dur=DUR)
 CASES = {
     "sine": (SINE, Two(v0=-63.0, node=6), sine),
     "pair, two": (coincidence.coincident_threshold, WEAK, pair),

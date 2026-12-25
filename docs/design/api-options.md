@@ -328,7 +328,7 @@ rows = msoaxon.batch(
     msoaxon.spike_probability,
     cells,
     delays=d,
-    amplitude=50.0,
+    amp=50.0,
     n_trials=200,
     seed=7,
 )
