@@ -136,7 +136,7 @@ def test_the_advice_of_the_message_gives_a_threshold():
         (Multi(), {"input_node": 4, "ceiling": 0.1}),
         (Multi(), {"input_node": 4, "ceiling": 0.0}),
         (Multi(model_type="active-H"), {}),
-        (Two(model_type="active-H", node=9), {}),
+        (Two(model_type="active-H", node=9, params={"gNa2": 0.0}), {}),
         (Two(), {"ceiling": 20.0}),
         (Two(), {"input_node": 2, "ceiling": 1.0}),
         (Multi(), {"events": (synaptic.Event(5.0, 4, 0.0),)}),
@@ -265,6 +265,42 @@ def test_only_a_search_that_found_nothing_makes_the_extra_run(runs):
     assert value < math.inf and count(ours, 2000.0) == (value, n)
     value, n = count(curves, 1.0)
     assert value == math.inf and count(ours, 1.0) == (value, n + 1)
+
+
+@pytest.mark.parametrize("events", [None, "fires"], ids=["pair", "pre-pulse"])
+def test_a_ceiling_below_what_a_search_tries_makes_no_extra_run(events, runs):
+    # a search tries nothing below _bisect.LEAST: with no run of its own
+    # there is no largest one, whatever a pre-pulse of the source fires
+    if events:
+        events = synaptic.PairSource(node=4, pre=((-1.0, 50.0),))
+    got = coincidence.coincident_threshold(
+        Multi(), events=events, guess=1e-315, ceiling=1e-310
+    )
+    assert got == math.inf
+    assert all("_decide" in kw for _, kw in runs)
+
+
+def test_a_morphology_class_is_not_asked_for_equality():
+    asked = []
+
+    class Meta(type):
+        __hash__ = type.__hash__
+
+        def __eq__(cls, other):
+            asked.append(other)
+            return other is multi.Morphology
+
+    class Theirs(multi.Morphology, metaclass=Meta):
+        pass
+
+    names = [f.name for f in dataclasses.fields(multi.LUMPED) if f.init]
+    shape = Theirs(**{name: getattr(multi.LUMPED, name) for name in names})
+    asked.clear()
+    cell = models._Resolved(
+        "multi", -68.0, 3, {"model_type": "active-full", "morph": shape}
+    )
+    assert coincidence._has_sodium(cell)
+    assert not asked
 
 
 def test_the_extra_run_is_the_searchs_largest(runs):
