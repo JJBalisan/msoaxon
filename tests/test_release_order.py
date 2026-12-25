@@ -174,6 +174,21 @@ def test_a_tag_must_be_on_main():
     assert "needs: [build, macos, sdist, release]" in text
 
 
+def test_a_release_must_be_dated_the_day_of_its_tag():
+    found = steps("wheels.yml", "release")
+    check = place(found, "release_date.py")
+    step = found[check]
+    # the tag's own day, or its commit's, asked of GitHub with no write
+    assert "git/ref/tags/$TAG" in step and "--method" not in step
+    assert ".tagger.date // .committer.date" in step
+    assert 'python3 -I .github/release_date.py "$TAG" "$day"\n' in step
+    assert "set -euo pipefail" in step
+    # before any file is fetched or attached, and the upload waits for it
+    assert place(found, "merge-base --is-ancestor") < check
+    first = min(i for i, s in enumerate(found) if "download-artifact" in s)
+    assert check < first < place(found, "gh release upload")
+
+
 def test_the_website_of_a_tag_must_be_on_main_too():
     found = steps("docs.yml", "build")
     check = place(found, "merge-base --is-ancestor", "origin/main", "exit 1")

@@ -500,6 +500,39 @@ def test_a_push_during_the_restart_is_said(tmp_path, event):
 
 
 @runs_scripts
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_a_branch_that_cannot_be_read_after_the_restart_is_said(
+    tmp_path, event
+):
+    # a ref that has no commit to give: the stand-in's `gh` fails on it
+    out, posts = _restart(
+        tmp_path, [MAC, GATE], (1, "completed"), event=event, ref_after="gone"
+    )
+    lines = [x for x in out.splitlines() if not x.startswith("jq: ")]
+    assert lines[0] == STARTED and posts == [POST]
+    assert lines[1].startswith(
+        "::warning title=The newest commit could not be read::"
+    )
+    assert lines[2].startswith("Run 5: its branch could not be read after")
+    assert len(lines) == 3
+    assert "a-branch" not in lines[1]
+    assert "newer commit during the restart" not in out
+    summary = (tmp_path / "summary.txt").read_text().splitlines()
+    assert summary == [lines[0], lines[2]]
+
+
+def test_a_failed_reading_after_the_restart_is_not_taken_for_no_push():
+    text = _text("rerun-dropped.yml")
+    assert "|| after=$SHA" not in text
+    assert (
+        'if ! after=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH"' in text
+    )
+    assert text.index("if ! after=$(") < text.index(
+        'elif [ "$after" != "$SHA" ]'
+    )
+
+
+@runs_scripts
 def test_a_restart_with_no_push_says_no_more(tmp_path):
     out, posts = _restart(tmp_path, [MAC, GATE], (1, "completed"))
     assert out == STARTED and posts == [POST]
