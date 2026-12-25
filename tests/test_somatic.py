@@ -65,10 +65,9 @@ def test_prestimulus_cache_separates_membranes(fresh_quiet_cache):
 
 
 def spike_amplitude(model, amp, **kw):
-    """ap_amplitude of the arguments themselves, as a dict; None: no spike."""
+    """ap_amplitude of the arguments themselves, as a dict."""
     cell = models._Resolved(model, -68.0, 3, kw)
-    r = somatic.ap_amplitude(cell, amp, with_trace=True)
-    return None if r is None else r._asdict()
+    return somatic.ap_amplitude(cell, amp, with_trace=True)._asdict()
 
 
 def test_somatic_spike_is_mature_and_klt_sets_it():
@@ -116,7 +115,7 @@ def test_somatic_spike_table_points_are_distinct(model, k):
     assert r["amplitude"] == pytest.approx(
         TABLE[model][k], abs=TOLERANCE[model][k]
     )
-    assert r["t_inflection"] is not None and r["v_inflection"] is not None
+    assert np.isfinite([r["t_inflection"], r["v_inflection"]]).all()
 
 
 @pytest.mark.parametrize("model", ["multi", "two"])
@@ -124,9 +123,9 @@ def test_somatic_spike_at_10x_has_no_distinct_inflection(model):
     # the axon crosses the criterion before the search window opens, and the
     # old picker returned ~0 mV from the upstroke next to the peak
     r = spike_amplitude(model, 10 * RHEOBASE[model])
-    assert not r["distinct"]
-    assert r["amplitude"] is None
-    assert r["t_inflection"] is None and r["v_inflection"] is None
+    assert r["fired"] and not r["distinct"]
+    assert np.isnan(r["amplitude"])
+    assert np.isnan([r["t_inflection"], r["v_inflection"]]).all()
     assert r["t_spike"] <= somatic.START + somatic.CHARGING
     assert r["peak_above_rest"] > 60  # it did spike
     assert len(r["trace"][0]) > 0
@@ -136,13 +135,14 @@ def test_somatic_spike_at_10x_has_no_distinct_inflection(model):
 def test_somatic_spike_near_threshold_is_a_smooth_hump(model):
     # 1.05x used to return 8.8-9.3 mV, bigger than 1.5x
     r = spike_amplitude(model, 1.05 * RHEOBASE[model])
-    assert not r["distinct"]
-    assert r["amplitude"] is None
+    assert r["fired"] and not r["distinct"]
+    assert np.isnan(r["amplitude"])
     assert r["peak_above_rest"] > 10
 
 
-def test_somatic_spike_without_a_step_spike_is_none():
-    assert spike_amplitude("multi", 0.5 * RHEOBASE["multi"]) is None
+def test_somatic_spike_without_a_step_spike_has_not_fired():
+    r = spike_amplitude("multi", 0.5 * RHEOBASE["multi"])
+    assert not r["fired"] and np.isnan(r["amplitude"])
 
 
 # PYTHON.md dendrotoxin row (KLT removed): mV at 1.5x and 3x its rheobase

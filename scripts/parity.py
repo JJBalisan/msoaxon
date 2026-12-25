@@ -155,7 +155,7 @@ def p3() -> dict[str, Any]:
         rb = out[f"P3a/{name}"]
         for k in MULTIPLES:
             amp = somatic.ap_amplitude(CELLS[name], k * rb)
-            out[f"P3e/{name}/{k}x"] = None if amp is None else amp.amplitude
+            out[f"P3e/{name}/{k}x"] = amp.amplitude if amp.distinct else None
     return out | p3f()
 
 

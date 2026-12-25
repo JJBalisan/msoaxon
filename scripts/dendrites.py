@@ -535,7 +535,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
 
     def amp_or_none(r: somatic.SpikeAmplitude) -> float | None:
         # None when the soma has no distinct inflection at that step
-        return None if r.amplitude is None else float(r.amplitude)
+        return float(r.amplitude) if r.distinct else None
 
     res["G_somatic_spike"] = {
         "rheobase_pA": float(rb),
