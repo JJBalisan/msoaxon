@@ -91,6 +91,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         for name, p in inspect.signature(fn).parameters.items()
         if p.default is not p.empty
     )
+    names = taken(fn)
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
@@ -100,13 +101,7 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*args, **kw)
         except TypeError as error:
-            # here, after the error: _keywords imports this module
-            from msoaxon import _keywords, _removed  # noqa: PLC0415
-
-            bad = _keywords.unexpected(error)
-            better = None
-            if bad is not None and _removed.keyword(fn, bad[1]) is not None:
-                better = _keywords.explain(error, checked)
+            better = _renamed(error, checked, kw, names)
             if better is None:
                 name_caller(error, found)
                 raise
@@ -1291,19 +1286,66 @@ def doubles(
     )
 
 
-def _renamed(error: TypeError, fn: Callable[..., Any]) -> TypeError | None:
+def taken(fn: Callable[..., Any]) -> frozenset[str] | None:
+    """The names fn takes by keyword; None if it takes any (a **kw)."""
+    parameters = inspect.signature(fn).parameters.values()
+    if any(p.kind is p.VAR_KEYWORD for p in parameters):
+        return None
+    return frozenset(
+        p.name
+        for p in parameters
+        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+    )
+
+
+def refused(kw: Mapping[Any, Any], names: frozenset[str] | None) -> str | None:
+    """The keyword of kw that Python refuses first, if the keys show it.
+
+    Python refuses the first key that the function does not take. Only a
+    plain str is looked at: its type is tested first, and then it is looked
+    up in `names` (taken), which holds msoaxon's own, so no method of a
+    caller's key runs here. A key of another type ends the pass with None:
+    whether Python takes it cannot be known without its methods.
+    """
+    if names is None:
+        return None
+    for key in kw:
+        if type(key) is not str:
+            return None
+        if key not in names:
+            return key
+    return None
+
+
+def _renamed(
+    error: TypeError,
+    fn: Callable[..., Any],
+    kw: Mapping[Any, Any],
+    names: frozenset[str] | None,
+) -> TypeError | None:
     """The error for a keyword of fn that 2.0.0 renamed, or None.
 
     Only such a keyword changes what fn says (_removed.KEYWORDS): the
-    refusal of any other one stays Python's.
+    refusal of any other one stays Python's. Which keyword was refused is
+    read from the call's own keys (refused), never from the error's text
+    (#525): a key that is no plain str can put any name there. The text
+    only has to agree, so that the error is the refusal of that keyword.
+
+    Args:
+        error: A TypeError caught around the call of fn.
+        fn: The wrapper called.
+        kw: The call's keywords.
+        names: The names fn takes by keyword (taken).
     """
+    name = refused(kw, names)
+    if name is None:
+        return None
     # here, after the error: _keywords imports this module
     from msoaxon import _keywords, _removed  # noqa: PLC0415
 
-    bad = _keywords.unexpected(error)
-    if bad is None or _removed.keyword(fn, bad[1]) is None:
+    if _removed.keyword(fn, name) is None:
         return None
-    return _keywords.explain(error, fn)
+    return _keywords.explain(error, fn, given=name)
 
 
 def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -1312,13 +1354,14 @@ def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
     For a public function that has no other wrapper and needs none:
     nothing else about it changes.
     """
+    names = taken(fn)
 
     @functools.wraps(fn)
     def named(*args: Any, **kw: Any) -> Any:
         try:
             return fn(*args, **kw)
         except TypeError as error:
-            better = _renamed(error, named)
+            better = _renamed(error, named, kw, names)
             if better is None:
                 raise
             raise better from None
@@ -1345,6 +1388,7 @@ def numbers_first(
     # a method by its class: "PairSource.__call__"
     found = numeric_arguments(fn, where or fn.__qualname__)
     looked = found._replace(names=found.names[1:]) if own else found
+    names = taken(fn)
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
@@ -1353,7 +1397,7 @@ def numbers_first(
         try:
             return fn(*args, **kw)
         except TypeError as error:
-            better = _renamed(error, checked)
+            better = _renamed(error, checked, kw, names)
             if better is None:
                 name_caller(error, found)
                 raise

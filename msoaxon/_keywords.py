@@ -106,6 +106,7 @@ def explain(
     fn: Callable[..., Any],
     skip: Iterable[str] = (),
     name: str | None = None,
+    given: str | None = None,
 ) -> TypeError | None:
     """Returns the error with the valid keywords, if it is fn's own refusal.
 
@@ -115,6 +116,9 @@ def explain(
         skip: Names of fn that the caller cannot give.
         name: What to call the function in the message, if not what Python
             called it (a private one behind a public one).
+        given: The refused keyword as the call's own keys show it
+            (_checks.refused), where the caller has them: an error that
+            names another keyword is then not that refusal (#525).
 
     Returns:
         A TypeError that says what the error said and which keywords fn
@@ -130,6 +134,8 @@ def explain(
         text = text.split(". ", 1)[0]
     found = _UNEXPECTED.match(text)
     if found is None or found["fn"].split(".")[-1] != fn.__name__:
+        return None
+    if given is not None and found["name"] != given:
         return None
     if not _binding(error, fn):
         return None
@@ -184,13 +190,16 @@ def checked(fn: F) -> F:
     """Makes fn say which keywords it takes when it is given another.
 
     Only the refusal of a keyword is changed (see explain()): its type, the
-    moment it comes and every other error stay Python's.
+    moment it comes and every other error stay Python's. Which keyword was
+    refused is read from the call's own keys (_checks.refused), so a key
+    that is no plain str gets Python's own error (#525).
 
     It also refuses True or False for a number of fn, before fn runs
     (_checks.plain_arguments, #431). Which arguments are numbers is read here,
     once.
     """
     numbers = _checks.numeric_arguments(fn)
+    names = _checks.taken(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -199,7 +208,10 @@ def checked(fn: F) -> F:
         try:
             return fn(*args, **kwargs)
         except TypeError as error:
-            better = explain(error, fn)
+            given = _checks.refused(kwargs, names)
+            better = None
+            if given is not None:
+                better = explain(error, fn, given=given)
             if better is None:
                 _checks.name_caller(error, numbers)
                 raise
