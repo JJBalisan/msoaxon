@@ -315,3 +315,63 @@ def test_the_pair_beside_a_caller_s_inhibition_is_checked(delay, runs):
         co.spike_probability(TWO, [delay], 96.0, events=source, **TRIALS)
     assert not runs
     assert not reads  # the fields of the caller's object are left alone
+
+
+# --- the largest delay of a window (#551) -----------------------------------
+# coincidence_window took a max_delay of 16 ms for a plain pair, whose
+# second EPSG is then at 21 ms, after the run
+
+MULTI = msoaxon.Multi()
+WINDOWS = {
+    "threshold searched for": (TWO, {}),
+    "threshold given": (TWO, {"threshold": 48.0}),
+    "two sites": (MULTI, {"input_node": 1, "input_node2": 2}),
+    "Relative criterion": (TWO, {"criterion": co.Relative(0.5)}),
+}
+
+
+@pytest.mark.parametrize("name", ["threshold given", "threshold searched for"])
+def test_the_counter_sees_a_window(name, runs):
+    cell, kw = WINDOWS[name]
+    co.coincidence_window(cell, 0.03, **kw)
+    assert runs
+
+
+@pytest.mark.parametrize("max_delay", [ROUNDED, 15.0, 16.0, 30.0])
+@pytest.mark.parametrize("name", WINDOWS)
+def test_a_window_whose_largest_delay_is_after_the_run(name, max_delay, runs):
+    cell, kw = WINDOWS[name]
+    with pytest.raises(ValueError, match=f"max_delay {LATE}"):
+        co.coincidence_window(cell, 0.03, max_delay=max_delay, **kw)
+    assert not runs
+
+
+@pytest.mark.parametrize("max_delay", [14.99, LAST])
+def test_a_window_whose_largest_delay_is_in_the_run(max_delay):
+    # the same boundary as with the default of 1 ms. Each width is within
+    # 1e-4 ms (delay_tol) of it; the margin is ten times that
+    got = co.coincidence_window(TWO, 0.03, max_delay=max_delay)
+    want = co.coincidence_window(TWO, 0.03)
+    assert got.threshold == want.threshold
+    assert got.width == pytest.approx(want.width, abs=1e-3)
+
+
+def test_a_late_best_delay_leaves_room_for_max_delay():
+    # delay -1 ms would be before the run, but the pre-pulse puts the best
+    # delay near 0.3 ms, so the outermost one tried is about -0.7 ms. This
+    # is why such a max_delay is not refused before the search (#551)
+    source = synaptic.PairSource(start=0.8, pre=((0.4, 60.0),))
+    edges = co.coincidence_window_edges(TWO, 0.03, events=source, max_delay=1.0)
+    assert edges.lo < edges.delay < edges.hi
+
+
+def test_a_reference_too_low_to_spike_needs_no_room_for_max_delay():
+    # no outer delay is tried then, so that call too goes on working (#551)
+    edges = co.coincidence_window_edges(
+        TWO,
+        0.03,
+        events=synaptic.PairSource(start=0.5),
+        max_delay=1.0,
+        reference=(0.0, 1.0),
+    )
+    assert math.isnan(edges.lo) and math.isnan(edges.hi)
