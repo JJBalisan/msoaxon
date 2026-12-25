@@ -63,6 +63,7 @@ EPSP's peak in the AIS for the start of a spike.
 import dataclasses
 import math
 from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 import numpy as np
 
@@ -156,9 +157,13 @@ class Spike:
     times: np.ndarray
 
 
-@dataclasses.dataclass(frozen=True)
-class Fractions:
+@_checks.own
+class Fractions(NamedTuple):
     """The share of spikes starting in each group of compartments.
+
+    A named tuple, as msoaxon's other results are (a frozen dataclass in
+    1.x): it unpacks in the order below. With no spikes the count
+    is 0 and the four fractions are nan.
 
     Attributes:
         n_spikes: The number of spikes counted.

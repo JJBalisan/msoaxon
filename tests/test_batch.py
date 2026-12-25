@@ -271,7 +271,8 @@ def test_a_row_is_rerun_as_the_docstring_says(quantity, cell, kw):
     seed = {} if row["seed"] is None else {"seed": row["seed"]}
     assert bool(seed) == (quantity is coincidence.spike_probability)
     again = quantity(cell, **seed, **kw)
-    np.testing.assert_equal(fields(row, cell), {"value": again})
+    want = again._asdict() if hasattr(again, "_asdict") else {"value": again}
+    np.testing.assert_equal(fields(row, cell), want)
 
 
 @pytest.mark.parametrize(

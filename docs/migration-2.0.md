@@ -155,6 +155,22 @@ still unpacks (`width, th0 = coincidence.coincidence_window(...)`), and
 `r._asdict()` gives the dict, with the same keys in the same order. Each table
 below names the new type.
 
+`initiation.Fractions`, a frozen dataclass before, is a named tuple too. Its
+fields, their order and `distal` are as they were. `dataclasses.replace(f, ...)`
+is `f._replace(...)` now, `dataclasses.asdict(f)` is `f._asdict()`, and
+`dataclasses.fields(f)` is `f._fields`; setting a field is still an
+`AttributeError`, no longer a `dataclasses.FrozenInstanceError`. A pickle of a
+`Fractions` made by an earlier version does not load (a `TypeError` about 5
+missing arguments): compute it again. `initiation.Spike` stays a frozen
+dataclass.
+
+A row of `msoaxon.batch(initiation.initiation_fractions, ...)` changes with it.
+The result was whole under `row["value"]`, which is a `KeyError` now: the row
+has the columns `n_spikes`, `ais`, `node1`, `node2` and `other` in its place, as
+for every named tuple, so `row["value"].ais` is `row["ais"]`. `distal` is a
+property, not a field, and has no column: `row["value"].distal` is
+`row["node1"] + row["node2"]`.
+
 ## Constants that a script sets
 
 1.x let a script rebind any module constant (`constants.G_NA = ...`). Most of

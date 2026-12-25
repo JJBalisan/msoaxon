@@ -182,7 +182,7 @@ def batch(
 
     Row i holds "model" ("multi" or "two"), the cell's fields (v0, node,
     model_type, ..., tol), "seed", the result's fields (a NamedTuple's
-    `_asdict()`; any other result, a float or an initiation.Fractions, is
+    `_asdict()`, an initiation.Fractions too; any other result, a float, is
     under "value") and "error": None, or
     "<ExceptionType>: <message>" when the run raised, in which case the
     row has no result fields and the other rows are unaffected. A
