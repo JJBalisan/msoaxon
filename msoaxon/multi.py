@@ -535,8 +535,10 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
 
     Every field but Morphology.key and Membrane.settings, which no run
     reads, a membrane's morphology included; not the fields a subclass adds.
-    Worked out once for each bundle, as no value in it can change, and again
-    if an array's shape, strides or dtype has (numpy still lets them be set).
+    Worked out once for each bundle, and again if a field holds another
+    object than it did (object.__setattr__, #503), or an array's shape,
+    strides or dtype has changed (numpy still lets them be set). The fields
+    are looked up in the instance's dict: none is asked for once more.
 
     Returns:
         The other values, the arrays' shapes and dtypes, as one repr, so that
@@ -544,13 +546,17 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
     """
     state = vars(bundle)  # asked for once, as in 1.x
     known = state.get("_known_contents")
-    if known is not None and _layout(known[0]) == known[1]:
+    if known is not None and _is_as_known(state, known):
         return known[2]
     if state.get("_read") is not _checks.BUNDLE_READ or (
         type(bundle) is not Membrane and type(bundle) is not Morphology
     ):
         _freeze(bundle)  # again: a slotted subclass is unpickled its own way
-    values, data, held = [], [], []
+    own = Morphology if isinstance(bundle, Morphology) else Membrane
+    names = tuple(own.__dataclass_fields__)
+    # before they are read: one that is changed meanwhile is read again
+    fields = tuple(map(state.get, names))
+    values, data, held, inside = [], [], [], []
 
     def add(value: object) -> None:
         if isinstance(value, np.ndarray):
@@ -566,6 +572,7 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
             values.append(inner[0])
             data.append(inner[1])
             held.extend(vars(value)["_known_contents"][0])
+            inside.append((value, inner))
         elif sparse.issparse(value):
             add((value.shape, value.indptr, value.indices, value.data))
         elif isinstance(value, bool | np.bool_):
@@ -577,16 +584,40 @@ def _contents(bundle: "Morphology | Membrane") -> tuple[str, bytes]:
         else:
             values.append(value)
 
-    own = Morphology if isinstance(bundle, Morphology) else Membrane
-    for name in own.__dataclass_fields__:
+    for name in names:
         if name == "labels":  # as they are: a cell has many
             values.append(tuple(map(_plain_label, bundle.labels)))
         elif name not in ("key", "settings"):
             add(getattr(bundle, name))
-    known = repr(tuple(values)), b"".join(data)
+    contents = repr(tuple(values)), b"".join(data)
     held = tuple(held)
-    object.__setattr__(bundle, "_known_contents", (held, _layout(held), known))
-    return known
+    known = held, _layout(held), contents, names, fields, tuple(inside)
+    object.__setattr__(bundle, "_known_contents", known)
+    return contents
+
+
+def _is_as_known(state: dict[str, Any], known: tuple[Any, ...]) -> bool:
+    """Whether a bundle still has the contents that _contents kept of it.
+
+    Args:
+        state: The bundle's instance dict.
+        known: What _contents kept there: the arrays, their _layout, the
+            contents, the fields' names, the objects that they held, and
+            each morphology among those with its contents then.
+    """
+    held, layout, _, names, fields, inside = known
+    if not all(map(operator.is_, map(state.get, names), fields)):
+        return False
+    for morph, contents in inside:  # it may have been changed itself
+        its = object.__getattribute__(morph, "__dict__")
+        inner = its.get("_known_contents")
+        if (
+            inner is None
+            or inner[2] is not contents
+            or not _is_as_known(its, inner)
+        ):
+            return False
+    return _layout(held) == layout
 
 
 def _layout(arrays: tuple[np.ndarray, ...]) -> tuple[Any, ...]:

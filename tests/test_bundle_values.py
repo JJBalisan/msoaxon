@@ -8,7 +8,9 @@ bundle_values_record.json.gz says how each call ended on `main`
 (d469ade5) and how it ends here: that it ran, or the class of its error.
 Three things are held:
 
-- each call ends here as the record says (in 16 parts);
+- each call ends here as the record says (in 16 parts), but for 82
+  with an object of a class of the caller's that an older NumPy or
+  SciPy ends otherwise, each in the one way stated in OLDER (#502);
 - the record itself: an object of a class of the caller's, a proxy of
   one, a copy, and an object of one of the two classes itself with
   plain values end as on `main`, but for the 112 calls with a list or
@@ -34,7 +36,9 @@ import json
 import pathlib
 
 import bundle_values as table
+import numpy as np
 import pytest
+from scipy import sparse
 
 HERE = pathlib.Path(__file__).parent
 with gzip.open(
@@ -66,6 +70,94 @@ def moved(name):
     return "failed on main, runs here" if now == "ran" else "another error"
 
 
+def end_of(call, *args):
+    """How a call of NumPy's or SciPy's own ends: "ran" or its error."""
+    try:
+        call(*args)
+    except (TypeError, ValueError) as error:
+        return type(error).__name__
+    return "ran"
+
+
+def derived(given, end):
+    """The names with this value in a class of the caller's, and this end."""
+    return [
+        name
+        for name in NAMES
+        if " | derived, " in name
+        and name.split(" | ")[1].endswith(given)
+        and NOW[name] == end
+    ]
+
+
+# The record was made with NumPy 2.5 and SciPy 1.18. An object of a class
+# of the caller's is not checked but computed with, as in 1.x, so what
+# refuses a wrong value there is NumPy or SciPy, and three of their
+# refusals are newer than the oldest versions that msoaxon runs on. `main`
+# before #487 (d469ade5) ends each of the 82 calls the same way with
+# NumPy 2.0.0 and SciPy 1.13.0 (#502). What the installed version does is
+# asked of the library's own call, not of its version number: (that call,
+# its end now, its end in the older one, {name: the older end}). A call
+# that ends in any other way fails.
+OLDER = {
+    # float() of an array of one: a warning before NumPy 2.4
+    "array of one": (
+        lambda: float(np.ones(1)),
+        "TypeError",
+        "ran",
+        {
+            name: "ran"
+            for name in derived("= an array of one", "TypeError")
+            if not name.split(" | ")[1].startswith("n = ")
+        },
+    ),
+    # None as a shape: () before NumPy 2.3, so the arrays have no axis
+    "no shape": (
+        lambda: np.full(None, 1.0),
+        "TypeError",
+        "ran",
+        {
+            name: "ValueError"
+            if name.endswith(" | initial_state")
+            else "IndexError"
+            for name in derived("n = None", "TypeError")
+            if name.endswith(
+                (" | initial_state", " | membrane", " | mso_axon, in its mem")
+            )
+        },
+    ),
+    # a sparse array of text: another error before SciPy 1.14
+    "sparse text": (
+        lambda: sparse.csc_array("text"),
+        "ValueError",
+        "TypeError",
+        dict.fromkeys(derived("jac = text", "ValueError"), "TypeError"),
+    ),
+}
+
+
+def ends_here():
+    """The record, with the older ends that this NumPy and SciPy give."""
+    ends = dict(NOW)
+    for call, newer, older, names in OLDER.values():
+        end = end_of(call)
+        assert end in (newer, older)
+        if end == older:
+            ends.update(names)
+    return ends
+
+
+def test_the_ends_of_an_older_numpy_are_these():
+    count = {why: len(names) for why, (*_, names) in OLDER.items()}
+    assert count == {"array of one": 57, "no shape": 9, "sparse text": 16}
+    for *_, names in OLDER.values():
+        for name, end in names.items():
+            # never an object of msoaxon's own class: those are checked by
+            # msoaxon, and end alike with every NumPy
+            assert not table.is_exact(name)
+            assert end != NOW[name] == MAIN[name]
+
+
 def test_the_record_is_of_this_table():
     assert sorted(CASES) == NAMES
     assert len(NAMES) == 24327
@@ -73,11 +165,11 @@ def test_the_record_is_of_this_table():
 
 @pytest.mark.parametrize("part", range(PARTS))
 def test_each_call_ends_as_the_record_says(part):
-    wrong = {}
+    wrong, want = {}, ends_here()
     for name in NAMES[part::PARTS]:
         end = table.ended(table.outcome(CASES[name]))
-        if end != NOW[name]:
-            wrong[name] = end, NOW[name]
+        if end != want[name]:
+            wrong[name] = end, want[name]
     assert wrong == {}
 
 
