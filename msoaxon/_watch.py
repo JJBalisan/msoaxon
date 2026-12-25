@@ -236,8 +236,8 @@ USE: dict[str, str] = {
     "two.RTOL": _TOL,
     "two.ATOL": _TOL,
     "two.MAX_STEP": "give `max_step=` to the call: `msoaxon.run`, "
-    "`two.two_cpt` and the analysis functions that take a cell have it; a "
-    "`Two` cell has none",
+    "`two.two_cpt` and the analysis functions that take a cell have it "
+    "(`resonance.best_frequency` in `kw=`); a `Two` cell has none",
     "two.R1_DEFAULT": "give `Two(params={'r1': ...})`",
     "two.NA_VHALF": _NA_VHALF,
     "two.NA_VHALF_NEG": _NA_VHALF,

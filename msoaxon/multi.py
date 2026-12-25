@@ -3201,7 +3201,11 @@ def mso_axon(
               number of EPSG-shaped conductances, each with its own
               onset, compartment, peak, kinetics and reversal, never
               cut off); amp scales every peak (1.0 uses them as given);
-              start, stop and input_node are ignored.
+              start, stop and input_node are ignored. The time the
+              events start matters: the default cell is still settling
+              early in a run, so events before the usual 5 ms can give
+              another answer. mem=membrane(v0, rebalance_rest=True)
+              removes this (docs/events.md).
         start: See stim [ms].
         stop: See stim [ms].
         amp: See stim.

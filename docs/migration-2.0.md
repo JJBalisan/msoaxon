@@ -228,8 +228,8 @@ same model; `constants.V_REST_REF`; `synaptic.T0`, `EPSG_NORM` and
 value, but not these arrays); the presets (pass your own dict); `multi.LUMPED` (give `morph=`);
 `multi.ACTIVE_GATES` (give `model_type=`); `two.MAX_STEP` on a `Two` cell
 (give `max_step=` to the call: `msoaxon.run`, `two.two_cpt` and the analysis
-functions that take a cell have it); and the structure constants (`N_CPT`,
-`_PARENT`, ...), which are not settings.
+functions that take a cell have it, `resonance.best_frequency` in `kw=`); and
+the structure constants (`N_CPT`, `_PARENT`, ...), which are not settings.
 
 For the six that still work, 1.14.0's answer depended on when you set them. With
 `multi.V_H = -40.0` set before the first run, the peak of the same step is

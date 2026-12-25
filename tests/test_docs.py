@@ -165,6 +165,10 @@ def test_every_function_that_takes_events_says_their_time_matters(api):
         for words in ("time the events start matters", "usual 5 ms"):
             assert words in text, name
         assert '{"rebalance_rest": True} removes this' in text, name
+    # its events are in syn=, and its membrane is mem=
+    text = " ".join(inspect.getdoc(msoaxon.mso_axon).split())
+    assert "time the events start matters" in text
+    assert "rebalance_rest=True) removes this" in text
 
 
 def removed_names():
