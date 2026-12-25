@@ -191,8 +191,8 @@ def test_the_crates_readme_links_to_its_release():
         r"github\.com/JJBalisan/msoaxon/(?:blob|tree)/([^/)\s]+)/([^)\s]*)",
         text,
     )
-    assert links
-    assert {ref for ref, path in links if path != "LICENSE"} == {f"v{release}"}
+    assert {path for ref, path in links if ref == "main"} == {"LICENSE"}
+    assert {ref for ref, _ in links} == {"main", f"v{release}"}
 
 
 @pytest.mark.repository("rust/")

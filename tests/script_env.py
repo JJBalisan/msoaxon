@@ -1,5 +1,6 @@
 """The environment in which the tests run the analysis scripts."""
 
+import atexit
 import functools
 import os
 import tempfile
@@ -17,11 +18,13 @@ LIMITS = (
 
 
 @functools.cache
-def _matplotlib_folder() -> tempfile.TemporaryDirectory:
+def _matplotlib_folder() -> str:
     """Returns this process's folder for matplotlib, deleted when it ends."""
-    return tempfile.TemporaryDirectory(
+    folder = tempfile.TemporaryDirectory(
         prefix="msoaxon-mpl-", ignore_cleanup_errors=True
     )
+    atexit.register(folder.cleanup)
+    return folder.name
 
 
 def script_env() -> dict[str, str]:
@@ -37,7 +40,7 @@ def script_env() -> dict[str, str]:
     limits = {k: os.environ[k] for k in LIMITS if k in os.environ}
     return {
         "MPLBACKEND": "Agg",
-        "MPLCONFIGDIR": _matplotlib_folder().name,
+        "MPLCONFIGDIR": _matplotlib_folder(),
         "PATH": "",
         **limits,
     }
