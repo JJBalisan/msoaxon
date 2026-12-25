@@ -789,34 +789,49 @@ def test_the_other_searches_give_inf_where_a_spike_is_elsewhere():
     assert found == [np.inf] * 4
 
 
-def test_a_narrow_range_below_a_threshold_is_counted():
-    counts = collections.Counter()
-    assert not wrong_claims(*narrow_range(), counts=counts)
-    assert counts == {"narrow range left out": 1}
-
-
 def answering(monkeypatch, found, search="sine_threshold_current"):
     monkeypatch.setattr(resonance, search, lambda *_a, **_kw: found)
 
 
-@pytest.mark.parametrize("times", [1.0005, 1.01])
-def test_a_threshold_inside_a_wide_range_is_wrong(times, monkeypatch):
-    # real runs: the upper range of the draw goes on for more than 1%
-    found = times * 6924.74
+# The search's answer is given in the tests below, and not asked: a platform's
+# last digits move it by up to 1e-4 (0.7 pA here), and so the input just below
+# it into a narrow range or out of it. The edges of the ranges themselves move
+# by up to 0.04 pA with the solver's tolerance.
+
+
+@pytest.mark.parametrize(
+    ("found", "counts"),
+    [
+        # the input below is 6922.42 pA, 0.27 pA inside the narrow range
+        (6924.5, {"narrow range left out": 1}),
+        # and 6923.02 pA, 0.33 pA above it, where the cell is silent
+        (6925.1, {}),
+    ],
+)
+def test_complete_runs_measure_a_narrow_range(found, counts, monkeypatch):
     answering(monkeypatch, found)
-    cell, criterion, question = narrow_range()
+    seen = collections.Counter()
+    assert not wrong_claims(*narrow_range(), counts=seen)
+    assert seen == counts
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        # inside a wide range, the input below more than 5 pA above its edge
+        7315.0,
+        7320.0,
+        # in the next range, the input below 1.1 pA inside the first
+        7327.5,
+    ],
+)
+def test_a_threshold_too_high_above_a_wide_range_is_wrong(found, monkeypatch):
+    # 26 Hz below the draw the cell fires from 7307.4 to 7326.4 pA, 0.26%
+    # wide, and from 7327.2 pA on
+    answering(monkeypatch, found)
+    cell, criterion, question = narrow_range(f=271.3783502349319)
     assert wrong_claims(cell, criterion, question) == [
         ("fires", False, question.at(found * (1 - OFF)))
-    ]
-
-
-def test_a_threshold_above_a_range_wider_than_the_margin_is_wrong(monkeypatch):
-    # real runs, 1 Hz below the draw: it fires from 6929.26 to 6937.16 pA,
-    # 0.114% wide, and then from 6938.34 pA on
-    answering(monkeypatch, 6938.48)
-    cell, criterion, question = narrow_range(f=296.3783502349319)
-    assert wrong_claims(cell, criterion, question) == [
-        ("fires", False, question.at(6938.48 * (1 - OFF)))
     ]
 
 
