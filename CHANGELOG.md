@@ -172,9 +172,9 @@ instead:
   met the criterion only at another compartment than the cell's `node`, such as
   `coincident_threshold(Multi(), 0.0, input_node=4)`: a `ValueError`, where it
   returned `inf` (#506).
-- A `Two` at another `node` than 3 or 5 whose `params` give no `gNa2`, such as
-  `Two(node=7)`: a `ValueError` where it is used. For the old result write
-  `Two(node=7, params={"gNa2": 140.0})` (#438).
+- A `Two` with axonal Na at another `node` than 3 or 5 whose `params` give no
+  `gNa2`, such as `Two(node=7)`: a `ValueError` where it is used. For the old
+  result write `Two(node=7, params={"gNa2": 140.0})` (#438).
 - A `Multi(...)` or a `Two(...)` with a `node`, a `model_type` or a `tol` that
   no run takes: the `ValueError` now comes where the cell is made, not at its
   first use (#438).
@@ -222,8 +222,8 @@ is a `ValueError` (#438, under "Changed").
   another value inside its `rel_tol`: the rheobase of `Multi(node=5)` goes
   from 3565.01 to 3564.83 pA.
 - **`somatic.rheobase_current`** of a cell that cannot fire, such as
-  `Two(model_type="active-H", node=9, params={"gNa2": 140.0})`, returns `inf`
-  where native mode stopped with "Step size is too small" (#339).
+  `Two(model_type="active-H", node=9)`, returns `inf` where native mode stopped
+  with "Step size is too small" (#339).
 - **`with_axon() == LUMPED`** is now true: cells are equal when their contents
   are, to the last bit, and the caches go by contents too (#322).
 - **A run cut short by `stop_on_spike`** can no longer happen in the five
@@ -904,14 +904,16 @@ tables; the nightly check accepts either set as a whole (#318).
   `Multi`, or of `multi.mso_axon`, lists only the types that a `Multi` takes,
   and `'Active-sodium'` there is answered with "did you mean 'active-sodium'?".
   No result changes.
-- A `Two` at another `node` than 3 or 5 is refused where it is used, unless its
-  `params` give `gNa2` (#438). `TwoCpt.m` calibrated the axonal Na conductance
+- A `Two` with axonal Na at another `node` than 3 or 5 is refused where it is
+  used, unless its `params` give `gNa2` (#438). `TwoCpt.m` calibrated the axonal Na conductance
   for those two nodes only and gives every other node 140 nS: such a cell ran
   with that value without a word. The `ValueError` names both ways on. For the
   old result, write `Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
   `coincidence.calibrated_gna2(Two(node=7), target)`, which still takes the
-  cell without a `gNa2`. The rule holds for every `model_type`; one without a Na
-  current does not use the value, and any will do.
+  cell without a `gNa2`. The types with axonal Na are `"active-full"` and
+  `"Active-sodium"`; a cell of any other `model_type`, such as
+  `Two(model_type="active-H", node=9)`, does not use the value and runs without
+  it, as in 1.x.
   `scripts/coincidence_window.py` has an option `--gna2` for it. `two.two_cpt`
   and `two.get_params` are as they were. No result changes.
 - `coincidence.coincident_threshold` raises a `ValueError` where it returned
@@ -1112,8 +1114,8 @@ tables; the nightly check accepts either set as a whole (#318).
   can report that it found no threshold, it returns `inf` with the new
   `msoaxon.SearchLimitWarning`. The warning names the last amplitude that ran
   on the way up and the next, which failed:
-  `coincident_threshold(Two(model_type="active-H", node=9,
-  params={"gNa2": 140.0}), 0.0, ceiling=math.inf)` gives `inf` and says, on
+  `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
+  ceiling=math.inf)` gives `inf` and says, on
   Windows and Linux, "the largest
   that ran there was 1759218604441600.0 nS: at the next,
   3518437208883200.0 nS, the solver failed". Where the solver fails depends

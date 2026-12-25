@@ -154,7 +154,8 @@ else the axon compartment.
 
 The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
 is what the golden traces and the analyses use for nodes 3 and 5. A
-`msoaxon.Two` at any other node needs its `gNa2` in `params` (#438).
+`msoaxon.Two` at any other node needs its `gNa2` in `params` (#438), unless
+its model type has no axonal Na and so does not use the value.
 
 | Parameter | Node 3 | Node 5 | Source |
 |---|---|---|---|
