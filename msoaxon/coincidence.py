@@ -3265,7 +3265,10 @@ def coincident_threshold(
             input_node2 names that setting of the reference pair
             instead, as it does for a source that is a function of your
             own; without a Relative criterion, an input_node other than
-            1 or an input_node2 is an error.
+            1 or an input_node2 is an error. The time the events start matters:
+            a default Multi is still settling early in a run, so events before
+            the usual 5 ms can give another answer. membrane={"rebalance_rest":
+            True} removes this (docs/events.md).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -3355,7 +3358,10 @@ def coincident_threshold_curve(
         criterion: The spike criterion (see coincident_threshold()), resolved
             here once rather than in every worker.
         events: An event source or tuple (see coincident_threshold()); the
-            delays go to the source.
+            delays go to the source. The time the events start matters: a
+            default Multi is still settling early in a run, so events before the
+            usual 5 ms can give another answer. membrane={"rebalance_rest":
+            True} removes this (docs/events.md).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -3436,10 +3442,20 @@ def threshold_curve_width(
 @_removed.renamed_fields
 @_checks.own
 class Window(NamedTuple):
-    """coincidence_window's result."""
+    """coincidence_window's result.
 
-    width: float  # [ms]; nan if the input still spikes at max_delay
-    # the threshold the margin is taken from [nS; with events: amp's unit]
+    Attributes:
+        width: The window's full width [ms]; nan if the input still spikes
+            at max_delay, does not spike at delay 0 (with events, dt_inh or
+            inh: at the delay of the lowest threshold), or if threshold is
+            not finite.
+        threshold: The threshold that the margin is taken from [nS]: the one
+            given, or that at delay 0, or with events, dt_inh or inh the
+            lowest over delay, with events in the unit the source gives amp.
+            inf if none is found.
+    """
+
+    width: float
     threshold: float
 
     def __getattr__(self, name: str) -> Any:
@@ -3534,7 +3550,10 @@ def coincidence_window(
             `threshold` may not be given. So a call with events, dt_inh or
             inh measures the window about the delay with the lowest
             threshold, and one with a plain pair about delay 0: the two can
-            differ slightly.
+            differ slightly. The time the events start matters: a default Multi
+            is still settling early in a run, so events before the usual 5 ms
+            can give another answer. membrane={"rebalance_rest": True} removes
+            this (docs/events.md).
         dt_inh: The onset of an IPSG relative to the pair's first EPSG
             [ms]; negative leads. Builds a synaptic.PairSource from
             epsg_tau, input_node and input_node2 with the IPSG of `inh`,
@@ -3590,10 +3609,16 @@ def coincidence_window(
 
 @_checks.own
 class LowestThreshold(NamedTuple):
-    """lowest_threshold's result."""
+    """lowest_threshold's result.
 
-    delay: float  # where the threshold is lowest [ms]; nan if none
-    # the threshold there [nS, or the unit the source gives amp]; inf if none
+    Attributes:
+        delay: The delay where the threshold is lowest [ms]; nan if nothing
+            fires at any delay tried.
+        threshold: The threshold there [nS, or the unit the source gives
+            amp]; inf if nothing fires.
+    """
+
+    delay: float
     threshold: float
 
 
@@ -3640,7 +3665,10 @@ def lowest_threshold(
         span: The delays searched are -span to +span [ms]. Without
             events at most 5 ms: the pair's first EPSG starts at 5 ms.
         delay_tol: The tolerance of the delay [ms].
-        events: The event source (see coincident_threshold()).
+        events: The event source (see coincident_threshold()). The time the
+            events start matters: a default Multi is still settling early in a
+            run, so events before the usual 5 ms can give another answer.
+            membrane={"rebalance_rest": True} removes this (docs/events.md).
         criterion: The spike criterion (see coincident_threshold()).
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -3713,7 +3741,10 @@ def coincidence_window_edges(
         reference: (best delay, threshold) if already known, to skip
             lowest_threshold.
         events: The event source (see coincident_threshold()), with a signed
-            delay.
+            delay. The time the events start matters: a default Multi is still
+            settling early in a run, so events before the usual 5 ms can give
+            another answer. membrane={"rebalance_rest": True} removes this
+            (docs/events.md).
         criterion: The spike criterion (see coincident_threshold()).
         max_step: The solver's largest step [ms]; None: the function's default.
 
@@ -3729,8 +3760,9 @@ def coincidence_window_edges(
             max_delay is not finite and >= 0, the threshold of a
             reference is not > 0 (inf and nan give nan edges), or its
             delay is not finite where its threshold is. Also if a delay
-            that is tried puts an event outside the run: for max_delay
-            that is known only after the search for the best delay.
+            that is tried puts an event outside the run. That is seen only
+            when the delay is tried: after the search for the best delay,
+            or with a reference after the run at its delay.
     """
     return _window_edges(
         models._enter(
@@ -4029,6 +4061,10 @@ def spike_probability(
             it follows the source (see Relative), not the trials' jittered
             events.
         events: An event source or tuple (see coincident_threshold()), or None.
+            The time the events start matters: a default Multi is still settling
+            early in a run, so events before the usual 5 ms can give another
+            answer. membrane={"rebalance_rest": True} removes this
+            (docs/events.md).
         dt_inh: The IPSG onset relative to the pair's first EPSG [ms]
             (see coincidence_window()).
         inh: The IPSG's settings (see coincidence_window()).
@@ -4098,7 +4134,10 @@ def spiking_trials(
 
     Args:
         cell: The model: a models.Multi or models.Two.
-        event_lists: The trials' event tuples.
+        event_lists: The trials' event tuples. The time the events start
+            matters: a default Multi is still settling early in a run, so events
+            before the usual 5 ms can give another answer.
+            membrane={"rebalance_rest": True} removes this (docs/events.md).
         workers: See _parallel.map_tasks.
         executor: See _parallel.map_tasks.
         criterion: The spike criterion (see coincident_threshold()), resolved
@@ -4210,10 +4249,18 @@ def bilateral_spike_probability(
 
 @_checks.own
 class FibreWindow(NamedTuple):
-    """fibre_window's result."""
+    """fibre_window's result.
 
-    probability: np.ndarray  # shape (repeats, len(delays))
-    summaries: list[dict[str, float]]  # measure.tuning_summary per repeat
+    Attributes:
+        probability: The spike probability, 0 to 1, of shape (repeats,
+            len(delays)): a row for each repeat.
+        summaries: For each repeat, its curve's measure.tuning_summary() as
+            a dict: the fields of measure.Tuning, in ms but for the peak,
+            nan where that has nan.
+    """
+
+    probability: np.ndarray
+    summaries: list[dict[str, float]]
 
 
 @_keywords.checked
@@ -4286,10 +4333,17 @@ def fibre_window(
 
 @_checks.own
 class ItdTuning(NamedTuple):
-    """itd_tuning's result."""
+    """itd_tuning's result.
 
-    probability: np.ndarray  # spike probability per ITD
-    summary: dict[str, float]  # measure.tuning_summary of the curve
+    Attributes:
+        probability: The spike probability at each ITD, 0 to 1.
+        summary: The curve's measure.tuning_summary() as a dict: the fields
+            of measure.Tuning, in ms but for the peak, nan where that has
+            nan.
+    """
+
+    probability: np.ndarray
+    summary: dict[str, float]
 
 
 @_keywords.checked
@@ -4375,10 +4429,17 @@ def itd_tuning(
 @_removed.renamed_fields
 @_checks.own
 class PrepulseThresholds(NamedTuple):
-    """prepulse_coincident_thresholds' result [nS]."""
+    """prepulse_coincident_thresholds' result.
 
-    baseline: float  # the pair's threshold with no pre-pulse
-    # with each pre-pulse; the rise is minus baseline
+    Attributes:
+        baseline: The pair's threshold with no pre-pulse [nS]; inf if none
+            is found.
+        thresholds: The pair's threshold with the pre-pulse at each of
+            pre_dts [nS]; inf where none is found. The rise is thresholds -
+            baseline.
+    """
+
+    baseline: float
     thresholds: np.ndarray
 
     def __getattr__(self, name: str) -> Any:

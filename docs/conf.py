@@ -80,7 +80,9 @@ napoleon_attr_annotations = True
 autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 autodoc_typehints_format = "short"
-# a dataclass or a NamedTuple lists its fields from its "Attributes:" section
+# a dataclass or a NamedTuple lists its fields from its "Attributes:" section,
+# and not again as the parameters of its constructor
+autodoc_typehints_description_target = "documented_params"
 autodoc_default_options = {"show-inheritance": False}
 
 # Each site's live list, then the copy in docs/_inventories/: when a site is

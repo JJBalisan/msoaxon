@@ -125,41 +125,91 @@ def _fundamental(phase: np.ndarray, y: np.ndarray, detrend: int = 2) -> complex:
 
 @_checks.own
 class Scan(NamedTuple):
-    """best_frequency's result."""
+    """best_frequency's result.
 
-    f_best: float  # the extremum's frequency, a parabola's vertex [Hz]
-    value: Any  # fn's result at the best run, not at f_best
-    at_edge: bool  # the extremum is at an end of the coarse frequencies
-    freqs: list[float]  # every run's frequency, increasing [Hz]
-    values: list[Any]  # fn's result for each
+    Attributes:
+        f_best: The extremum's frequency [Hz]: the vertex of a parabola
+            through the runs around the best one, or that end of the coarse
+            frequencies if at_edge. nan if no run gave a finite number.
+        value: fn's result at the best run, which is at one of freqs and
+            not at f_best, in fn's unit. If no run gave a finite number,
+            the first run's result.
+        at_edge: Whether the extremum is at an end of the coarse
+            frequencies, so that the true one may lie outside them. Also
+            True if no run gave a finite number.
+        freqs: Every run's frequency, increasing [Hz].
+        values: fn's result at each of freqs.
+    """
+
+    f_best: float
+    value: Any
+    at_edge: bool
+    freqs: list[float]
+    values: list[Any]
 
 
 @_checks.own
 class SubthresholdResonance(NamedTuple):
-    """subthreshold_resonance_scan's result."""
+    """subthreshold_resonance_scan's result.
 
-    f_res: float  # a parabola's vertex [Hz]; nan unless resonant
-    z_peak: float  # the largest of z [MOhm]; nan unless resonant
-    q: float  # the largest of z over |Z| at f_low
-    z_low: float  # [MOhm]
-    f_low: float  # the lowest frequency [Hz]
+    Attributes:
+        f_res: The resonance frequency, a parabola's vertex [Hz]; nan
+            unless resonant.
+        z_peak: The largest of z [MOhm]; nan unless resonant.
+        q: The largest of z over z_low, a ratio; a number also where the
+            cell is not resonant.
+        z_low: ``|Z|`` at f_low [MOhm].
+        f_low: The lowest frequency of the scan [Hz].
+        resonant: Whether the peak is inside the coarse frequencies and q
+            is above MIN_RATIO.
+        freqs: Every run's frequency, increasing [Hz].
+        z: The soma's impedance ``|Z|`` at each of freqs [MOhm].
+        phase: The impedance's phase at each of freqs [degrees].
+    """
+
+    f_res: float
+    z_peak: float
+    q: float
+    z_low: float
+    f_low: float
     resonant: bool
-    freqs: list[float]  # [Hz]
-    z: list[float]  # |Z| [MOhm]
-    phase: list[float]  # [deg]
+    freqs: list[float]
+    z: list[float]
+    phase: list[float]
 
 
 @_checks.own
 class ThresholdResonance(NamedTuple):
-    """spike_resonance_scan's and epsg_resonance_scan's result."""
+    """spike_resonance_scan's and epsg_resonance_scan's result.
 
-    f_best: float  # where a parabola puts the lowest threshold [Hz]
-    # the lowest of thresholds, not one at f_best [pA; epsg: nS per event]
+    The thresholds are in pA for spike_resonance_scan() and in nS per event
+    for epsg_resonance_scan().
+
+    Attributes:
+        f_best: The frequency of the lowest threshold [Hz]: a parabola's
+            vertex, or that end of the coarse frequencies if at_edge. nan if
+            nothing fires at any frequency.
+        threshold: The lowest of thresholds [pA or nS], which is at one of
+            freqs and not at f_best; inf if nothing fires.
+        dip: The threshold at the lowest frequency over the lowest one, a
+            ratio; inf if nothing fires at the lowest frequency, nan if
+            nothing fires at any.
+        resonant: Whether the lowest threshold is inside the coarse
+            frequencies and dip is finite and above MIN_RATIO.
+        at_edge: Whether the lowest threshold is at an end of the coarse
+            frequencies, or nothing fires.
+        freqs: Every search's frequency (an EPSG train's rate), increasing
+            [Hz].
+        thresholds: The threshold at each of freqs [pA or nS]; inf where the
+            search found none.
+    """
+
+    f_best: float
     threshold: float
-    dip: float  # the threshold at the lowest frequency over it
+    dip: float
     resonant: bool
     at_edge: bool
-    freqs: list[float]  # [Hz]
+    freqs: list[float]
     thresholds: list[float]
 
 

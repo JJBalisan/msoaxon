@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from msoaxon import _removed
+
 
 def scalar(value: Any) -> Any:
     """Returns what a 0-d array holds, and anything else as it is.
@@ -63,16 +65,15 @@ def check_environment() -> None:
 def refuse_mode(given: Any) -> None:
     """Refuses 1.x's mode= among given keywords, saying what became of it.
 
+    In the sentence that a function without further keywords gives too
+    (_removed.keyword), which names the migration guide (#550).
     What is no mapping passes: it is the caller's to check.
 
     Raises:
         TypeError: If "mode" is one of them, whatever its value (#321).
     """
     if isinstance(given, Mapping) and "mode" in given:
-        raise TypeError(
-            f"mode={given['mode']!r}: native is the only mode since msoaxon "
-            "2.0.0. Leave mode out (msoaxon 1.x has the other modes)"
-        )
+        raise TypeError(_removed.cell_keyword("mode"))
 
 
 def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -1341,7 +1342,7 @@ def _renamed(
     if name is None:
         return None
     # here, after the error: _keywords imports this module
-    from msoaxon import _keywords, _removed  # noqa: PLC0415
+    from msoaxon import _keywords  # noqa: PLC0415
 
     if _removed.keyword(fn, name) is None:
         return None

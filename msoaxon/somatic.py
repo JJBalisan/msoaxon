@@ -89,10 +89,18 @@ def _run_args(
 
 @_checks.own
 class Response(NamedTuple):
-    """step_response's result."""
+    """step_response's result.
+
+    Attributes:
+        spiked: Whether the run spiked by the criterion after its input
+            started, as step_fires() says.
+        peak: The run's largest axon - soma [mV], at the cell's node: about
+            the criterion if it spiked, since the run stops there. A spike
+            before the input counts here and not in spiked.
+    """
 
     spiked: bool
-    peak: float  # the run's largest axon - soma [mV]
+    peak: float
 
 
 @_keywords.checked
@@ -118,7 +126,10 @@ def step_fires(
             (an event tuple, or a source called with delay 0: see
             coincidence.coincident_threshold()), its peaks scaled by
             `amp`: a train of EPSGs over the run's 110 ms, say. amp is
-            then a scale, not a current.
+            then a scale, not a current. The time the events start matters: a
+            default Multi is still settling early in a run, so events before the
+            usual 5 ms can give another answer. membrane={"rebalance_rest":
+            True} removes this (docs/events.md).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -193,7 +204,10 @@ def step_response(
         amp: Step amplitude [pA].
         criterion: The spike criterion (see step_fires()).
         events: An event list to run instead of the step (see
-            step_fires()).
+            step_fires()). The time the events start matters: a default Multi is
+            still settling early in a run, so events before the usual 5 ms can
+            give another answer. membrane={"rebalance_rest": True} removes this
+            (docs/events.md).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
@@ -244,7 +258,10 @@ def rheobase_current(
             the smallest scale of its peaks that fires, an EPSG train's
             rheobase in the sense of "how much synaptic drive". `guess`
             and the ceiling (1e6) are then in that scale's units: pass a
-            guess near the answer (the default 2000 suits pA).
+            guess near the answer (the default 2000 suits pA). The time the
+            events start matters: a default Multi is still settling early in a
+            run, so events before the usual 5 ms can give another answer.
+            membrane={"rebalance_rest": True} removes this (docs/events.md).
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:

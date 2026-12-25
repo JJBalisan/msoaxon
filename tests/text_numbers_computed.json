@@ -671,5 +671,14 @@
   {"number": 4, "point": "", "computed": -93.5785221342229, "kind": "us", "printed": "-94"},
   {"number": 5, "point": "", "computed": 50.85604293520747, "kind": "us", "printed": "51"},
   {"number": 6, "point": "", "computed": 50.49378934727186, "kind": "nS", "printed": "50.49"},
-  {"number": 7, "point": "", "computed": 53.73851805453729, "kind": "nS", "printed": "53.74"}]
+  {"number": 7, "point": "", "computed": 53.73851805453729, "kind": "nS", "printed": "53.74"}],
+ "event_start": [{"number": 1, "point": "", "computed": 46.2119275372378, "kind": "nS", "printed": "46.21"},
+  {"number": 2, "point": "", "computed": 48.06705720213597, "kind": "nS", "printed": "48.07"},
+  {"number": 3, "point": "", "computed": 47.757336777231764, "kind": "nS", "printed": "47.76"},
+  {"number": 4, "point": "", "computed": 48.43811461185811, "kind": "nS", "printed": "48.44"},
+  {"number": 5, "point": "", "computed": 48.067057202132986, "kind": "nS", "printed": "48.07"},
+  {"number": 6, "point": "", "computed": 47.75733677725776, "kind": "nS", "printed": "47.76"},
+  {"number": 7, "point": "", "computed": 48.007839587102985, "kind": "nS", "printed": "48.01"},
+  {"number": 8, "point": "", "computed": 48.06705720213529, "kind": "nS", "printed": "48.07"},
+  {"number": 9, "point": "", "computed": 47.757336777320454, "kind": "nS", "printed": "47.76"}]
 }

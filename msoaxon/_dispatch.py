@@ -555,7 +555,10 @@ def run(
             (msoAxon.m's behaviour, kept; such a run issues
             StimulusWarning).
         syn: Synaptic waveform settings (SynParams), or None. Give its
-            t_end: left out, a synaptic input ends at 20 ms.
+            t_end: left out, a synaptic input ends at 20 ms. The time the events
+            start matters: a default Multi is still settling early in a run, so
+            events before the usual 5 ms can give another answer.
+            membrane={"rebalance_rest": True} removes this (docs/events.md).
         input_node2: Second input site for "EPSGbilateral"; Multi only.
             An error with any other stimulus.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The

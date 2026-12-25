@@ -109,6 +109,16 @@ def kind(path, name):
     return "autoclass" if inspect.isclass(obj) else "autofunction"
 
 
+def told_fields(path, name):
+    """A named tuple's fields, if its docstring has them in "Attributes:".
+
+    autodoc would list each again, as "Alias for field number 0" (#550).
+    """
+    obj = getattr(importlib.import_module(path), name)
+    told = "Attributes:" in (obj.__doc__ or "")
+    return getattr(obj, "_fields", ()) if told else ()
+
+
 def rst(path):
     lines = [f".. py:currentmodule:: {path}", ""]
     for name in names(path):
@@ -116,6 +126,8 @@ def rst(path):
         lines.append(f".. {directive}:: {name}")
         if directive == "autoclass":
             lines.append("   :members:")
+            if fields := told_fields(path, name):
+                lines.append(f"   :exclude-members: {', '.join(fields)}")
         lines.append("")
     return lines
 
