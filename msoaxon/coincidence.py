@@ -3467,10 +3467,10 @@ def coincidence_window(
     """Finds the coincidence-window width at `margin` directly.
 
     Myoga et al held the input size fixed and varied the delay, and this
-    does the same: find the coincident threshold th0 (one bisection,
-    skipped if threshold is given), fix the amplitude at
-    (1 + margin) * th0, and bisect over delay, to delay_tol, for where
-    that input stops spiking. The width is twice that delay. With
+    does the same: find the coincident threshold (one bisection, skipped
+    if `threshold` is given), fix the amplitude at
+    (1 + margin) * threshold, and bisect over delay, to delay_tol, for
+    where that input stops spiking. The width is twice that delay. With
     input_node2 at another site than input_node, the window need not be
     symmetric about delay 0, so both edges are searched and the width is
     their sum, each edge to delay_tol and within max_delay. For each, the
@@ -3481,7 +3481,7 @@ def coincidence_window(
     instead, so for a cell that is not at rest at its start the two can
     differ slightly (Multi() with sites 1 and 2: 0.77071 ms here, 0.77043
     from the edges of PairSource(node=2, node2=1)); for a rebalanced cell
-    they agree. th0 stays the threshold at delay 0, which need not be the
+    they agree. The threshold stays that at delay 0, which need not be the
     lowest then (see coincidence_window_edges). A given threshold is
     first checked to spike at delay 0.
 
@@ -3491,13 +3491,14 @@ def coincidence_window(
     default tolerances, PYTHON.md) instead of a threshold search per
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
-    once the threshold curve rises above (1 + margin) * th0 it stays
-    above. Up to a delay of 1.5 ms every saved curve does (their only
-    dips there are <0.1% of th0, on the plateau at about twice th0).
-    Beyond 1.5 ms the threshold falls again: for Two() and Multi() it is
-    about 1.83 times th0 at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at
-    3 ms, so about 0.23 to 0.24 th0 below the plateau at its lowest
-    (near 2.3 ms). With the default pair and spike criterion, a margin
+    once the threshold curve rises above (1 + margin) times the threshold
+    at delay 0 it stays above. Up to a delay of 1.5 ms every saved curve
+    does (their only dips there are <0.1% of the threshold at delay 0, on
+    the plateau at about twice that). Beyond 1.5 ms the curve falls again:
+    for Two() and Multi() it is about 1.83 times the threshold at delay 0
+    at 2 ms, 1.77 at 2.25 ms and 1.90 to 1.93 at 3 ms, so about 0.23 to
+    0.24 of that threshold below the plateau at its lowest (near 2.3 ms).
+    With the default pair and spike criterion, a margin
     above about 0.77 but below 1 therefore gives a second range of
     spiking delays near 2 to 3 ms, which this function does not look
     for. With the default max_delay of 1 ms it cannot meet it. With a
@@ -3508,12 +3509,13 @@ def coincidence_window(
 
     Args:
         cell: The model: a models.Multi or models.Two.
-        margin: How far above th0 the input is, as a fraction.
+        margin: How far above the threshold the input is, as a fraction.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
-        rel_tol: The relative tolerance of th0.
+        rel_tol: The relative tolerance of the threshold.
         delay_tol: The tolerance of the boundary delay [ms].
         max_delay: The largest delay tried [ms].
-        threshold: th0 if already known, to skip its search.
+        threshold: The coincident threshold if already known, to skip its
+            search.
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
@@ -3525,8 +3527,8 @@ def coincidence_window(
         events: An event source (see coincident_threshold()) to measure instead
             of the pair, or None. With events, dt_inh or inh the window is
             measured by coincidence_window_edges (the delay is signed, and its
-            reference is the lowest threshold over delay, th0 below), and
-            threshold may not be given. So a call with events, dt_inh or
+            reference is the lowest threshold over delay), and
+            `threshold` may not be given. So a call with events, dt_inh or
             inh measures the window about the delay with the lowest
             threshold, and one with a plain pair about delay 0: the two can
             differ slightly.
@@ -3543,15 +3545,16 @@ def coincidence_window(
         (width, threshold): the width [ms], nan if the input still spikes at
         max_delay, if it does not spike at delay 0 (a threshold below
         the real threshold, as coincidence_window_edges gives nan edges
-        then) or if th0 is not finite (nothing fires up to the
+        then) or if the threshold is not finite (nothing fires up to the
         ceiling, or a given threshold is inf or nan), and the
         coincident threshold (with events: the lowest threshold over
         delay).
 
     Raises:
         ValueError: If margin or delay_tol is not > 0, or rel_tol is not
-            > 0 or margin is below it when th0 is searched for (the input
-            would be inside th0's own tolerance), or max_delay is not finite
+            > 0 or margin is below it when the threshold is searched for (the
+            input would be inside the threshold's own tolerance), or
+            max_delay is not finite
             and >= 0 (checked before any run), if threshold is not > 0
             (inf and nan give a nan width) or is given
             with events, dt_inh or inh, or if input_node (other than 1)

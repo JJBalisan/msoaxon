@@ -208,7 +208,7 @@ whole trace). Same bits means the traces are equal to the last bit:
 | `constants.G_NA = constants.G_NA * 1.2` (also `G_KLT`, `G_KHT`, `G_H`, `G_LK`; the arrays are read-only, so `G_NA[0] *= 1.2` was an error) | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_na=m.g_na * 1.2))`, with `g_klt`, `g_kht`, `g_h`, `g_lk`. The default `Multi()` did not follow it in 1.x either | same bits for all five (soma peak -61.5815, -62.4730, -61.6968, -61.6658 and -61.7123 mV) |
 | `multi.R_AXIAL = 200.0` | `m = multi.with_axon(); Multi(morph=dataclasses.replace(m, g_ax=m.g_ax * 100.0 / 200.0))`. For the dendrites, `multi.with_dendrites(dendrite_ra=...)` | same bits (-61.6892 mV) |
 | `multi.RTOL = multi.ATOL = 1e-4` | `Multi(tol=1e-4)` or the call's `tol=`. It sets both tolerances; one alone has no argument | same bits (-61.6893 mV) |
-| `constants.E_H = -40.0` | no effect in 1.x either (`multi.V_H` was the live one). `Multi(membrane={"ih_reversal": -40.0})`, or `multi.V_H = -40.0`, which still works | 1.x: no change (-61.6929 mV). 2.0: -61.8257 mV, which 1.14.0 gives for `V_H = -40.0` with `membrane=` |
+| `constants.E_H = -40.0` | no effect in 1.x either (`multi.V_H` was the live one). `Multi(membrane={"ih_reversal": -40.0})`, or `multi.V_H = -40.0`, which still works | 1.x: no change (-61.6929 mV). 2.0: -61.8257 mV, which 1.14.0 gives for `multi.V_H = -40.0` set before the first run |
 | `synaptic.EPSG_TAU = (0.2, 0.6)` | `synaptic.SynParams(t_end=12, epsg_tau=(0.2, 0.6))` or `synaptic.Event(t, tau=(0.2, 0.6))` | **not the same**: 1.x applied it in part (peak -57.83 mV), 2.0 applies it all (-54.71 mV) |
 | `synaptic.IPSG_G = 60.0` (and `IPSG_TAU`, `IPSG_E_REV`) | `synaptic.Inhibition(g=60.0, tau=..., e_rev=...)` | 1.x: `Inhibition().g` stayed 40; 2.0: 60 |
 | `multi._AXON_DIAM = 1.0`, `_NODE_LEN`, `_INTERNODE_LEN`, `_AIS_LEN`, `_MYELIN_CM` | `multi.with_axon(diameter=1.0, node_length=2.0, internode_length=120.0, ais_length=40.0, myelin_cap=0.02)` | **not the same**: 1.x changed `_AXON_DIAM` in part (-61.6929 mV, the baseline's -61.6929 to 4 digits) and the others not at all; 2.0 applies them (-61.7008 mV for the diameter, -61.6959 mV for `node_length=2.0`) |
@@ -229,13 +229,15 @@ value, but not these arrays); the presets (pass your own dict); `multi.LUMPED` (
 (`two.two_cpt(max_step=...)` takes it); and the structure constants (`N_CPT`,
 `_PARENT`, ...), which are not settings.
 
-One difference that is not a constant: with no `membrane=` given, `multi.V_H =
--40.0` changes the peak of the same step to -62.47 mV in 1.14.0 and to -61.83 mV
-in 2.0, which is what 1.14.0 gives when you give the cell a membrane; the 2.0
-default cell now follows `V_H` the same way as one with a membrane. The reason
-is that 1.14.0 with no membrane used the leak that the default morphology's
-arrays held from the import, made with the `V_H` of that time, while 2.0 sets
-the leak for the constants of the run, as 1.14.0 did for a cell with a membrane.
+For the six that still work, 1.14.0's answer depended on when you set them. With
+`multi.V_H = -40.0` set before the first run, the peak of the same step is
+-61.83 mV, in 1.14.0 (all three modes) and in 2.0. Set after a run of the same
+call, it is -62.47 mV in 1.14.0 (all three modes) and -61.83 mV in 2.0. With
+`multi.V_K = -85.0` it is -61.05 mV, but -59.98 mV in 1.14.0 when set after a
+run. The reason is that 1.14.0 kept the part of a run before the stimulus, to
+use it again for the same settings, and did not count these six among them: the
+second run started from a stretch computed with the old value. So a 1.x script
+that sets one of them between two runs can give another number in 2.0.
 
 In `msoaxon.batch`, a function of your own may return a named tuple with a field
 of one of the row's own names, such as `node`, `seed` or `error`. That field
@@ -494,8 +496,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
 | `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first |
-| `coincidence.spike_criterion(c, cell)`, the order of 1.13 and 1.14 | `coincidence.spike_criterion(cell, c)`: the first two arguments changed places. The old order is a `TypeError` that names `criterion` |
-| `coincidence.calibrated_gna2(target, cell)`, the order of 1.13 and 1.14 | `coincidence.calibrated_gna2(cell, target)`: the same. The old order is a `TypeError` that names `target` |
+| `coincidence.spike_criterion(c, cell)`, the order of 1.13 and 1.14 | `coincidence.spike_criterion(cell, c)`: the first two arguments changed places. The old order is a `TypeError` that gives the new call |
+| `coincidence.calibrated_gna2(target, cell)`, the order of 1.13 and 1.14 | `coincidence.calibrated_gna2(cell, target)`: the same |
 | `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(Two(v0, node, ...), target, ...)`: the cell comes first; a `Two` only, whose `params` may not set `gNa2` |
 | `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amp, ...)` |
 | `coincidence.spike_probability(cell, delays, amplitude=x)` | `coincidence.spike_probability(cell, delays, amp=x)`; by position, as in the row above, nothing changes |

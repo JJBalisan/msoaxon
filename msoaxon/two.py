@@ -224,6 +224,10 @@ class TwoCptParams:
         kht_k: Its slope factor [mV].
         kht_power: The gate's power in the KHT currents, 1 or 2.
         kht_tau: Its constant time constant [ms]; 0 is constants.taup's.
+        ih_two_gate: The fast and the slow h gate (constants.TwoGateH,
+            #248), or None for one gate. Not a field here, where it is
+            always None: get_params returns a TwoGateParams, which has it
+            as a field, when it is set.
     """
 
     couple12: float
