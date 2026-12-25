@@ -93,7 +93,8 @@ without a word; it is now a `ValueError` where the cell is used, whatever its
 `model_type`, unless its `params` give `gNa2`. For 1.x's result, write
 `Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
 `coincidence.calibrated_gna2(Two(node=7), target)`, which takes the cell without
-one. `two.two_cpt` and `two.get_params` are as they were.
+one. A model type without an Na current, such as `"active-H"`, does not use the
+value: give any, for example `params={"gNa2": 0.0}`. `two.two_cpt` and `two.get_params` are as they were.
 
 A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
 `node` outside the model's range (1 to 45 for a `Multi`, to 46 on a morphology

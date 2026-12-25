@@ -336,6 +336,9 @@ class Two:
 # the model types of both models by hash: what nearly every new cell is
 # asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
 _MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
+# those in which a Two has no Na (two._channels): 'active-sodium' too, as
+# TwoCpt.m spells its own 'Active-sodium'
+_WITHOUT_NA = frozenset(_common.MODEL_TYPES) - {"active-full", "Active-sodium"}
 
 
 def _last_node(shape: Any) -> int | None:
@@ -666,9 +669,16 @@ def _check_calibrated(cell: _Resolved) -> _Resolved:
         or cell.kw.get("gNa2") is not None
     ):
         return cell
+    what = f"a Two at node {node} has no calibrated axonal Na conductance: "
+    mode = cell.kw.get("model_type")
+    if type(mode) is str and mode in _WITHOUT_NA:
+        raise ValueError(  # calibrated_gna2 would find none: it never fires
+            f"{what}TwoCpt.m gives one for nodes 3 and 5 only. Model type "
+            f"{mode!r} does not use it, so any value will do: give "
+            'params={"gNa2": 0.0}'
+        )
     raise ValueError(
-        f"a Two at node {node} has no calibrated axonal Na conductance: "
-        "TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
+        f"{what}TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
         'uncalibrated, to every other. Give it as params={"gNa2": ...} '
         "[nS]; coincidence.calibrated_gna2(cell, target) finds the one at "
         "which this cell's pair threshold is `target`"
