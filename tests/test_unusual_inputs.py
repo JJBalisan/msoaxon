@@ -3057,7 +3057,7 @@ def test_a_conversion_that_runs_a_model_is_not_called():
         def __float__(self):
             ran.append(1)
             msoaxon.run(
-                Two(node=9, model_type="active-H", params={"gNa2": 140.0}),
+                Two(node=9, model_type="active-H"),
                 "EPSGpair",
                 5.0,
                 5.0,

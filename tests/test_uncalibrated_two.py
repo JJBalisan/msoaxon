@@ -3,7 +3,9 @@
 Point c of the issue, the owner's decision of 25 December 2026. TwoCpt.m
 calibrated gNa2 for nodes 3 and 5 only and gives every other node 140 nS,
 with which `Two(node=7)` ran without a word. Such a cell is refused now
-wherever it is run, unless its params give gNa2. It is made all the same,
+wherever it is run, unless its params give gNa2. A cell whose model_type
+has no axonal Na does not use the value and runs without it, the owner's
+later decision (tests/test_two_without_na.py). A cell is made all the same,
 because coincidence.calibrated_gna2, which finds the value, takes that
 very cell; that one function is let through. The functions of the model
 itself (two.two_cpt, two.get_params), the port of TwoCpt.m, are as they
@@ -105,44 +107,15 @@ def test_with_gna2_given_the_run_is_the_one_it_was(model_type):
     t, x = step(cell)
     t2, x2 = two.two_cpt("step", 0.2, 0.6, 3000.0, 7, model_type, 2.0, -68.0, 1)
     assert np.array_equal(t, t2) and np.array_equal(x, x2)
-    # the rule is by node, whatever the model type
-    assert "node 7 has no" in refusal(step, Two(node=7, model_type=model_type))
 
 
-NO_NA = [
-    "active-KLT",
-    "active-H",
-    "active-KLT+H",
-    "active-KHT",
-    "active-sodium",  # TwoCpt.m's own spelling is "Active-sodium"
-    "passive",
-]
-
-
-@pytest.mark.parametrize("model_type", NO_NA)
-def test_a_model_type_without_na_is_told_that_any_value_will_do(model_type):
-    # calibrated_gna2 always fails for such a cell: it never fires
-    text = refusal(step, Two(node=9, model_type=model_type))
-    assert text == (
-        "a Two at node 9 has no calibrated axonal Na conductance: TwoCpt.m "
-        "gives one for nodes 3 and 5 only. "
-        f"Model type '{model_type}' does not use it, so any value will do: "
-        'give params={"gNa2": 0.0}'
-    )
-    runs = [
-        step(Two(node=9, model_type=model_type, params={"gNa2": g}))
-        for g in (0.0, 140.0)
-    ]
-    assert np.array_equal(runs[0][0], runs[1][0])
-    assert np.array_equal(runs[0][1], runs[1][1])
-
-
-def test_each_model_type_has_the_advice_for_its_na():
+def test_only_a_model_type_with_axonal_na_is_refused():
     for model_type in _common.MODEL_TYPES:
-        text = refusal(step, Two(node=9, model_type=model_type))
-        uses_it = two.get_params(-68.0, 9, 1, model_type).gNa2 != 0.0
-        assert ("calibrated_gna2" in text) == uses_it
-        assert (model_type in NO_NA) != uses_it
+        cell = Two(node=9, model_type=model_type)
+        if two.get_params(-68.0, 9, 1, model_type).gNa2 != 0.0:
+            assert "calibrated_gna2" in refusal(step, cell)
+        else:
+            assert step(cell)[0].size
 
 
 def test_the_value_found_is_the_value_to_give():

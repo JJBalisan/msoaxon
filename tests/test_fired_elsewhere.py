@@ -136,7 +136,7 @@ def test_the_advice_of_the_message_gives_a_threshold():
         (Multi(), {"input_node": 4, "ceiling": 0.1}),
         (Multi(), {"input_node": 4, "ceiling": 0.0}),
         (Multi(model_type="active-H"), {}),
-        (Two(model_type="active-H", node=9, params={"gNa2": 0.0}), {}),
+        (Two(model_type="active-H", node=9), {}),
         (Two(), {"ceiling": 20.0}),
         (Two(), {"input_node": 2, "ceiling": 1.0}),
         (Multi(), {"events": (synaptic.Event(5.0, 4, 0.0),)}),
