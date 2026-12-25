@@ -215,6 +215,7 @@ def _respond(
         syn = synaptic.event_syn(source, delay, 1.0 if search else I, T_END)
         if stretch is not None and not search:
             extra["check_quiet"] = stretch.of(syn.events, I, T_END)
+        _check_onsets(syn.events, delay)  # last: what the run would refuse
         out = run(
             cell,
             "Events",
@@ -445,6 +446,47 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
         raise ValueError(
             f"a fixed event tuple has no delay (got {delay}); pass an event "
             "source such as synaptic.PairSource to vary it"
+        )
+
+
+def _check_onsets(events: Sequence[Any], delay: float) -> None:
+    """Rejects events of a source that `delay` puts outside the run (#505).
+
+    The models refuse such an onset too, with the first half of this
+    message. A search over the delay tries delays of its own, negative
+    ones too, so the delay belongs in the message: a source whose first
+    event is at 0 ms has no room for a negative one.
+
+    It stands in for the run's own refusal and for nothing else, so it
+    runs nothing of the caller's and comes after every read that the
+    search makes before the run. Only a list of Events themselves is
+    looked at: with one event of a class of the caller's in it, reading
+    that event can change what a later one holds, and the run reads them
+    in its own order (first review of #529); such a list is left to the
+    run, as is an Event whose numbers are not plain.
+
+    Raises:
+        ValueError: If an Event's onset is not in [0, T_END).
+    """
+    first = None  # the first onset outside the run, with its index
+    for i, e in enumerate(events):  # once: the holder may be read once
+        if type(e) is not synaptic.Event:
+            return
+        if first is None:
+            try:
+                t = synaptic._event_read(e, f"events[{i}]", "")[0]
+            except (TypeError, ValueError):
+                return  # not plain: the run says so, in its own words
+            if not 0 <= t < T_END:
+                first = (i, t)
+    if first is not None:
+        i, t = first
+        raise ValueError(
+            f"events[{i}].t must be in [0, t_end={T_END}), got {t} at "
+            f"delay={delay!r} ms: every event must be inside the run at "
+            "each delay that is given or that a search tries (a search "
+            "tries negative delays too), so place the events with room "
+            f"for them (the default onset is {START:g} ms)"
         )
 
 
@@ -1141,9 +1183,10 @@ def _threshold_curve(
     )
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
+    sent = cell._replace(kw=models._handed(cell.kw, executor))
     tasks = [
         (
-            (cell, float(d), tuple(epsg_tau), rel_tol),
+            (sent, float(d), tuple(epsg_tau), rel_tol),
             {
                 **site,
                 # a message shows the curve's call with this delay alone,
@@ -1704,8 +1747,9 @@ def _trial_spikes(
         source=source,
         named=named,
     )
+    sent = models._handed(model_kw, executor)
     tasks = [
-        (model, lists[i : i + 16], node, v0, model_kw, factor)
+        (model, lists[i : i + 16], node, v0, sent, factor)
         for i in range(0, len(lists), 16)
     ]
     hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
@@ -1946,7 +1990,8 @@ def _probability_trials(
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
             draws.append((size, t1, t2))
-    run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
+    sent = models._handed(model_kw or {}, executor)
+    run = (node, v0, tuple(epsg_tau), site, sent, factor)
     # up to 16 trials a task, all in Rust: one pair run's setup, or two
     # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
@@ -2860,10 +2905,11 @@ def _prepulse_thresholds(
         )
         for src in sources
     ]
+    sent = models._handed(model_kw or {}, executor)
     tasks = [
         (
             (
-                models._Resolved(model, v0, node, model_kw or {}),
+                models._Resolved(model, v0, node, sent),
                 delay,
                 tuple(epsg_tau),
                 rel_tol,

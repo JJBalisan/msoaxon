@@ -329,7 +329,7 @@ def cases():
                 yield pytest.param(name, arg, given, id=f"{name}: {arg}")
 
 
-@pytest.mark.parametrize(("name", "arg", "given"), cases())
+@pytest.mark.parametrize(("name", "arg", "given"), list(cases()))
 @pytest.mark.parametrize("kind", [np.float16, np.float32])
 def test_a_narrow_scalar_is_the_double_of_its_value(kind, name, arg, given):
     fn, args, kw = ROWS[name]
