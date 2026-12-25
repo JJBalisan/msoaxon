@@ -16,8 +16,8 @@ import msoaxon
 from msoaxon import _checks, _removed
 
 OLD = [
-    *{name for names in _removed.KEYWORDS.values() for name in names},
-    *{name for names in _removed.RENAMED_KEYWORDS.values() for name in names},
+    *sorted({n for names in _removed.KEYWORDS.values() for n in names}),
+    *sorted({n for ns in _removed.RENAMED_KEYWORDS.values() for n in ns}),
     *_removed.CELL_KEYWORDS,
 ]
 MODULES = sorted(
