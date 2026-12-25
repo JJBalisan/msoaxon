@@ -348,6 +348,7 @@ def test_the_names_this_leaves_are_as_they_were():
     assert "amp" in inspect.signature(resonance.soma_impedance).parameters
 
 
+@pytest.mark.repository("docs/migration-2.0.md")
 @pytest.mark.parametrize(
     "row",
     [

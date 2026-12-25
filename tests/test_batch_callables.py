@@ -971,7 +971,7 @@ def test_batch_gives_the_new_name_of_each_renamed_argument(
     assert got[0] is TypeError
     assert got[1].startswith(
         f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was removed in msoaxon 2.0; use {NEXT[case]}= (see "
+        f"{old}= was renamed in msoaxon 2.0; use {NEXT[case]}= (see "
     )
 
 
@@ -1113,7 +1113,7 @@ def test_a_function_defined_in_one_module_and_held_by_another_is_found():
     assert fn.__globals__ is not vars(multi)
     assert vars(multi)["mso_axon"] is fn and _batch._held(fn)
     got = raised(lambda: msoaxon.batch(fn, [Two()], workers=1, I=1))
-    assert got[0] is TypeError and "I= was removed in msoaxon 2.0" in got[1]
+    assert got[0] is TypeError and "I= was renamed in msoaxon 2.0" in got[1]
 
 
 def test_registering_a_module_twice_holds_it_once():

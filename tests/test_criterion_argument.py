@@ -76,7 +76,7 @@ def test_the_old_keyword_raises_an_error_that_gives_the_new_one(fn):
     text = str(caught.value)
     assert text.startswith(
         f"{fn.__name__}() got an unexpected keyword argument 'factor'. "
-        "factor= was removed in msoaxon 2.0; use criterion= (see "
+        "factor= was renamed in msoaxon 2.0; use criterion= (see "
     )
     assert GUIDE in text and "criterion" in text.split("keywords are")[1]
 
