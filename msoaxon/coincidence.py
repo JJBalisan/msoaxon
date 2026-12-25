@@ -166,6 +166,119 @@ class Relative:
 Criterion = float | Relative
 
 
+class _Largest:
+    """What the largest run of a search was given, to make it once more.
+
+    For coincident_threshold's check of a search that found nothing
+    (_check_elsewhere). It holds what msoaxon had read and built for the
+    run, so that nothing of the caller's is called again: an event source
+    need not give the same events twice.
+
+    Attributes:
+        given: Of the last _respond: its cell, stimulus, start, stop,
+            amplitude, input_node and SynParams.
+        ran: (the search's amplitude, given) of the largest run that
+            ended, of those made in Python; None if there was none.
+    """
+
+    def __init__(self) -> None:
+        self.given: tuple[Any, ...] | None = None
+        self.ran: tuple[float, tuple[Any, ...]] | None = None
+
+    def ended(self, I: float) -> None:
+        """Notes that the last run, at the search's amplitude I, ended."""
+        if self.given is not None and (self.ran is None or self.ran[0] < I):
+            self.ran = I, self.given
+
+    def run(self, ceiling: float) -> tuple[float, tuple[Any, ...]] | None:
+        """Returns (amplitude, given) of the search's largest run, or None.
+
+        A search in Rust that ended by itself ran at its ceiling: given is
+        then the run it was built from, which this puts at that amplitude
+        as the search does (of a source's events only the last two, the
+        pair: _respond's hold). None: the search made no run.
+        """
+        if self.ran is not None or self.given is None:
+            return self.ran
+        top = float(min(ceiling, _bisect.MOST))
+        cell, stim, start, stop, amp, input_node, syn = self.given
+        if stim == "Events":
+            pair = [
+                dataclasses.replace(e, g=e.g * top) for e in syn.events[-2:]
+            ]
+            syn = dataclasses.replace(syn, events=(*syn.events[:-2], *pair))
+        else:
+            amp = top
+        return top, (cell, stim, start, stop, amp, input_node, syn)
+
+
+def _check_elsewhere(
+    largest: _Largest, ceiling: float, factor: float, unit: str
+) -> None:
+    """Raises if a search found no spike, but the axon met the criterion.
+
+    An input beyond the cell's node, or one that only a compartment
+    further down answers, can fire the axon without a spike at the node:
+    inf would read as "nothing fires" (#506). One more run, the search's
+    largest, says which compartments rose `factor` mV above the soma.
+    Dendrites are left out: an input there depolarises them with no spike.
+    A Two has one axon compartment, the one that the search reads.
+
+    Raises:
+        ValueError: If a compartment of the axon other than the cell's
+            node met the criterion in that run.
+    """
+    run = largest.run(ceiling)
+    if run is None:
+        return
+    largest_amp, (cell, stim, start, stop, amp, input_node, syn) = run
+    if models._kind(cell) != "multi":
+        return
+    try:
+        _, x = _dispatch._run(
+            cell, stim, start, stop, amp, T_END, input_node=input_node, syn=syn,
+            stop_on_spike=factor,
+            stop_when_settled=_dispatch.STOP_WHEN_SETTLED,
+        )  # fmt: skip
+    except RuntimeError as e:
+        if _bisect.solver_failed(e):
+            return  # no more is known than the search found
+        raise
+    morph = (cell.kw or {}).get("morph")
+    morph = multi.LUMPED if morph is None else morph
+    v = x[:, : morph.n]
+    rise = (v - v[:, :1]).max(axis=0)
+    node = _dispatch.axon_column(cell)
+    met = rise >= factor
+    met[[0, node]] = False
+    for dendrite in (morph.lateral, morph.medial):
+        if dendrite is not None:
+            met[np.asarray(dendrite) - 1] = False
+    if not met.any():
+        return
+    # rounded down: a rise just short of the criterion does not show as it
+    own = math.floor(rise[node] * 100) / 100
+    raise ValueError(
+        f"the search found no spike at the cell's node, compartment "
+        f"{node + 1}, but the axon met the spike criterion at another "
+        f"compartment: at {largest_amp:g} {unit}, the largest amplitude that "
+        f"ran, {_compartments(np.flatnonzero(met) + 1)} rose {factor:g} mV or "
+        f"more above the soma, while compartment {node + 1} rose {own:g} mV. "
+        "A threshold of inf would read as no spike anywhere. Give the cell a "
+        "node that met the criterion, Multi(node=...) with one of those "
+        "compartments, or give a lower criterion"
+    )
+
+
+def _compartments(numbers: np.ndarray) -> str:
+    """Returns rising compartment numbers as text: "compartments 3, 5 to 45"."""
+    runs = np.split(numbers, np.flatnonzero(np.diff(numbers) > 1) + 1)
+    text = ", ".join(
+        f"{r[0]} to {r[-1]}" if len(r) > 1 else f"{r[0]}" for r in runs
+    )
+    return f"compartment{'s' if len(numbers) > 1 else ''} {text}"
+
+
 def _respond(
     model: str,
     I: float,
@@ -182,6 +295,7 @@ def _respond(
     search: bool | str = False,
     check_quiet: bool | _dispatch.Stretch = False,
     own: _bisect.Own | None = None,
+    largest: _Largest | None = None,
 ) -> tuple[bool, float] | _solve.Search | None:
     """Runs one EPSG pair, `delay` apart, or one run of an event source.
 
@@ -197,7 +311,8 @@ def _respond(
     probes of a search over a source's amplitude, which all check the
     protocol's stretch. own: the search this run is
     a probe of, if it ends at its own solver failure (_dispatch.unbounded):
-    handed down to the call of the solver (_bisect.Own).
+    handed down to the call of the solver (_bisect.Own). largest: told
+    what this run is given.
     """
     stretch = check_quiet if type(check_quiet) is _dispatch.Stretch else None
     run, extra = _dispatch.response, {"check_quiet": bool(check_quiet)}
@@ -216,6 +331,8 @@ def _respond(
         if stretch is not None and not search:
             extra["check_quiet"] = stretch.of(syn.events, I, T_END)
         _check_onsets(syn.events, delay)  # last: what the run would refuse
+        if largest is not None:
+            largest.given = (cell, "Events", 0.0, 0.0, 1.0, 1, syn)
         out = run(
             cell,
             "Events",
@@ -236,6 +353,9 @@ def _respond(
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     if input_node2 is not None:  # the site's, over one in model_kw
         cell = cell._replace(kw={**model_kw, "input_node2": input_node2})
+    if largest is not None:
+        stop = start + delay
+        largest.given = (cell, stim, start, stop, I, input_node, syn)
     return run(
         cell,
         stim,
@@ -744,12 +864,16 @@ def _threshold(
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
+    elsewhere: bool = False,
 ) -> float:
     """coincident_threshold's body, on a resolved cell.
 
     `named` is the public function this search is part of and the settings
     of its call, for the message of a cell that fires with no input;
     None: coincident_threshold with this call's own.
+    `elsewhere`: raise where the search gives inf although the axon met the
+    criterion at another compartment (_check_elsewhere). Set by the public
+    function alone: for every other search inf is a value (#506).
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
@@ -818,17 +942,27 @@ def _threshold(
     # the stretch before the input, one for all probes of this search (#430)
     stretch = _dispatch.Stretch()
 
+    largest = _Largest() if elsewhere else None
+
     def respond(I: float) -> tuple[bool, float]:
         # one run in Python
-        return _respond(
+        out = _respond(
             model, I, delay, node, v0, epsg_tau, site, model_kw,
-            factor=factor, source=source, own=own,
+            factor=factor, source=source, own=own, largest=largest,
             # a source's events are its own at each amplitude; a pair's
             # are not, nor a PairSource's: the search in Rust has checked
             check_quiet=source is not None
             and type(source) is not synaptic.PairSource
             and stretch,
         )  # fmt: skip
+        if largest is not None:
+            largest.ended(I)
+        return out
+
+    def nothing() -> None:
+        if largest is not None:
+            unit = _amplitude_unit(source)
+            _check_elsewhere(largest, ceiling, factor, unit)
 
     probes = None if own is None else _bisect.Probes(respond, own)
 
@@ -837,7 +971,7 @@ def _threshold(
         # run: that search in Python over it (_dispatch.unbounded)
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source, probes or respond, run, own,
+            model_kw, factor, source, probes or respond, run, own, largest,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -849,7 +983,7 @@ def _threshold(
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
                     epsg_tau, site, model_kw, factor, source,
-                    probes or respond, run, own,
+                    probes or respond, run, own, largest,
                 )  # fmt: skip
         return found
 
@@ -857,7 +991,13 @@ def _threshold(
         # with ceiling=inf, a cell that cannot fire is driven until the
         # solver fails: inf then, with a warning (#429)
         return _dispatch.unbounded(
-            find, probes, guess, ceiling, factor, _amplitude_unit(source)
+            find,
+            probes,
+            guess,
+            ceiling,
+            factor,
+            _amplitude_unit(source),
+            nothing=nothing,
         )
     except _bisect.FiresWithoutInputError as e:
         if named is _UNNAMED:
@@ -942,13 +1082,15 @@ def _search_threshold(
     respond: _bisect.Response,
     run: _bisect.Response | None = None,
     own: _bisect.Own | None = None,
+    largest: _Largest | None = None,
 ) -> float:
     """_threshold's search from `guess`, whole in Rust where it can be.
 
     `respond`: one run in Python, amplitude -> (spiked, peak), for a
     search that cannot run in Rust. `run`: the search in Python over it
     in any case, in place of the search's own runs (_dispatch.unbounded).
-    `own`: as for _respond; the search in Rust is that search's own too.
+    `own`, `largest`: as for _respond, which the search in Rust is given
+    too.
     """
     if run is not None:
         if own is not None:
@@ -970,6 +1112,7 @@ def _search_threshold(
             source=source,
             search=True,
             own=own,
+            largest=largest,
         )
     if callable(search):  # not a _respond stand-in's (spiked, peak)
         return search(guess, ceiling, rel_tol)
@@ -3066,6 +3209,7 @@ def coincident_threshold(
         input_node2=input_node2,
         criterion=criterion,
         events=events,
+        elsewhere=True,
     )
 
 
