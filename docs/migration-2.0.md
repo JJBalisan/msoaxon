@@ -298,7 +298,7 @@ does each of msoaxon's six input classes in the wrong role. A `Decimal` as
 `somatic.rheobase_current` (Python's `TypeError`); 2.0 refuses it by name and
 says to pass `float(...)` of it.
 
-Six more, in the coincidence searches, the cells and the pools:
+These too, in the coincidence searches, the cells and the pools:
 
 | 1.x | 2.0 |
 |---|---|
@@ -309,6 +309,7 @@ Six more, in the coincidence searches, the cells and the pools:
 | `coincidence.threshold("multi", 0.0, v0=-60.0)`, a search on a 45-compartment cell whose start fires a spike in the far axon before the input: 46.748 nS, for the cell as that spike left it | `coincidence.coincident_threshold(Multi(v0=-60.0), 0.0)` raises `msoaxon.FiresWithoutInputError`, a `ValueError`, which names the compartment that crossed the criterion. The searches read every compartment before the input starts. `Multi(v0=-63.0)`, which does not cross it, is searched as before. Add `rebalance_rest=True` to the membrane for a cell at rest at that voltage |
 | `workers=0` or a negative whole number of workers, in `map_tasks` or any function with `workers`. Without an executor, 0 selected the default number of workers and a negative integer ran in the calling process; with an executor, `workers` was ignored | a `ValueError` that says what to write: `None` and `1` respectively. `workers` is a whole number of at least 1, or None, and is checked with an executor too (#434) |
 | `coincidence.best_delay("two", span=5.5)`, which searches such delays | `coincidence.lowest_threshold(Two(), span=5.5)` is a `ValueError`: without `events` the `span` is 5 ms at most |
+| `coincidence.threshold("multi", 0.0, input_node=4)`, an input in the axon beyond the compartment that the spike test reads (`node`, 3 by default): `inf`, although the axon fired from compartment 4 on | `coincidence.coincident_threshold(Multi(), 0.0, input_node=4)` is a `ValueError` that names the compartments that met the criterion (#506). Give the cell a `node` beyond the input: `Multi(node=10)` gives 0.9897 nS. An input at the soma can raise it too, where only compartments beyond the `node` answer. `inf` stays for a cell with no sodium current, and in `coincident_threshold_curve`, `lowest_threshold` and every other search |
 
 ## Names that are gone
 

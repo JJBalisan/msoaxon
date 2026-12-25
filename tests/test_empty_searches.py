@@ -80,6 +80,10 @@ def test_the_spike_height_reference_is_a_firing_probe(cell, guess, monkeypatch):
     want = coincidence.coincident_threshold(cell, criterion=Relative(0.98))
     assert got == pytest.approx(want, rel=2e-4)
     monkeypatch.setattr(coincidence, "_known_firing", lambda *a: None)
+    if isinstance(cell, Multi):  # its axon fires beyond node 3 there (#506)
+        with pytest.raises(ValueError, match="at another compartment"):
+            coincidence.coincident_threshold(cell, guess=guess, **kw)
+        return
     assert coincidence.coincident_threshold(cell, guess=guess, **kw) == math.inf
 
 
