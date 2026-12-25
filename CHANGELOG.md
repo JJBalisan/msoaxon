@@ -1296,6 +1296,14 @@ tables; the nightly check accepts either set as a whole (#318).
   object remembers of its contents is now used only while its fields hold the
   same objects. A field in a slot of a derived class is not looked at. No call
   with an object as it was made changes.
+- A rename hint is given only for a keyword that the call really has (#525).
+  The public functions read the refused keyword from the text of Python's error.
+  A keyword name that is a `str` subclass can put any name into that text
+  through its `__str__`, and then got the hint of an old keyword that the call
+  did not give. The hint, and the list of keywords after it, is now decided from
+  the call's own keys of exact type `str`. A call where a key of another type
+  comes before the refused one gets Python's own error, unchanged. Ordinary
+  calls give the same errors as before.
 - Two results that depended on what had run before, for cells of a class of
   your own. No number changes, and plain values, NumPy's too, are as before.
   - With a `tol` that is a `Fraction`, a `Decimal` or a complex number equal to
