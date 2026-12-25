@@ -94,7 +94,8 @@ without a word; it is now a `ValueError` where the cell is used, whatever its
 `Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
 `coincidence.calibrated_gna2(Two(node=7), target)`, which takes the cell without
 one. A model type without an Na current, such as `"active-H"`, does not use the
-value: give any, for example `params={"gNa2": 0.0}`. `two.two_cpt` and `two.get_params` are as they were.
+value: give any, for example `params={"gNa2": 0.0}`. `two.two_cpt` and
+`two.get_params` are as they were.
 
 A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
 `node` outside the model's range (1 to 45 for a `Multi`, to 46 on a morphology
@@ -764,9 +765,9 @@ took the same settings as `model_kw=`:
   10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
   1.14.0's searches ended a run early when it looked settled, before that spike,
   so they called it silent and gave a threshold that is too high: by 0.03% to
-  4% in the cells first found, but for a `Two` at node 45 the pair threshold was
-  8.86 nS with that stop and is 2.77 nS without it. 2.0 runs it to
-  its end ([Validation](validation.md), "Settled stop, off"). This can
+  4% in the cells first found, but for `Two(node=45, params={"gNa2": 140.0})`
+  the pair threshold was 8.86 nS with that stop and is 2.77 nS without it. 2.0
+  runs it to its end ([Validation](validation.md), "Settled stop, off"). This can
   change any threshold, window or spike count of a cell with changed settings.
   Without that stop, a search of such a cell can also end on another value
   inside its `rel_tol`, with no late spike in it: the rheobase of
