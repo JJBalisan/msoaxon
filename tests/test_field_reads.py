@@ -222,6 +222,12 @@ READS = {
         ],
     ),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
+    "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
+    "coincidence.py::_check_elsewhere": (
+        BUNDLE,
+        ["morph.lateral", "morph.medial", "morph.n"],
+    ),
+    "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_as_floats": (
         OWN_SOURCE,
         [
@@ -236,12 +242,6 @@ READS = {
         ],
     ),
     "coincidence.py::_best_delay": (OWN_SOURCE, ["source.inh", "source.pre"]),
-    "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
-    "coincidence.py::_check_elsewhere": (
-        BUNDLE,
-        ["morph.lateral", "morph.medial", "morph.n"],
-    ),
-    "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_driving": (
         OWN_SOURCE,
         ["inh.g", "source.inh", "source.pre"],
