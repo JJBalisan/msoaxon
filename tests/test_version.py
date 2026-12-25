@@ -182,6 +182,20 @@ def test_the_readme_links_to_the_release_it_installs():
 
 
 @pytest.mark.repository("rust/")
+def test_the_crates_readme_links_to_its_release():
+    """As the README of msoaxon, whose pip line names the release (#549)."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    release = re.search(r"pip install msoaxon==(\S+)", readme).group(1)
+    text = (ROOT / "rust" / "README.md").read_text(encoding="utf-8")
+    links = re.findall(
+        r"github\.com/JJBalisan/msoaxon/(?:blob|tree)/([^/)\s]+)/([^)\s]*)",
+        text,
+    )
+    assert links
+    assert {ref for ref, path in links if path != "LICENSE"} == {f"v{release}"}
+
+
+@pytest.mark.repository("rust/")
 def test_the_crate_carries_the_repositorys_licence():
     # rust/ is packaged on its own, so it has a copy of the file
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
