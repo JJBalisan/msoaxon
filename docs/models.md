@@ -153,7 +153,8 @@ BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
 else the axon compartment.
 
 The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
-is what the golden traces and the analyses use for nodes 3 and 5.
+is what the golden traces and the analyses use for nodes 3 and 5. A
+`msoaxon.Two` at any other node needs its `gNa2` in `params` (#438).
 
 | Parameter | Node 3 | Node 5 | Source |
 |---|---|---|---|

@@ -79,10 +79,29 @@ PyPI and never will, so whatever is there is somebody else's code.
 
 A cell is `msoaxon.Multi(v0, node, model_type, morph, membrane, tol)`, the
 45-compartment model, or `msoaxon.Two(v0, node, model_type, params, tol)`, the
-two-compartment one. `node` is where the spike is detected. A cell keeps its
-own copy of its settings: a list or array among `params` or `membrane` (such as
-`ih_tau_fit`) becomes a tuple, and a dict, a set, a
-masked value or an object of your own class there is a `ValueError`.
+two-compartment one. In a `Multi`, `node` is the compartment where the spike is
+detected, and changes nothing in the run. In a `Two` it is the axon compartment
+that the model's second compartment stands for: it sets the coupling and the
+channel fractions, and so the run itself, and the spike is detected in that
+second compartment. A cell keeps its own copy of its settings: a list or array
+among `params` or `membrane` (such as `ih_tau_fit`) becomes a tuple, and a dict,
+a set, a masked value or an object of your own class there is a `ValueError`.
+
+`TwoCpt.m` calibrated the axonal Na conductance, `gNa2`, for nodes 3 and 5 only,
+and gives every other node 140 nS. A `Two` at another node ran with that value
+without a word; it is now a `ValueError` where the cell is used, whatever its
+`model_type`, unless its `params` give `gNa2`. For 1.x's result, write
+`Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
+`coincidence.calibrated_gna2(Two(node=7), target)`, which takes the cell without
+one. A model type without an Na current, such as `"active-H"`, does not use the
+value: give any, for example `params={"gNa2": 0.0}`. `two.two_cpt` and `two.get_params` are as they were.
+
+A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
+`node` outside the model's range (1 to 45 for a `Multi`, to 46 on a morphology
+with a hillock; 2 to 45 for a `Two`), an unknown `model_type` and a `tol` that
+is not > 0, with a `ValueError` that ends in `(node of Multi())`. The ranges
+of the values in `membrane` and `params` are checked at the first use, where
+the cell is built.
 
 A function that takes a cell takes all else by keyword now, but for the one or
 two arguments that every call needs (a delay, a frequency, a current): each table
@@ -448,7 +467,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 |---|---|
 | `coincidence.threshold("two", 0.1, rel_tol=1e-3)` | `coincidence.coincident_threshold(Two(), 0.1, rel_tol=1e-3)` |
 | `coincidence.threshold("two", 0.1, model_kw={"max_step": 0.01})` | `coincidence.coincident_threshold(Two(), 0.1, max_step=0.01)` |
-| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
+| a threshold search with `ceiling=math.inf` on a cell that cannot fire: the solver's `RuntimeError` | `coincidence.coincident_threshold(Two(model_type="active-H", node=9, params={"gNa2": 140.0}), 0.0, ceiling=math.inf)` returns `inf` with a `msoaxon.SearchLimitWarning`, which gives the largest amplitude that ran. `inf` there means "no spike at the amplitudes that ran". The sine and train thresholds do the same; for them `inf` means that no range of amplitudes at least 0.1% wide fired among those that ran, and single amplitudes may have fired. With `ceiling=math.inf`, if the guess ran and the solver failed on the way up before a spike, the search also tries below the guess, and a `Relative` search can try above it again. A threshold found is returned unless another run failed during these further tries. Otherwise, if the search can report that it found no threshold, it returns `inf` with the warning. A finite ceiling gives no warning, and a solver failure at an amplitude the search tries still raises |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
 | `coincidence.window("two", margin)`, a tuple | `coincidence.coincidence_window(Two(), margin)`, a `Window(width, threshold)` |
@@ -717,7 +736,7 @@ took the same settings as `model_kw=`:
 | `coincidence.coincident_threshold(late, 0.0)` | 9.5519 nS | 9.1549 nS |
 | `coincidence.coincidence_window(late, 0.03)` | width 0.14020 ms, th0 9.5519 nS | 0.13641 ms, 9.1549 nS |
 | `coincidence.spiking_trials(late, [(Event(5.0, 1, 9.2), Event(5.0, 1, 9.2))])` | False | True |
-| `somatic.rheobase_current(Two(node=9, model_type="active-H"))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
+| `somatic.rheobase_current(Two(node=9, model_type="active-H", params={"gNa2": 140.0}))` | `RuntimeError`: "Step size is too small" | inf: this cell cannot fire |
 
 - **Narrow NumPy numbers:** a single real number given as `np.float16`,
   `np.float32` or `np.longdouble`, or as a 0-d array of one, is used as the
@@ -745,7 +764,7 @@ took the same settings as `model_kw=`:
   10 mV above the soma at 16.08 ms, 11 ms after the input, in both versions.
   1.14.0's searches ended a run early when it looked settled, before that spike,
   so they called it silent and gave a threshold that is too high: by 0.03% to
-  4% in the cells first found, but for `Two(node=45)` the pair threshold was
+  4% in the cells first found, but for a `Two` at node 45 the pair threshold was
   8.86 nS with that stop and is 2.77 nS without it. 2.0 runs it to
   its end ([Validation](validation.md), "Settled stop, off"). This can
   change any threshold, window or spike count of a cell with changed settings.

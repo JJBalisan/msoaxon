@@ -45,7 +45,7 @@ def sine(amp):
 
 SINE = functools.partial(resonance.sine_threshold_current, freq=F, dur=DUR)
 CASES = {
-    "sine": (SINE, Two(v0=-63.0, node=6), sine),
+    "sine": (SINE, Two(v0=-63.0, node=6, params={"gNa2": 140.0}), sine),
     "pair, two": (coincidence.coincident_threshold, WEAK, pair),
     "pair, multi": (
         coincidence.coincident_threshold,

@@ -13,6 +13,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/TwoCpt.m
 """  # noqa: E501 (printed verbatim as --help)
 
 import argparse
+import math
 import pathlib
 from concurrent import futures
 from typing import Any
@@ -50,12 +51,16 @@ CONFIGS = {
 }
 
 
-def make_cell(cname: str, node: int) -> models.Multi | models.Two:
+def make_cell(
+    cname: str, node: int, gna2: float | None = None
+) -> models.Multi | models.Two:
     """Returns the model object of one of CONFIGS, read out at node.
 
     Args:
         cname: A key of CONFIGS.
         node: The compared compartment.
+        gna2: The axonal Na conductance of the two-compartment models
+            [nS]; None for TwoCpt.m's own, at nodes 3 and 5.
 
     Returns:
         A Multi or a Two with the configuration's v0 and parameters.
@@ -63,7 +68,29 @@ def make_cell(cname: str, node: int) -> models.Multi | models.Two:
     model, v0, kw = CONFIGS[cname]
     if model == "multi":
         return models.Multi(v0, node)
+    if gna2 is not None:
+        kw = {**kw, "gNa2": gna2}
     return models.Two(v0, node, params=kw)
+
+
+def check_node(node: int, gna2: float | None) -> str | None:
+    """Returns why the models can't run at this node, or None if they can."""
+    if not 2 <= node <= 45:
+        return f"--node must be 2 to 45, got {node}"
+    if gna2 is None and node not in (3, 5):
+        return (
+            f"--node {node} needs --gna2, the two-compartment models' axonal "
+            "Na conductance [nS]: TwoCpt.m has a calibrated one for nodes 3 "
+            "and 5 only (it gave every other node 140)"
+        )
+    if gna2 is not None and not (gna2 >= 0 and math.isfinite(gna2)):
+        return f"--gna2 must be a finite number >= 0 [nS], got {gna2}"
+    return None
+
+
+def saved_args(a: argparse.Namespace) -> dict[str, Any]:
+    """Returns the arguments for the JSON: gna2 only if it was given."""
+    return {k: v for k, v in vars(a).items() if k != "gna2" or v is not None}
 
 
 def noisy_half_width(delays: np.ndarray, prob: np.ndarray) -> float:
@@ -241,7 +268,21 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--out-dir", default="figures/coincidence")
-    ap.add_argument("--node", type=int, default=3)
+    ap.add_argument(
+        "--node",
+        type=int,
+        default=3,
+        help="the compared compartment, 2 to 45 (default: 3); any but 3 and "
+        "5 needs --gna2",
+    )
+    ap.add_argument(
+        "--gna2",
+        type=float,
+        metavar="NS",
+        help="axonal Na conductance of the two-compartment models [nS]; "
+        "without it TwoCpt.m's calibrated value, which only nodes 3 and 5 "
+        "have",
+    )
     ap.add_argument(
         "--trials",
         type=int,
@@ -269,6 +310,8 @@ def main() -> None:
         for path in plotting.save(draw(plotting.load(a.replot)), a.replot):
             print(f"saved {path}")
         return
+    if wrong := check_node(a.node, a.gna2):
+        ap.error(wrong)  # before the folder and the pool are made
     # one pool for every parallel call below
     with msoaxon.process_pool(a.workers) as pool:
         run(a, pool)
@@ -297,7 +340,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     def th_job(cname: str, kname: str, delay: float) -> futures.Future:
         return pool.submit(
             coincidence.coincident_threshold,
-            make_cell(cname, a.node),
+            make_cell(cname, a.node, a.gna2),
             float(delay),
             epsg_tau=KINETICS[kname],
             rel_tol=tol,
@@ -312,7 +355,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
         for m in MARGINS:
             win_jobs[cname, kname, m] = pool.submit(
                 coincidence.coincidence_window,
-                make_cell(cname, a.node),
+                make_cell(cname, a.node, a.gna2),
                 m,
                 epsg_tau=KINETICS[kname],
                 rel_tol=tol,
@@ -355,7 +398,7 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
     noisy_checks = {}
     for key, (amp_cv, jitter) in NOISE.items():
         prob = coincidence.spike_probability(
-            make_cell(cname, a.node),
+            make_cell(cname, a.node, a.gna2),
             mc_delays,
             amp,
             n_trials=a.trials,
@@ -411,7 +454,10 @@ def run(a: argparse.Namespace, pool: futures.ProcessPoolExecutor) -> None:
 
     plotting.agg()
     plotting.save(
-        draw(summary), out / "coincidence_window", data=summary, args=vars(a)
+        draw(summary),
+        out / "coincidence_window",
+        data=summary,
+        args=saved_args(a),
     )
     print(f"saved {out}/coincidence_window.png, .pdf and .json")
 

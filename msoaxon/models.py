@@ -175,7 +175,8 @@ class Multi:
             leak reversal is v0 but the cell rests near -68 mV whatever v0
             is, so another v0 drifts first, and warns
             (msoaxon.NotAtRestWarning).
-        node: The readout compartment, 1-indexed.
+        node: The readout compartment, 1-indexed: 1 to 45, and to 46 on
+            a morphology with a hillock.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
             is LUMPED. Two with the same contents are equal, so the
@@ -183,7 +184,13 @@ class Multi:
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs, a list or array in them as a tuple; None
             is the default membrane.
-        tol: The BDF's rtol = atol (multi.RTOL).
+        tol: The BDF's rtol = atol (multi.RTOL), > 0; None is the model's.
+
+    Raises:
+        ValueError: When a Multi is made with a node outside that range,
+            an unknown model_type or a tol that is not > 0 (#438), beside
+            what __post_init__ refuses. A cell of a class of your own is
+            checked at its first use, as each cell is at every use.
     """
 
     v0: float = -68.0
@@ -258,12 +265,23 @@ class Two:
             value in that range runs: far below rest a gate is shut, and
             get_params then says which (at -150 mV, the KHT gate).
         node: The axon compartment whose coupling constants and channel
-            fractions set the second compartment (see two.two_cpt).
+            fractions set the second compartment (see two.two_cpt), 2 to
+            45. Only 3 and 5 are calibrated: TwoCpt.m gives them their own
+            axonal Na conductance (gNa2), and every other node 140 nS. A
+            Two at another node is refused where it is used, whatever its
+            model_type, unless params gives gNa2;
+            coincidence.calibrated_gna2 finds a value (#438).
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
             gNa2, ...), stored as sorted (name, value) pairs, a list or
             array in them as a tuple.
-        tol: The BDF's rtol = atol (two.RTOL).
+        tol: The BDF's rtol = atol (two.RTOL), > 0; None is the model's.
+
+    Raises:
+        ValueError: When a Two is made with a node outside that range, an
+            unknown model_type or a tol that is not > 0 (#438), beside
+            what __post_init__ refuses. A cell of a class of your own is
+            checked at its first use, as each cell is at every use.
     """
 
     v0: float = -68.0
@@ -315,8 +333,99 @@ class Two:
             _common.check_v0(self.v0, "Two")
 
 
+# the model types of both models by hash: what nearly every new cell is
+# asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
+_MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
+# those in which a Two has no Na (two._channels): 'active-sodium' too, as
+# TwoCpt.m spells its own 'Active-sodium'
+_WITHOUT_NA = frozenset(_common.MODEL_TYPES) - {"active-full", "Active-sodium"}
+
+
+def _last_node(shape: Any) -> int | None:
+    """Returns the last node of a Multi with this morphology, if known.
+
+    45, and one more with a hillock, which the labels say. They are read
+    of a Morphology itself whose labels are a tuple of plain text, so
+    that nothing of a caller's is asked. None for any other: the use
+    reads it, once, and checks the node then.
+    """
+    if shape is None:
+        return constants.N_CPT
+    labels = shape.labels if type(shape) is multi.Morphology else None
+    if type(labels) is not tuple:
+        return None
+    if not all(type(label) is str for label in labels):
+        return None
+    return constants.N_CPT + ("hillock" in labels)
+
+
+def _runnable(cell: Any) -> None:
+    """Refuses a new Multi or Two that no run takes (#438).
+
+    A node out of the model's range, an unknown model_type and a tol that
+    is not one number > 0, each as the first run would refuse it, here where the
+    cell is written. For a cell of the class itself, once, as it is made
+    (_names_keywords): the check at each use is the models' own, as it
+    was (_own_cell does not come here), so a cell that was changed behind
+    the dataclass's back, or came out of a pickle, is refused at its use.
+
+    Nothing of a caller's is asked. The fields are the cell's own, plain
+    by __post_init__. A model_type that is neither text, bytes, a bool
+    nor a plain number is left to the use, which compares it as it always did. A
+    Multi's last node is one more with a hillock, which the morphology's
+    labels say (_last_node): they are read only for a node outside 1 to
+    45. A morphology of a class of the caller's is not read before the
+    use, which then checks the node.
+
+    Raises:
+        ValueError: For one of the three.
+    """
+    node, mode, tol = cell.node, cell.model_type, cell.tol
+    if (
+        type(mode) is str
+        and mode in _MODEL_TYPES
+        and 2 <= node <= constants.N_CPT
+        and (tol is None or (type(tol) is float and tol > 0))
+    ):  # what nearly every cell is: a cell is made in about a microsecond
+        return
+    where = type(cell).__name__
+    low = 1 if where == "Multi" else 2
+    if not low <= node <= constants.N_CPT:
+        top = _last_node(cell.morph) if low == 1 else constants.N_CPT
+        if top is not None and not low <= node <= top:
+            raise ValueError(
+                f"node must be {low}..{top} (1-indexed), got {node}"
+                f"{_checks._of('node', where)}"
+            )
+    plain = id(type(mode)) in _checks._PLAIN_IDS or any(
+        type(mode) is own for own in (str, bool, np.bool_, bytes)
+    )
+    if plain and mode not in _common.MODEL_TYPES:
+        raise ValueError(
+            f"unknown model type {mode!r}; expected one of "
+            f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
+        )
+    if low == 1 and type(mode) is str and mode not in multi.ACTIVE_GATES:
+        # a Two's own spelling, which mso_axon refuses in these words
+        raise ValueError(
+            f"unknown model type {mode!r}{_checks._of('model_type', where)}"
+        )
+    if isinstance(tol, list | tuple | np.ndarray):  # plain_fields let it by
+        raise ValueError(
+            f"tol must be one number, got {tol!r}{_checks._of('tol', where)}"
+        )
+    if tol is not None and not tol > 0:
+        raise ValueError(
+            f"tol must be > 0, got {tol!r}{_checks._of('tol', where)}"
+        )
+
+
 def _names_keywords(cls: type) -> None:
-    """Makes the cell class say which keywords it takes when given another."""
+    """Makes the cell class say which keywords it takes when given another.
+
+    And refuse, made, what no run takes (_runnable): a cell of the class
+    itself only, one of a class of the caller's is made as in 1.x.
+    """
     init = cls.__init__
 
     @functools.wraps(init)
@@ -328,6 +437,8 @@ def _names_keywords(cls: type) -> None:
             if better is None:
                 raise
             raise better from None
+        if type(self) is cls:
+            _runnable(self)
 
     cls.__init__ = named  # type: ignore[misc]
 
@@ -535,11 +646,51 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     return cell
 
 
+def _check_calibrated(cell: _Resolved) -> _Resolved:
+    """Returns a resolved Two, refused if its axonal Na is not calibrated.
+
+    TwoCpt.m calibrated gNa2 for nodes 3 and 5, and gives every other
+    node 140 nS, which ran without a word (#438). At its use and not
+    where the cell is made, since coincidence.calibrated_gna2, which
+    finds the value to give, takes the cell that has none. A gNa2 of None
+    is none given. Asked of what _resolve read, so no field of the cell
+    is read for it; a node that no run takes is left to the model's own
+    check.
+
+    Raises:
+        ValueError: For another node than 3 and 5, and no gNa2.
+    """
+    node = cell.node
+    if (
+        node is None
+        or id(type(node)) not in _checks._PLAIN_IDS
+        or not 2 <= node <= constants.N_CPT
+        or node in (3, 5)
+        or cell.kw.get("gNa2") is not None
+    ):
+        return cell
+    what = f"a Two at node {node} has no calibrated axonal Na conductance: "
+    mode = cell.kw.get("model_type")
+    if type(mode) is str and mode in _WITHOUT_NA:
+        raise ValueError(  # calibrated_gna2 would find none: it never fires
+            f"{what}TwoCpt.m gives one for nodes 3 and 5 only. Model type "
+            f"{mode!r} does not use it, so any value will do: give "
+            'params={"gNa2": 0.0}'
+        )
+    raise ValueError(
+        f"{what}TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
+        'uncalibrated, to every other. Give it as params={"gNa2": ...} '
+        "[nS]; coincidence.calibrated_gna2(cell, target) finds the one at "
+        "which this cell's pair threshold is `target`"
+    )
+
+
 def _resolve(
     cell: AnyCell,
     mem: multi.Membrane | None = None,
     seen: dict[int, list[Any]] | None = None,
     taken: bool = False,
+    uncalibrated: bool = False,
 ) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -548,6 +699,8 @@ def _resolve(
     are the copies of the run that asks (multi._read_once), which the
     cell's morphology and membrane join; without it they are read anew,
     whatever call this one is in the middle of (#487). taken: _own_cell.
+    uncalibrated: a Two need not have its gNa2 (_check_calibrated); only
+    coincidence.calibrated_gna2, which searches it, says so.
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -555,6 +708,7 @@ def _resolve(
 
     Raises:
         TypeError: If cell is neither a Multi, a Two nor a _Resolved.
+        ValueError: For a Two whose axonal Na is not calibrated.
 
     Warns:
         UnstableRestWarning: If a Multi's rebalanced rest is unstable with
@@ -626,9 +780,10 @@ def _resolve(
                 _common.NotAtRestWarning,
             )
         return _Resolved("multi", cell.v0, cell.node, kw)
-    return _Resolved(
+    resolved = _Resolved(
         "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
     )
+    return resolved if uncalibrated else _check_calibrated(resolved)
 
 
 def _rebalanced(cell: Multi) -> str:
@@ -666,6 +821,7 @@ def _enter(
     early: tuple[str, ...] = (),
     late: tuple[str, ...] = (),
     run: Mapping[str, Any] | None = None,
+    uncalibrated: bool = False,
 ) -> _Resolved:
     """Resolves a public function's cell, then refuses what 2.0.0 removed.
 
@@ -679,6 +835,8 @@ def _enter(
     call, and one it passed by position (`late`) after them, as the old
     function bound it. The first such keyword in given's order is named,
     with fn, the new name, as the function.
+
+    `uncalibrated` is _resolve's: calibrated_gna2's alone.
 
     `run` holds the run options the new name takes itself (max_step,
     stop_on_spike): each one not None joins the cell's keywords, as the
@@ -694,7 +852,7 @@ def _enter(
             keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
-    resolved = _resolve(cell)
+    resolved = _resolve(cell, uncalibrated=uncalibrated)
     options = {k: v for k, v in (run or {}).items() if v is not None}
     _twice(fn, options, tuple(resolved.kw), "keyword argument")
     if options:
