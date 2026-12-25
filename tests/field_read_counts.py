@@ -1805,6 +1805,67 @@ def pinned(case, name):
     return kept
 
 
+# Two results have another type than where the record was made (#438). The
+# record stays as it is, and as_now says what each must be now: the fields
+# of a Fractions, a dataclass there and a named tuple now, in their order;
+# and the SpikeAmplitude of a step that does not fire, which was None.
+FRACTIONS = ("n_spikes", "ais", "node1", "node2", "other")
+NOT_FIRED = {
+    "amplitude": math.nan,
+    "distinct": False,
+    "peak_above_rest": math.nan,
+    "t_spike": math.nan,
+    "t_inflection": math.nan,
+    "v_inflection": math.nan,
+    "trace": None,
+    "fired": False,  # new: a SpikeAmplitude in the record has the others
+}
+
+
+def _pinned_digest(value):
+    return _rounded(digest(value))
+
+
+def as_now(result, name, form=_pinned_digest):
+    """What a case's recorded result must be in this version.
+
+    The record itself but for two changes of type (#438). Each is made only
+    if the class has exactly the names, in the order, that are written
+    above; for any other class the record stands as it is, and no result of
+    that class equals it.
+
+    A Fractions, recorded by field name: the same values by position.
+    None from ap_amplitude: NOT_FIRED, every field of it. A SpikeAmplitude
+    from ap_amplitude: the recorded fields, then fired, which is True.
+
+    Args:
+        result: The recorded result, a digest (pinned or not).
+        name: The case's name.
+        form: Gives a value the form that the record has.
+    """
+    if (
+        isinstance(result, list)
+        and result[0] == "Fractions"
+        and isinstance(result[1], dict)
+        and sorted(result[1]) == sorted(FRACTIONS)
+        and getattr(initiation.Fractions, "_fields", None) == FRACTIONS
+    ):
+        return ["Fractions", *[result[1][field] for field in FRACTIONS]]
+    if not _plain_name(name).startswith("ap_amplitude "):
+        return result
+    if somatic.SpikeAmplitude._fields != tuple(NOT_FIRED):
+        return result
+    if result == "None":
+        return ["SpikeAmplitude", *[form(v) for v in NOT_FIRED.values()]]
+    if (
+        isinstance(result, list)
+        and result[0] == "SpikeAmplitude"
+        and len(result) == len(NOT_FIRED)  # the class, and all but fired
+    ):
+        return [*result, form(True)]
+    return result
+
+
 # Where a value of a caller's object goes into one of msoaxon's own
 # objects, or into a public function as a plain argument, it is checked
 # there as any value is: that is where "as in 1.x" ends. By the kind of
@@ -1902,6 +1963,9 @@ def boundary_names(main, here):
     names = {}
     for mode, cases in main.items():
         for name, case in cases.items():
+            if "result" in case:
+                now = as_now(case["result"], name, digest)
+                case = case | {"result": now}  # noqa: PLW2901
             if not same(case, here[mode][name]):
                 if not at_boundary(name, here[mode][name]):
                     raise ValueError(f"{mode} | {name} differs from main")
