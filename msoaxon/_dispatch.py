@@ -1208,6 +1208,7 @@ def unbounded(
     level: float,
     unit: str,
     width: float | None = None,
+    nothing: Callable[[], None] | None = None,
 ) -> float:
     """A threshold search that ends where the solver fails, if ceiling=inf.
 
@@ -1274,20 +1275,25 @@ def unbounded(
         width: For a search that returns the lowest firing range of at
             least this relative width (_bisect.lowest_crossing), the
             width, which the warning then names; None for the others.
+        nothing: Called with no argument before inf is returned, and
+            before the warning of it, so that it may raise in their
+            place (coincidence.coincident_threshold's check, #506).
 
     Raises:
         RuntimeError: The solver's failure, if the ceiling is finite, the
             run at the guess fails, or something spikes: see above.
     """
-    if probes is None or ceiling != np.inf:
-        return find(ceiling)
-    own = probes.own
     try:
-        return find(ceiling)
+        found = find(ceiling)
     except RuntimeError as e:
-        if not own.failed(e):
+        if probes is None or ceiling != np.inf or not probes.own.failed(e):
             raise
         error = e
+    else:
+        if found == np.inf and nothing is not None:
+            nothing()
+        return found
+    own = probes.own
     probes.reuse = True  # from here on, no amplitude is run a second time
     level = own.level(level)  # a search in Rust had it as a double
     ends = _bisect.last_run(probes, guess, level, own)
@@ -1300,6 +1306,8 @@ def unbounded(
     if found != np.inf and skipped:
         raise error
     if found == np.inf:
+        if nothing is not None:
+            nothing()
         # each amplitude once, in the order met, and not the way up's own
         others = [x for x in dict.fromkeys(skipped) if x != failed]
         _common.warn_deferred(

@@ -222,6 +222,12 @@ READS = {
         ],
     ),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
+    "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
+    "coincidence.py::_check_elsewhere": (
+        BUNDLE,
+        ["morph.lateral", "morph.medial", "morph.n"],
+    ),
+    "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_as_floats": (
         OWN_SOURCE,
         [
@@ -246,6 +252,7 @@ READS = {
         ["source.inh", "source.inh.dt", "source.inh.g", "source.pre"],
     ),
     "coincidence.py::_fires_alone": (TEXT, ["criterion.fraction"]),
+    "coincidence.py::_has_sodium": (BUNDLE, ["held.g_na"]),
     "coincidence.py::_height_key": (OTHER, ["_watch.key"]),
     "coincidence.py::_held": (
         OWN_SOURCE,
