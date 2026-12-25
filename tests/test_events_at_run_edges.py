@@ -134,3 +134,118 @@ def test_a_pair_with_room_for_every_delay_gives_the_window_of_a_later_one():
             getattr(later, name), abs=4e-3 if name == "delay" else 2e-4
         )
     assert near.lo < 0 < near.hi
+
+
+# --- first review of #529: main's reads, in main's order -------------------
+
+
+def onset_that_changes(delay, amp):
+    """One event of a class of the caller's, whose onset differs by read.
+
+    Before the run at the first two reads of the search's first probe (the
+    guess, 50 nS), 5 ms at every other: the run itself reads 5 ms.
+    """
+
+    class Derived(synaptic.Event):
+        def __getattribute__(self, name):
+            if name == "t":
+                return next(times, 5.0)
+            return super().__getattribute__(name)
+
+    times = iter([-0.1, -0.1] if amp == 50 else [])
+    return (Derived(5.0, 1, amp),)
+
+
+def earlier_event_moves_the_later(delay, amp):
+    """An event of the caller's class that sets a later Event's onset."""
+    own = synaptic.Event(-1.0, 1, amp)
+
+    class Touch(synaptic.Event):
+        def __getattribute__(self, name):
+            if name == "t":
+                object.__setattr__(own, "t", 5.0)
+            return super().__getattribute__(name)
+
+    return (Touch(5.0, 1, amp), own)
+
+
+def test_an_onset_that_differs_by_read_is_run_as_on_main():
+    # main: 95.51506207123082, the threshold of one EPSG at 5 ms. The
+    # stretch's two reads see -0.1 ms; they must not end the search
+    got = coincidence.coincident_threshold(TWO, events=onset_that_changes)
+    one = coincidence.coincident_threshold(
+        TWO, events=lambda delay, amp: (synaptic.Event(5.0, 1, amp),)
+    )
+    assert got == pytest.approx(95.51506207123082, rel=1e-9)
+    assert got == pytest.approx(one, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("cell", "main"),
+    [(TWO, 47.757336777320454), (MULTI, 48.007839587102985)],
+    ids=["two", "multi"],
+)
+def test_an_event_that_an_earlier_one_moves_is_judged_where_it_is_run(
+    cell, main
+):
+    # the later Event is before the run until the earlier one is read, as
+    # the run reads them: one after the other
+    got = coincidence.coincident_threshold(
+        cell, events=earlier_event_moves_the_later
+    )
+    assert got == pytest.approx(main, rel=1e-9)
+    assert got == pytest.approx(
+        coincidence.coincident_threshold(cell), rel=1e-6
+    )
+
+
+def test_two_events_outside_the_run_are_named_from_the_first():
+    # as the run names them: by the first in the list, of either class
+    class Mine(synaptic.Event):
+        pass
+
+    def events(delay, amp):
+        return (Mine(-2.0, 1, amp), synaptic.Event(-1.0, 1, amp))
+
+    for cell in (TWO, MULTI):
+        with pytest.raises(ValueError, match=r"events\[0\]\.t must be") as e:
+            coincidence.coincident_threshold(cell, events=events)
+        assert "got -2.0" in str(e.value) and "_until" not in str(e.value)
+
+
+def ending_at(last):
+    return lambda delay, amp: (
+        synaptic.Event(5.0, 1, amp),
+        synaptic.Event(last + delay, 1, amp),
+    )
+
+
+@CELLS
+def test_an_onset_exactly_at_the_end_of_the_run_is_refused(cell):
+    # [0, t_end): 20 ms is outside, and 19.9 + 0.1 is 20.0 exactly
+    assert 19.9 + 0.1 == 20.0
+    text = refusal(
+        lambda: coincidence.coincident_threshold(
+            cell, 0.1, events=ending_at(19.9)
+        )
+    )
+    assert "got 20.0 at delay=0.1 ms" in text, text
+    text = refusal(
+        lambda: coincidence.coincident_threshold(
+            cell, 0.0, events=ending_at(20.0)
+        )
+    )
+    assert "got 20.0 at delay=0.0 ms" in text, text
+
+
+@CELLS
+def test_the_last_onset_before_the_end_of_the_run_is_run(cell):
+    # as on main: the event has no time to act, so the threshold is that
+    # of the first event alone
+    last = math.nextafter(20.0, 0.0)
+    got = coincidence.coincident_threshold(cell, 0.0, events=ending_at(last))
+    alone = coincidence.coincident_threshold(
+        cell, events=lambda delay, amp: (synaptic.Event(5.0, 1, amp),)
+    )
+    assert math.isfinite(got)
+    assert got == pytest.approx(alone, rel=1e-6)
