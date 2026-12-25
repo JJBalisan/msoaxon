@@ -712,6 +712,11 @@ class Stretch:
                 if g != 0
             ]
             own = min(real) if real else float(t_end)
+            if not 0 <= own <= t_end:
+                # an onset outside the run (or nan): the run refuses such
+                # events itself, and says so; as a stretch it would reach
+                # mso_axon as an _until that is refused by that name (#505)
+                return True
             if self.until is None:  # the first such probe: the protocol
                 self.inert = tuple(
                     self._inert(e, i)
