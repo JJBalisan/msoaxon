@@ -297,7 +297,7 @@ Each old function name is gone in 2.0. Using one raises an error that names
 the new function and this page:
 
 ```text
-AttributeError: somatic.spike_amplitude was removed in msoaxon 2.0; use somatic.ap_amplitude (see the migration guide, docs/migration-2.0.md)
+AttributeError: somatic.spike_amplitude was renamed in msoaxon 2.0; use somatic.ap_amplitude (see the migration guide, docs/migration-2.0.md)
 ```
 
 `from msoaxon.somatic import spike_amplitude` raises an `ImportError` with the

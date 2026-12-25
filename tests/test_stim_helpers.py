@@ -38,7 +38,7 @@ def by_name(name, stim="stim"):
 def hint(name):
     return (
         f"{name}() got an unexpected keyword argument 'stim_type'. "
-        "stim_type= was removed in msoaxon 2.0; use stim= (see "
+        "stim_type= was renamed in msoaxon 2.0; use stim= (see "
     )
 
 
