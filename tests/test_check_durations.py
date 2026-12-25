@@ -94,7 +94,7 @@ def test_takes(seconds):
 """
 
 
-def run_near(tmp_path, *args, github=False):
+def run_near(tmp_path, *args, github=False, summary=None):
     (tmp_path / "tests").mkdir()
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     (tmp_path / "tests" / "test_x.py").write_text(NEAR)
@@ -106,7 +106,7 @@ def run_near(tmp_path, *args, github=False):
     if github:
         env |= {
             "GITHUB_ACTIONS": "true",
-            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+            "GITHUB_STEP_SUMMARY": str(summary or tmp_path / "summary.md"),
         }
 
     def python(*command):
@@ -155,6 +155,22 @@ def test_on_github_the_list_is_one_warning_and_in_the_summary(tmp_path):
     summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert summary.count("\n- ") == 2
     assert "`tests/test_x.py::test_takes[0.45]`" in summary
+
+
+def test_a_summary_that_cannot_be_written_fails_nothing(tmp_path):
+    missing = tmp_path / "no-such-folder" / "summary.md"
+    r = run_near(
+        tmp_path, "--limit", "5", "--near", "0.2", github=True, summary=missing
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Traceback" not in r.stderr
+    lines = r.stdout.splitlines()
+    # the list and the warning are there as before, then one line on it
+    assert lines[0].startswith("2 test(s) over 0.2 s, near the limit of 5 s")
+    assert lines[3].startswith("::warning title=Tests near the 5 s limit::")
+    assert lines[4].startswith("the run's summary could not be written (")
+    assert lines[5:] == ["3 tests, none over 5 s"]
+    assert not missing.parent.exists()
 
 
 def test_no_test_near_the_limit_says_nothing_more(tmp_path):

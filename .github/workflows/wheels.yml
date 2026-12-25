@@ -185,6 +185,19 @@ jobs:
             echo "$GITHUB_REF_NAME is not on main: nothing is released" >&2
             exit 1
           }
+      # The day of the tag is the tag's own if it has one (a tag with a
+      # message), otherwise its commit's; GitHub gives it in UTC. A release
+      # whose changelog heading has another day is not made (#341).
+      - name: The changelog's date is the tag's day
+        shell: bash
+        run: |
+          set -euo pipefail
+          at=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '"\(.object.type)s/\(.object.sha)"')
+          day=$(gh api "repos/$GITHUB_REPOSITORY/git/$at" --jq '.tagger.date // .committer.date')
+          python3 -I .github/release_date.py "$TAG" "$day"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wheel-*

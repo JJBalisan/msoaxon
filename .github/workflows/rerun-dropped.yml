@@ -103,11 +103,15 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
           # A push in the same moment was not seen above (#341). It is seen
           # here, too late to undo, and said: the restart of the old commit's
-          # run may have cancelled the run of the new one.
+          # run may have cancelled the run of the new one. If the branch
+          # cannot be read now, that is said too: nothing is known then.
           case "$EVENT" in
             push | pull_request)
-              after=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH" --jq .object.sha) || after=$SHA
-              if [ "$after" != "$SHA" ]; then
+              if ! after=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH" --jq .object.sha); then
+                echo "::warning title=The newest commit could not be read::After the restart of run $RUN its branch could not be read. If it got a newer commit meanwhile, this restart may have cancelled that commit's run."
+                echo "Run $RUN: its branch could not be read after the restart, so a newer commit, whose run this restart may have cancelled, was not looked for" \
+                  | tee -a "$GITHUB_STEP_SUMMARY"
+              elif [ "$after" != "$SHA" ]; then
                 # no name of the branch in a workflow command: it is the run's text
                 echo "::warning title=A push came during the restart::The branch got a newer commit while run $RUN was restarted. Look at the newest commit's run: this restart may have cancelled it."
                 echo "Run $RUN: its branch got a newer commit during the restart; look at that commit's run, which this restart may have cancelled" \
