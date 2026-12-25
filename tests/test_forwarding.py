@@ -196,6 +196,7 @@ TABLE = {
         cell_kw="max_step",
         derived=PAIR,
         defaults={"delay": 0.0},
+        sent={"elsewhere": True},  # this function alone refuses (#506)
     ),
     "coincidence.coincident_threshold_curve": Row(
         "coincidence._threshold_curve",
