@@ -18,6 +18,10 @@ from msoaxon import _checks, coincidence as co, synaptic, threshold
 TWO = msoaxon.Two()
 PAIR = synaptic.PairSource()
 LATE = "must be < 15 ms"
+# the last two delays below 15 ms: 5 ms plus the first is 20 ms, the run's
+# end, in floating point, and 5 ms plus the second is just below it
+ROUNDED = math.nextafter(15.0, 0.0)
+LAST = math.nextafter(ROUNDED, 0.0)
 ONSET = r"events\[\d\]\.t must be in \[0, t_end=20\.0\)"
 
 PLAIN = {
@@ -41,6 +45,9 @@ CLIPPED = {
 
 BEFORE_ANY_RUN = {
     "threshold, late": lambda: co.coincident_threshold(TWO, 15.0, events=PAIR),
+    "threshold, rounded": lambda: co.coincident_threshold(
+        TWO, ROUNDED, events=PAIR
+    ),
     "threshold, early": lambda: co.coincident_threshold(TWO, -5.1, events=PAIR),
     "curve": lambda: co.coincident_threshold_curve(
         TWO, [0.0, 0.2, 16.0], events=PAIR, workers=1
@@ -77,7 +84,7 @@ def test_the_counter_sees_a_search(runs):
     assert runs
 
 
-@pytest.mark.parametrize("delay", [15.0, 16.0, 30.0])
+@pytest.mark.parametrize("delay", [ROUNDED, 15.0, 16.0, 30.0])
 @pytest.mark.parametrize("name", PLAIN)
 def test_a_plain_pair_whose_second_epsg_is_after_the_run(name, delay, runs):
     with pytest.raises(ValueError, match=LATE):
@@ -85,9 +92,11 @@ def test_a_plain_pair_whose_second_epsg_is_after_the_run(name, delay, runs):
     assert not runs
 
 
-@pytest.mark.parametrize("delay", [-5.0, 14.99])
-def test_the_delays_at_the_ends_of_the_run_still_search(delay):
-    assert math.isfinite(co.coincident_threshold(TWO, delay))
+@pytest.mark.parametrize("events", [None, PAIR], ids=["plain", "PairSource"])
+@pytest.mark.parametrize("delay", [-5.0, 14.99, LAST])
+def test_the_delays_at_the_ends_of_the_run_still_search(delay, events):
+    got = co.coincident_threshold(TWO, delay, events=events)
+    assert math.isfinite(got)
 
 
 @pytest.mark.parametrize("how", CLIPPED)
@@ -117,7 +126,8 @@ def test_a_source_s_delay_is_refused_before_any_run(name, runs):
 
 
 @pytest.mark.parametrize(
-    ("n_points", "dt"), [(2, -6.0), (2, 16.0), (3, 8.0), (4, -2.0)]
+    ("n_points", "dt"),
+    [(2, -6.0), (2, 16.0), (2, ROUNDED), (3, 8.0), (4, -2.0)],
 )
 def test_a_sweep_whose_pair_leaves_the_run(n_points, dt, runs):
     with pytest.raises(ValueError, match="epsg_pair_dt") as error:
@@ -128,11 +138,12 @@ def test_a_sweep_whose_pair_leaves_the_run(n_points, dt, runs):
     assert not runs
 
 
-def test_a_sweep_whose_pair_stays_in_the_run():
+@pytest.mark.parametrize(("n_points", "dt"), [(3, 7.0), (2, LAST)])
+def test_a_sweep_whose_pair_stays_in_the_run(n_points, dt):
     multi, two = threshold.halving_threshold(
-        "EPSGpair", 3, 3, 10.0, 200.0, epsg_pair_dt=7.0, workers=1
+        "EPSGpair", n_points, 3, 10.0, 200.0, epsg_pair_dt=dt, workers=1
     )
-    assert len(multi) == len(two) == 3
+    assert len(multi) == len(two) == n_points
 
 
 def test_another_sweep_does_not_read_the_pairs_spacing():
@@ -145,7 +156,18 @@ def test_another_sweep_does_not_read_the_pairs_spacing():
 
 @pytest.mark.parametrize(
     ("t", "inside"),
-    [(0.0, True), (19.99, True), (20.0, False), (-0.1, False), (21.0, False)],
+    [
+        (0.0, True),
+        (-0.0, True),
+        (19.99, True),
+        (math.nextafter(20.0, 0.0), True),
+        (20.0, False),
+        (-0.1, False),
+        (21.0, False),
+        (math.nan, False),
+        (math.inf, False),
+        (-math.inf, False),
+    ],
 )
 def test_one_rule_says_whether_an_onset_is_in_the_run(t, inside):
     assert _checks.starts_in_run(t, 20.0) is inside
@@ -169,3 +191,96 @@ def test_the_refusal_of_a_source_s_delay_names_the_delay(name, delay):
     said = str(error.value)
     assert f" at delay={delay!r} ms: every event must be inside the run" in said
     assert "(the default onset is 5 ms)" in said
+
+
+# --- an Inhibition of a class of the caller's -------------------------------
+# Its fields are read by main where 1.x read them, and as often: a check
+# that reads them once more gives a field that changes another value in the
+# run (review of #535: a threshold of 47.8 nS became 127.9)
+
+FIELDS = ("dt", "g", "tau", "e_rev", "node")
+TRIALS = {"n_trials": 2, "jitter": 0, "seed": 1, "workers": 1}
+
+
+def inhibition(changing=(), **fields):
+    """A caller's Inhibition and the list of the reads of its fields."""
+    reads, later = [], iter(changing)
+
+    class Own(synaptic.Inhibition):
+        def __getattribute__(self, name):
+            value = super().__getattribute__(name)
+            if name in FIELDS:
+                reads.append(name)
+            return next(later, value) if name == "g" else value
+
+    return Own(**fields), reads
+
+
+SEARCHES = {
+    # the reads of the five fields that main (8793aa4f) makes
+    "coincident_threshold": (
+        10,
+        lambda inh: co.coincident_threshold(
+            TWO, 0.0, events=synaptic.PairSource(inh=inh)
+        ),
+    ),
+    "coincident_threshold_curve": (
+        25,
+        lambda inh: co.coincident_threshold_curve(
+            TWO, [0.0, 0.1], events=synaptic.PairSource(inh=inh), workers=1
+        ),
+    ),
+    "spike_probability, events": (
+        10,
+        lambda inh: co.spike_probability(
+            TWO, [0.0], 60.0, events=synaptic.PairSource(inh=inh), **TRIALS
+        ),
+    ),
+    "spike_probability, inh": (
+        15,
+        lambda inh: co.spike_probability(TWO, [0.0], 60.0, inh=inh, **TRIALS),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+def test_a_caller_s_inhibition_is_read_as_often_as_on_main(name):
+    want, search = SEARCHES[name]
+    inh, reads = inhibition()
+    reads.clear()
+    search(inh)
+    assert len(reads) == want
+
+
+def test_lowest_threshold_reads_no_more_for_the_check(monkeypatch):
+    # how many delays it tries is the search's, so against itself
+    def count():
+        inh, reads = inhibition()
+        reads.clear()
+        source = synaptic.PairSource(inh=inh)
+        kw = {"span": 0.2, "rel_tol": 1e-2, "delay_tol": 0.05}
+        return co.lowest_threshold(TWO, events=source, **kw), reads
+
+    checked = count()
+    monkeypatch.setattr(co, "_check_in_run", lambda *a, **kw: None)
+    assert checked == count()
+
+
+def test_a_field_that_changes_between_reads_gives_what_it_gave():
+    # 0 nS at the two reads that main makes, 500 nS at any after them
+    inh, _ = inhibition(changing=[0.0, 0.0], g=500.0)
+    got = co.coincident_threshold(TWO, 0.0, events=synaptic.PairSource(inh=inh))
+    none = synaptic.PairSource(inh=synaptic.Inhibition(g=0.0))
+    assert got == co.coincident_threshold(TWO, 0.0, events=none)
+
+
+@pytest.mark.parametrize("delay", [-6.0, 16.0])
+def test_the_pair_beside_a_caller_s_inhibition_is_checked(delay, runs):
+    inh, reads = inhibition()
+    reads.clear()
+    source = synaptic.PairSource(inh=inh)
+    # events[1] and [2] are the pair, events[0] the IPSG
+    with pytest.raises(ValueError, match=r"events\[2\]\.t must be in"):
+        co.spike_probability(TWO, [delay], 96.0, events=source, **TRIALS)
+    assert not runs
+    assert not reads  # the fields of the caller's object are left alone
