@@ -37,7 +37,7 @@ LOOSE = {"zoom": 40.0, "workers": 1}
 
 def gone(old, new):
     """The start of the sentence for a removed keyword, as a pattern."""
-    return re.escape(f"{old}= was removed in msoaxon 2.0; use {new}= (see ")
+    return re.escape(f"{old}= was renamed in msoaxon 2.0; use {new}= (see ")
 
 
 def same(a, b):
@@ -163,7 +163,7 @@ def test_a_row_of_batch_gives_the_new_keyword_for_an_old_one(cell, old, new):
     (row,) = msoaxon.batch(msoaxon.run, [cell], **run, **{old: 1})
     assert row["error"].startswith(
         f"TypeError: msoaxon.run() got an unexpected keyword argument {old!r}. "
-        f"{old}= was removed in msoaxon 2.0; use {new}= (see "
+        f"{old}= was renamed in msoaxon 2.0; use {new}= (see "
     )
 
 
@@ -239,7 +239,7 @@ def test_each_old_name_of_the_sweep_gets_its_hint_alone_or_with_another(
     text = str(error.value)
     assert text.startswith(
         f"halving_threshold() got an unexpected keyword argument {first!r}. "
-        f"{first}= was removed in msoaxon 2.0; use {OLD[first]}= (see "
+        f"{first}= was renamed in msoaxon 2.0; use {OLD[first]}= (see "
     ), text
 
 
@@ -280,7 +280,7 @@ def test_a_partial_of_run_in_batch_gives_the_new_keyword():
     (row,) = msoaxon.batch(quantity, [msoaxon.Two()], I=1)
     assert row["error"].startswith(
         "TypeError: msoaxon.run() got an unexpected keyword argument 'I'. "
-        "I= was removed in msoaxon 2.0; use amp= (see "
+        "I= was renamed in msoaxon 2.0; use amp= (see "
     )
     (row,) = msoaxon.batch(quantity, [msoaxon.Two()], bogus=1)
     assert row["error"].startswith(
