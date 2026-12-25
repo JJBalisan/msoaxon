@@ -16,6 +16,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import msoaxon
+from msoaxon import resonance
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.repository("docs/")
 
@@ -1153,3 +1156,32 @@ def test_the_436_sections_run_the_scripts_own_code(tn, monkeypatch):
     assert all(15 < x < 16.5 for x in rises)
     assert new[4][""] == pytest.approx(rises[0] / 7.2)
     assert new[5][""] == pytest.approx(rises[1] / 6.6)
+
+
+def test_the_threshold_beside_the_fitted_frequency_is_run_there():
+    # The page gives the fitted frequency to one decimal, 437.5 Hz, and the
+    # current a run at it needs. A run at 437.5 Hz itself needs 0.1 pA less,
+    # so the sentence has to say which of the two it ran: this computes the
+    # one at the fit. A printed digit may differ by one on another platform,
+    # as the page says, so each number is held to one unit of its last digit.
+    page = (REPO / "docs" / "spike-and-resonance.md").read_text("utf-8")
+    said = re.search(
+        r"the sine scan gives ([\d.]+) Hz and ([\d.]+) pA, the run at "
+        r"([\d.]+) Hz; a run at the fitted frequency itself \(([\d.]+) Hz\) "
+        r"needs ([\d.]+) pA\.",
+        " ".join(page.split()),
+    )
+    assert said, "the sentence on the sine scan of Two() has changed"
+    f_page, best_page, at_page, fit_page, needs_page = map(float, said.groups())
+    cell = msoaxon.Two()
+    kw = {"dur": 20, "rel_tol": 1e-2}
+    r = resonance.spike_resonance_scan(
+        cell, freqs=(300, 400, 500), n_fine=3, workers=1, **kw
+    )
+    assert r.f_best == pytest.approx(f_page, abs=0.1)
+    assert r.f_best == pytest.approx(fit_page, abs=0.001)
+    assert r.threshold == pytest.approx(best_page, abs=0.1)
+    assert r.freqs[r.thresholds.index(r.threshold)] == at_page
+    needs = resonance.sine_threshold_current(cell, r.f_best, **kw)
+    assert needs == pytest.approx(needs_page, abs=0.1)
+    assert f"{needs:.1f}" != f"{best_page:.1f}"
