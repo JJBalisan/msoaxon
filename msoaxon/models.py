@@ -8,6 +8,7 @@ cell, the form msoaxon's own functions pass on (_dispatch takes either),
 so each new entry point computes what the old function does.
 """
 
+import contextlib
 import dataclasses
 import decimal
 import fractions
@@ -415,6 +416,7 @@ def _kept_for(v0: Any, knobs: Any) -> bool:
 
 @functools.lru_cache(maxsize=32)
 def _membrane(
+    _kind: int,
     v0: float,
     morph: multi.Morphology | None,
     knobs: tuple[tuple[str, Any], ...],
@@ -425,6 +427,15 @@ def _membrane(
 
     _resolve judges its rest, with the run's channels, and warns on every
     use of the cell, also when the membrane comes from the cache (#317).
+    `_kind` is id() of morph's class, first in the key: a Morphology
+    itself is msoaxon's own checked copy here, which the membrane then
+    holds, and it is never compared with an object of a class of the
+    caller's, whose == would be handed it. Nor is a membrane that holds
+    a caller's object, which the caller can change, given for a
+    Morphology itself. The id is a plain int, and not the class, which
+    a metaclass can give a == and a hash of its own: no code of the
+    caller's decides whether two keys are of the same class. It is the
+    class's own while the key holds the morphology (#487).
     `_contents` is morph's (multi._contents): a subclass's own == may go by
     less (#322). `constants` is _watch.key(), read once by the caller, so
     that a membrane is never reused under other constants (#321): an entry
@@ -454,31 +465,89 @@ def _built(*key: Any) -> multi.Membrane:
     return _membrane.__wrapped__(*key)
 
 
-def _own_cell(cell: Any) -> Any:
+def _captured(cell: Any, seen: dict[int, list[Any]], *first: Any) -> Any:
+    """Returns the cell that a function computes with, captured first.
+
+    A Multi or a Two itself as msoaxon's own copy of its fields as they
+    are now (_checks.own_copy), and a Multi's Morphology itself taken
+    into `seen` (multi._take): before the settings, a keyword or any
+    labels are looked at. Their names and values can be objects of the
+    caller's, whose code runs when they are hashed, compared or read,
+    and finds nothing of the cell left to change. `first` are a run's
+    own `mem=` and `morph=`, taken before the cell's morphology, in the
+    order in which _dispatch._run checks them. Nothing is checked here
+    and nothing is raised: an object that cannot be read (a field of it
+    deleted) is left to the function, which says so where it always
+    did. A cell of a class of the caller's is returned as it is.
+    """
+    exact = type(cell) is Multi
+    if exact or type(cell) is Two:
+        cell = _checks.own_copy(cell)
+    for bundle in (*first, cell.__dict__.get("morph") if exact else None):
+        with contextlib.suppress(AttributeError):
+            multi._take(bundle, seen)
+    return cell
+
+
+def _handed(kw: dict[str, Any], executor: Any) -> dict[str, Any]:
+    """Returns a resolved cell's keywords for the tasks of `executor`.
+
+    A call in place and a pool of msoaxon's own (None) get them as they
+    are. An executor of the caller's is another matter: its map is
+    handed the tasks before anything is pickled, and can keep and
+    change what they hold. So the membrane, which msoaxon keeps between
+    calls (_membrane), and the morphology go to it as new objects of
+    this call (multi._handed), which its tasks read and check as their
+    own. Nothing that a later run computes with leaves msoaxon this
+    way, and nothing else in the keywords is looked at.
+    """
+    if executor is None:
+        return kw
+    made: dict[int, Any] = {}
+    return {
+        name: multi._handed(value, made) if name in ("mem", "morph") else value
+        for name, value in kw.items()
+    }
+
+
+def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     """Returns the cell that _resolve reads.
 
     A Multi or a Two itself is frozen and was checked when it was made.
-    It is read here once, into msoaxon's own copy (_checks.own_copy),
-    the copy is checked as a new cell is, and _resolve reads the copy: a
-    field that was changed all the same is refused as it is now, before
-    anything is done with it. A cell of a class of the caller's is
-    returned as it is, and read as in 1.x.
+    It is read here once, into msoaxon's own copy with its morphology
+    (_captured), the copy is checked as a new cell is, and _resolve
+    reads the copy: a field that was changed all the same is refused as
+    it is now, before anything is done with it. A cell of a class of
+    the caller's is returned as it is, and read as in 1.x. With `taken`
+    the cell is that copy already (_dispatch._run makes it before
+    anything else).
     """
     if type(cell) is not Multi and type(cell) is not Two:
         return cell
-    cell = _checks.own_copy(cell)
+    if not taken:
+        cell = _captured(cell, seen)
     # every field as it is now, by the checks of a new cell: before the
     # cache of membranes is asked, whose key hashes v0, morph and the
     # settings, and takes 1 for True and for whatever says it equals 1
     type(cell).__post_init__(cell)
+    if type(cell) is Multi:  # its morphology: read once, checked (#487)
+        cell.__dict__["morph"] = multi._read_once(cell.__dict__["morph"], seen)
     return cell
 
 
-def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
+def _resolve(
+    cell: AnyCell,
+    mem: multi.Membrane | None = None,
+    seen: dict[int, list[Any]] | None = None,
+    taken: bool = False,
+) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
     mem is the membrane a run of a Multi was given with `mem=`: the rest
-    warning is then about that one, not the cell's default (#446).
+    warning is then about that one, not the cell's default (#446). seen
+    are the copies of the run that asks (multi._read_once), which the
+    cell's morphology and membrane join; without it they are read anew,
+    whatever call this one is in the middle of (#487). taken: _own_cell.
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -499,22 +568,34 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
         return cell
     if not isinstance(cell, Multi | Two):
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
-    cell = _own_cell(cell)
+    seen = {} if seen is None else seen
+    cell = _own_cell(cell, seen, taken)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
     if isinstance(cell, Multi):
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
-            given = cell.v0, cell.morph, cell.membrane
+            # a Morphology itself as msoaxon's copy of this call, also
+            # where the cell is of a class of the caller's: what is
+            # kept holds no object of that class that the caller has
+            given = (
+                cell.v0,
+                multi._read_once(cell.morph, seen),
+                cell.membrane,
+            )
             # before the cache: its key takes 1 for True (#446)
             _checks.check_flags(
                 rebalance_rest=dict(cell.membrane).get("rebalance_rest", False)
             )
-            contents = multi._contents(cell.morph or multi.LUMPED)
+            contents = multi._contents(
+                multi._read_once(cell.morph or multi.LUMPED, seen)
+            )
             try:
                 kept = _kept_for(given[0], given[2])
                 build = _membrane if kept else _built
-                kw["mem"] = build(*given, contents, _watch.key())
+                kw["mem"] = build(
+                    id(type(given[1])), *given, contents, _watch.key()
+                )
             except _ConstantChangedError:  # built again, and not kept
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
@@ -522,7 +603,8 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             # the run's channels: the others' gates stay at rest (A23)
             gates = multi.ACTIVE_GATES.get(cell.model_type, multi.ALL_GATES)
             unstable = multi._unstable_rest(
-                kw["mem"], tuple(bool(g) for g in gates)
+                multi._read_once(kw["mem"], seen),
+                tuple(bool(g) for g in gates),
             )
             if unstable is not None:
                 _common.warn_outside(unstable, _common.UnstableRestWarning)
@@ -532,12 +614,14 @@ def _resolve(cell: AnyCell, mem: multi.Membrane | None = None) -> _Resolved:
             # the run's own membrane decides, and is the one to rebuild
             if not multi.starts_at_rest(cell.v0, mem):
                 multi._warn_not_at_rest(cell.v0, mem, mem.morph)
-        elif not multi.starts_at_rest(cell.v0, kw.get("mem")):
+        elif not multi.starts_at_rest(
+            cell.v0, multi._read_once(kw.get("mem"), seen)
+        ):
             _common.warn_deferred(
                 _common.not_at_rest(
                     float(cell.v0),
                     _rebalanced(cell),
-                    multi.moves_klt(kw.get("mem")),
+                    multi.moves_klt(multi._read_once(kw.get("mem"), seen)),
                 ),
                 _common.NotAtRestWarning,
             )
