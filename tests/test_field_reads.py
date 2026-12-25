@@ -340,6 +340,7 @@ READS = {
         SELF_CHECK,
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
+    "models.py::_check_calibrated": (RESOLVED, ["cell.node"]),
     # of a Morphology itself, as a cell is made with a node outside 1 to
     # 45 (#438); the use reads its own copy
     "models.py::_last_node": (SELF_CHECK, ["shape.labels"]),

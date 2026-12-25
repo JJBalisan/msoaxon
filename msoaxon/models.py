@@ -266,7 +266,11 @@ class Two:
             get_params then says which (at -150 mV, the KHT gate).
         node: The axon compartment whose coupling constants and channel
             fractions set the second compartment (see two.two_cpt), 2 to
-            45.
+            45. Only 3 and 5 are calibrated: TwoCpt.m gives them their own
+            axonal Na conductance (gNa2), and every other node 140 nS. A
+            Two at another node is refused where it is used, whatever its
+            model_type, unless params gives gNa2;
+            coincidence.calibrated_gna2 finds a value (#438).
         model_type: Which channels are active.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
             gNa2, ...), stored as sorted (name, value) pairs, a list or
@@ -634,11 +638,44 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     return cell
 
 
+def _check_calibrated(cell: _Resolved) -> _Resolved:
+    """Returns a resolved Two, refused if its axonal Na is not calibrated.
+
+    TwoCpt.m calibrated gNa2 for nodes 3 and 5, and gives every other
+    node 140 nS, which ran without a word (#438). At its use and not
+    where the cell is made, since coincidence.calibrated_gna2, which
+    finds the value to give, takes the cell that has none. A gNa2 of None
+    is none given. Asked of what _resolve read, so no field of the cell
+    is read for it; a node that no run takes is left to the model's own
+    check.
+
+    Raises:
+        ValueError: For another node than 3 and 5, and no gNa2.
+    """
+    node = cell.node
+    if (
+        node is None
+        or id(type(node)) not in _checks._PLAIN_IDS
+        or not 2 <= node <= constants.N_CPT
+        or node in (3, 5)
+        or cell.kw.get("gNa2") is not None
+    ):
+        return cell
+    raise ValueError(
+        f"a Two at node {node} has no calibrated axonal Na conductance: "
+        "TwoCpt.m gives one for nodes 3 and 5 only, and 140 nS, "
+        'uncalibrated, to every other. Give it as params={"gNa2": ...} '
+        "[nS]; coincidence.calibrated_gna2(cell, target) finds the one at "
+        "which this cell's pair threshold is `target`"
+    )
+
+
 def _resolve(
     cell: AnyCell,
     mem: multi.Membrane | None = None,
     seen: dict[int, list[Any]] | None = None,
     taken: bool = False,
+    uncalibrated: bool = False,
 ) -> _Resolved:
     """Returns cell as a _Resolved: (model, v0, node, kw).
 
@@ -647,6 +684,8 @@ def _resolve(
     are the copies of the run that asks (multi._read_once), which the
     cell's morphology and membrane join; without it they are read anew,
     whatever call this one is in the middle of (#487). taken: _own_cell.
+    uncalibrated: a Two need not have its gNa2 (_check_calibrated); only
+    coincidence.calibrated_gna2, which searches it, says so.
 
     kw holds model_type and tol, and for Multi morph and mem (the
     membrane built at v0), for Two the params. A _Resolved comes back
@@ -654,6 +693,7 @@ def _resolve(
 
     Raises:
         TypeError: If cell is neither a Multi, a Two nor a _Resolved.
+        ValueError: For a Two whose axonal Na is not calibrated.
 
     Warns:
         UnstableRestWarning: If a Multi's rebalanced rest is unstable with
@@ -725,9 +765,10 @@ def _resolve(
                 _common.NotAtRestWarning,
             )
         return _Resolved("multi", cell.v0, cell.node, kw)
-    return _Resolved(
+    resolved = _Resolved(
         "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
     )
+    return resolved if uncalibrated else _check_calibrated(resolved)
 
 
 def _rebalanced(cell: Multi) -> str:
@@ -765,6 +806,7 @@ def _enter(
     early: tuple[str, ...] = (),
     late: tuple[str, ...] = (),
     run: Mapping[str, Any] | None = None,
+    uncalibrated: bool = False,
 ) -> _Resolved:
     """Resolves a public function's cell, then refuses what 2.0.0 removed.
 
@@ -778,6 +820,8 @@ def _enter(
     call, and one it passed by position (`late`) after them, as the old
     function bound it. The first such keyword in given's order is named,
     with fn, the new name, as the function.
+
+    `uncalibrated` is _resolve's: calibrated_gna2's alone.
 
     `run` holds the run options the new name takes itself (max_step,
     stop_on_spike): each one not None joins the cell's keywords, as the
@@ -793,7 +837,7 @@ def _enter(
             keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
-    resolved = _resolve(cell)
+    resolved = _resolve(cell, uncalibrated=uncalibrated)
     options = {k: v for k, v in (run or {}).items() if v is not None}
     _twice(fn, options, tuple(resolved.kw), "keyword argument")
     if options:

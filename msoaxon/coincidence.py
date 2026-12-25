@@ -3625,7 +3625,12 @@ def calibrated_gna2(
         raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
     return _calibrate_gna2(
         target,
-        models._enter(cell, fn="calibrated_gna2", run={"max_step": max_step}),
+        models._enter(
+            cell,
+            fn="calibrated_gna2",
+            run={"max_step": max_step},
+            uncalibrated=True,  # its gNa2 is what is searched here (#438)
+        ),
         delay=delay,
         bracket=bracket,
         rel_tol=rel_tol,

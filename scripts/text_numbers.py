@@ -389,7 +389,8 @@ def unstable_rests() -> Numbers:
     grows = {k: x for k, x in lead.items() if x > 0}
     steady = [x for x in lead.values() if x <= 0]
     least = min(grows, key=grows.__getitem__)
-    cell = Two(-58.0, node=13)
+    # TwoCpt.m's uncalibrated value, given by hand: what the text is about
+    cell = Two(-58.0, node=13, params={"gNa2": 140.0})
     t, x = checked.run(cell, "step", 5.0, 10.0, 0.0, 20.0)
     return [
         lead[-68.0, 45],
