@@ -1266,6 +1266,16 @@ tables; the nightly check accepts either set as a whole (#318).
     label objects, or the object of a class of your own, of an earlier cell
     with equal numbers (issue #519); and a function of yours that
     `best_frequency` calls, or an event source, gets your own objects.
+- An object of a class derived from `multi.Morphology` or `multi.Membrane` that
+  was changed in place after a first use (`object.__setattr__`) still gave
+  results of its old state (#503), and so did a `Morphology` in a cell of a
+  class derived from `Multi`, for `axon_spike_height`. At `delay=0.1`,
+  `coincident_threshold` of such a cell whose morphology had its `g_klt` set to
+  a quarter gave 49.43 nS, where a new cell gives 26.28 nS. So did `==` and
+  `hash` of any `Morphology` once it had been compared or hashed. What such an
+  object remembers of its contents is now used only while its fields hold the
+  same objects. A field in a slot of a derived class is not looked at. No call
+  with an object as it was made changes.
 - Two results that depended on what had run before, for cells of a class of
   your own. No number changes, and plain values, NumPy's too, are as before.
   - With a `tol` that is a `Fraction`, a `Decimal` or a complex number equal to
