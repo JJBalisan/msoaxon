@@ -125,6 +125,10 @@ instead:
   - a plain EPSG pair with a delay below -5 ms, which started its second EPSG
     before the run, and `lowest_threshold` without `events` with a `span`
     above 5 ms, which searches such delays (#442);
+  - a pair delay that puts an EPSG outside the run at its other end, such as
+    15 ms or more for a plain pair, which gave the answer of one EPSG; and an
+    event of a `PairSource` before the run in `spike_probability`, which moved
+    it to 0 ms (#459, under "Changed");
   - a search on a `Multi` in which, before the input, a compartment rises by
     more than the criterion both from its own start and relative to the
     soma, such as `coincident_threshold(Multi(v0=-60.0), 0.0)`, which
@@ -840,6 +844,22 @@ tables; the nightly check accepts either set as a whole (#318).
     default (morph of membrane())".
   - An object of a class of your own, derived from `Membrane` or
     `Morphology`, is outside this and is used as in 1.x.
+- A pair delay that puts an EPSG outside the run (0 to 20 ms) is a
+  `ValueError` before any run (#459). It was taken without a word, or refused
+  only after some runs.
+  - A plain pair's delay is from -5 to below 15 ms in `coincident_threshold`,
+    `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`.
+    From 15 ms on the answer was that of one EPSG.
+  - The events of a `synaptic.PairSource`, also of the pair that `dt_inh=` or
+    `inh=` makes in `spike_probability`, are checked at every delay before the
+    first run. `spike_probability` moved an onset before the run to 0 ms. It
+    still does so where its jitter put the onset there, and for events from a
+    function of your own, a class derived from `PairSource`, a tuple of events
+    or, for the IPSG alone, an `Inhibition` of a class of your own.
+  - `threshold.halving_threshold("EPSGpair", ...)` refuses an `epsg_pair_dt`
+    whose last point leaves the run.
+
+  No published number uses such a delay.
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in
@@ -929,9 +949,9 @@ tables; the nightly check accepts either set as a whole (#318).
   and `calibrated_gna2` now raise `ValueError` for such a delay, and
   `lowest_threshold` without `events` for a `span` above 5 ms. A delay of
   exactly -5 ms is taken. The threshold searches with
-  `events=synaptic.PairSource()` already refused an onset before the run; the
-  event trials of `spike_probability` still move such an onset to 0 ms
-  (#442).
+  `events=synaptic.PairSource()` already refused an onset before the run. For
+  delays of 15 ms and more, and for the events of `spike_probability`, see
+  #459 under "Changed" (#442).
 - Messages that misled (#446):
   - A search or a spike test on `Multi(node=1)` raises a `ValueError` that says
     why: its spike test would compare the soma with itself. Before, the
