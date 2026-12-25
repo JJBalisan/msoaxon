@@ -1169,9 +1169,10 @@ def _threshold_curve(
     )
     if source is not None:  # the site was the criterion's alone
         site = {"criterion": site["criterion"], "events": source}
+    sent = cell._replace(kw=models._handed(cell.kw, executor))
     tasks = [
         (
-            (cell, float(d), tuple(epsg_tau), rel_tol),
+            (sent, float(d), tuple(epsg_tau), rel_tol),
             {
                 **site,
                 # a message shows the curve's call with this delay alone,
@@ -1732,8 +1733,9 @@ def _trial_spikes(
         source=source,
         named=named,
     )
+    sent = models._handed(model_kw, executor)
     tasks = [
-        (model, lists[i : i + 16], node, v0, model_kw, factor)
+        (model, lists[i : i + 16], node, v0, sent, factor)
         for i in range(0, len(lists), 16)
     ]
     hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
@@ -1974,7 +1976,8 @@ def _probability_trials(
             t1 = START + rng.normal(0, jitter)
             t2 = START + d + rng.normal(0, jitter)
             draws.append((size, t1, t2))
-    run = (node, v0, tuple(epsg_tau), site, model_kw or {}, factor)
+    sent = models._handed(model_kw or {}, executor)
+    run = (node, v0, tuple(epsg_tau), site, sent, factor)
     # up to 16 trials a task, all in Rust: one pair run's setup, or two
     # for two sites, where the trials of each order run apart (#443)
     tasks = [(model, draws[i : i + 16], *run) for i in range(0, len(draws), 16)]
@@ -2888,10 +2891,11 @@ def _prepulse_thresholds(
         )
         for src in sources
     ]
+    sent = models._handed(model_kw or {}, executor)
     tasks = [
         (
             (
-                models._Resolved(model, v0, node, model_kw or {}),
+                models._Resolved(model, v0, node, sent),
                 delay,
                 tuple(epsg_tau),
                 rel_tol,

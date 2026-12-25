@@ -252,6 +252,12 @@ def _simulate(
     # the cell's (_run): a Multi or a Two itself was checked when it was
     # made, and one of a class of the caller's is taken as in 1.x
     node = _checks.whole_1x("node", node)
+    # a Membrane and a Morphology themselves: read once, checked (#487).
+    # What is no membrane is refused by name where a Multi runs; what is
+    # no morphology fails below as in 1.x, and in mso_axon by name
+    if model == "multi":
+        mem = multi._given("mem", mem)
+        morph = multi._read_once(morph)
     _warn_if_proximal_ais(model, node, mem, morph)
     if model == "multi":
         try:
@@ -317,6 +323,8 @@ def _run(
     stop: float,
     amp: float,
     t_end: float,
+    _seen: dict[int, list[Any]] | None = None,
+    /,
     *,
     input_node: Any = _UNSET,
     syn: Any = _UNSET,
@@ -347,15 +355,55 @@ def _run(
         The model's (t, x), or with _decide its _solve.Decision or
         Search (see mso_axon).
     """
-    if isinstance(cell, models.Multi) and isinstance(
+    # this run's copies of a Membrane and a Morphology themselves, each
+    # read once and checked (#487): its own, handed on as an argument,
+    # so that a call from a callback of this run finds none of them
+    # (_seen: msoaxon.run's, which captured its cell before its keywords;
+    # by position only, so that a keyword _seen of a caller's is the
+    # model's to refuse, as any that it does not know)
+    seen: dict[int, list[Any]] = {} if _seen is None else _seen
+    # everything that the run is given, captured together before any of
+    # it is checked or converted: first the cell, a Multi or a Two
+    # itself, as the fields that it has now (the copy is what is checked
+    # and resolved below); then mem=, morph= and the morphology of that
+    # Multi (multi._take). What labels do when they are read, to the
+    # cell too, is then not computed with
+    taken = type(cell) is models.Multi or type(cell) is models.Two
+    if taken:
+        cell = _checks.own_copy(cell)
+    if not isinstance(cell, models.Two):
+        # (a Two takes none and says so below, whatever they hold)
+        multi._take(kw.get("mem"), seen)
+        multi._take(kw.get("morph"), seen)
+        if taken:
+            multi._take(cell.__dict__.get("morph"), seen)
+        # every number of them all, before any labels are read
+        multi._examine(seen)
+        if "mem" in kw:
+            kw["mem"] = multi._read_once(kw["mem"], seen)
+    own = isinstance(cell, models.Multi) and isinstance(
         kw.get("mem"), multi.Membrane
-    ):
-        cell = models._resolve(cell, kw["mem"])  # warns for that membrane
+    )
+    # (with a membrane of the run's own, it warns for that one)
+    cell = models._resolve(cell, kw["mem"] if own else None, seen, taken)
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     _checks.refuse_mode(kw)
     model, v0, node, model_kw = cell
     _checks.refuse_mode(model_kw)
+    if model == "multi":
+        # the cell's own, which _resolve has read if it was asked here,
+        # and a morph= of the run's: the copies go on to the model
+        model_kw = {
+            **model_kw,
+            **{
+                name: multi._read_once(model_kw[name], seen)
+                for name in ("mem", "morph")
+                if name in model_kw
+            },
+        }
+        if "morph" in kw:
+            kw["morph"] = multi._read_once(kw["morph"], seen)
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     token = _held.set(tuple(model_kw))
     try:
@@ -375,6 +423,19 @@ def _run(
         )
     finally:
         _held.reset(token)
+
+
+def _keyword(kw: dict[str, Any], wanted: str) -> Any:
+    """Returns the value that kw holds for the keyword `wanted`, or None.
+
+    Without running anything of the caller's: a keyword's name can be of
+    a class derived from str, whose == and hash kw.get would call, so
+    each name is compared as the text that it is.
+    """
+    for name, value in kw.items():
+        if str.__eq__(name, wanted) is True:
+            return value
+    return None
 
 
 def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
@@ -523,6 +584,13 @@ def run(
             one than its arguments say (see mso_axon), as a current in a
             Multi at an input_node other than 1 does.
     """
+    # the cell, a mem= and a morph= of the run, and the cell's morphology
+    # first, as they are now: a keyword's name can be of a class of the
+    # caller's, whose == runs in the checks below
+    seen: dict[int, list[Any]] = {}
+    cell = models._captured(
+        cell, seen, _keyword(kw, "mem"), _keyword(kw, "morph")
+    )
     if kw:
         _removed_keyword(cell, kw)
         _cells_own(cell, kw)
@@ -542,6 +610,7 @@ def run(
             stop,
             amp,
             t_end,
+            seen,
             input_node=input_node,
             syn=syn,
             input_node2=input_node2,
@@ -1033,8 +1102,9 @@ def event_trials(
     if not callable(run):
         return None
     given = {**cell.kw, **kw}
-    morph = given.get("morph") or getattr(
-        given.get("mem"), "morph", multi.LUMPED
+    morph = multi._read_once(
+        given.get("morph")
+        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
     )
     n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 
