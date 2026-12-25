@@ -196,8 +196,11 @@ class _Largest:
         A search in Rust that ended by itself ran at its ceiling: given is
         then the run it was built from, which this puts at that amplitude
         as the search does (of a source's events only the last two, the
-        pair: _respond's hold). None: the search made no run.
+        pair: _respond's hold). None: the search made no run, as with a
+        ceiling below the least amplitude that a search tries.
         """
+        if ceiling < _bisect.LEAST:
+            return None
         if self.ran is not None or self.given is None:
             return self.ran
         top = float(min(ceiling, _bisect.MOST))
