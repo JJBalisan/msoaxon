@@ -743,6 +743,15 @@ def test_a_stimulus_name_too_long_to_be_one_is_refused():
         _two_rhs("nope", start=0.0)
 
 
+def test_the_multis_refusal_of_an_unknown_stimulus_says_stim(monkeypatch):
+    real = _fast._ext.MultiRhs
+    monkeypatch.setattr(
+        _fast._ext, "MultiRhs", lambda **kw: real(**kw | {"stim_type": "nope"})
+    )
+    with pytest.raises(ValueError, match='^unknown stim "nope"$'):
+        test_fast_arrays._multi_rhs()
+
+
 def _two_dicts():
     P = two.get_params(-68.0, 3, 1, "active-full")
     params = {k: float(v) for k, v in dataclasses.asdict(P).items()}
