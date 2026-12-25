@@ -47,14 +47,13 @@ def step(cell):
     return msoaxon.run(cell, "step", 0.2, 0.6, 3000.0, 2.0)
 
 
-# each public way to use a cell; a low ceiling, as none of them can fire
+# the ways to use a cell; a low ceiling where one is taken, as none fires
 CALLS = {
     "run": step,
     "coincident_threshold": lambda c: coincidence.coincident_threshold(
         c, 0.1, ceiling=100.0
     ),
-    "axon_spike_height": coincidence.axon_spike_height,
-    "rheobase_current": lambda c: somatic.rheobase_current(c, ceiling=5000.0),
+    "rheobase_current": somatic.rheobase_current,
     "step_response": lambda c: somatic.step_response(c, 3000.0),
     "passive_response": measure.passive_response,
     "soma_impedance": lambda c: resonance.soma_impedance(c, 300.0),
@@ -119,6 +118,12 @@ def test_each_use_takes_it(model_type, call):
     for value in (0.0, 140.0):
         given = dataclasses.replace(cell, params={"gNa2": value})
         same(got, CALLS[call](given))
+
+
+def test_a_function_that_needs_a_spike_says_that_there_is_none():
+    cell = Two(node=9, model_type="active-H")
+    with pytest.raises(ValueError, match="no EPSG pair up to the ceiling"):
+        coincidence.axon_spike_height(cell)
 
 
 @pytest.mark.parametrize("model_type", WITH_NA)
