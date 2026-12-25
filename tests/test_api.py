@@ -61,7 +61,7 @@ def test_somatic(name):
     old = somatic.ap_amplitude(given(model, v0, **kw), amp, with_trace=True)
     same(somatic.ap_amplitude(cell, amp, with_trace=True), old)
     assert somatic.ap_amplitude(cell, amp).trace is None
-    assert somatic.ap_amplitude(cell, 0.5 * rb) is None
+    assert not somatic.ap_amplitude(cell, 0.5 * rb).fired
 
 
 @pytest.mark.parametrize("name", CELLS)

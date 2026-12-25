@@ -124,7 +124,7 @@ def test_ap_amplitude_measures_the_steps_spike_as_before(case):
         got = somatic.ap_amplitude(Multi(**AMPLITUDE_CELLS[cell]), amp, **kw)
     want = AMPLITUDES[case]
     if want is None:
-        assert got is None
+        assert not got.fired and np.isnan(got[0:1] + got[2:6]).all()
         return
     assert got.distinct and got.trace is None
     assert got[0:1] + got[2:6] == pytest.approx(

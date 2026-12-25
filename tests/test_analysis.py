@@ -306,7 +306,7 @@ def test_remaining_argument_errors():
 def test_subthreshold_step_has_no_spike_amplitude():
 
     assert not somatic.step_fires(msoaxon.Two(), 100.0)
-    assert somatic.ap_amplitude(msoaxon.Two(), 100.0) is None
+    assert not somatic.ap_amplitude(msoaxon.Two(), 100.0).fired
 
 
 def test_spike_amplitude_trace_is_the_measured_run():

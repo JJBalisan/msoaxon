@@ -200,7 +200,9 @@ def test_rows_equal_direct_calls():
         fields(rows[0], Two()) == somatic.ap_amplitude(Two(), amps[0])._asdict()
     )
     rows = msoaxon.batch(somatic.ap_amplitude, [Two()], workers=1, amp=1.0)
-    assert fields(rows[0], Two()) == {"value": None}  # does not fire
+    silent = somatic.ap_amplitude(Two(), 1.0)  # does not fire
+    assert not silent.fired
+    np.testing.assert_equal(fields(rows[0], Two()), silent._asdict())
 
 
 def test_errors_are_rows():
