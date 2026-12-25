@@ -114,7 +114,7 @@ def test_a_keyword_given_twice_is_the_old_errors(name, key, monkeypatch):
     f = CALLS[name]
     c = cell(name, **{key: KEYS[key]})
     if key == "mode":
-        with pytest.raises(TypeError, match="mode='exact'"):
+        with pytest.raises(TypeError, match="^mode= was removed in"):
             f(c)
     else:
         with pytest.raises(TypeError, match="multiple values"):
