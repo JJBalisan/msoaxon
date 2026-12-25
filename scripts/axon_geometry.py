@@ -443,7 +443,7 @@ def measure(task: tuple[Any, ...]) -> dict[str, Any]:
         "conducted": conducted_threshold(cell, th, tol),
         "spike_height": coincidence.axon_spike_height(cell),
         "rheobase": rheobase,
-        "somatic_spike": [None if s is None else s.amplitude for s in spikes],
+        "somatic_spike": [s.amplitude if s.distinct else None for s in spikes],
         "window_us": 1000 * window.width,
         "conduction_ms": ms,
         "speed_m_s": node_span_mm(cell.morph, geometry) / ms,

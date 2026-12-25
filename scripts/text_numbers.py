@@ -799,7 +799,7 @@ def somatic_range() -> Numbers:
         good = []
         for k in steps:
             spike = somatic.ap_amplitude(cell, k * rheobase)
-            if spike is not None and spike.distinct:
+            if spike.distinct:
                 good.append(k)
         ranges.append((smallest(good), largest(good)))
         between = (steps >= good[0]) & (steps <= good[-1])

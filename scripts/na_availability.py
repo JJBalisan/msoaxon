@@ -211,8 +211,8 @@ def measure_cell(
     for k in (1.5, 3.0) if quick else MULTS:
         r = somatic.ap_amplitude(c, rb * k)
         # None: no spike, or no distinct inflection (peak is still valid)
-        amps[str(k)] = r.amplitude if r is not None and r.distinct else None
-        peaks[str(k)] = None if r is None else float(r.peak_above_rest)
+        amps[str(k)] = r.amplitude if r.distinct else None
+        peaks[str(k)] = float(r.peak_above_rest) if r.fired else None
     rin = measure.passive_response(c) if rip < RIPPLE_MAX else None
     width, th0 = coincidence.coincidence_window(
         c, 0.03, rel_tol=tol, delay_tol=tol
