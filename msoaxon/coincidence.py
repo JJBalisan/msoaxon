@@ -449,6 +449,21 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
         )
 
 
+def _outside_run(i: int, t_ms: float, delay_ms: float) -> str:
+    """The refusal of event i, which this delay puts outside the run.
+
+    Its first half is synaptic.check_events' own. The delay is named
+    because a search tries delays that nobody gave (#505).
+    """
+    return (
+        f"events[{i}].t must be in [0, t_end={T_END}), got {t_ms} at "
+        f"delay={delay_ms!r} ms: every event must be inside the run at "
+        "each delay that is given or that a search tries (a search "
+        "tries negative delays too), so place the events with room "
+        f"for them (the default onset is {START:g} ms)"
+    )
+
+
 def _check_onsets(events: Sequence[Any], delay: float) -> None:
     """Rejects events of a source that `delay` puts outside the run (#505).
 
@@ -477,17 +492,10 @@ def _check_onsets(events: Sequence[Any], delay: float) -> None:
                 t = synaptic._event_read(e, f"events[{i}]", "")[0]
             except (TypeError, ValueError):
                 return  # not plain: the run says so, in its own words
-            if not 0 <= t < T_END:
+            if not _checks.starts_in_run(t, T_END):
                 first = (i, t)
     if first is not None:
-        i, t = first
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={T_END}), got {t} at "
-            f"delay={delay!r} ms: every event must be inside the run at "
-            "each delay that is given or that a search tries (a search "
-            "tries negative delays too), so place the events with room "
-            f"for them (the default onset is {START:g} ms)"
-        )
+        raise ValueError(_outside_run(*first, delay))
 
 
 def _check_pair_delay(delay: float, name: str = "delay") -> None:
@@ -514,21 +522,6 @@ def _check_pair_delay(delay: float, name: str = "delay") -> None:
             f"so the second would start at {START + delay:g} ms, not within "
             "the run"
         )
-
-
-def _outside_run(i: int, t_ms: float, delay_ms: float) -> str:
-    """The refusal of event i, which this delay puts outside the run.
-
-    Its first half is synaptic.check_events' own. The delay is named
-    because a search tries delays that nobody gave (#505).
-    """
-    return (
-        f"events[{i}].t must be in [0, t_end={T_END}), got {t_ms} at "
-        f"delay={delay_ms!r} ms: every event must be inside the run at "
-        "each delay that is given or that a search tries (a search "
-        "tries negative delays too), so place the events with room "
-        f"for them (the default onset is {START:g} ms)"
-    )
 
 
 def _check_in_run(
