@@ -134,6 +134,11 @@ MODEL_TYPES = (
     "active-KHT",
     "active-full",
 )
+# those that a Multi takes (multi.ACTIVE_GATES has their gates): not
+# TwoCpt.m's own spelling of 'active-sodium'
+MULTI_MODEL_TYPES = tuple(
+    name for name in MODEL_TYPES if name != "Active-sodium"
+)
 
 # The analysis defaults (coincidence, threshold and somatic import them under
 # the same names): the stimulus onset and run length [ms] of the EPSG sweeps,
@@ -199,6 +204,7 @@ def check_args(
     stim_types: tuple[str, ...] = STIM_TYPES,
     n_max: int = C.N_CPT,
     node_max: int = C.N_CPT,
+    listed: tuple[str, ...] = MODEL_TYPES,
 ) -> tuple[int, int]:
     """Rejects inputs that numpy's negative indexing would accept silently.
 
@@ -215,6 +221,8 @@ def check_args(
         stim_types: The stimulus names the calling model accepts.
         n_max: The number of compartments an input may enter.
         node_max: The last compartment `node` may name.
+        listed: The model types that the calling model takes, for the
+            error's text only.
 
     Returns:
         (node, input_node) as Python ints, whatever type they came in.
@@ -227,7 +235,7 @@ def check_args(
     if stim_type not in stim_types:
         raise ValueError(f"unknown stim {stim_type!r}")
     node, input_node = check_cell(
-        model_type, node, input_node, min_node, n_max, node_max
+        model_type, node, input_node, min_node, n_max, node_max, listed
     )
     if stim_type in ("ramp", "ramp2") and not stop > start:
         raise ValueError(
@@ -243,6 +251,7 @@ def check_cell(
     min_node: int,
     n_max: int = C.N_CPT,
     node_max: int = C.N_CPT,
+    listed: tuple[str, ...] = MODEL_TYPES,
 ) -> tuple[int, int]:
     """check_args' checks of the cell: the model type and the compartments.
 
@@ -259,7 +268,7 @@ def check_cell(
     """
     if model_type not in MODEL_TYPES:
         raise ValueError(
-            f"unknown model type {model_type!r}; expected one of {MODEL_TYPES}"
+            f"unknown model type {model_type!r}; expected one of {listed}"
         )
     node = _checks.whole("node", node)
     input_node = _checks.whole("input_node", input_node)

@@ -3303,6 +3303,7 @@ def mso_axon(
         stim_types=MSO_STIM_TYPES,
         n_max=morph.n,
         node_max=C.N_CPT + ("hillock" in morph.labels),
+        listed=_common.MULTI_MODEL_TYPES,
     )
     _common.check_times(t_end, max_step, tol)
     if input_node2 is not None:
@@ -3319,8 +3320,10 @@ def mso_axon(
             'input_node2 is only used by stim "EPSGbilateral", got '
             f"input_node2={input_node2} with {stim!r}"
         )
-    if model_type not in ACTIVE_GATES:
-        raise ValueError(f"unknown model type {model_type!r}")
+    if model_type not in ACTIVE_GATES:  # TwoCpt.m's own spelling
+        raise ValueError(
+            f"unknown model type {model_type!r}; did you mean 'active-sodium'?"
+        )
     syn = _common.own_syn(syn, stim, t_end)
     _common.check_stimulus(
         stim, start, stop, amp, v0, stop_on_spike, syn, "mso_axon"

@@ -363,11 +363,12 @@ def _runnable(cell: Any) -> None:
     """Refuses a new Multi or Two that no run takes (#438).
 
     A node out of the model's range, an unknown model_type and a tol that
-    is not one number > 0, each as the first run would refuse it, here where the
-    cell is written. For a cell of the class itself, once, as it is made
-    (_names_keywords): the check at each use is the models' own, as it
-    was (_own_cell does not come here), so a cell that was changed behind
-    the dataclass's back, or came out of a pickle, is refused at its use.
+    is not one finite number > 0, each as the first run would refuse
+    it, here where the cell is written. For a cell of the class itself,
+    once, as it is made (_names_keywords): the check at each use is the
+    models' own, as it was (_own_cell does not come here), so a cell
+    that was changed behind the dataclass's back, or came out of a
+    pickle, is refused at its use.
 
     Nothing of a caller's is asked. The fields are the cell's own, plain
     by __post_init__. A model_type that is neither text, bytes, a bool
@@ -385,7 +386,7 @@ def _runnable(cell: Any) -> None:
         type(mode) is str
         and mode in _MODEL_TYPES
         and 2 <= node <= constants.N_CPT
-        and (tol is None or (type(tol) is float and tol > 0))
+        and (tol is None or (type(tol) is float and 0 < tol < math.inf))
     ):  # what nearly every cell is: a cell is made in about a microsecond
         return
     where = type(cell).__name__
@@ -401,14 +402,16 @@ def _runnable(cell: Any) -> None:
         type(mode) is own for own in (str, bool, np.bool_, bytes)
     )
     if plain and mode not in _common.MODEL_TYPES:
+        listed = _common.MULTI_MODEL_TYPES if low == 1 else _common.MODEL_TYPES
         raise ValueError(
             f"unknown model type {mode!r}; expected one of "
-            f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
+            f"{listed}{_checks._of('model_type', where)}"
         )
     if low == 1 and type(mode) is str and mode not in multi.ACTIVE_GATES:
         # a Two's own spelling, which mso_axon refuses in these words
         raise ValueError(
-            f"unknown model type {mode!r}{_checks._of('model_type', where)}"
+            f"unknown model type {mode!r}; did you mean 'active-sodium'?"
+            f"{_checks._of('model_type', where)}"
         )
     if isinstance(tol, list | tuple | np.ndarray):  # plain_fields let it by
         raise ValueError(
@@ -417,6 +420,10 @@ def _runnable(cell: Any) -> None:
     if tol is not None and not tol > 0:
         raise ValueError(
             f"tol must be > 0, got {tol!r}{_checks._of('tol', where)}"
+        )
+    if tol is not None and not math.isfinite(tol):
+        raise ValueError(
+            f"tol must be finite, got {tol!r}{_checks._of('tol', where)}"
         )
 
 
