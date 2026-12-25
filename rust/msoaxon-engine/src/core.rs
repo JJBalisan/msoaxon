@@ -1382,7 +1382,7 @@ impl MultiRhs {
             "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, |i| {
                 index("events k", i, n)
             })?),
-            other => return Err(CoreError::new(format!("unknown stim_type {other:?}"))),
+            other => return Err(CoreError::new(format!("unknown stim {other:?}"))),
         };
         check_stim_times(stim_type, start, stop)?;
         Ok(MultiRhs {

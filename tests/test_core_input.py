@@ -739,8 +739,17 @@ def test_a_stimulus_name_too_long_to_be_one_is_refused():
     long = "x" * 65
     with pytest.raises(ValueError, match="^stim_type must be at most 64 bytes"):
         _two_rhs(long, start=0.0)
-    with pytest.raises(ValueError, match='^unknown stim_type "nope"$'):
+    with pytest.raises(ValueError, match='^unknown stim "nope"$'):
         _two_rhs("nope", start=0.0)
+
+
+def test_the_multis_refusal_of_an_unknown_stimulus_says_stim(monkeypatch):
+    real = _fast._ext.MultiRhs
+    monkeypatch.setattr(
+        _fast._ext, "MultiRhs", lambda **kw: real(**kw | {"stim_type": "nope"})
+    )
+    with pytest.raises(ValueError, match='^unknown stim "nope"$'):
+        test_fast_arrays._multi_rhs()
 
 
 def _two_dicts():
