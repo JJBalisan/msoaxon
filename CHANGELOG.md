@@ -164,6 +164,9 @@ instead:
   such as `dataclasses.replace(mem, rate="2")` or a masked array of densities,
   and a false value such as `""` or `0` as `morph=`, which ran the default
   morphology. "Changed" below has the rule (#487).
+- A `Two` at another `node` than 3 or 5 whose `params` give no `gNa2`, such as
+  `Two(node=7)`: a `ValueError` where it is used. For the old result write
+  `Two(node=7, params={"gNa2": 140.0})` (#438).
 - A `Multi(...)` or a `Two(...)` with a `node`, a `model_type` or a `tol` that
   no run takes: the `ValueError` now comes where the cell is made, not at its
   first use (#438).
@@ -199,14 +202,14 @@ soma's last voltage is -68.12 mV instead of -66.83 mV.
 - **Searches near an unstable rest** no longer stop a silent run early. A cell
   can fire milliseconds after its voltages start to fall, and the search then
   gave a threshold 0.03% to 4% too high in the cells first found (#363). One
-  cell found later is far worse: the pair threshold of `Two(node=45)` was
-  8.86 nS and is 2.77 nS.
+  cell found later is far worse: the pair threshold of
+  `Two(node=45, params={"gNa2": 140.0})` was 8.86 nS and is 2.77 nS.
   Without that stop, a search of a cell with changed settings can also end on
   another value inside its `rel_tol`: the rheobase of `Multi(node=5)` goes
   from 3565.01 to 3564.83 pA.
 - **`somatic.rheobase_current`** of a cell that cannot fire, such as
-  `Two(model_type="active-H", node=9)`, returns `inf` where native mode stopped
-  with "Step size is too small" (#339).
+  `Two(model_type="active-H", node=9, params={"gNa2": 140.0})`, returns `inf`
+  where native mode stopped with "Step size is too small" (#339).
 - **`with_axon() == LUMPED`** is now true: cells are equal when their contents
   are, to the last bit, and the caches go by contents too (#322).
 - **A run cut short by `stop_on_spike`** can no longer happen in the five
@@ -874,6 +877,16 @@ tables; the nightly check accepts either set as a whole (#318).
   one changed with `object.__setattr__` and one of a class of your own are
   still refused at their use, and the ranges of the values in `membrane` and
   `params` are still checked there. No result changes.
+- A `Two` at another `node` than 3 or 5 is refused where it is used, unless its
+  `params` give `gNa2` (#438). `TwoCpt.m` calibrated the axonal Na conductance
+  for those two nodes only and gives every other node 140 nS: such a cell ran
+  with that value without a word. The `ValueError` names both ways on. For the
+  old result, write `Two(node=7, params={"gNa2": 140.0})`. To calibrate it, use
+  `coincidence.calibrated_gna2(Two(node=7), target)`, which still takes the
+  cell without a `gNa2`. The rule holds for every `model_type`; one without a Na
+  current does not use the value, and any will do.
+  `scripts/coincidence_window.py` has an option `--gna2` for it. `two.two_cpt`
+  and `two.get_params` are as they were. No result changes.
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in
@@ -1039,8 +1052,9 @@ tables; the nightly check accepts either set as a whole (#318).
   can report that it found no threshold, it returns `inf` with the new
   `msoaxon.SearchLimitWarning`. The warning names the last amplitude that ran
   on the way up and the next, which failed:
-  `coincident_threshold(Two(model_type="active-H", node=9), 0.0,
-  ceiling=math.inf)` gives `inf` and says, on Windows and Linux, "the largest
+  `coincident_threshold(Two(model_type="active-H", node=9,
+  params={"gNa2": 140.0}), 0.0, ceiling=math.inf)` gives `inf` and says, on
+  Windows and Linux, "the largest
   that ran there was 1759218604441600.0 nS: at the next,
   3518437208883200.0 nS, the solver failed". Where the solver fails depends
   on the platform's arithmetic (about 1e12 nS on a Mac with an Intel
