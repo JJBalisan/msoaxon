@@ -188,6 +188,16 @@ def test_a_cell_with_no_sodium_current_keeps_inf(cell, input_node, ceiling):
     assert got == math.inf
 
 
+def test_a_multi_of_active_sodium_can_fire_where_a_two_cannot():
+    # TwoCpt.m has sodium for "Active-sodium" only, msoAxon.m for the name
+    # in lower case: a list of a Two's types is not a Multi's
+    cell = Multi(model_type="active-sodium")
+    _, x = msoaxon.run(cell, "EPSGpair", 5.0, 5.0, 100.0, 20.0, input_node=4)
+    assert x[:, 1:45].max() > 0.0  # above the EPSG's reversal: a spike
+    with pytest.raises(ValueError, match=ELSEWHERE):
+        coincidence.coincident_threshold(cell, input_node=4)
+
+
 def test_a_soma_that_falls_below_a_resting_axon_is_no_spike():
     # the KLT cell with sodium in the soma only: its soma falls 10 mV at
     # 2000 nS, and the far axon stays where it is

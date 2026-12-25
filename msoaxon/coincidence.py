@@ -290,7 +290,7 @@ def _has_sodium(cell: models._Resolved) -> bool:
         return False
     held = kw.get("morph") if kw.get("mem") is None else kw["mem"]
     held = multi.LUMPED if held is None else multi._read_once(held)
-    if type(held) not in (multi.Membrane, multi.Morphology):
+    if type(held) is not multi.Membrane and type(held) is not multi.Morphology:
         return True
     return bool(np.any(held.g_na > 0))
 
