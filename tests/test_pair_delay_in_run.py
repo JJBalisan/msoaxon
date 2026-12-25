@@ -149,3 +149,23 @@ def test_another_sweep_does_not_read_the_pairs_spacing():
 )
 def test_one_rule_says_whether_an_onset_is_in_the_run(t, inside):
     assert _checks.starts_in_run(t, 20.0) is inside
+
+
+@pytest.mark.parametrize(
+    ("name", "delay"),
+    [
+        ("threshold, late", 15.0),
+        ("threshold, early", -5.1),
+        ("curve", 16.0),
+        ("lowest_threshold", -16.0),
+        ("pre-pulse, late", 16.0),
+        ("pre-pulse, early", -6.0),
+    ],
+)
+def test_the_refusal_of_a_source_s_delay_names_the_delay(name, delay):
+    # the wording of #505, for a delay that a search tries by itself
+    with pytest.raises(ValueError, match=ONSET) as error:
+        BEFORE_ANY_RUN[name]()
+    said = str(error.value)
+    assert f" at delay={delay!r} ms: every event must be inside the run" in said
+    assert "(the default onset is 5 ms)" in said
