@@ -37,7 +37,10 @@ NODES = [
     ("Two", np.int64(1)),
 ]
 TOLS = [0.0, -1.0, float("nan"), 0, np.float64(-1.0), -1e-300]
-TYPES = ["bogus", "", "active", "Passive", 3, None, 1.5]
+TYPES = [
+    *("bogus", "", "active", "Passive", 3, None, 1.5),
+    *(True, False, np.bool_(True), b"active-full"),
+]
 
 
 def step(cell):
@@ -97,6 +100,61 @@ def test_a_tol_that_is_not_positive_is_refused_at_build(name, tol):
     assert str(caught.value) == (
         f"tol must be > 0, got {tol!r} (tol of {name}())"
     )
+
+
+@pytest.mark.parametrize("name", KINDS)
+@pytest.mark.parametrize(
+    "tol",
+    [
+        [],
+        [1e-6],
+        [-1e-6],
+        [1.0, 2.0],
+        [[1e-6]],
+        (1e-6,),
+        (1.0, 2.0),
+        np.array([]),
+        np.array([1e-6]),
+        np.array([-1e-6]),
+        np.array([[1e-6]]),
+        np.array([1.0, 2.0]),
+    ],
+    ids=str,
+)
+def test_a_tol_that_is_not_one_number_is_refused_at_build(name, tol):
+    # the text of the use, for every length: numpy takes an array of one
+    # for its number, and says something else of none and of two
+    with pytest.raises(ValueError) as caught:
+        KINDS[name](tol=tol)
+    said = f"tol must be one number, got {tol!r} (tol of "
+    assert str(caught.value) == f"{said}{name}())"
+    cell = KINDS[name]()
+    object.__setattr__(cell, "tol", tol)
+    assert at_use(cell) == f"{said}msoaxon.run())"
+
+
+@pytest.mark.parametrize("name", KINDS)
+def test_a_0d_array_is_the_number_it_holds(name):
+    cell = KINDS[name](tol=np.array(1e-6), node=np.array(3))
+    assert (cell.tol, cell.node) == (1e-6, 3)
+    assert step(cell)[0].size
+
+
+@pytest.mark.parametrize("name", KINDS)
+@pytest.mark.parametrize(
+    "node",
+    [[], [3], [3, 4], np.array([]), np.array([3]), np.array([3, 4])],
+    ids=str,
+)
+def test_a_node_that_is_not_one_number_is_refused_as_it_was(name, node):
+    with pytest.raises(ValueError) as caught:
+        KINDS[name](node=node)
+    assert str(caught.value) == (
+        f"node must be a whole number, got {node!r} (node of {name}())"
+    )
+    for other in (True, "3"):
+        with pytest.raises(TypeError, match="node must be a"):
+            KINDS[name](node=other)
 
 
 @pytest.mark.parametrize("name", KINDS)

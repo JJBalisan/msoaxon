@@ -360,15 +360,15 @@ def _runnable(cell: Any) -> None:
     """Refuses a new Multi or Two that no run takes (#438).
 
     A node out of the model's range, an unknown model_type and a tol that
-    is not > 0, each as the first run would refuse it, here where the
+    is not one number > 0, each as the first run would refuse it, here where the
     cell is written. For a cell of the class itself, once, as it is made
     (_names_keywords): the check at each use is the models' own, as it
     was (_own_cell does not come here), so a cell that was changed behind
     the dataclass's back, or came out of a pickle, is refused at its use.
 
     Nothing of a caller's is asked. The fields are the cell's own, plain
-    by __post_init__. A model_type that is neither text nor a plain
-    number is left to the use, which compares it as it always did. A
+    by __post_init__. A model_type that is neither text, bytes, a bool
+    nor a plain number is left to the use, which compares it as it always did. A
     Multi's last node is one more with a hillock, which the morphology's
     labels say (_last_node): they are read only for a node outside 1 to
     45. A morphology of a class of the caller's is not read before the
@@ -382,7 +382,7 @@ def _runnable(cell: Any) -> None:
         type(mode) is str
         and mode in _MODEL_TYPES
         and 2 <= node <= constants.N_CPT
-        and (tol is None or tol > 0)
+        and (tol is None or (type(tol) is float and tol > 0))
     ):  # what nearly every cell is: a cell is made in about a microsecond
         return
     where = type(cell).__name__
@@ -394,9 +394,10 @@ def _runnable(cell: Any) -> None:
                 f"node must be {low}..{top} (1-indexed), got {node}"
                 f"{_checks._of('node', where)}"
             )
-    if (
-        type(mode) is str or id(type(mode)) in _checks._PLAIN_IDS
-    ) and mode not in _common.MODEL_TYPES:
+    plain = id(type(mode)) in _checks._PLAIN_IDS or any(
+        type(mode) is own for own in (str, bool, np.bool_, bytes)
+    )
+    if plain and mode not in _common.MODEL_TYPES:
         raise ValueError(
             f"unknown model type {mode!r}; expected one of "
             f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
@@ -405,6 +406,10 @@ def _runnable(cell: Any) -> None:
         # a Two's own spelling, which mso_axon refuses in these words
         raise ValueError(
             f"unknown model type {mode!r}{_checks._of('model_type', where)}"
+        )
+    if isinstance(tol, list | tuple | np.ndarray):  # plain_fields let it by
+        raise ValueError(
+            f"tol must be one number, got {tol!r}{_checks._of('tol', where)}"
         )
     if tol is not None and not tol > 0:
         raise ValueError(
