@@ -265,6 +265,12 @@ is a `ValueError` (#438, under "Changed").
   - a `guess` above the `ceiling` starts at the ceiling;
   - `lowest_threshold` and `coincidence_window_edges` with a prepulse search all
     delays: 17.388 nS at -0.5 ms, not 111.6 nS at 0.008 ms, in one example.
+- **`multi.V_NA`, `V_K`, `V_H`, `constants._P_TEMP`, `_A_TEMP` or `_U_TEMP`
+  set between two runs** now counts for all of the second run (#410). 1.14.0
+  kept the part of a run before the stimulus, to use it again for the same
+  settings, and did not count these six among them. With `multi.V_K = -85.0` set
+  after a run of the same call, the peak of a step in the soma was -59.98 mV; it
+  is -61.05 mV, which 1.14.0 gives too when `V_K` is set before the first run.
 - **Very short inputs at a tight tolerance** are no longer stepped over: with
   `tol=1e-11` a pair with a rise of 0.01 ms left a cell at rest, and the search
   said `inf`. At the default tolerance no run changes, to the bit (#418).
@@ -888,13 +894,16 @@ tables; the nightly check accepts either set as a whole (#318).
   (#438): a `node` outside the model's range (1 to 45 for a `Multi`, to 46 on a
   morphology with a hillock; 2 to 45 for a `Two`), an unknown `model_type` (for
   a `Multi` also `'Active-sodium'`, a spelling that only the two-compartment
-  model takes) and a `tol` that is not one number above 0. Such a cell was made
-  before and refused at its first use. The `ValueError` has the same text and
-  ends in the cell's name: "node must be 1..45 (1-indexed), got 46 (node of
+  model takes) and a `tol` that is not one finite number above 0. Such a cell
+  was made before and refused at its first use. The `ValueError` has the same
+  text and ends in the cell's name: "node must be 1..45 (1-indexed), got 46 (node of
   Multi())". `dataclasses.replace` checks the same way. A cell out of a pickle,
   one changed with `object.__setattr__` and one of a class of your own are
   still refused at their use, and the ranges of the values in `membrane` and
-  `params` are still checked there. No result changes.
+  `params` are still checked there. The error for an unknown `model_type` of a
+  `Multi`, or of `multi.mso_axon`, lists only the types that a `Multi` takes,
+  and `'Active-sodium'` there is answered with "did you mean 'active-sodium'?".
+  No result changes.
 - A `Two` at another `node` than 3 or 5 is refused where it is used, unless its
   `params` give `gNa2` (#438). `TwoCpt.m` calibrated the axonal Na conductance
   for those two nodes only and gives every other node 140 nS: such a cell ran
@@ -1383,6 +1392,24 @@ tables; the nightly check accepts either set as a whole (#318).
   the call's own keys of exact type `str`. A call where a key of another type
   comes before the refused one gets Python's own error, unchanged. Ordinary
   calls give the same errors as before.
+- The error for a call of 1.x says what replaces it in four more places, and no
+  longer guesses beside it:
+  - `coincidence.spike_criterion(criterion, cell)` and
+    `calibrated_gna2(target, cell)`, the order of 1.14.0, say that the cell
+    comes first now and give the call.
+  - A keyword with a known replacement, such as `stim_type=` of
+    `multi.mso_axon` or `model=` of `coincident_threshold`, gets that and the
+    keywords that the function takes, without a "Did you mean" for another one.
+  - `threshold.halving_threshold(..., mode=...)` says that `mode=` was removed.
+  - `somatic.ap_amplitude(..., stop_on_spike=...)` says that it needs the whole
+    spike.
+
+  The types of the errors and every call that worked are as they were.
+- The error for setting a constant that a preset holds, such as
+  `constants.IH_KHURANA_2011`, says only what works. It gave the advice to
+  rebind the preset, which is refused too. It now shows two calls that give the
+  setting: `Multi(membrane={**multi.KHURANA_2011_H, 'ih_vhalf': -65.0})` and
+  `Two(params={**two.KHURANA_2011_H, 'ih_vhalf': -65.0})`.
 - The engine's refusal of an unknown stimulus says `stim` (#526): `unknown stim
   "x"`, where it said `unknown stim_type "x"`, for both models. The public
   functions refuse an unknown stimulus before the engine sees it, so only a

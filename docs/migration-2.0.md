@@ -229,14 +229,15 @@ value, but not these arrays); the presets (pass your own dict); `multi.LUMPED` (
 (`two.two_cpt(max_step=...)` takes it); and the structure constants (`N_CPT`,
 `_PARENT`, ...), which are not settings.
 
-For `multi.V_H`, 1.14.0's answer depended on when you set it. With `multi.V_H =
--40.0` set before the first run, the peak of the same step is -61.83 mV, in
-1.14.0 (all three modes) and in 2.0. Set after a run of the same call, it is
--62.47 mV in 1.14.0 (all three modes) and -61.83 mV in 2.0. The reason is that
-1.14.0 kept the part of a run before the stimulus, to use it again for the same
-settings, and did not count `V_H` among them: the second run started from a
-stretch computed with the old `V_H`. A 1.x script that sets `V_H` between two
-runs can so give another number in 2.0.
+For the six that still work, 1.14.0's answer depended on when you set them. With
+`multi.V_H = -40.0` set before the first run, the peak of the same step is
+-61.83 mV, in 1.14.0 (all three modes) and in 2.0. Set after a run of the same
+call, it is -62.47 mV in 1.14.0 (all three modes) and -61.83 mV in 2.0. With
+`multi.V_K = -85.0` it is -61.05 mV, but -59.98 mV in 1.14.0 when set after a
+run. The reason is that 1.14.0 kept the part of a run before the stimulus, to
+use it again for the same settings, and did not count these six among them: the
+second run started from a stretch computed with the old value. So a 1.x script
+that sets one of them between two runs can give another number in 2.0.
 
 In `msoaxon.batch`, a function of your own may return a named tuple with a field
 of one of the row's own names, such as `node`, `seed` or `error`. That field
@@ -495,8 +496,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
 | `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first |
-| `coincidence.spike_criterion(c, cell)`, the order of 1.13 and 1.14 | `coincidence.spike_criterion(cell, c)`: the first two arguments changed places. The old order is a `TypeError` that names `criterion` |
-| `coincidence.calibrated_gna2(target, cell)`, the order of 1.13 and 1.14 | `coincidence.calibrated_gna2(cell, target)`: the same. The old order is a `TypeError` that names `target` |
+| `coincidence.spike_criterion(c, cell)`, the order of 1.13 and 1.14 | `coincidence.spike_criterion(cell, c)`: the first two arguments changed places. The old order is a `TypeError` that gives the new call |
+| `coincidence.calibrated_gna2(target, cell)`, the order of 1.13 and 1.14 | `coincidence.calibrated_gna2(cell, target)`: the same |
 | `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(Two(v0, node, ...), target, ...)`: the cell comes first; a `Two` only, whose `params` may not set `gNa2` |
 | `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amp, ...)` |
 | `coincidence.spike_probability(cell, delays, amplitude=x)` | `coincidence.spike_probability(cell, delays, amp=x)`; by position, as in the row above, nothing changes |
