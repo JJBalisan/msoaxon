@@ -59,7 +59,8 @@ def test_a_spike_with_a_distinct_inflection(cell):
     r = somatic.ap_amplitude(cell, CLEAR)
     assert r.fired is True and r.distinct is True
     assert all(math.isfinite(getattr(r, name)) for name in NUMBERS)
-    assert 10 < r.amplitude < 19 and r.t_inflection < r.t_spike
+    assert 10 < r.amplitude < 19
+    assert 5.0 < r.t_inflection < 6.0 and 5.0 < r.t_spike < 6.0
 
 
 @CELLS
