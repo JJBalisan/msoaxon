@@ -23,6 +23,7 @@ from msoaxon import Multi, Two, _common, models, multi
 HILLOCK = multi.with_axon(ais_start=4.0)  # 46 compartments
 KINDS = {"Multi": Multi, "Two": Two}
 LOW = {"Multi": 1, "Two": 2}
+LISTED = {"Multi": _common.MULTI_MODEL_TYPES, "Two": _common.MODEL_TYPES}
 # (cell, node): out of range
 NODES = [
     ("Multi", 0),
@@ -159,11 +160,12 @@ def test_a_node_that_is_not_one_number_is_refused_as_it_was(name, node):
 
 @pytest.mark.parametrize("name", KINDS)
 def test_no_tol_and_a_positive_one_are_made(name):
-    # None is the model's own; inf is refused at use, as it was
+    # None is the model's own; inf is refused at build too
     assert step(KINDS[name](tol=None))[0].size
     assert step(KINDS[name](tol=1e-6))[0].size
     assert step(KINDS[name](tol=np.float64(1e-6)))[0].size
-    assert "tol must be finite" in at_use(KINDS[name](tol=float("inf")))
+    with pytest.raises(ValueError, match="^tol must be finite, got inf"):
+        KINDS[name](tol=float("inf"))
 
 
 @pytest.mark.parametrize("name", KINDS)
@@ -173,7 +175,7 @@ def test_an_unknown_model_type_is_refused_at_build(name, kind):
         KINDS[name](model_type=kind)
     assert str(caught.value) == (
         f"unknown model type {kind!r}; expected one of "
-        f"{_common.MODEL_TYPES} (model_type of {name}())"
+        f"{LISTED[name]} (model_type of {name}())"
     )
 
 
@@ -194,12 +196,11 @@ def test_the_two_s_own_spelling_is_no_model_type_of_a_multi():
     }
     made = Multi()
     object.__setattr__(made, "model_type", "Active-sodium")
-    assert at_use(made) == "unknown model type 'Active-sodium'"
+    said = "unknown model type 'Active-sodium'; did you mean 'active-sodium'?"
+    assert at_use(made) == said
     with pytest.raises(ValueError) as caught:
         Multi(model_type="Active-sodium")
-    assert str(caught.value) == (
-        "unknown model type 'Active-sodium' (model_type of Multi())"
-    )
+    assert str(caught.value) == f"{said} (model_type of Multi())"
 
 
 @pytest.mark.parametrize("name", KINDS)
