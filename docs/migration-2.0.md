@@ -252,12 +252,12 @@ A NumPy `Generator`, `SeedSequence`, `BitGenerator` or `RandomState` is still
 taken as a seed, and event sources, `Relative`, `Inhibition` and `SynParams`
 objects, option names, flags and `None` as a default are as they were. The
 numbers in an `Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`,
-`Relative`, `Spike`, `Multi` or `Two` follow the same rule. That is for
-objects of these classes themselves. Fields of a class of your own are read as
-in 1.x, without a check for plain numbers at entry. A value can still be
-refused when passed on to a function or used to make an object of msoaxon's
-own. The whole rule, with what is
-refused and what stays as it is, is in [the notes on the port](port.md).
+`Relative`, `Spike`, `Multi`, `Two`, `Membrane` or `Morphology` follow the same
+rule. That is for objects of these classes themselves. Fields of a class of your
+own are read as in 1.x, without a check for plain numbers at entry. A value can
+still be refused when passed on to a function or used to make an object of
+msoaxon's own. The whole rule, with what is refused and what stays as it is, is
+in [the notes on the port](port.md).
 
 **Calls that ran in 1.x and are refused now**, besides the numbers above:
 
@@ -268,6 +268,9 @@ refused and what stays as it is, is in [the notes on the port](port.md).
 | `criterion=True` (it was 1 mV) | `criterion=1`; `True` is a `TypeError` |
 | `criterion=Fraction(10)` (it was 10 mV) | `criterion=10`, or `float(...)` of it |
 | `Multi(morph=0)`, which ran the default morphology | `Multi()`; `morph=0` is a `TypeError` when the cell is made |
+| `multi.membrane(-68.0, morph="")`, and `""`, `0`, `False` or an empty list, tuple or dict as `morph=` of `multi.membrane`, `multi.mso_axon`, `initiation.spike_sites` or `initiation.site_fractions`, which ran the default morphology | a `TypeError`, "morph must be a Morphology, got ''. Pass multi.LUMPED, or None for the default". Leave the argument out, or pass `None`. An array there, and any of these as `mem=` of `multi.mso_axon` or `msoaxon.run`, failed in 1.14 too, without the argument's name; now the error names it (#487) |
+| `dataclasses.replace(mem, rate="2")`, and text, a `Fraction`, `True` or a masked value in another number field of a `Membrane` or a `Morphology` | a `TypeError` that names the field, "rate must be a number, got '2'". Write the number (#487) |
+| `dataclasses.replace(morph, g_klt=masked)`: a masked array lost its mask, and the values under it were used | a `TypeError` that names the field. Pass `masked.filled(...)`. An array of another class derived from `numpy.ndarray` is refused too: pass `np.array(x)` (#487) |
 | `Multi(v0=60.0)`, `Two(v0=60.0)`: a `v0` outside -150 to 50 mV | a `ValueError` when the cell is made |
 | `prepulse_coincident_thresholds(..., g_pre=-1.0)` | a `ValueError`, "g_pre must be >= 0" |
 | `coincidence_window(Two(), 1e-5)`: a `margin` below `rel_tol` with no `threshold=` | a `ValueError` that names both numbers: lower `rel_tol` or raise the margin |
@@ -453,6 +456,8 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `coincidence.window_edges("two", margin, events=f)` | `coincidence.coincidence_window_edges(Two(), margin, events=f)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
 | `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first |
+| `coincidence.spike_criterion(c, cell)`, the order of 1.13 and 1.14 | `coincidence.spike_criterion(cell, c)`: the first two arguments changed places. The old order is a `TypeError` that names `criterion` |
+| `coincidence.calibrated_gna2(target, cell)`, the order of 1.13 and 1.14 | `coincidence.calibrated_gna2(cell, target)`: the same. The old order is a `TypeError` that names `target` |
 | `coincidence.calibrate_gna2(target, node, v0, model_kw=kw, ...)` | `coincidence.calibrated_gna2(Two(v0, node, ...), target, ...)`: the cell comes first; a `Two` only, whose `params` may not set `gNa2` |
 | `coincidence.probability_trials("two", delays, amplitude, ...)` | `coincidence.spike_probability(Two(), delays, amp, ...)` |
 | `coincidence.spike_probability(cell, delays, amplitude=x)` | `coincidence.spike_probability(cell, delays, amp=x)`; by position, as in the row above, nothing changes |
@@ -687,7 +692,8 @@ number:
   above).
 - The sine and EPSG-train thresholds: since #305 these searches find the
   threshold to 1e-4 at least: a larger `rel_tol`, 1.x's default 1e-3 too, acts
-  as 1e-4, which is now the default. That finer tolerance is the main reason why the `Two()` rows above
+  as 1e-4, which is now the default (`resonance.REL_TOL`: 0.001 in 1.x, 0.0001
+  in 2.0). That finer tolerance is the main reason why the `Two()` rows above
   move; the change of name is none. A small difference stays when 1.14.0 gets
   `rel_tol=1e-4` too, since the search itself changed: 4485.04 against
   4484.92 pA (300 Hz) and 84.1402 against 84.1396 nS (400 Hz), inside the

@@ -60,7 +60,8 @@ instead:
   `amp must be finite`, `unknown stim 'x'`.
 - `synaptic.event_currents`, `constants.h_open`, five constants of
   `initiation` and the field `t_end_local` of a run's stimulus settings, none
-  of which a run used: see "Removed" (#438).
+  of which a run used (#438), and the current helpers of `multi` and `two`,
+  such as `multi.axial_current` (#321): see "Removed".
 - The `mem=` and `model_kw=` arguments of the functions that take a cell: a
   `Multi`'s `membrane={...}` and a `Two`'s `params={...}` hold what they held
   (#323). The same for `model=`, `v0=` and `node=` there: the cell holds them.
@@ -157,8 +158,8 @@ instead:
   morphology. "Changed" below has each of them (#431).
 - A field of a `multi.Membrane` or a `multi.Morphology` that is no plain value,
   such as `dataclasses.replace(mem, rate="2")` or a masked array of densities,
-  and a false value as `mem` or `morph`, which ran the default cell. "Changed"
-  below has the rule (#487).
+  and a false value such as `""` or `0` as `morph=`, which ran the default
+  morphology. "Changed" below has the rule (#487).
 
 **Code that runs but gives other results, without an error.** Code that passed
 `mem.morph` on, as in `Multi(morph=mem.morph)` or `mso_axon(...,
@@ -182,7 +183,7 @@ soma's last voltage is -68.12 mV instead of -66.83 mV.
   several ranges they can be lower or higher than before.
 - **In these searches a `rel_tol` above 1e-4 now acts as 1e-4** (#305), so a
   threshold lies within 1e-4 of the firing edge whatever you ask for. The
-  default was 1e-3 and is now shown as the 1e-4 that it acts as (#422). This
+  default, `resonance.REL_TOL`, was 0.001 and is 0.0001 now (#422). This
   moves the thresholds of `Two()` (20 ms, `rel_tol=1e-2`): the 300 Hz sine from
   4518.60 to 4484.92 pA, the 400 Hz EPSG train from 84.67 to 84.14 nS, the
   spike-resonance minimum from 3498.06 to 3488.15 pA and the EPSG-resonance
@@ -578,9 +579,9 @@ tables; the nightly check accepts either set as a whole (#318).
   -0177) no longer apply. The wheels are still `cp311-abi3`, the module still
   declares that it needs the GIL, and no result changes. A direct call of
   `msoaxon_core` with an argument of the wrong type still raises `TypeError`,
-  with another text. For example, passing a float32 array where float64 is
-  required gives `type mismatch:` followed by `from=float32, to=float64`,
-  with `while processing 'xs'` in the notes.
+  with another text. For example, a float32 array where float64 is required
+  gives "'ndarray' object is not an instance of 'ndarray'", with "while
+  processing 'xs'" in the notes; the text no longer names the two types.
   `inspect.signature(msoaxon_core.Integrator)` now gives `()` where it raised
   `ValueError`; calling `Integrator()` still raises `TypeError` (#445).
 - Building `msoaxon-core` from source needs maturin `>=1.9.4,<2` (the minimum
@@ -1210,7 +1211,7 @@ tables; the nightly check accepts either set as a whole (#318).
     "t_end=1e-20 ms is too short for a run". A `max_step` that is too
     short is named with its value.
 - More argument errors now name the function that the caller used
-  (#431): "(stop_on_spike of msoaxon.run())", "I must be finite, got nan
+  (#431): "(stop_on_spike of msoaxon.run())", "amp must be finite, got nan
   (amp of step_response())", "delays must be finite, got nan (itds of
   itd_tuning())". `passive_response` names an `amp` that is not finite for
   a `np.float32` and a 0-d array too.
@@ -1238,10 +1239,10 @@ tables; the nightly check accepts either set as a whole (#318).
 - A `multi.Membrane` or a `multi.Morphology` that was changed in place after a
   first use, a mask that was lost, and an executor of your own (#487):
   - An object of these two classes that was changed with
-    `object.__setattr__` gave results of its old state. `coincident_threshold`
-    of a cell whose morphology had its `g_klt` set to a quarter still gave
-    49.43 nS, where a new cell with that morphology gives 26.28 nS. The
-    values that the object holds now are used.
+    `object.__setattr__` gave results of its old state. With `delay=0.1`,
+    `coincident_threshold` of a cell whose morphology had its `g_klt` set to a
+    quarter still gave 49.43 nS, where a new cell with that morphology gives
+    26.28 nS. The values that the object holds now are used.
   - A masked array in a field lost its mask without a word:
     `dataclasses.replace(multi.LUMPED, g_klt=masked)` with every value masked
     and 0.0 underneath gave the morphology with no KLT. It is refused by name.
@@ -1289,6 +1290,10 @@ tables; the nightly check accepts either set as a whole (#318).
   hold, has no 2.0 call.
 - `Membrane.key` and `Membrane.morph_key` (use `v0`, `settings` and `morph`),
   `Morphology.applied`, `multi.Applied` and `multi.warn_if_unknown` (#322).
+- The helpers `multi.axial_current`, `multi.external_current`,
+  `multi.bilateral_current`, `multi.events_current` and `two.event_currents`:
+  nothing replaces them, since `msoaxon-core` computes these currents inside a
+  run (#321).
 - `synaptic.event_currents` and `constants.h_open`, which no run called
   (`msoaxon-core` computes both inside a run); the constants `initiation.LAG`,
   `PEAK_FRAC`, `PAD`, `STAND_OUT` and `SPACING`, copies of the detector's
