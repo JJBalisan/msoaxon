@@ -884,6 +884,14 @@ def epsg_floor(rise: Any, decay: Any) -> Any:
     and 0 * inf gave NaN, for a rise of 0.001 ms (A5). The masked value
     before onset is still -0.0, as it was.
 
+    Args:
+        rise: The rise time constant [ms], a number or an array.
+        decay: The decay time constant [ms], likewise. The two are taken
+            alike: only the shorter one counts.
+
+    Returns:
+        The floor [ms], negative; elementwise for arrays.
+
     Raises:
         TypeError: For True or False as either, or among either's
             values (#431).

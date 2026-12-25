@@ -482,6 +482,12 @@ class Membrane(_Bundle):
             axon's own h curve.
         settings: (name, value) of v0 and of each keyword of membrane()
             not at its default, for messages only.
+        reversals: The (V_NA, V_K, V_H) [mV] of this module that a membrane
+            with rebalance_rest or klt_to_leak was built with, since its
+            leak and its rest are for these: a run refuses it after one of
+            them changed (check_built_now). None in place of V_H for an
+            ih_reversal that was given. () for any other membrane, whose
+            leak reversal is v0, and which is not checked.
     """
 
     v0: float
