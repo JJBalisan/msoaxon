@@ -77,7 +77,7 @@ BOUND = {
     "default": "a function's default argument holds its value from the import: "
     "give the value as the argument",
     "preset": "a preset (multi.KHURANA_2011_H, ...) holds its value from the "
-    "import: rebind the preset, or give the setting",
+    "import, and a preset cannot be rebound either: give the setting",
     "derived": "other constants and arrays were computed from it at the "
     "import (the default morphology, Two's fractions, ...), so the model would "
     "follow it in part only",
@@ -264,6 +264,12 @@ _FRACTIONS = (
     "`na1`, `gNa2`, `gKHT`, `area_ratio`, `couple12`, `couple21`"
 )
 _PRESET = "pass your own dict of settings: `membrane={...}` or `params={...}`"
+# for a constant that a preset holds; a test runs both calls
+_IN_PRESET = (
+    "pass your own dict of settings, which may start from a preset: "
+    "`Multi(membrane={**multi.KHURANA_2011_H, 'ih_vhalf': -65.0})` or "
+    "`Two(params={**two.KHURANA_2011_H, 'ih_vhalf': -65.0})`"
+)
 USE |= {
     "multi.R_AXIAL": "for the axon, `m = multi.with_axon(); "
     "Multi(morph=dataclasses.replace(m, g_ax=m.g_ax * 100.0 / ra))`; for the "
@@ -282,7 +288,7 @@ USE |= {
 }
 _USE_KIND = {
     "choice": _PRESET,
-    "preset": _PRESET,
+    "preset": _IN_PRESET,
     "structure": _NONE + ": it is the model's structure, not a setting",
 }
 
