@@ -887,6 +887,8 @@ tables; the nightly check accepts either set as a whole (#318).
   - A plain pair's delay is from -5 to below 15 ms in `coincident_threshold`,
     `coincident_threshold_curve`, `spike_probability` and `calibrated_gna2`.
     From 15 ms on the answer was that of one EPSG.
+  - `coincidence_window` refuses a `max_delay` of 15 ms or more for a plain
+    pair (#551). It tried that delay, with the second EPSG after the run.
   - The events of a `synaptic.PairSource`, also of the pair that `dt_inh=` or
     `inh=` makes in `spike_probability`, are checked at every delay before the
     first run. `spike_probability` moved an onset before the run to 0 ms. It

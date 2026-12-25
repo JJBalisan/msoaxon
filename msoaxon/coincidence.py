@@ -1587,6 +1587,7 @@ def _window(
         _check_margin(margin, rel_tol)
     elif threshold <= 0:
         raise ValueError(f"threshold must be > 0, got {threshold!r}")
+    _check_pair_delay(max_delay, "max_delay")  # the search begins at it
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
         criterion,
@@ -3529,7 +3530,9 @@ def coincidence_window(
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
         delay_tol: The tolerance of the boundary delay [ms].
-        max_delay: The largest delay tried [ms].
+        max_delay: The largest delay tried [ms]. For the plain pair it is
+            below 15 ms: the first EPSG starts at 5 ms and the run ends
+            at 20 ms.
         threshold: The coincident threshold if already known, to skip its
             search.
         input_node: Where the (first) EPSG enters, 1-indexed.
@@ -3574,7 +3577,9 @@ def coincidence_window(
             > 0 or margin is below it when the threshold is searched for (the
             input would be inside the threshold's own tolerance), or
             max_delay is not finite
-            and >= 0 (checked before any run), if threshold is not > 0
+            and >= 0 or, for the plain pair, puts the second EPSG at or
+            after the end of the run (checked before any run), if
+            threshold is not > 0
             (inf and nan give a nan width) or is given
             with events, dt_inh or inh, or if input_node (other than 1)
             or input_node2 is given with events, which they would not
@@ -3754,7 +3759,9 @@ def coincidence_window_edges(
             is below rel_tol when the reference is searched for,
             max_delay is not finite and >= 0, the threshold of a
             reference is not > 0 (inf and nan give nan edges), or its
-            delay is not finite where its threshold is.
+            delay is not finite where its threshold is. Also if a delay
+            that is tried puts an event outside the run: for max_delay
+            that is known only after the search for the best delay.
     """
     return _window_edges(
         models._enter(
