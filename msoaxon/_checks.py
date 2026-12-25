@@ -1660,6 +1660,37 @@ def fields_read(
     return values
 
 
+# For multi's Membrane and Morphology (#487; multi itself can hold no
+# new constant, _watch reads them all). The fields that are one number
+BUNDLE_NUMBERS = (
+    *("v0", "na_act_vhalf", "na_act_k", "ih_vhalf", "rate", "ih_rate"),
+    "n",
+)
+# what marks msoaxon's own checked copy of one (multi._read_once)
+BUNDLE_READ = object()
+# what msoaxon keeps on such an object, and a copy or a pickle does not
+BUNDLE_NOT_KEPT = ("_known_contents", "_read", "_of")
+# the fields that are checked part by part: the depth of what a part
+# holds is counted from the part (multi._snapshot, _check_fits)
+BUNDLE_PARTS = ("fits", "y0_gates")
+
+
+class Unmade:
+    """A sparse pattern that scipy refused to make again of its arrays.
+
+    What multi._own_pattern gives in its place: the field's check
+    refuses it by name, with scipy's reason.
+    """
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+
+def own_tuple(kind: type) -> bool:
+    """Whether kind is one of msoaxon's own named tuples (own), by itself."""
+    return id(kind) in _OWN_IDS and issubclass(kind, tuple)
+
+
 def own_copy(obj: Any) -> Any:
     """Returns msoaxon's own copy of an object of an input class itself.
 
