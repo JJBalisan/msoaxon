@@ -107,7 +107,17 @@ def test_both_jobs_run_their_audit_and_can_fail():
     audit = '"$RUNNER_TEMP/$name/cargo-audit" audit'
     assert crates[0][-1] == f"{audit} --file rust/Cargo.lock --deny yanked"
     python = _runs(_block(lines, "  python:"))
-    assert python == [["uv audit --locked --preview-features audit-command"]]
+    # the only flags besides these are the listed ignores, each one
+    # advisory (#473; tests/test_audit_ignores.py)
+    assert python == [
+        [
+            "set -euo pipefail",
+            "ignores=$(uv run --no-project python -I .github/audit_ignores.py)",
+            'read -ra flags <<< "$ignores"',
+            "uv audit --locked --preview-features audit-command "
+            '"${flags[@]}"',
+        ]
+    ]
     # nothing that would let a finding pass, or leave a job out
     text = "\n".join(lines)
     assert not re.search(_PASSES, text, re.M)
