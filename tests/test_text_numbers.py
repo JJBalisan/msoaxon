@@ -1164,15 +1164,16 @@ def test_the_threshold_beside_the_fitted_frequency_is_run_there():
     # so the sentence has to say which of the two it ran: this computes the
     # one at the fit, with the unrounded r.f_best. A printed digit may differ
     # by one on another platform, as the page says, so each number is held to
-    # one unit of its last digit. That is also the distance between the two
-    # runs (3469.24 and 3469.14 pA on Windows), so the numbers alone cannot
-    # tell them apart: the sentence must name r.f_best, and the run is made
-    # there.
+    # one unit of its last digit. The run at the fit is given in whole pA: it
+    # is 3469.24 pA on Windows and 3469.10 on Linux, as far apart as the runs
+    # at 437.5 Hz and at the fit are on Windows. So the numbers alone cannot
+    # tell those two runs apart: the sentence must name r.f_best, and the run
+    # is made there.
     page = (REPO / "docs" / "spike-and-resonance.md").read_text("utf-8")
     said = re.search(
         r"the sine scan gives ([\d.]+) Hz and ([\d.]+) pA, the run at "
         r"([\d.]+) Hz; a run at the unrounded fitted frequency "
-        r"\(`r\.f_best`\) needs ([\d.]+) pA\.",
+        r"\(`r\.f_best`\) needs about (\d+) pA\.",
         " ".join(page.split()),
     )
     assert said, "the sentence on the sine scan of Two() has changed"
@@ -1188,5 +1189,5 @@ def test_the_threshold_beside_the_fitted_frequency_is_run_there():
     assert r.threshold == pytest.approx(best_page, abs=0.1)
     assert r.freqs[r.thresholds.index(r.threshold)] == at_page
     needs = resonance.sine_threshold_current(cell, r.f_best, **kw)
-    assert needs == pytest.approx(needs_page, abs=0.1)
+    assert needs == pytest.approx(needs_page, abs=1)
     assert f"{needs:.1f}" != f"{best_page:.1f}"
