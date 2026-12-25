@@ -62,10 +62,16 @@ def report_near(
         f"::warning title=Tests near the {limit:g} s limit::{head}%0A{listed}"
     )
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
+    if not summary:
+        return
+    # the list is printed above already: a summary that cannot be written
+    # is said, and fails nothing (#341)
+    try:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(f"{head}\n\n")
             f.writelines(f"- {s:.1f} s `{test}`\n" for s, test in found)
+    except OSError as e:
+        print(f"the run's summary could not be written ({e})")
 
 
 def node_id(case: ET.Element) -> str:
