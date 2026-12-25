@@ -2,7 +2,7 @@
 
 1.x kept them for one release with a DeprecationWarning. Each module that
 had one hands an unknown attribute to `attribute`, which names the
-replacement: `somatic.spike_amplitude was removed in msoaxon 2.0; use
+replacement: `somatic.spike_amplitude was renamed in msoaxon 2.0; use
 somatic.ap_amplitude (see ...)`, as an AttributeError (so hasattr stays
 False) or, for `from msoaxon.somatic import spike_amplitude`, an ImportError
 with the same text. Any other name gets Python's own message. Not public:
@@ -163,12 +163,26 @@ CELL_KEYWORDS: dict[str, str] = {
 }
 
 
+# The two wordings (#438): a name with a new name was renamed, one
+# without was removed
+_HELPER = "was removed in msoaxon 2.0"
+_RENAMED = "was renamed in msoaxon 2.0"
+
+
+def _fate(instead: str) -> str:
+    """The wording for an old name, from what its table says to do.
+
+    The tables write a new name as "use <name>", and nothing else so.
+    """
+    return _RENAMED if instead.startswith("use ") else _HELPER
+
+
 def cell_keyword(name: str) -> str | None:
     """The sentence for a 1.x keyword that the cell holds now, or None."""
     instead = CELL_KEYWORDS.get(name)
     if instead is None:
         return None
-    return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."
+    return f"{name}= {_fate(instead)}; {instead} (see {GUIDE})."
 
 
 # 1.x exported these from msoaxon itself too
@@ -180,7 +194,6 @@ PACKAGE = {
 
 # Other names 1.x's modules had, without a new function: "module.name"
 # ("msoaxon.name" for msoaxon's own) -> the error's text after the name
-_HELPER = "was removed in msoaxon 2.0"
 _NO_CALL = f"{_HELPER}; nothing replaces it: msoaxon-core computes it"
 _NO_VALUE = (
     f"{_HELPER}; nothing replaces it: it set nothing, the detector in "
@@ -200,7 +213,7 @@ GONE: dict[str, str] = {
     "initiation.PAD": _NO_VALUE,
     "initiation.STAND_OUT": _NO_VALUE,
     "initiation.SPACING": _NO_VALUE,
-    "multi.Applied": f"{_HELPER}; use Membrane.settings",
+    "multi.Applied": f"{_RENAMED}; use Membrane.settings",
     "multi.warn_if_unknown": f"{_HELPER}; delete the call",
     # 1.x told users to add a filter that names it
     "msoaxon.DriftWarning": "is gone: msoaxon 2.0.0 never issues it. "
@@ -210,10 +223,10 @@ GONE: dict[str, str] = {
 # The same for the fields that 1.x's cells had, and one of a run's
 # stimulus: "Class.field"
 FIELDS: dict[str, str] = {
-    "Membrane.key": f"{_HELPER}; use Membrane.settings, or Membrane.v0 for "
+    "Membrane.key": f"{_RENAMED}; use Membrane.settings, or Membrane.v0 for "
     "the voltage",
-    "Membrane.morph_key": f"{_HELPER}; use Membrane.morph",
-    "Morphology.applied": f"{_HELPER}; use Membrane.settings",
+    "Membrane.morph_key": f"{_RENAMED}; use Membrane.morph",
+    "Morphology.applied": f"{_RENAMED}; use Membrane.settings",
     "Stimulus.t_end_local": _NO_CALL,
 }
 # The fields of a result that 2.0.0 renamed (#438): "Class.field" -> new name
@@ -223,14 +236,13 @@ RENAMED_FIELDS: dict[str, str] = {
     "WindowEdges.best": "delay",
     "PrepulseThresholds.th0": "baseline",
 }
-_RENAMED = "was renamed in msoaxon 2.0"
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
 
 
 def message(old: str) -> str:
     """The error's text for an old name of REMOVED."""
-    return f"{old} was removed in msoaxon 2.0; use {REMOVED[old]} (see {GUIDE})"
+    return f"{old} {_RENAMED}; use {REMOVED[old]} (see {GUIDE})"
 
 
 def _takes_a_cell(fn: Callable[..., object]) -> bool:
@@ -254,7 +266,7 @@ def keyword(fn: Callable[..., object], name: str) -> str | None:
     instead = KEYWORDS.get(where, {}).get(name)
     if instead is None:
         return cell_keyword(name) if _takes_a_cell(fn) else None
-    return f"{name}= was removed in msoaxon 2.0; {instead} (see {GUIDE})."
+    return f"{name}= {_fate(instead)}; {instead} (see {GUIDE})."
 
 
 def attribute(module: str, name: str) -> NoReturn:
