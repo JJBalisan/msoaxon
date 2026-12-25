@@ -164,6 +164,10 @@ instead:
   such as `dataclasses.replace(mem, rate="2")` or a masked array of densities,
   and a false value such as `""` or `0` as `morph=`, which ran the default
   morphology. "Changed" below has the rule (#487).
+- `coincidence.coincident_threshold` where the axon of a `Multi` that can fire
+  met the criterion only at another compartment than the cell's `node`, such as
+  `coincident_threshold(Multi(), 0.0, input_node=4)`: a `ValueError`, where it
+  returned `inf` (#506).
 - A `Two` at another `node` than 3 or 5 whose `params` give no `gNa2`, such as
   `Two(node=7)`: a `ValueError` where it is used. For the old result write
   `Two(node=7, params={"gNa2": 140.0})` (#438).
@@ -887,6 +891,17 @@ tables; the nightly check accepts either set as a whole (#318).
   current does not use the value, and any will do.
   `scripts/coincidence_window.py` has an option `--gna2` for it. `two.two_cpt`
   and `two.get_params` are as they were. No result changes.
+- `coincidence.coincident_threshold` raises a `ValueError` where it returned
+  `inf` although the axon of a `Multi` that can fire met the spike criterion at
+  another compartment than the cell's `node` (#506). An example is
+  `coincident_threshold(Multi(), 0.0, input_node=4)`, whose spike test reads
+  compartment 3. The message names the compartments. Give the cell a `node`
+  beyond the input, or a lower `criterion`. An input at the soma can raise it
+  too, where only compartments beyond the `node` answer. `inf` stays where no
+  compartment met the criterion, for a cell with no sodium current, which cannot
+  fire, and for a `ceiling` below 1e-300, with which the search makes no run.
+  The curve, `lowest_threshold`, the windows and the other searches still give
+  an `inf` threshold. No finite answer changes.
 - `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
   agree between platforms (#518). The impedance is read by linear
   interpolation between the adaptive solver's steps, and the steps differ in
