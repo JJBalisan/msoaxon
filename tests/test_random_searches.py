@@ -317,6 +317,8 @@ def draw_cell(rng):
     kind = str(rng.choice(some)) if rng.random() < 0.2 else "active-full"
     if rng.random() < 0.6:
         params = {"r1": 8.5, "tau_est": 0.34} if rng.random() < 0.3 else None
+        if node not in (3, 5):  # a Two asks for its axonal Na there (#438)
+            params = {"gNa2": 140.0, **(params or {})}
         return Two(v0, node, kind, params)
     knobs = dict(REST)
     if rng.random() < 0.4:
@@ -419,7 +421,9 @@ def two_dips(cell, inh):
 def late_spike(f=390.9620769881752, dur=21.480811890016696):
     ask = functools.partial(resonance.sine_threshold_current, freq=f, dur=dur)
     at = functools.partial(sine, f, dur)
-    return asked(Two(v0=-63.0, node=6), ask, at, rel_tol=1e-4)
+    return asked(
+        Two(v0=-63.0, node=6, params={"gNa2": 140.0}), ask, at, rel_tol=1e-4
+    )
 
 
 together = functools.partial(pair, 0.0)
@@ -439,7 +443,9 @@ FIXED = {
     "#363": late_spike(),
     # inf: the solver used to give up at currents that no cell sees
     "#339": asked(
-        Two(node=9, model_type="active-H"), somatic.rheobase_current, step
+        Two(node=9, model_type="active-H", params={"gNa2": 140.0}),
+        somatic.rheobase_current,
+        step,
     ),
 }
 

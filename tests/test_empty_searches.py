@@ -17,6 +17,9 @@ import pytest
 from msoaxon import Multi, Two, coincidence, resonance, somatic, synaptic
 from msoaxon.coincidence import Relative
 
+# TwoCpt.m's value for a node it did not calibrate, given by hand (#438)
+NODE_7 = Two(node=7, params={"gNa2": 140.0})
+
 
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
 def test_a_ceiling_below_the_default_guess_is_searched(cell):
@@ -61,13 +64,13 @@ def test_a_rheobase_below_a_silent_guess_is_found(cell, guess):
 )
 def test_a_pair_threshold_below_a_silent_guess_is_found(criterion):
     # node 7 of Two fires near 10.46 nS only; at 50 nS the spike is too low
-    got = coincidence.coincident_threshold(Two(node=7), criterion=criterion)
+    got = coincidence.coincident_threshold(NODE_7, criterion=criterion)
     assert 10.4 < got < 10.5
 
 
 @pytest.mark.parametrize(
     ("cell", "guess"),
-    [(Two(node=7), 1e5), (Two(), 1e6), (Multi(), 1e6)],
+    [(NODE_7, 1e5), (Two(), 1e6), (Multi(), 1e6)],
     ids=["two-node-7", "two", "multi"],
 )
 def test_the_spike_height_reference_is_a_firing_probe(cell, guess, monkeypatch):
@@ -83,15 +86,15 @@ def test_the_spike_height_reference_is_a_firing_probe(cell, guess, monkeypatch):
 def test_the_lower_of_two_firing_ranges_below_the_guess_is_found():
     # the first halving, 198.5 nS, fires in a narrow range of its own
     kw = {"criterion": 115.0}
-    got = coincidence.coincident_threshold(Two(node=7), 1.0, guess=397.0, **kw)
-    want = coincidence.coincident_threshold(Two(node=7), 1.0, guess=22.0, **kw)
+    got = coincidence.coincident_threshold(NODE_7, 1.0, guess=397.0, **kw)
+    want = coincidence.coincident_threshold(NODE_7, 1.0, guess=22.0, **kw)
     assert got == pytest.approx(want, rel=2e-4)  # 20.911 nS; it was 198.137
 
 
 def test_the_spike_height_reference_is_a_probe_for_event_sources():
     kw = {"criterion": Relative(0.98), "guess": 1e5, "ceiling": 1e7}
     got = coincidence.coincident_threshold(
-        Two(node=7), events=synaptic.PairSource(), **kw
+        NODE_7, events=synaptic.PairSource(), **kw
     )
-    want = coincidence.coincident_threshold(Two(node=7), **kw)
+    want = coincidence.coincident_threshold(NODE_7, **kw)
     assert got == pytest.approx(want, rel=2e-4)  # 10.455 nS; it was inf

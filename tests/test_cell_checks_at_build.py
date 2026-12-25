@@ -70,6 +70,8 @@ def test_a_node_out_of_range_is_refused_at_build(name, node):
 def test_a_node_in_range_is_made_and_runs(name, node):
     cell = KINDS[name](node=node)
     assert cell.node == int(node)
+    if name == "Two":  # to run, any node but 3 and 5 needs its gNa2
+        cell = Two(node=node, params={"gNa2": 140.0})
     assert step(cell)[0].size
 
 

@@ -43,7 +43,8 @@ from msoaxon import (
     synaptic,
 )
 
-SILENT = Two(model_type="active-H", node=9)  # the cell of #429
+# the cell of #429; its gNa2 is not used without Na, but asked for (#438)
+SILENT = Two(model_type="active-H", node=9, params={"gNa2": 140.0})
 SILENT_MULTI = Multi(model_type="active-H")
 FAILED = "integration failed on [5.0, 20.0]: diffsol: too much"
 NUMBER = r"(\d[\d.]*(?:e[+-]?\d+)?)"
@@ -1584,7 +1585,7 @@ def test_a_pair_with_no_ceiling_still_holds_its_kinetics():
     # follows its failure (an iterator is refused by name since #431)
     with pytest.warns(msoaxon.SearchLimitWarning):
         got = coincidence.coincident_threshold(
-            models.Two(model_type="active-H", node=9),
+            SILENT,
             0.0,
             epsg_tau=list(synaptic.EPSG_TAU),
             ceiling=math.inf,
@@ -1592,7 +1593,7 @@ def test_a_pair_with_no_ceiling_still_holds_its_kinetics():
     assert got == math.inf
     with pytest.raises(TypeError, match=r"^epsg_tau must be .* is not taken"):
         coincidence.coincident_threshold(
-            models.Two(model_type="active-H", node=9),
+            SILENT,
             0.0,
             epsg_tau=iter(synaptic.EPSG_TAU),
             ceiling=math.inf,

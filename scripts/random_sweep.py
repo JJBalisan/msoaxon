@@ -107,7 +107,10 @@ def draw(rng: np.random.Generator) -> Run:
     if multi:
         cell: Any = Multi(v0, node=node, membrane=MEMBRANES[knob])
     else:
-        cell = Two(v0, node=node, params=PARAMS[knob])
+        params = PARAMS[knob]
+        if node not in (3, 5):  # a Two asks for its axonal Na there (#438)
+            params = {"gNa2": 140.0, **(params or {})}
+        cell = Two(v0, node=node, params=params)
     return Run(
         cell,
         stimulus,
