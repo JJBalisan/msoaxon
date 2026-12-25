@@ -23,9 +23,10 @@ change that 1.x code needs, with the calls before and after.
 **Code that stops working.** Each of these raises an error that says what to do
 instead:
 
-- `mode=` in any call (`TypeError`, also `mode="native"`), and `MSOAXON_MODE`
-  set to `exact` or `fast` (`ValueError`). Leave `mode` out and unset the
-  variable; `MSOAXON_MODE=native` is still accepted (#321).
+- `mode=` in any call (`TypeError`, also `mode="native"`; the error links the
+  migration guide, #550), and `MSOAXON_MODE` set to `exact` or `fast`
+  (`ValueError`). Leave `mode` out and unset the variable;
+  `MSOAXON_MODE=native` is still accepted (#321).
 - `msoaxon.DriftWarning`, for example in a warnings filter (#321).
 - `import msoaxon` without `msoaxon-core`, with a broken one, with one of
   another version, or with only the old `msoaxon-fast` (#321).
@@ -391,6 +392,12 @@ tables; the nightly check accepts either set as a whole (#318).
   tools were used, and both packages name their author and link to the
   repository.
 - The README starts with `pip install msoaxon==2.0.0rc1`.
+- `help()` and the website say what each field of a result is, with its unit
+  and when it is `nan` or `inf`: 13 results had this only in comments of the
+  source, such as `coincidence.Window` and `resonance.Scan` (#550).
+- `docs/events.md` and the functions that take events say that the time an
+  event starts matters in a default `Multi`, which is still settling early in a
+  run, with a table of the threshold by that time (#560).
 - A 1.x keyword that the functions taking a cell lost (`mem=`, `model_kw=`,
   `model=`, `v0=`, `node=`, `mode=`) gets an error that says what to write
   instead.

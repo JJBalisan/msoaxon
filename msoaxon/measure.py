@@ -21,10 +21,15 @@ from msoaxon import (
 
 @_checks.own
 class SomaGrid(NamedTuple):
-    """soma_voltage's result."""
+    """soma_voltage's result.
 
-    t: np.ndarray  # the grid [ms]
-    v: np.ndarray  # soma voltage relative to rest on it [mV]
+    Attributes:
+        t: The uniform grid's times [ms], from t0 to before t1.
+        v: The soma voltage at those times minus the v0 given [mV].
+    """
+
+    t: np.ndarray
+    v: np.ndarray
 
 
 def soma_voltage(
@@ -121,11 +126,21 @@ MIN_GRID = 400
 
 @_checks.own
 class Passive(NamedTuple):
-    """passive_response's result."""
+    """passive_response's result.
 
-    rin_steady: float  # at the end of the 40 ms step, not steady [MOhm]
-    rin_peak: float  # [MOhm]
-    tau: float  # time to 63% of the steady response [ms]
+    Attributes:
+        rin_steady: The input resistance at the last grid point, 39.9 ms
+            into the 40 ms step [MOhm]. With h current the response is not
+            steady by then (see passive_response()).
+        rin_peak: The input resistance at the largest deflection in the
+            direction of the step [MOhm].
+        tau: The time from the step's onset to the first grid point at 63%
+            of the response that rin_steady is from [ms].
+    """
+
+    rin_steady: float
+    rin_peak: float
+    tau: float
 
 
 @_keywords.checked
@@ -237,13 +252,26 @@ def passive_response(
 
 @_checks.own
 class Tuning(NamedTuple):
-    """tuning_summary's result."""
+    """tuning_summary's result.
+
+    All but peak are in the unit of x (ms for a delay or an ITD), and all
+    but peak are nan for a curve that is zero throughout.
+
+    Attributes:
+        peak: The curve's highest value, a probability from 0 to 1.
+        width: The full width at half maximum, hi - lo; nan if lo or hi is.
+        centre: The midpoint of lo and hi; nan if lo or hi is.
+        centroid: The mean of x weighted by the probability.
+        lo: Where the curve first falls below half of peak, going down in x
+            from its highest sample; nan if it does not on that side.
+        hi: The same, going up in x.
+    """
 
     peak: float
-    width: float  # full width at half maximum [x's unit]
-    centre: float  # midpoint of lo and hi
-    centroid: float  # probability-weighted mean of x
-    lo: float  # the half-maximum points
+    width: float
+    centre: float
+    centroid: float
+    lo: float
     hi: float
 
 
@@ -312,12 +340,22 @@ def tuning_summary(
 
 @_checks.own
 class TrainResistance(NamedTuple):
-    """train_resistance's result."""
+    """train_resistance's result.
 
-    rin_rest: float  # [MOhm]
-    rin_train: float  # [MOhm]
-    change: float  # rin_train / rin_rest - 1
-    depolarisation: float  # the train's own, mean over the period [mV]
+    Attributes:
+        rin_rest: The soma input resistance that the probe measures without
+            the train [MOhm], averaged over one train period around the
+            probe's peak.
+        rin_train: The same during the train [MOhm].
+        change: rin_train / rin_rest - 1, a fraction: 0.1 is a rise of 10%.
+        depolarisation: The train's own soma depolarisation, without the
+            probe, averaged over the same period [mV].
+    """
+
+    rin_rest: float
+    rin_train: float
+    change: float
+    depolarisation: float
 
 
 @_keywords.checked

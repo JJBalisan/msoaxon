@@ -50,6 +50,26 @@ Breakpoint policy (#78, decided 30 Nov 2026): one solver restart per onset,
 dense lists included. A Casarez-style hundred-synapse drive is a hundred or
 more restarts per run; there is no coarser restart grid.
 
+### When the events start (#560)
+
+A default `Multi` is still settling when a run begins (see "Rest" in
+[The models](models.md#45-compartment-model-multimso_axon-msoaxonm)), so the
+same events at another time can give another answer. The threshold of two
+EPSGs that start together,
+`coincident_threshold(cell, 0.0, events=(Event(t), Event(t)))`:
+
+| Both EPSGs at | `Multi()` | `Multi(membrane={"rebalance_rest": True})` | `Two()` |
+|---|---|---|---|
+| 0 ms | 46.212 nS | 48.067 nS | 47.757 nS |
+| 1 ms | 48.438 nS | 48.067 nS | 47.757 nS |
+| 5 ms (the usual start) | 48.008 nS | 48.067 nS | 47.757 nS |
+
+The usual start is 5 ms: a plain pair and a `PairSource` put their first EPSG
+there, and the published numbers use it. To compare with them, start your
+events at 5 ms too. `rebalance_rest` starts the cell at rest, so the time no
+longer matters; `Two()` starts at rest by itself. msoaxon gives no warning for
+events that start earlier.
+
 ### Events from the searches and the protocols (#78)
 
 `coincidence.coincident_threshold`, `coincident_threshold_curve`,

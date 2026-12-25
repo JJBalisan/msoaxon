@@ -114,6 +114,59 @@ def test_every_listed_name_has_a_docstring(api):
         assert (obj.__doc__ or "").strip(), f"{path}.{name}"
 
 
+def results(api):
+    """The reference's result classes: "module.Name" -> the named tuple."""
+    found = {
+        f"{path}.{name}": getattr(importlib.import_module(path), name)
+        for path, name in listed(api)
+    }
+    return {
+        key: obj
+        for key, obj in found.items()
+        if inspect.isclass(obj) and issubclass(obj, tuple)
+    }
+
+
+def test_every_result_says_what_its_fields_are(api):
+    """In its docstring, which help() and the website show (#550).
+
+    A field is said where a line of the docstring starts with its name and
+    goes on: an entry of "Attributes:" or a row of a table.
+    """
+    known = {"msoaxon.coincidence.Window", "msoaxon.somatic.SpikeAmplitude"}
+    assert known <= set(results(api))
+    missing = [
+        f"{key}.{field}"
+        for key, cls in sorted(results(api).items())
+        for field in cls._fields
+        if not re.search(
+            rf"^ *{field}(?::| {{2}}) *\S", inspect.getdoc(cls), re.M
+        )
+    ]
+    assert not missing
+
+
+def takes_events(api):
+    """The reference's functions with an argument for events."""
+    for path, name in sorted(listed(api)):
+        fn = getattr(importlib.import_module(path), name)
+        if inspect.isfunction(fn) and {"events", "event_lists"} & set(
+            inspect.signature(fn).parameters
+        ):
+            yield f"{path}.{name}", fn
+
+
+def test_every_function_that_takes_events_says_their_time_matters(api):
+    """The default Multi is still settling early in a run (#560)."""
+    found = {**dict(takes_events(api)), "msoaxon.run": msoaxon.run}
+    assert "msoaxon.coincidence.coincident_threshold" in found
+    for name, fn in found.items():
+        text = " ".join(inspect.getdoc(fn).split())
+        for words in ("time the events start matters", "usual 5 ms"):
+            assert words in text, name
+        assert '{"rebalance_rest": True} removes this' in text, name
+
+
 def removed_names():
     """The removed names, qualified as the inventory spells them."""
     return {
@@ -146,6 +199,15 @@ def test_the_built_reference_has_every_listed_name(api):
         if f"{path}.{name}" not in known
     ]
     assert not missing
+
+
+@needs_site
+def test_the_built_reference_lists_a_field_once(api):
+    """Not also as "Alias for field number 0" (#550)."""
+    listed_again = set(built_inventory().get("py:attribute", {}))
+    for key, cls in results(api).items():
+        if "Attributes:" in cls.__doc__:
+            assert not {f"{key}.{f}" for f in cls._fields} & listed_again
 
 
 @needs_site

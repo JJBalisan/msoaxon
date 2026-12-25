@@ -1420,6 +1420,22 @@ def myoga_60() -> Numbers:
     ]
 
 
+@quotes(
+    "| 0 ms | {nS} nS | {nS} nS | {nS} nS |",
+    "| 1 ms | {nS} nS | {nS} nS | {nS} nS |",
+    "| 5 ms (the usual start) | {nS} nS | {nS} nS | {nS} nS |",
+    count=9,
+)
+def event_start() -> Numbers:
+    """The coincident threshold of two events by their time (#560)."""
+    cells = (CELLS[0], Multi(membrane=REB), CELLS[1])
+    return [
+        co.coincident_threshold(cell, 0.0, events=(synaptic.Event(t),) * 2)
+        for t in (0.0, 1.0, 5.0)
+        for cell in cells
+    ]
+
+
 SLOT = re.compile(r"\{(.+?)\}")
 NUMBER = r"([-\N{MINUS SIGN}]?[0-9]+(?:\.[0-9]+)?)"
 

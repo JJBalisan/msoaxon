@@ -837,6 +837,7 @@ LIVE = (
     "random_sweep",
     "franken_protocol",
     "myoga_60",
+    "event_start",
 )
 
 
