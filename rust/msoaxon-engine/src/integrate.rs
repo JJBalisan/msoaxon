@@ -3341,4 +3341,106 @@ mod tests {
         }
         assert!(past > 0 && past < 12, "{past}");
     }
+
+    // --- what a search's and a trial's run is (#488) -------------------------
+
+    /// The two-compartment pair of the tests below, its onsets at 1 ms.
+    fn short_pair(amp: f64) -> Integrator<TwoCptRhs> {
+        Integrator::new(two(1.0, &spec("EPSGpair", 1.0, 1.0, amp))).unwrap()
+    }
+
+    const NO_SPIKE: Spike = Spike {
+        axon_col: 1,
+        factor: 1e3,
+    };
+
+    #[test]
+    fn a_search_s_run_keeps_to_max_step() {
+        // R06: respond() is the run of the same edges at the same cap; the
+        // peak is the read-out, and a coarser cap moves it
+        let mut it = short_pair(100.0);
+        let (y0, edges) = (two_y0(-68.0, -68.0), [0.0, 1.0, 4.0]);
+        let ev = Events {
+            spike: Some(NO_SPIKE),
+            settled: None,
+        };
+        let mut peaks = vec![];
+        for cap in [0.01, f64::INFINITY] {
+            let run = it.run_segments(&y0, &edges, 1e-4, 1e-4, cap, H0, &ev);
+            let want = run.unwrap().decision(NSTATES, &NO_SPIKE, 4.0);
+            let tols = (1e-4, 1e-4, cap);
+            let got = it.respond(&y0, &edges, tols, &ev, f64::NEG_INFINITY);
+            assert_eq!(got.unwrap(), want, "max_step {cap}");
+            peaks.push(want.1);
+        }
+        assert_ne!(peaks[0], peaks[1], "the cap changes nothing here");
+    }
+
+    #[test]
+    fn a_pair_s_peak_counts_the_quiet_prefix() {
+        // R09: the largest axon - soma of the whole run, wherever it is
+        let mut it = short_pair(100.0);
+        let y0 = two_y0(-68.0, -68.0);
+        let mut peak = |prefix| {
+            let (stops, pair) = ((NO_SPIKE, false), (1.0, 1.0, (0.1, 0.18)));
+            let tols = (1e-6, 1e-6, 1.0);
+            let got = it.pair_respond(&y0, (1.0, 4.0), tols, stops, pair, prefix);
+            got.unwrap().1
+        };
+        let own = peak(f64::NEG_INFINITY);
+        assert!(own.is_finite());
+        assert_eq!(peak(own - 1.0), own);
+        assert_eq!(peak(own + 1.0), own + 1.0);
+        assert!(peak(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn a_trial_settles_at_half_the_criterion() {
+        // R07: the axon falls towards the soma, and the input ends (t_off)
+        // while they are less than the criterion apart but more than half
+        // of it: the run goes on until they are half of it apart
+        let mut y0 = two_y0(-54.0, -50.5);
+        y0[2..].fill(0.5);
+        let spike = Spike {
+            axon_col: 1,
+            factor: 4.4,
+        };
+        let (t_end, tols, tau) = (9.0, (TOL, TOL, 0.1), 0.004);
+        let t_off = 1.0 + 20.0 * tau;
+        let mut it = short_pair(0.0);
+        let free = |it: &mut Integrator<TwoCptRhs>, t1: f64| {
+            let r = it.run(&y0, 1.0, t1, TOL, TOL, 0.1, H0, &Events::default());
+            *two_diff(&r.unwrap()).last().unwrap()
+        };
+        let apart = free(&mut it, t_off) / spike.factor;
+        assert!((0.55..0.65).contains(&apart), "{apart}");
+        let pair = (1.0, 1.0, (tau, tau));
+        let low = f64::NEG_INFINITY;
+        let got = it.pair_respond(&y0, (1.0, t_end), tols, (spike, true), pair, low);
+        let (spiked, _, t_pair) = got.unwrap();
+        assert!(!spiked && t_off < t_pair && t_pair < t_end);
+        assert!((free(&mut it, t_pair) - 0.5 * spike.factor).abs() < 1e-4);
+        // and a trial of an event table, with the same rule
+        let table = EventTable {
+            t: vec![1.0],
+            k: vec![0],
+            g: vec![0.0],
+            rise: vec![tau / 2.0],
+            decay: vec![tau],
+            inv_peak: vec![1.0],
+            e_rev: vec![0.0],
+        };
+        let events = TwoStimSpec {
+            stim_type: "Events".to_string(),
+            amp: 1.0,
+            events: Some(table.clone()),
+            ..TwoStimSpec::default()
+        };
+        let mut it = Integrator::new(two(1.0, &events)).unwrap();
+        let prefix = |_| Ok(y0.clone());
+        let got = it.event_trial(&table, &y0, t_end, tols, (spike, true), prefix);
+        let (spiked, t_event) = got.unwrap();
+        assert!(!spiked && t_off < t_event && t_event < t_end);
+        assert!((free(&mut it, t_event) - 0.5 * spike.factor).abs() < 1e-4);
+    }
 }
