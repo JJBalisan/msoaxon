@@ -33,8 +33,10 @@ than the spike.
 - **Valid range: about 1.4× to 4.6× rheobase** (multi and two models, 10 mV
   criterion). `ap_amplitude` returns `distinct=True` there. Outside it the
   step still fires but `distinct` is `False`, and `amplitude`, `t_inflection`
-  and `v_inflection` are `None` (`peak_above_rest` and `t_spike` stay valid, and
-  so does `trace`, which is kept only with `with_trace=True`). The inflection is distinct when the d²V/dt² peak in the search window
+  and `v_inflection` are `nan` (`fired` is `True`, `peak_above_rest` and
+  `t_spike` stay valid, and so does `trace`, which is kept only with
+  `with_trace=True`). Below rheobase `fired` is `False` and every number is
+  `nan`. The inflection is distinct when the d²V/dt² peak in the search window
   is the largest before the spike peak (so the takeoff was not left in the
   skipped charging window), is not at either end of the window, and is at least
   `somatic.D2_MIN` = 100 mV/ms². Below the range the soma is a smooth hump with

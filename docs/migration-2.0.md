@@ -465,7 +465,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `somatic.rheobase("two", rel_tol=1e-3)` | `somatic.rheobase_current(Two(), rel_tol=1e-3)` |
 | `somatic.rheobase("multi", mem=multi.membrane(-68.0, ih_density_scale=1.5))` | `somatic.rheobase_current(Multi(membrane={"ih_density_scale": 1.5}))` |
 | `somatic.rheobase("two", model_kw={"max_step": 0.01})` | `somatic.rheobase_current(Two(), max_step=0.01)` |
-| `somatic.spike_amplitude("two", I)`, a dict with `trace` | `somatic.ap_amplitude(Two(), I, with_trace=True)`: `r["amplitude"]` is `r.amplitude`; `trace` is None without `with_trace=True` |
+| `somatic.spike_amplitude("two", I)`, a dict with `trace` | `somatic.ap_amplitude(Two(), I, with_trace=True)`: `r["amplitude"]` is `r.amplitude`; `trace` is None without `with_trace=True`. Never None itself: `if r is None:` becomes `if not r.fired:` (below) |
 | `measure.passive_step("two")`, a dict | `measure.passive_response(Two())`, a `Passive(rin_steady, rin_peak, tau)` |
 | `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)`, the same numbers (rin_steady 2.438 MΩ); it now warns (`msoaxon.NotAtRestWarning`), as this cell only starts at −60 mV and rests near −68 mV. A cell at rest at −60 mV is `Multi(v0=-60.0, membrane={"rebalance_rest": True})`: 0.731 MΩ |
 | `measure.passive_step("multi", max_step=0.01)` | `measure.passive_response(Multi(), max_step=0.01)` |
@@ -477,6 +477,27 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `initiation.group_fractions(spikes, morph)` | `initiation.site_fractions(spikes, morph)` |
 | `initiation.sustained_input(t_end=40, g_e=5e6, tol=1e-4)` | `initiation.initiation_fractions(Multi(tol=1e-4), g_e=5e6, t_end=40)`: a `Multi` only |
 | `initiation.sustained_input(freq=600, g_e=3e7)` gave 1 of 4 starts to the AIS, with a `DeprecationWarning` for the old name and no warning about the look-back | `initiation.initiation_fractions(Multi(), freq=600, g_e=3e7)`: the same fractions, and a `msoaxon.ShortLeadWarning`. The function issues it when it finds a look-back that is too short or cut off; `lead=1.0` gives 3 of 4, without it. A read without the warning is not proof that the sites are right ([geometry](geometry.md)). The default call, `initiation_fractions(Multi())`, gives 24 of 25 starts to the AIS and one to node 1, without a warning |
+
+`spike_amplitude` returned `None` for a step that does not fire, and `None` for
+the amplitude and the inflection of a spike without a distinct one.
+`ap_amplitude` always returns a `SpikeAmplitude`, with `nan` in those places and
+a last field, `fired`:
+
+| The step | `fired` | `distinct` | `peak_above_rest`, `t_spike` | `amplitude`, `t_inflection`, `v_inflection` |
+|---|---|---|---|---|
+| does not fire | False | False | `nan` | `nan` |
+| fires, inflection not distinct | True | False | numbers | `nan` |
+| fires, inflection distinct | True | True | numbers | numbers |
+
+Look for old checks by hand, since they raise nothing. `r is None` and
+`r.amplitude is None` are False for every step now, and `if r:` is true for
+every step, as for any tuple with fields. Write `not r.fired` and
+`not r.distinct`. Arithmetic with a missing amplitude gives `nan`, where `None`
+raised a `TypeError`. Unpacking into seven names raises a `ValueError`: there are
+eight fields. In a row of `msoaxon.batch`, `row["value"]` for a step that does not
+fire is a `KeyError`; the row has the same columns as any other.
+[When there is no result](port.md#when-there-is-no-result) has the rule
+for every function.
 
 ## Resonance and threshold
 

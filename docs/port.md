@@ -666,3 +666,40 @@ the plain value. For the fields of input objects it is tested by cases.
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
 limits it, so a very small `max_step` runs for a very long time.
+
+## When there is no result
+
+One rule holds for the functions of the new API. A **threshold** that was not
+found is `inf`: no input that ran was enough. A **derived number** (a width, a
+frequency, a delay, a fraction, an amplitude) that does not exist is `nan`. A
+result is never `None`, so its fields can be read, and put into an array,
+without a check.
+
+| Function | Where there is no result | It gives |
+|---|---|---|
+| `somatic.rheobase_current`, `coincidence.coincident_threshold`, `resonance.sine_threshold_current`, `resonance.epsg_train_threshold_conductance` | nothing fires up to the ceiling | `inf` |
+| `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | the same, at one delay or pre-pulse | `inf` in that place |
+| `coincidence.lowest_threshold` | nothing fires at any delay | `threshold` `inf`, `delay` `nan` |
+| `coincidence.coincidence_window` | nothing fires | `threshold` `inf`, `width` `nan` |
+| | it still spikes at `max_delay` | `width` `nan` |
+| `coincidence.coincidence_window_edges` | nothing fires | `threshold` `inf`, `lo`, `hi` and `delay` `nan` |
+| | it still spikes at `max_delay` on one side | that edge `nan` |
+| `coincidence.threshold_curve_width` | the curve does not cross the level | `nan` |
+| `resonance.spike_resonance_scan`, `epsg_resonance_scan` | nothing fires at any frequency | `threshold` `inf`, `f_best` and `dip` `nan`, `resonant` False |
+| `resonance.subthreshold_resonance_scan` | the cell is not resonant | `f_res` and `z_peak` `nan`, `resonant` False |
+| `measure.tuning_summary` | the curve does not fall below half its peak | `width`, `centre`, `lo` and `hi` `nan`; for a curve of zeros `centroid` too |
+| `initiation.site_fractions`, `initiation_fractions` | there is no spike | `n_spikes` 0 and the four fractions `nan` |
+| `initiation.spike_sites` | there is no spike | an empty list |
+| `somatic.ap_amplitude` | the step does not fire | `fired` False and every number `nan` |
+| | it fires, but the inflection is not distinct | `distinct` False; `amplitude`, `t_inflection` and `v_inflection` `nan` |
+
+Two kinds of function do not follow it:
+
+- `threshold.halving_threshold` returns its ceiling, `max_amp`, where nothing
+  fires below it, as `BinarySearch.m` does.
+- `coincidence.axon_spike_height`, `coincidence.spike_criterion` with a
+  `Relative` criterion, and `coincidence.calibrated_gna2` raise a `ValueError`:
+  the height, or the conductance, that they were asked for does not exist.
+
+`ap_amplitude`'s `trace` is `None` without `with_trace=True`. That is an option
+that was not asked for, not a missing result.
