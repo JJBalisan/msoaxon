@@ -329,8 +329,9 @@ class Two:
             _common.check_v0(self.v0, "Two")
 
 
-# the model types by hash: what nearly every new cell is asked (_runnable)
-_MODEL_TYPES = frozenset(_common.MODEL_TYPES)
+# the model types of both models by hash: what nearly every new cell is
+# asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
+_MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
 
 
 def _last_node(shape: Any) -> int | None:
@@ -395,6 +396,11 @@ def _runnable(cell: Any) -> None:
         raise ValueError(
             f"unknown model type {kind!r}; expected one of "
             f"{_common.MODEL_TYPES}{_checks._of('model_type', where)}"
+        )
+    if low == 1 and type(kind) is str and kind not in multi.ACTIVE_GATES:
+        # a Two's own spelling, which mso_axon refuses in these words
+        raise ValueError(
+            f"unknown model type {kind!r}{_checks._of('model_type', where)}"
         )
     if tol is not None and not tol > 0:
         raise ValueError(
