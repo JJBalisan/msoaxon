@@ -328,7 +328,7 @@ def test_a_windows_reference_threshold_is_positive(no_solver, bad):
 
 
 def test_train_and_sample_times_need_finite_numbers():
-    with pytest.raises(ValueError, match="^rate must be finite"):
+    with pytest.raises(ValueError, match="^freq must be finite"):
         resonance.epsg_train_events(NAN)
     with pytest.raises(ValueError, match="^freq must be finite"):
         resonance.impedance_times(NAN)
