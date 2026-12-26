@@ -719,7 +719,13 @@ def _check_scan_keys(fn: Callable[..., Any], kw: dict[str, Any]) -> None:
             and type(k) is str
             and k in ("rate", "freq")
         ):
+            reason = (
+                "rate was renamed to freq"
+                if k == "rate"
+                else "got multiple values for argument 'freq'"
+            )
             raise TypeError(
+                f"{fn.__name__}() {reason}. "
                 "best_frequency supplies freq for each run. Please "
                 f"leave {k} out of kw and pass the frequencies as freqs=."
             )
