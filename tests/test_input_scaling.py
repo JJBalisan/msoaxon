@@ -230,3 +230,14 @@ def test_the_sweep_over_both_models_refuses_it():
     assert repr(sweep(input_scaling="area")) == repr(sweep())
     with pytest.raises(ValueError, match="'none' applies to a Multi only"):
         sweep(input_scaling="none")
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_the_twos_refusal_is_true_of_either_compartment(k):
+    """Review of #574: input_node=1 is the soma, not the axon compartment."""
+    with pytest.raises(ValueError, match="'none' applies to a Multi") as e:
+        run("step", k, cell=Two(), input_scaling="none")
+    text = str(e.value)
+    assert "already gives the whole input to the compartment that" in text
+    assert "input_node selects" in text
+    assert "axon compartment" not in text
