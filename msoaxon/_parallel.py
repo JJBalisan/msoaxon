@@ -340,6 +340,9 @@ class _Pool(futures.ProcessPoolExecutor):
     On 3.11 the pool's own thread does not wait for submit(): it closes the
     pipes that the start of a worker still uses, which was an OSError
     ("handle is closed"), a TypeError or a RuntimeError.
+
+    `_broken` and `_processes` are the standard library's private names. A
+    Python without them has a pool that works as its own does.
     """
 
     def submit(  # type: ignore[override]
@@ -350,17 +353,20 @@ class _Pool(futures.ProcessPoolExecutor):
         try:
             future = super().submit(call, *args, **kw)
         except Exception as e:
-            if isinstance(e, BrokenProcessPool) or not self._broken:
+            broken = getattr(self, "_broken", False)
+            if isinstance(e, BrokenProcessPool) or not broken:
                 raise
-            raise BrokenProcessPool(self._broken) from e
-        if self._broken:
+            raise BrokenProcessPool(broken) from e
+        broken = getattr(self, "_broken", False)
+        if broken:
             # 3.11: the pool's thread may have been past this worker and this
             # task already. It would wait for the one without end, and never
             # answer the other
-            for worker in list((self._processes or {}).values()):
+            workers = getattr(self, "_processes", None) or {}
+            for worker in list(workers.values()):
                 worker.terminate()
             if not future.done():
-                raise BrokenProcessPool(self._broken)
+                raise BrokenProcessPool(broken)
         return future
 
     def shutdown(
@@ -369,11 +375,12 @@ class _Pool(futures.ProcessPoolExecutor):
         """Ends the pool, also while its own thread closes a broken one."""
         try:
             super().shutdown(wait, cancel_futures=cancel_futures)
-        except Exception:
-            if not self._broken:
+        except (OSError, TypeError):
+            if not getattr(self, "_broken", False):
                 raise
-            # 3.11: the pipe closed between the look at it and its use. The
-            # second look finds it closed
+            # 3.11: the pipe closed between the look at it and its use: an
+            # OSError, or a TypeError once its number is None. The second
+            # look finds it closed
             super().shutdown(wait, cancel_futures=cancel_futures)
 
 
