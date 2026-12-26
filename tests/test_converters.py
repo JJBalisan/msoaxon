@@ -10,6 +10,7 @@ import collections
 import copy
 import dataclasses
 import fractions
+import functools
 import types
 
 import numpy as np
@@ -354,3 +355,80 @@ def test_site_fractions_from_converted_spikes():
         [Spike.of(look_alike(Spike, s)) for s in spikes]
     )
     assert got == initiation.site_fractions([Spike(**s) for s in spikes])
+
+
+# --- unset slots, and a class for an object (the review of #568) ------------
+
+
+class Slots:
+    """Fields in slots; what is not given is not set."""
+
+    __slots__ = ("g", "t")
+
+    def __init__(self, **given):
+        for name, value in given.items():
+            setattr(self, name, value)
+
+
+class Inherits(Slots):
+    """Its slots are those of its base class."""
+
+    __slots__ = ()
+
+
+class SlotOverProperty(type("HasProperty", (), {"g": property(id)})):
+    """A slot in the place of the base class's property."""
+
+    __slots__ = ("g", "t")
+    __init__ = Slots.__init__
+
+
+@dataclasses.dataclass(slots=True)
+class Later:
+    """A dataclass with slots, whose g is set later."""
+
+    t: float
+    g: float = dataclasses.field(init=False)
+
+
+@pytest.mark.parametrize("kind", [Slots, Inherits, SlotOverProperty, Later])
+def test_a_slot_that_is_not_set_is_a_missing_field(kind):
+    obj = kind(t=5.0)
+    assert Event.of(obj) == Event(5.0)
+    obj.g = 3.0
+    assert Event.of(obj) == Event(5.0, g=3.0)
+    del obj.t
+    with pytest.raises(TypeError, match=r"found no field t\b"):
+        Event.of(obj)
+
+
+def test_an_unset_slot_of_a_derived_class_has_the_default():
+    mine = type("Mine", (Event,), {"__slots__": ("g",)})
+    obj = object.__new__(mine)
+    object.__setattr__(obj, "t", 5.0)
+    assert_same(Event.of(obj), Event(5.0))
+
+
+@pytest.mark.parametrize("wrapper", [property, functools.cached_property])
+def test_an_error_of_a_property_over_a_slot_is_passed_on(wrapper):
+    class Shadows(Slots):  # with a __dict__, for cached_property
+        def read(self):
+            return Slots.g.__get__(self)
+
+        g = wrapper(read)
+
+    obj = Shadows(t=5.0)
+    with pytest.raises(AttributeError, match="g"):
+        Event.of(obj)
+
+
+@CLASSES
+@pytest.mark.parametrize("given", [*FULL, Later, type("Mine", (Event,), {})])
+def test_a_class_is_no_object(cls, given):
+    with pytest.raises(TypeError, match=r"\.of\(\) needs an object, got the"):
+        cls.of(given)
+
+
+def test_a_class_among_the_events_is_refused():
+    with pytest.raises(TypeError, match=r"^Event\.of\(\) needs an object"):
+        Fixed.of(types.SimpleNamespace(events=[Event(1.0), Later]))
