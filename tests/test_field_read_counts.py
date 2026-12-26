@@ -52,7 +52,7 @@ HERE = pathlib.Path(__file__).parent
 with gzip.open(
     HERE / "field_read_counts_main.json.gz", "rt", encoding="utf-8"
 ) as f:
-    MAIN = json.load(f)
+    MAIN = table.with_new_fields(json.load(f))
 COUNT = MAIN["count"]
 # The calls that do not end as on `main`, each with the refusal that it
 # ends with here: [class, argument, function]. Each is refused where a
@@ -451,8 +451,12 @@ class FalseSyn(SynParams):
 def test_a_caller_s_syn_that_is_false_is_the_default_as_in_1x():
     # `syn or SynParams(...)`, as 1.x has it. Of msoaxon's own classes and
     # of plain values only None is the default
-    assert same(run(Two, "sine", FalseSyn(f=3.0)), run(Two, "sine", None))
-    assert not same(run(Two, "sine", SynParams(f=3.0)), run(Two, "sine", None))
+    assert same(
+        run(Two, "sine", FalseSyn(sine_freq=3.0)), run(Two, "sine", None)
+    )
+    assert not same(
+        run(Two, "sine", SynParams(sine_freq=3.0)), run(Two, "sine", None)
+    )
     with pytest.raises(TypeError, match="^syn must be a SynParams"):
         run(Two, "sine", {})
 
@@ -476,26 +480,27 @@ def test_a_caller_s_inhibition_that_is_false_is_the_default_as_in_1x():
 
 
 class Twice(SynParams):
-    """A SynParams whose f counts its readings."""
+    """A SynParams whose sine_freq counts its readings."""
 
     reads = 0
 
     @property
-    def f(self):
+    def sine_freq(self):
         type(self).reads += 1
         return 200.0
 
-    @f.setter
-    def f(self, value):
+    @sine_freq.setter
+    def sine_freq(self, value):
         pass
 
 
 def test_a_field_of_a_caller_s_object_may_be_read_more_than_once():
-    # as in 1.x: the checks of a run read f, and the run reads it again
+    # as in 1.x: the checks of a run read it, and the run reads it again
     syn = Twice(t_end=1.0)
     Twice.reads = 0
     got = run(Two, "sine", syn)
-    assert Twice.reads == COUNT["run Two sine | a syn"]["reads"]["SynParams.f"]
+    reads = COUNT["run Two sine | a syn"]["reads"]
+    assert Twice.reads == reads["SynParams.sine_freq"]
     assert Twice.reads > 1
     assert same(got, run(Two, "sine", SynParams(t_end=1.0)))
 
