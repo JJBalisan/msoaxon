@@ -47,7 +47,9 @@ GRAPHS = (
 
 def syn_params(t_end: float) -> msoaxon.SynParams:
     """Returns the synaptic settings of Combine_all.m for a run length."""
-    return msoaxon.SynParams(t_end=t_end, random_in=1396, diff=1.0, f=200.0)
+    return msoaxon.SynParams(
+        t_end=t_end, random_in=1396, diff=1.0, sine_freq=200.0
+    )
 
 
 def with_switches(

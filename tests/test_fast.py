@@ -85,7 +85,7 @@ STIMULI = {
     "ramp2": ("ramp2", 5, 5.5, 8500, 1, None, {}),
     "ramp2-down": ("ramp2", 5, 5.5, -3000, 1, None, {}),  # holds at -3000
     "sine": ("sine", 5, 7.5, 8500, 1, None, {}),
-    "sine-int-f": ("sine", 5.0, 6.25, 9000.0, 3, None, {"f": 400}),
+    "sine-int-f": ("sine", 5.0, 6.25, 9000.0, 3, None, {"sine_freq": 400}),
     "Synaptic": ("Synaptic", 5, 15, 0, 1, None, {"random_in": 1396}),
     "SynapticPair": ("SynapticPair", 5, 15, 0, 3, None, {"diff": 1.0}),
     "EPSG": ("EPSG", 5, 10, 108, 1, None, {}),
@@ -1244,7 +1244,7 @@ def test_two_native_caps_the_first_step_from_rest():
 
 
 def test_two_sine_without_a_frequency_raises():
-    syn = synaptic.SynParams(f=None)
+    syn = synaptic.SynParams(sine_freq=None)
     with pytest.raises(TypeError):
         two.two_cpt("sine", 5, 7.5, 8500, 3, "active-full", 8, -68.0, 1, syn)
 
@@ -1294,10 +1294,10 @@ def test_two_build_sends_the_fields_of_its_stimulus(stim_name, monkeypatch):
 
 
 def test_two_build_refuses_a_sine_without_a_frequency(monkeypatch):
-    syn = synaptic.SynParams(t_end=20.0, f=None)
+    syn = synaptic.SynParams(t_end=20.0, sine_freq=None)
     s = _common.stimulus("sine", 5, 7.5, 3000, 20.0, syn)
     monkeypatch.setattr(_fast, "_ext", FakeTwoExt())
-    with pytest.raises(TypeError, match="SynParams.f"):
+    with pytest.raises(TypeError, match="SynParams.sine_freq"):
         _fast._build_two("sine", s, two.get_params(-68.0, 3, 1, "active-full"))
 
 

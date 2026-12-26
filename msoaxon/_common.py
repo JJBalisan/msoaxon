@@ -385,9 +385,9 @@ def check_stimulus(
         # it may have been set since (of a class of the caller's: as in 1.x)
         check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
         check(syn.epsg_tau, *(("SynParams",) if own else ()))
-    fields: tuple[str, ...] = ("f",) if stim_type == "sine" else ()
+    fields: tuple[str, ...] = ("sine_freq",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
-        fields = ("t_end", "freq", "gE", "VsynE")
+        fields = ("t_end", "syn_freq", "gE", "VsynE")
         if stim_type == "SynapticPair":
             fields += ("diff",)
     elif not (type(I) is float and math.isfinite(I)):
@@ -396,8 +396,9 @@ def check_stimulus(
         except ValueError as error:
             raise _checks.fault(ValueError, str(error), "amp", where) from None
     # (the fields of a syn of a class of the caller's: as in 1.x)
+    read = getattr if own else synaptic._field_1x
     (_checks.check_finite if own else _checks.finite_1x)(
-        **{f"syn.{name}": getattr(syn, name) for name in fields}
+        **{f"syn.{name}": read(syn, name) for name in fields}
     )
 
 
@@ -937,7 +938,7 @@ def stimulus_quirk(
         stim_type: The stimulus name.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
-        syn: The run's SynParams (f, epsg_tau).
+        syn: The run's SynParams (sine_freq, epsg_tau).
         input_node: Where the stimulus enters, 1-indexed ("Events"
             ignore it).
         share: The area of that compartment over the soma's ("multi" only).
@@ -963,14 +964,14 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
     stop: float,
     syn: synaptic.SynParams,
 ) -> str | None:
-    """Returns the text for a stimulus whose times or f give another input."""
+    """Returns the text for a stimulus whose settings give another input."""
     start, stop = float(start), float(stop)  # NumPy's unsigned ones wrap
     rise = _solve.RAMP_RISE
-    if stim_type == "sine" and syn.f == 0:
+    if stim_type == "sine" and syn.sine_freq == 0:
         return (
             "a sine of f = 0 gives no input: its wave, sin(2 pi f (t - "
             "start) / 1000) with t in ms, is 0 throughout. Give "
-            "SynParams(f=...) in Hz."
+            "SynParams(sine_freq=...) in Hz."
         )
     if model == "multi" and stim_type == "EPSG":
         if stop <= start:
@@ -1077,8 +1078,8 @@ def fast_sine(
         f"of its period, so the {on:g} ms that it is on take about "
         f"{least:,.0f} steps or more. The run keeps a row for each: "
         f"about {memory}, and up to about three times that while it runs. "
-        f"If this is not meant, check SynParams(f=...), which is in Hz, or "
-        f"make the sine shorter."
+        f"If this is not meant, check SynParams(sine_freq=...), which is in "
+        f"Hz, or make the sine shorter."
     )
 
 
@@ -1303,7 +1304,7 @@ def stimulus(
             raise ValueError('"Events" needs at least one Event in syn.events')
         events = synaptic.event_arrays(tuple(syn.events))
         start, stop = float(events["t"].min()), float(events["t"].max())
-    f = syn.f if stim_type == "sine" else None
+    f = syn.sine_freq if stim_type == "sine" else None
     two_pi_f = 2 * np.pi * f if f is not None else None
     slope = t_top = None
     if stim_type in ("ramp", "ramp2"):

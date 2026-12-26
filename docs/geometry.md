@@ -62,7 +62,7 @@ sites matter, compare with a nearer reference even if the fractions agree.
 A nearer reference is read with the public functions in three steps.
 `initiation_fractions` has no `reference` argument. Make its run yourself:
 `t, x = msoaxon.run(cell, "Synaptic", 5.0, t_end, 0.0, t_end,
-syn=msoaxon.SynParams(t_end=t_end, freq=freq, gE=g_e, random_in=seed))`.
+syn=msoaxon.SynParams(t_end=t_end, syn_freq=freq, gE=g_e, random_in=seed))`.
 Read it with `spikes = initiation.spike_sites(t, x, morph, reference=13,
 lead=0.6)`, where `reference` is the number of a compartment labelled `"node"`
 in `morph.labels`, counted from 1 (the last node is the default), and `lead`

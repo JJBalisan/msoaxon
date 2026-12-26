@@ -46,7 +46,13 @@ instead:
     columns of `msoaxon.batch` use the new names. A `match` statement with the
     pattern `case Window(th0=t)` raises nothing and no longer matches.
   - `freq`: `f` of `resonance.impedance_times`, `soma_impedance` and
-    `sine_threshold_current`.
+    `sine_threshold_current`, and `rate` of `resonance.epsg_train_events`,
+    `epsg_train_threshold_conductance`, `measure.train_resistance` and
+    `synaptic.epsc_train` (#550).
+  - `syn_freq` and `sine_freq`: `freq` and `f` of `SynParams` (#550). Setting
+    the old name on an object is an error too. If an object of your own
+    class has only the old name, `SynParams.of` and a run that reads the field
+    raise a `TypeError`.
   - `amp`: `amplitude` of `coincidence.spike_probability`, and `I` of
     `multi.mso_axon` and `two.two_cpt`; `max_amp`: `max_I` of
     `threshold.halving_threshold`.

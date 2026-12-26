@@ -107,7 +107,7 @@ def test_the_probe_of_a_train_peaks_in_the_middle_of_the_train(
 
     monkeypatch.setattr(synaptic, "current_event", spy)
     rate, n, tau = 300.0, 10, (2.0, 4.0)
-    measure.train_resistance(Two(), rate=rate, n=n, probe_tau=tau)
+    measure.train_resistance(Two(), freq=rate, n=n, probe_tau=tau)
     (probe,) = [e for e in made if e.tau == tau]
     peak = probe.t + np.log(tau[1] / tau[0]) * tau[0] * tau[1] / (
         tau[1] - tau[0]

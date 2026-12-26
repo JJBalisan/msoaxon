@@ -42,8 +42,8 @@ UNUSED = {
     # stimulus, on `main` too (reported with #465, not changed there).
     # No nested one either: every stimulus reads the pair, on `main` too
     "epsg_tau": [(0.1, 0.0), (-1.0, 0.2), (0.1, math.inf)],
-    "f": [-1.0, math.inf, math.nan, nested()],
-    "freq": [-1.0, math.nan, nested()],
+    "sine_freq": [-1.0, math.inf, math.nan, nested()],
+    "syn_freq": [-1.0, math.nan, nested()],
     "gE": [math.nan, -math.inf, nested()],
     "VsynE": [math.nan, nested()],
     # no nested one: "Synaptic" reads diff too (float(...)), on `main` too
@@ -54,9 +54,9 @@ USES = {
     "step": (),
     "ramp": (),
     "ramp2": (),
-    "sine": ("f",),
-    "Synaptic": ("freq", "gE", "VsynE"),
-    "SynapticPair": ("freq", "gE", "VsynE", "diff"),
+    "sine": ("sine_freq",),
+    "Synaptic": ("syn_freq", "gE", "VsynE"),
+    "SynapticPair": ("syn_freq", "gE", "VsynE", "diff"),
     "EPSG": ("epsg_tau",),
     "EPSGpair": ("epsg_tau",),
     "EPSGbilateral": ("epsg_tau",),

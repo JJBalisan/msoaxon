@@ -65,7 +65,7 @@ def test_the_default_t_end_is_still_20_and_survives_copies():
     for other in (
         copy.deepcopy(syn),
         pickle.loads(pickle.dumps(syn)),  # noqa: S301
-        dataclasses.replace(syn, freq=300.0),
+        dataclasses.replace(syn, syn_freq=300.0),
     ):
         assert caught(
             lambda o=other: msoaxon.run(CELL, "Synaptic", *LONG, syn=o)

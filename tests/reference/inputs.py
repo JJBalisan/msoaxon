@@ -139,7 +139,7 @@ class Input:
                 # a negative ramp falls to I and holds there
                 return -(max if I < 0 else min)(up, I / 1000) * 1e3 / soma
             case "sine":
-                wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
+                wave = np.sin(2 * np.pi * self.syn.sine_freq * late / 1000)
                 return -(I * max(wave, 0.0)) / soma if on else 0.0
             case "Synaptic" | "SynapticPair":
                 i = self.noise(t) * (V - self.syn.VsynE)
@@ -175,7 +175,7 @@ class Input:
                 ramp = (t >= RAMP) * I * (t - RAMP) * self.slope
                 return (max if I < 0 else min)(I, ramp)
             case "sine":
-                wave = np.sin(2 * np.pi * self.syn.f * late / 1000)
+                wave = np.sin(2 * np.pi * self.syn.sine_freq * late / 1000)
                 return on * I * max(wave, 0.0)
             case "Synaptic" | "SynapticPair":
                 return -(on * self.noise(t, self.t_end)) * (V1 - self.syn.VsynE)

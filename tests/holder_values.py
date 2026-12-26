@@ -325,7 +325,7 @@ CALLS = {
         [0.0, 0.1, 0.2], h([0.0, 1.0, 0.0])
     ),
     "train_resistance probe_tau": lambda h: measure.train_resistance(
-        _cell(), rate=300.0, n=2, probe_tau=h([2.0, 4.0])
+        _cell(), freq=300.0, n=2, probe_tau=h([2.0, 4.0])
     ),
     "spike_sites t": lambda h: initiation.spike_sites(h(T3), X3),
     "spike_sites x": lambda h: initiation.spike_sites(

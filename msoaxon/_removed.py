@@ -9,6 +9,7 @@ with the same text. Any other name gets Python's own message. Not public:
 the reference lists none of these (docs/_ext/public_api.py).
 """
 
+import dataclasses
 import dis
 import functools
 import inspect
@@ -91,6 +92,11 @@ RENAMED_KEYWORDS: dict[str, dict[str, str]] = {
     "resonance.soma_impedance": {"f": "freq"},
     "resonance.sine_threshold_current": {"f": "freq"},
     "coincidence.spike_probability": {"amplitude": "amp"},
+    # and so is the frequency of a regular train (#550)
+    "synaptic.epsc_train": {"rate": "freq"},
+    "measure.train_resistance": {"rate": "freq"},
+    "resonance.epsg_train_events": {"rate": "freq"},
+    "resonance.epsg_train_threshold_conductance": {"rate": "freq"},
 }
 # the old entry points' arguments that 2.0.0 renamed, as msoaxon.run has
 # them (#438)
@@ -246,12 +252,15 @@ FIELDS: dict[str, str] = {
     "Morphology.applied": f"{_RENAMED}; use Membrane.settings",
     "Stimulus.t_end_local": _NO_CALL,
 }
-# The fields of a result that 2.0.0 renamed (#438): "Class.field" -> new name
+# The fields of a result (#438) and of SynParams (#550) that 2.0.0 renamed:
+# "Class.field" -> new name
 RENAMED_FIELDS: dict[str, str] = {
     "Window.th0": "threshold",
     "WindowEdges.th0": "threshold",
     "WindowEdges.best": "delay",
     "PrepulseThresholds.th0": "baseline",
+    "SynParams.freq": "syn_freq",
+    "SynParams.f": "sine_freq",
 }
 
 _IMPORT_FROM = dis.opmap["IMPORT_FROM"]
@@ -354,6 +363,13 @@ def attribute(module: str, name: str) -> NoReturn:
     raise AttributeError(text)
 
 
+def renamed_field(name: str, old: str) -> str:
+    """The sentence for a field of the class `name` in RENAMED_FIELDS."""
+    here = f"{name}.{old}"
+    new = f"{name}.{RENAMED_FIELDS[here]}"
+    return f"{here} {_RENAMED}; use {new} (see {GUIDE})"
+
+
 def field(owner: object, name: str) -> NoReturn:
     """Raises for a field `owner` lacks, as its class's __getattr__.
 
@@ -364,8 +380,7 @@ def field(owner: object, name: str) -> NoReturn:
     for cls in type(owner).__mro__:
         here = f"{cls.__name__}.{name}"
         if here in RENAMED_FIELDS:
-            new = f"{cls.__name__}.{RENAMED_FIELDS[here]}"
-            raise AttributeError(f"{here} {_RENAMED}; use {new} (see {GUIDE})")
+            raise AttributeError(renamed_field(cls.__name__, name))
         if here in FIELDS:
             raise AttributeError(f"{here} {FIELDS[here]} (see {GUIDE})")
     raise AttributeError(
@@ -373,6 +388,30 @@ def field(owner: object, name: str) -> NoReturn:
         name=name,
         obj=owner,
     )
+
+
+def old_fields(name: str) -> dict[str, str]:
+    """The renamed fields of the class `name`: old field -> new field."""
+    start = f"{name}."
+    return {
+        key.removeprefix(start): new
+        for key, new in RENAMED_FIELDS.items()
+        if key.startswith(start)
+    }
+
+
+def _refuse_old(old: dict[str, str], names: Any, where: str) -> None:
+    """Raises the TypeError for an old field among keywords."""
+    for name in names:
+        if name in old:
+            hint = ""
+            if name == "freq" and old[name] == "syn_freq":
+                hint = " For a sine, use sine_freq=."
+            raise TypeError(
+                f"{where} got an unexpected keyword argument {name!r}. "
+                f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
+                f"{hint}"
+            )
 
 
 def renamed_fields(cls: type) -> type:
@@ -387,38 +426,113 @@ def renamed_fields(cls: type) -> type:
     names, and _make, pickles and copies do not pass through them at all.
     """
     make, replace = cls.__new__, cls._replace  # type: ignore[attr-defined]
-    start = f"{cls.__name__}."
-    # old field -> new field, of this class: read once, here
-    old = {
-        key.removeprefix(start): new
-        for key, new in RENAMED_FIELDS.items()
-        if key.startswith(start)
-    }
-
-    def refuse(names: Any, where: str) -> None:
-        """Raises the TypeError for an old field among names."""
-        for name in names:
-            if name in old:
-                raise TypeError(
-                    f"{where} got an unexpected keyword argument {name!r}. "
-                    f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
-                )
+    old = old_fields(cls.__name__)  # read once, here
 
     @functools.wraps(make)
     def __new__(_cls: type, *args: Any, **kw: Any) -> Any:  # noqa: N807
         if kw:
-            refuse(kw, f"{_cls.__name__}()")
+            _refuse_old(old, kw, f"{_cls.__name__}()")
         return make(_cls, *args, **kw)
 
     @functools.wraps(replace)
     def _replace(self: Any, /, **kw: Any) -> Any:
-        refuse(kw, f"{type(self).__name__}._replace()")
+        _refuse_old(old, kw, f"{type(self).__name__}._replace()")
         return replace(self, **kw)
 
     cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
     cls._replace = _replace  # type: ignore[attr-defined]
     if hasattr(cls, "__replace__"):  # copy.replace() calls it
         cls.__replace__ = _replace  # type: ignore[attr-defined]
+    return cls
+
+
+class _OldField:
+    """Stands in a class for a field under its old name: an error.
+
+    Reading it, from an object or from the class, and setting it say what
+    the new name is, so that setting it makes no attribute that nothing
+    reads.
+    """
+
+    def __init__(self, cls: str, name: str) -> None:
+        self._name, self._text = name, renamed_field(cls, name)
+
+    def __get__(self, obj: object, owner: type | None = None) -> NoReturn:
+        # with its name, or Python adds "Did you mean: 'of'?" for an f
+        raise AttributeError(self._text, name=self._name)
+
+    def __set__(self, obj: object, value: object) -> NoReturn:
+        raise AttributeError(self._text, name=self._name)
+
+    def __delete__(self, obj: object) -> NoReturn:
+        raise AttributeError(self._text, name=self._name)
+
+
+def _takes_keyword(cls: type, name: str) -> bool:
+    """Whether a subclass can take name for its own use outside its fields."""
+    if any(field.name == name for field in dataclasses.fields(cls)):
+        return False
+    try:
+        params = inspect.signature(cls.__init__).parameters
+    except (TypeError, ValueError):
+        # Let a constructor without a signature decide what it accepts.
+        return True
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
+def renamed_inputs(cls: type) -> type:
+    """Makes a class of settings refuse the old names of its fields.
+
+    For a dataclass that is not frozen, with fields in RENAMED_FIELDS. Its
+    constructor (dataclasses.replace calls it too) refuses an old name as
+    a keyword, worded as a renamed keyword's (keyword()), and an old name
+    is no attribute (_OldField).
+
+    A pickle that an older msoaxon wrote still loads, with its values under
+    the new names: without that they would be the defaults, in silence.
+    """
+    old = old_fields(cls.__name__)
+    init = cls.__init__  # type: ignore[misc]
+
+    # A dataclass subclass gets its own __init__ but inherits __new__.
+    @functools.wraps(init)
+    def __new__(_cls: type, *_args: Any, **kw: Any) -> Any:  # noqa: N807
+        if _cls is not cls and kw:
+            for name in kw:
+                if name in old and not _takes_keyword(_cls, name):
+                    _refuse_old(old, (name,), f"{_cls.__name__}()")
+        return object.__new__(_cls)
+
+    @functools.wraps(init)
+    def __init__(self: Any, *args: Any, **kw: Any) -> None:  # noqa: N807
+        if kw:
+            _refuse_old(old, kw, f"{type(self).__name__}()")
+        init(self, *args, **kw)
+
+    def __setstate__(self: Any, state: Any) -> None:  # noqa: N807
+        # (fields, slots) for a derived class that has __slots__
+        fields, slots = state if type(state) is tuple else (state, None)
+        fields = dict(fields or {})
+        for before, after in old.items():
+            if before in fields:
+                value = fields.pop(before)
+                if after in fields and fields[after] != value:
+                    raise ValueError(
+                        f"Conflicting values for {before!r} and {after!r} "
+                        f"in a {cls.__name__} pickle."
+                    )
+                fields.setdefault(after, value)
+        vars(self).update(fields)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
+
+    cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
+    cls.__init__ = __init__  # type: ignore[misc]
+    cls.__setstate__ = __setstate__  # type: ignore[attr-defined]
+    for name in old:
+        setattr(cls, name, _OldField(cls.__name__, name))
     return cls
 
 

@@ -461,7 +461,7 @@ BLAS = """
 
     def table(seed, t_end=150.0):
         syn = synaptic.SynParams(
-            t_end=t_end, freq=350.0, gE=1.0, random_in=seed
+            t_end=t_end, syn_freq=350.0, gE=1.0, random_in=seed
         )
         return hashlib.sha256(synaptic.synaptic(syn)[1].tobytes()).hexdigest()
 

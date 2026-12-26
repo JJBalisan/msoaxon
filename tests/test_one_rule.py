@@ -107,7 +107,7 @@ def test_the_message_for_half_a_seed():
     )
 
 
-# rheobase_current's ceiling: 3851 pA for Two(), 51.6 for the events' scale
+# rheobase_current's ceiling: 3851 pA for Two(), 47.756 for the events' scale
 
 
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])

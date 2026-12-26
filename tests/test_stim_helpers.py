@@ -60,7 +60,11 @@ def test_a_call_by_position_and_one_by_name_give_the_same(name):
 def test_the_calls_by_position_give_what_they_gave():
     """The values main gives for the same calls, written out."""
     stop, syn, x = threshold.sweep_setting("ramp", 4, 0.04)
-    assert (stop, x, syn.f) == (5.4, None, synaptic.SynParams().f)
+    assert (stop, x, syn.sine_freq) == (
+        5.4,
+        None,
+        synaptic.SynParams().sine_freq,
+    )
     assert threshold.sweep_x("EPSGpair", 3, 0.1) == 0.2
     assert two.applied_current(7.0, -68.0, "step", S) == 100.0
 

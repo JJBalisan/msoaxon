@@ -343,7 +343,7 @@ def test_a_run_that_ends_as_it_reaches_the_level_has_its_spike():
         16.827970,
         -68.0,
         1,
-        syn=synaptic.SynParams(t_end=18, freq=350, gE=2.6e7),
+        syn=synaptic.SynParams(t_end=18, syn_freq=350, gE=2.6e7),
         tol=3.944206059437648e-10,
     )
     (spike,) = initiation.spike_sites(t, x)
@@ -368,7 +368,7 @@ def test_the_solvers_agree_on_a_rise_at_the_windows_edge():
     # #314: the AIS rises just after the window opens. The slope between
     # samples put this spike at node 1 (5) in the package's run and in the AIS
     # (3) with scipy's solver, and at a finer tolerance.
-    syn = synaptic.SynParams(t_end=18.0, freq=350.0, gE=2.6e7)
+    syn = synaptic.SynParams(t_end=18.0, syn_freq=350.0, gE=2.6e7)
     noise = ("Synaptic", 5.0, 18.0, 0.0, 18.0)
     runs = {
         "native": msoaxon.run(Multi(), *noise, syn=syn),
@@ -409,7 +409,7 @@ def same_spikes(t, x, labels=("AIS", "node"), **kw):
 )
 def test_the_readout_is_the_references_to_the_bit(freq, g_e, seed):
     # PR 14a: sustained input, at the defaults and with every argument moved
-    syn = synaptic.SynParams(t_end=60.0, freq=freq, gE=g_e, random_in=seed)
+    syn = synaptic.SynParams(t_end=60.0, syn_freq=freq, gE=g_e, random_in=seed)
     t, x = multi.mso_axon(
         "Synaptic", 5.0, 60.0, 0.0, 3, "active-full", 60.0, -68.0, 1, syn=syn
     )
@@ -475,7 +475,9 @@ def run_of(morph=None, **kw):
     """initiation_fractions' run by the public route: (t, x, morph)."""
     given = {"freq": 350.0, "g_e": 1.3e7, "random_in": 1396, "t_end": 100.0}
     freq, g_e, random_in, t_end = ({**given, **kw}[k] for k in given)
-    syn = msoaxon.SynParams(t_end=t_end, freq=freq, gE=g_e, random_in=random_in)
+    syn = msoaxon.SynParams(
+        t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
+    )
     cell = Multi() if morph is None else Multi(morph=morph)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -532,7 +534,9 @@ def test_the_default_lead_is_spike_sites_and_changes_nothing():
     # 444: the new keyword at its default is the old call, to the bit
     assert initiation.LEAD == 0.6
     kw = {"t_end": 40.0, "g_e": 1.04e8}
-    syn = synaptic.SynParams(t_end=40.0, freq=350.0, gE=1.04e8, random_in=1396)
+    syn = synaptic.SynParams(
+        t_end=40.0, syn_freq=350.0, gE=1.04e8, random_in=1396
+    )
     t, x = multi.mso_axon(
         "Synaptic", 5.0, 40.0, 0.0, 3, "active-full", 40.0, -68.0, 1, syn=syn
     )
@@ -546,7 +550,7 @@ def test_the_default_lead_is_spike_sites_and_changes_nothing():
 
 def sustained(morph=None, **kw):
     """initiation_fractions' run, and its spikes at the default lead."""
-    given = {"t_end": 100.0, "freq": 350.0, "gE": 1.3e7, "random_in": 1396}
+    given = {"t_end": 100.0, "syn_freq": 350.0, "gE": 1.3e7, "random_in": 1396}
     syn = synaptic.SynParams(**{**given, **kw})
     cell = Multi() if morph is None else Multi(morph=morph)
     t, x = msoaxon.run(cell, "Synaptic", 5.0, 100.0, 0.0, 100.0, syn=syn)
@@ -647,7 +651,7 @@ def test_spikes_too_close_for_any_lead_warn_of_the_cut_window():
     # Still one warning, with both reasons and the lead that was given
     (both,) = fractions(morph, **kw)[1]
     assert kinds([both]) == [SHORT, CUT] and "lead=0.6 ms" in str(both.message)
-    t, x, _, _ = sustained(morph, freq=600.0, gE=1.04e8)
+    t, x, _, _ = sustained(morph, syn_freq=600.0, gE=1.04e8)
     near = initiation.spike_sites(t, x, morph, reference=17, lead=1.5)
     assert len(near) == 41
     assert initiation.site_fractions(near, morph).ais == 1.0
@@ -1101,7 +1105,9 @@ def public_reading(
     morph, reference, lead, freq, g_e, random_in=1396, t_end=100.0
 ):
     """A nearer reference, read as docs/geometry.md says: public calls only."""
-    syn = msoaxon.SynParams(t_end=t_end, freq=freq, gE=g_e, random_in=random_in)
+    syn = msoaxon.SynParams(
+        t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         t, x = msoaxon.run(
@@ -1165,7 +1171,7 @@ def test_a_default_cell_can_warn_where_nearer_references_agree():
     """
     f, caught = fractions(freq=600.0, g_e=3e7)
     assert (f.n_spikes, f.ais) == (4, 0.25) and kinds(caught) == [SHORT]
-    t, x, morph, _ = sustained(freq=600.0, gE=3e7)
+    t, x, morph, _ = sustained(syn_freq=600.0, gE=3e7)
     for reference in (7, 11, 15):
         near = initiation.spike_sites(t, x, morph, reference=reference)
         assert initiation.site_fractions(near, morph).ais == 0.75
@@ -1395,7 +1401,7 @@ def test_an_ais_start_at_a_cut_windows_edge_is_not_doubted():
     # 150 um at 600 Hz: four AIS starts are at the midpoint to the spike
     # before. Nothing earlier could be named, so they do not warn
     morph = multi.with_axon(internode_length=150)
-    t, x, _, _ = sustained(morph, freq=600.0, gE=1.04e8)
+    t, x, _, _ = sustained(morph, syn_freq=600.0, gE=1.04e8)
     spikes = initiation.spike_sites(t, x, morph, lead=1.5)
     starts = initiation._window_starts(t, x, morph, spikes, 1.5)
     at_cut = [

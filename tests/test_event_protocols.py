@@ -533,7 +533,7 @@ def test_tuning_summary_edge_cases():
 
 
 def test_train_resistance_rest_is_the_passive_value():
-    r = measure.train_resistance(Two(), rate=200.0, n=12, amp=0.001)
+    r = measure.train_resistance(Two(), freq=200.0, n=12, amp=0.001)
     assert r.change == pytest.approx(0.0, abs=1e-3)
     assert r.depolarisation == pytest.approx(0.0, abs=1e-3)
     assert 2.3 < r.rin_rest < 3.2  # MOhm, the lumped soma
@@ -567,7 +567,7 @@ def test_train_resistance_is_what_four_runs_give():
     current = probe * (wave / wave.max()).mean()
     rest = soma(synaptic.current_event(synaptic.T0, 0.0))
     in_train = soma(*train)
-    r = measure.train_resistance(Two(), rate=rate, n=n, amp=amp)
+    r = measure.train_resistance(Two(), freq=rate, n=n, amp=amp)
     want_rest = 1e3 * (soma(pulse) - rest) / current
     want_train = 1e3 * (soma(*train, pulse) - in_train) / current
     assert r.rin_rest == pytest.approx(want_rest, rel=1e-3)
@@ -580,8 +580,8 @@ def test_train_resistance_is_what_four_runs_give():
 def test_train_resistance_falls_as_the_train_depolarises():
     # KLT opens in the train, so the input resistance falls (the models do
     # not reproduce Khurana et al 2011's rise; see PYTHON.md)
-    slow = measure.train_resistance(Two(), rate=200.0, n=12, amp=3000.0)
-    fast = measure.train_resistance(Two(), rate=400.0, n=12, amp=3000.0)
+    slow = measure.train_resistance(Two(), freq=200.0, n=12, amp=3000.0)
+    fast = measure.train_resistance(Two(), freq=400.0, n=12, amp=3000.0)
     assert fast.depolarisation > slow.depolarisation > 0
     assert fast.change < slow.change < 0.01
 

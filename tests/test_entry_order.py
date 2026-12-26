@@ -144,7 +144,7 @@ BAD = {
     "passive_response n_grid": lambda c: measure.passive_response(c, n_grid=1),
     "train_resistance probe": lambda c: measure.train_resistance(c, probe=0.0),
     "train_resistance rate": lambda c: measure.train_resistance(
-        c, rate=float("nan")
+        c, freq=float("nan")
     ),
     "train_resistance short": lambda c: measure.train_resistance(
         c, n=1, probe_tau=(5.0, 400.0)

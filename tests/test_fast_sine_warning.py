@@ -33,7 +33,7 @@ def caught(fn, action="always"):
 
 
 def sine(cell, f=F, start=5.0, stop=5.05, amp=100.0, t_end=6.0, **kw):
-    syn = SynParams(f=f)
+    syn = SynParams(sine_freq=f)
     return msoaxon.run(cell, "sine", start, stop, amp, t_end, syn=syn, **kw)
 
 
@@ -112,7 +112,7 @@ def test_a_run_of_fewer_steps_does_not_warn(cell, kw, low):
 
 
 def test_another_stimulus_does_not_warn(low):
-    syn = SynParams(f=F, t_end=6.0)
+    syn = SynParams(sine_freq=F, t_end=6.0)
     for stim in ("step", "ramp2", "EPSG", "Synaptic"):
         assert not caught(
             lambda s=stim: msoaxon.run(Two(), s, 5, 5.9, 1.0, 6, syn=syn)

@@ -59,8 +59,8 @@ def sweep_setting(
     if stim in ("ramp", "ramp2"):
         return 5 + i / 10, syn, None
     if stim == "sine":
-        syn.f = i * 100
-        return START + 1000 / (2 * syn.f), syn, None
+        syn.sine_freq = i * 100
+        return START + 1000 / (2 * syn.sine_freq), syn, None
     if stim == "EPSG":
         return 10.0, syn, None
     if stim == "EPSGpair":
@@ -92,7 +92,7 @@ def sweep_x(stim: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
     if stim in ("ramp", "ramp2"):
         return stop
     if stim == "sine":
-        return syn.f
+        return syn.sine_freq
     if stim == "EPSGpair":
         return (
             (i - 1) * epsg_pair_dt

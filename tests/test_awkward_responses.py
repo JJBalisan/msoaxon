@@ -83,7 +83,7 @@ def replace(monkeypatch):
     def install(response):
         def read(stim, start, stop, amp, syn):
             if stim == "sine":
-                return amp, 1e3 / syn.f
+                return amp, 1e3 / syn.sine_freq
             if stim != "Events":
                 return amp, stop - start
             first, last = syn.events[-2:]
@@ -180,7 +180,7 @@ ASSUME_ONE = [
 ]
 TRAINS = [
     (SINE, "", 2e4, {"freq": 300.0}),
-    (RATE, "", 2e3, {"rate": 300.0}),
+    (RATE, "", 2e3, {"freq": 300.0}),
     (Q.spike_resonance_scan, "", 2e4, SCAN),
     (Q.epsg_resonance_scan, "", 2e3, SCAN),
 ]

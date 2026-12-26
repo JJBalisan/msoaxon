@@ -123,7 +123,7 @@ def test_stimulus_optional_fields():
     assert (plain.f, plain.t_syn, plain.g_syn) == (None, None, None)
     assert (plain.VsynE, plain.diff, plain.events) == (None, None, None)
     assert plain.epsg_tau == synaptic.EPSG_TAU
-    assert stimulus("sine").f == synaptic.SynParams().f
+    assert stimulus("sine").f == synaptic.SynParams().sine_freq
     syn = stimulus("SynapticPair")
     assert syn.t_syn is not None and syn.g_syn is not None
     assert (syn.VsynE, syn.diff) == (0.0, 1.0)
@@ -150,9 +150,9 @@ def test_ramp_fields_equal_the_old_inline_expressions(stim_type):
 
 
 def test_sine_field_equals_the_old_inline_expression():
-    syn = synaptic.SynParams(f=317.0)
+    syn = synaptic.SynParams(sine_freq=317.0)
     s = _common.stimulus("sine", 5.0, 9.0, 60.0, 20.0, syn)
-    assert _bits(s.two_pi_f) == _bits(2 * np.pi * syn.f)
+    assert _bits(s.two_pi_f) == _bits(2 * np.pi * syn.sine_freq)
     for t in (5.0, 5.37, 8.123):
         old = np.sin(2 * np.pi * s.f * (t - s.start) / 1000)
         assert _bits(np.sin(s.two_pi_f * (t - s.start) / 1000)) == _bits(old)

@@ -1822,6 +1822,39 @@ NOT_FIRED = {
 }
 
 
+# The record is of `main` before #550, which renamed two fields of SynParams
+_NEW_FIELDS = {"freq": "syn_freq", "f": "sine_freq"}
+_OLD_FIELD = re.compile(r"Syn(?:Params)?\.(freq|f)\b")
+
+
+def with_new_fields(record):
+    """The record with SynParams' fields under the names they have now.
+
+    Only names change: in the cases' names, in the lists of fields read
+    (sorted by name, as pinned makes them), in the counts of the readings
+    and in a SynParams that is a result.
+    """
+    if isinstance(record, str):
+        return _OLD_FIELD.sub(
+            lambda old: old[0].removesuffix(old[1]) + _NEW_FIELDS[old[1]],
+            record,
+        )
+    if isinstance(record, list):
+        if record[:1] == ["SynParams"] and isinstance(record[1], dict):
+            fields = record[1].items()
+            return ["SynParams", {_NEW_FIELDS.get(k, k): v for k, v in fields}]
+        return [with_new_fields(item) for item in record]
+    if not isinstance(record, dict):
+        return record
+    found = {
+        with_new_fields(key): with_new_fields(value)
+        for key, value in record.items()
+    }
+    if "fields" in found:
+        found["fields"].sort()
+    return found
+
+
 def _pinned_digest(value):
     return _rounded(digest(value))
 

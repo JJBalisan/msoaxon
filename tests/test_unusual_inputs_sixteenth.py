@@ -142,7 +142,7 @@ REGISTERED = """
 import numpy as np
 
 class Mine(np.float64):
-    f = 100.0
+    sine_freq = 100.0
     asked = []
 
     def __float__(self):

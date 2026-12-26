@@ -32,7 +32,7 @@ def test_events_in_a_list_and_in_a_tuple_give_one_trace():
 
 @pytest.mark.parametrize(
     "syn",
-    ["junk", {"f": 3.0}, [("f", 3.0)], 3.0, object()],
+    ["junk", {"sine_freq": 3.0}, [("sine_freq", 3.0)], 3.0, object()],
     ids=["text", "dict", "pairs", "a number", "an object"],
 )
 @pytest.mark.parametrize("cell", unused_fields.CELLS)
@@ -65,8 +65,8 @@ def test_only_none_is_the_default_syn(cell, syn):
 @pytest.mark.parametrize(
     ("stim", "field"),
     [
-        ("sine", "f"),
-        ("Synaptic", "freq"),
+        ("sine", "sine_freq"),
+        ("Synaptic", "syn_freq"),
         ("Synaptic", "gE"),
         ("Synaptic", "VsynE"),
         ("SynapticPair", "diff"),

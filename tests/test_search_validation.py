@@ -163,7 +163,7 @@ SEARCHES = [
     (resonance.soma_impedance, (200.0,), {"cycles": 1.5}, "cycles"),
     (resonance.soma_impedance, (200.0,), {"cycles": 0}, "cycles"),
     (measure.passive_response, (), {"n_grid": 1}, "n_grid"),
-    (measure.train_resistance, (), {"rate": 0.0}, "rate"),
+    (measure.train_resistance, (), {"freq": 0.0}, "freq"),
     (measure.train_resistance, (), {"n": 0}, "n"),
     (measure.train_resistance, (), {"probe_tau": (4.0, 2.0)}, "probe_tau"),
     (resonance.spike_resonance_scan, (), {"freqs": (100.0, NAN)}, "freqs"),
@@ -180,7 +180,7 @@ SEARCHES = [
     (somatic.step_response, (INF,), {"criterion": HALF}, "amp"),
     (somatic.ap_amplitude, (NAN,), {"criterion": HALF}, "amp"),
     (measure.passive_response, (), {"amp": NAN}, "amp"),
-    (measure.train_resistance, (), {"rate": NAN}, "rate"),
+    (measure.train_resistance, (), {"freq": NAN}, "freq"),
     (measure.train_resistance, (), {"amp": NAN}, "amp"),
     (measure.train_resistance, (), {"probe": NAN}, "probe"),
     (measure.train_resistance, (), {"probe_tau": (2.0, INF)}, "probe_tau"),
@@ -188,7 +188,7 @@ SEARCHES = [
     (resonance.soma_impedance, (200.0,), {"amp": INF}, "amp"),
     (resonance.sine_threshold_current, (INF,), {}, "freq"),
     (resonance.sine_threshold_current, (200.0,), {"ceiling": NAN}, "ceiling"),
-    (resonance.epsg_train_threshold_conductance, (INF,), {}, "rate"),
+    (resonance.epsg_train_threshold_conductance, (INF,), {}, "freq"),
     (
         resonance.epsg_train_threshold_conductance,
         (200.0,),
@@ -328,7 +328,7 @@ def test_a_windows_reference_threshold_is_positive(no_solver, bad):
 
 
 def test_train_and_sample_times_need_finite_numbers():
-    with pytest.raises(ValueError, match="^rate must be finite"):
+    with pytest.raises(ValueError, match="^freq must be finite"):
         resonance.epsg_train_events(NAN)
     with pytest.raises(ValueError, match="^freq must be finite"):
         resonance.impedance_times(NAN)
@@ -423,7 +423,7 @@ def test_halving_threshold_needs_positive_numbers(no_solver, name, bad):
 
 def test_trains_and_sample_times_need_a_train():
     for fn, args, kw, message in (
-        (resonance.epsg_train_events, (0.0,), {}, "rate must be > 0"),
+        (resonance.epsg_train_events, (0.0,), {}, "freq must be > 0"),
         (
             resonance.epsg_train_events,
             (9.0,),

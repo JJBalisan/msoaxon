@@ -414,8 +414,8 @@ the next `case`: it treats a missing attribute as no match. Write
 t)`, which is unchanged. `Window.th0` on the class itself, not on a result, gives
 Python's own `AttributeError`.
 
-Four arguments have a new name as well (#438): a frequency is `freq` and the
-size of an input is `amp` in every function now. The old keyword raises a
+Some arguments have a new name as well (#438, #550): a frequency is `freq` and
+the size of an input is `amp` in every function now. The old keyword raises a
 `TypeError` that gives the new one:
 
 ```text
@@ -424,15 +424,29 @@ TypeError: soma_impedance() got an unexpected keyword argument 'f'. f= was renam
 
 A call that gives the argument by position, such as
 `soma_impedance(Two(), 350.0)`, needs no change. The new names move no number
-(the impedance moved for another reason, see "Numbers that change"). The four
+(the impedance moved for another reason, see "Numbers that change"). They
 are in the tables below: `f` of `resonance.impedance_times`, `soma_impedance`
-and `sine_threshold_current`, and `amplitude` of `coincidence.spike_probability`.
-`SynParams(f=...)` keeps its name.
+and `sine_threshold_current`; `rate` of `resonance.epsg_train_events`,
+`resonance.epsg_train_threshold_conductance`, `measure.train_resistance` and
+`synaptic.epsc_train`; and `amplitude` of `coincidence.spike_probability`.
+
+The two frequencies of a `SynParams` say which one they are (#550): `freq`, of
+the synaptic noise, is `syn_freq`, and `f`, of the sine, is `sine_freq`. Their
+places and their defaults are the same. The old name is an error that gives the
+new one in the constructor and in `dataclasses.replace` (a `TypeError`), and
+where it is read or set, as in `syn.f = 500` (an `AttributeError`). An object of
+a class of your own that has the field under its old name only is refused with a
+`TypeError` by a run that reads the field, and by `SynParams.of`. A `SynParams`
+that 1.x pickled loads with its values under the new names.
+
+Two names stay, since neither is the frequency of a regular train: `rate` of
+`synaptic.fibre_events` is the mean rate of a Poisson process, and `rate` of a
+`Membrane` is the temperature factor of its time constants.
 
 The same error comes where another function hands the keyword on:
 `msoaxon.batch(resonance.soma_impedance, cells, f=350.0)`, and
 `resonance.best_frequency(..., kw={"f": ...})`, each before any run. The
-scans set the frequency themselves and take neither `f` nor `freq`. No column
+scans set the frequency themselves and take none of `f`, `rate` and `freq`. No column
 of a `batch` row changes: its columns are the cell's fields and the result's
 fields, and none is named after an argument.
 
@@ -570,8 +584,14 @@ for every function.
 | `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3581+1.2310j MΩ against 6.4263−1.6099j. From −68 mV both build the same membrane; 1.14.0 gives 6.4272−1.6095j and 2.0 gives 6.4319−1.6108j, by its new read of the voltage (see "Numbers that change"). The last digits can differ on another platform: a change of `v0` in its last bits moved 2.0's by up to 0.0001 (real part) and 0.0004 (imaginary part), and 1.14.0's by up to 0.003; see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on, `abs(Z)` of `Two()` is within 4% of the 10-cycle value from 50 to 1000 Hz (3.4% at 285 Hz) |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
-| `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
-| `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), rate)` |
+| `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(freq, dur=dur, input_node=node)` |
+| `resonance.epsg_train(rate=x)` | `resonance.epsg_train_events(freq=x)`; only the frequency keeps its place. Pass `dur` and `input_node` by name |
+| `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), freq)` |
+| `resonance.epsg_train_threshold("two", rate=x)` | `resonance.epsg_train_threshold_conductance(Two(), freq=x)` |
+| `measure.train_rin("two", rate=x)` | `measure.train_resistance(Two(), freq=x)` |
+| `synaptic.epsc_train(n, rate=x, amp=a)` | `synaptic.epsc_train(n, freq=x, amp=a)`; by position nothing changes |
+| `synaptic.SynParams(freq=x)`, `syn.freq` | `synaptic.SynParams(syn_freq=x)`, `syn.syn_freq`; by position nothing changes |
+| `synaptic.SynParams(f=x)`, `syn.f` | `synaptic.SynParams(sine_freq=x)`, `syn.sine_freq`; by position nothing changes |
 | `resonance.scan(fn, "two", freqs, True, key=abs)`, a dict | `resonance.best_frequency(fn, Two(), freqs, maximum=True, key=abs)`, a `Scan`; `fn` is one of the new functions, or your own `fn(cell, freq, **kw)`, called with the frequency by position |
 | `resonance.subthreshold("two", freqs=...)`, a dict | `resonance.subthreshold_resonance_scan(Two(), freqs=...)`, a `SubthresholdResonance` |
 | `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
@@ -714,7 +734,7 @@ number:
   always differed from those a little. 1.x ran exact mode by itself where
   `msoaxon-fast` was not installed.
 - Settings given as `np.float32`, `np.float16` or a small integer type: a
-  `Two` cell's numbers, and `t_end`, `freq` and `gE` of a synaptic input, are
+  `Two` cell's numbers, and `t_end`, `syn_freq` and `gE` of a synaptic input, are
   computed in double now, as a membrane's were. 1.x computed them in their own
   type, and could then give a later call with the same numbers in double the
   cached result. Python's numbers and `np.float64` give what they gave.

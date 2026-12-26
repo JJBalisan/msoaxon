@@ -46,7 +46,7 @@ def same(got, want):
 
 class Plain:
     epsg_tau = (0.1, 0.18)
-    f = 200.0
+    sine_freq = 200.0
 
     def __iter__(self):
         return self
@@ -62,7 +62,7 @@ def test_a_property_named_dict_is_not_run_before_the_fields_are_read():
         @property
         def __dict__(self):
             type(self).asked += 1
-            self.f = 300.0
+            self.sine_freq = 300.0
             return {}
 
     assert same(sine(Mine()), sine(Plain()))
@@ -148,11 +148,11 @@ def test_what_was_given_the_fields_runs_as_in_1x(make):
 SAMPLES = [
     *(True, 1, 1.0, 1j, decimal.Decimal(1), fractions.Fraction(1)),
     *("a", b"a", bytearray(b"a"), memoryview(b"a")),
-    *([1.0], (1.0,), {"f": 1.0}, {1.0}, frozenset({1.0})),
+    *([1.0], (1.0,), {"sine_freq": 1.0}, {1.0}, frozenset({1.0})),
     *(collections.deque([1.0]), array.array("d", [1.0])),
     *(range(2), slice(2), {}.keys(), {}.values(), {}.items()),
     *(len, [].append, object(), np.ones(2), (x for x in [1.0])),
-    np.zeros(1, [("f", float), ("g", float)]),  # with fields of its own
+    np.zeros(1, [("sine_freq", float), ("g", float)]),  # with fields of its own
 ]
 FIELDS = sorted({**vars(SynParams()), **vars(Inhibition())})
 
@@ -171,7 +171,7 @@ def numpy_scalar(kind):
 def numpy_scalars():
     kinds = {k for k in np.sctypeDict.values() if k is not np.object_}
     made = [numpy_scalar(k) for k in sorted(kinds, key=str)]
-    return [*made, np.zeros(1, [("f", float), ("g", float)])[0]]
+    return [*made, np.zeros(1, [("sine_freq", float), ("g", float)])[0]]
 
 
 def test_the_samples_are_the_whole_list():
@@ -184,7 +184,7 @@ def test_the_samples_are_the_whole_list():
 )
 def test_an_object_of_a_kind_on_the_list_can_hold_no_attribute(sample):
     with pytest.raises((AttributeError, TypeError)):
-        sample.f = 100.0
+        sample.sine_freq = 100.0
     # and none of the fields can be read through it (the sixteenth review)
     for name in FIELDS:
         with pytest.raises(AttributeError):

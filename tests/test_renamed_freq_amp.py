@@ -341,10 +341,9 @@ def test_batch_leaves_every_other_refusal_as_it_was(quantity, kw, text):
 
 
 def test_the_names_this_leaves_are_as_they_were():
-    # JJ's decision of 24 Dec 2026 leaves these (#438)
+    # JJ's decision of 24 Dec 2026 leaves these (#438). SynParams.f was a
+    # third, until #550 made it sine_freq (test_renamed_frequencies.py)
     assert "f_res" in resonance.SubthresholdResonance._fields
-    assert "f" in inspect.signature(coincidence.synaptic.SynParams).parameters
-    assert coincidence.synaptic.SynParams(f=300.0).f == 300.0
     assert "amp" in inspect.signature(resonance.soma_impedance).parameters
 
 

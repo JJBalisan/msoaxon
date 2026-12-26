@@ -40,7 +40,14 @@ def pair(amp, delay=0.0):
 
 def sine(amp):
     t_end = 5.0 + DUR + resonance.TAIL
-    return "sine", 5.0, 5.0 + DUR, amp, t_end, SynParams(t_end=t_end, f=F)
+    return (
+        "sine",
+        5.0,
+        5.0 + DUR,
+        amp,
+        t_end,
+        SynParams(t_end=t_end, sine_freq=F),
+    )
 
 
 SINE = functools.partial(resonance.sine_threshold_current, freq=F, dur=DUR)
