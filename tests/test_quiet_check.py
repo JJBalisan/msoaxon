@@ -384,11 +384,11 @@ def test_a_failure_at_the_guess_leaves_the_run_unmade():
 )
 @pytest.mark.parametrize("node", [3, 9])
 def test_a_search_over_delays_makes_the_run_once_at_each(search, node):
-    """Delay 0 is searched first and again on the grid (-5.6e-17 there)."""
+    """-7e-17 ms, which the search visits after 0, is a delay of its own."""
     asked = []
 
     def source(delay, amp):
-        asked.append((round(float(delay), 9), float(amp)))
+        asked.append((float(delay), float(amp)))
         return synaptic.PairSource()(delay, amp)
 
     params = None if node == 3 else {"gNa2": 140.0}
