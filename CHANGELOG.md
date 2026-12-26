@@ -1161,10 +1161,10 @@ tables; the nightly check accepts either set as a whole (#318).
   well (#477).
 - Sine and EPSG-train thresholds (`resonance`) could pass over a firing range
   just below the value they gave, and so be too high, by up to 0.37% in rare
-  cases (1 of 325 random searches). They now look at every step of 0.08% in
+  cases (1 of 295 random searches). They now look at every step of 0.08% in
   the 0.32% below: `sine_threshold_current(Multi(node=4,
   membrane={"rebalance_rest": True}), 314.4, dur=38.3)` is 3808.2 pA, not
-  3819.0. Such a search takes about 7% more runs, at worst 1.8 times as many.
+  3819.0. Such a search takes about 8% more runs, at worst 1.8 times as many.
   No published number moves (#557).
 - A search on a `Multi` is refused when, before the input, a compartment
   rises by more than the criterion both from its own starting voltage and

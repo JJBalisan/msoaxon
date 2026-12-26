@@ -361,9 +361,9 @@ width against a resonance, a mismatch of measure.
   amplitude. It stops at the first of these with a peak under 6 mV, or about
   5.3% down. A range that lies there is missed, and the threshold is then too
   high. When the search passed over such steps right below the value too, it was
-  up to 0.37% too high in 1 of 325 searches with random cells and trains, and in
+  up to 0.37% too high in 1 of 295 searches with random cells and trains, and in
   11 of 450 around one cell where that was known to happen. With the present
-  rule none of these 775 missed a range that a scan of every step of 0.08% down
+  rule none of these 745 missed a range that a scan of every step of 0.08% down
   to 5.3% finds.
 - The thresholds below follow this rule. Checked in 1.x's exact
   mode, the printed values are the same.
