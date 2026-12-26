@@ -372,6 +372,8 @@ class Morphology(_Bundle):
     allows (__setstate__, strides, the buffer behind an np.frombuffer
     input, resizing jac) is unsupported. Build a new one, with
     dataclasses.replace or with_axon(), with_dendrites().
+    A subclass with an __eq__ and a __hash__ of its own is not supported: a
+    cached membrane can then be that of another object it calls equal.
 
     Attributes:
         key: A label that says how it was built. Nothing compares it.
@@ -440,6 +442,9 @@ class Membrane(_Bundle):
     only the geometry. The arrays are read-only copies of those given.
     eq=False keeps identity equality and hashing. Treat it as frozen, as a
     Morphology: build a new one with membrane() or dataclasses.replace.
+    A list or another container that can change, put into a field that holds a
+    tuple (`reversals`, or `ih_tau` of `fits`), is not supported: a change
+    inside it goes unseen, and a cached result can be returned.
 
     Attributes:
         v0: The resting potential it was built for [mV].

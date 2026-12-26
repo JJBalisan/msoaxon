@@ -133,7 +133,9 @@ def _held(fn: types.FunctionType) -> bool:
     return any(held.get(name) is fn for held in _removed.NAMESPACES)
 
 
-def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
+def _hint(
+    quantity: object, kw: dict[str, Any], bound: bool = False
+) -> TypeError | None:
     """The error for a keyword that 2.0.0 removed or renamed, or None.
 
     As the quantity itself would say it: no call of it gets that far. Only
@@ -146,6 +148,9 @@ def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
     Args:
         quantity: batch's.
         kw: The keywords batch hands on.
+        bound: Whether Python bound the call: a function with a **kw takes
+            any name, and refuses one of its own table (_removed.KEYWORDS)
+            only when it runs, which was in each row (#550).
     """
     try:
         found = _owned(quantity, kw)
@@ -153,6 +158,9 @@ def _hint(quantity: object, kw: dict[str, Any]) -> TypeError | None:
             return None
         fn, names = found
         taken = inspect.signature(fn).parameters
+        if bound:
+            own = _removed.KEYWORDS.get(_removed._where(fn), {})
+            names = [name for name in names if name in own]
         for name in names:
             said = None if name in taken else _removed.keyword(fn, name)
             if said is not None:
@@ -216,7 +224,8 @@ def batch(
 
     Raises:
         TypeError: If a cell is neither a Multi nor a Two, or quantity does
-            not take the cell and kw.
+            not take the cell and kw, or refuses one of kw by name
+            (stop_on_spike of resonance.subthreshold_resonance_scan).
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     cells = list(cells)  # a generator has no length, and is read once
@@ -226,7 +235,7 @@ def batch(
     if _checks.internal(getattr(quantity, "__module__", None) or ""):
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)
-    _checks.check_seed("seed", seed, "batch", generator=False)
+    seed = _checks.check_seed("seed", seed, "batch", generator=False)
     _checks.only_plain("workers", workers, "batch", whole=True, single=True)
     if isinstance(workers, float | np.floating):
         _checks.finite("batch", workers=workers)  # as map_tasks
@@ -240,6 +249,9 @@ def batch(
         if hint is None:
             raise  # Python's own refusal, as for any quantity not msoaxon's
         raise hint from None
+    refused = _hint(quantity, kw, bound=True)
+    if refused is not None:
+        raise refused
     spawned = np.random.SeedSequence(seed).spawn(len(cells))
     tasks = [
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)

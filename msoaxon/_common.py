@@ -139,6 +139,9 @@ MODEL_TYPES = (
 MULTI_MODEL_TYPES = tuple(
     name for name in MODEL_TYPES if name != "Active-sodium"
 )
+# those in which a Two has axonal Na: not 'active-sodium', as TwoCpt.m spells
+# its own 'Active-sodium' (PYTHON.md, "Quirks kept on purpose")
+TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 
 # The analysis defaults (coincidence, threshold and somatic import them under
 # the same names): the stimulus onset and run length [ms] of the EPSG sweeps,

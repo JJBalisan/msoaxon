@@ -494,7 +494,7 @@ def _channels(
     # 'Active-sodium' (capital A) is how TwoCpt.m spells it, so 'active-sodium'
     # gets no Na in this model. Kept as-is; see PYTHON.md, "Quirks kept on
     # purpose".
-    if model_type in ("Active-sodium", "active-full"):
+    if model_type in _common.TWO_NA_MODEL_TYPES:
         na1 = C.NA_FRAC[0] if na1 is None else na1
         if gNa2 is None:
             # only nodes 3 and 5 were calibrated; TwoCpt.m uses 140 for every

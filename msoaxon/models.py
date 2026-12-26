@@ -169,6 +169,8 @@ _V0_LOW, _V0_HIGH = _common.V0_RANGE
 class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
+    Multi.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         v0: Initial potential [mV], from -150 to 50, and the rest only with
             membrane={"rebalance_rest": True}: without it the membrane's
@@ -183,14 +185,17 @@ class Multi:
             cells are too.
         membrane: Keywords of multi.membrane(v0, ...), stored as sorted
             (name, value) pairs, a list or array in them as a tuple; None
-            is the default membrane.
+            is the default membrane. Settings of a class of your own whose
+            `rebalance_rest` changes from one read to the next are not
+            supported: the result can then depend on what ran before.
         tol: The BDF's rtol = atol (multi.RTOL), > 0; None is the model's.
 
     Raises:
         ValueError: When a Multi is made with a node outside that range,
             an unknown model_type or a tol that is not > 0 (#438), beside
             what __post_init__ refuses. A cell of a class of your own is
-            checked at its first use, as each cell is at every use.
+            checked at its first use, as each cell is at every use;
+            Multi.of() checks it at once.
     """
 
     v0: float = -68.0
@@ -199,6 +204,8 @@ class Multi:
     morph: multi.Morphology | None = None
     membrane: Any = None
     tol: float = multi.RTOL
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Keeps the settings as the cell's own, and checks v0 and morph.
@@ -260,6 +267,8 @@ class Multi:
 class Two:
     """The two-compartment model (two.two_cpt) and its options.
 
+    Two.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         v0: Rest and initial potential [mV], from -150 to 50. Not every
             value in that range runs: far below rest a gate is shut, and
@@ -273,7 +282,10 @@ class Two:
             used, unless params gives gNa2; coincidence.calibrated_gna2
             finds a value (#438). The other types do not use gNa2, and
             run at any node without it.
-        model_type: Which channels are active.
+        model_type: Which channels are active, as text. The check for
+            gNa2 expects text: an object whose own == changes its answer
+            from one comparison to the next can pass it without a gNa2,
+            and then runs with 140 nS.
         params: two.get_params keywords (r1, tau_est, gC, couple12,
             gNa2, ...), stored as sorted (name, value) pairs, a list or
             array in them as a tuple.
@@ -283,7 +295,8 @@ class Two:
         ValueError: When a Two is made with a node outside that range, an
             unknown model_type or a tol that is not > 0 (#438), beside
             what __post_init__ refuses. A cell of a class of your own is
-            checked at its first use, as each cell is at every use.
+            checked at its first use, as each cell is at every use;
+            Two.of() checks it at once.
     """
 
     v0: float = -68.0
@@ -291,6 +304,8 @@ class Two:
     model_type: str = "active-full"
     params: Any = None
     tol: float = two.RTOL
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Keeps the settings as the cell's own, and checks v0.
@@ -338,9 +353,6 @@ class Two:
 # the model types of both models by hash: what nearly every new cell is
 # asked (_runnable). A Two has one more, TwoCpt.m's own 'Active-sodium'
 _MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
-# those in which a Two has Na (two._channels): not 'active-sodium', as
-# TwoCpt.m spells its own 'Active-sodium'
-_WITH_NA = ("Active-sodium", "active-full")
 
 
 def _last_node(shape: Any) -> int | None:
@@ -665,7 +677,8 @@ def _check_calibrated(cell: _Resolved) -> _Resolved:
     is none given. A model_type without axonal Na does not use the value,
     so its cell passes as it is: nothing is filled in, and
     two.get_params gives it 0 nS. The type is compared as two._channels
-    compares it, so the two agree for whatever a caller's cell holds.
+    compares it, with the same names. Both expect text: an object whose own
+    == changes its answer between the two is not supported (#563).
     Asked of what _resolve read, so no field of the cell is read for it;
     a node or a model_type that no run takes is left to the model's own
     check.
@@ -681,7 +694,7 @@ def _check_calibrated(cell: _Resolved) -> _Resolved:
         or not 2 <= node <= constants.N_CPT
         or node in (3, 5)
         or cell.kw.get("gNa2") is not None
-        or cell.kw["model_type"] not in _WITH_NA
+        or cell.kw["model_type"] not in _common.TWO_NA_MODEL_TYPES
     ):
         return cell
     raise ValueError(

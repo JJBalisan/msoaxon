@@ -160,12 +160,14 @@ def _response(
     criterion: coincidence.Criterion,
     events: synaptic.EventsLike | None,
     check_quiet: bool | _dispatch.Stretch,
+    **own: Any,
 ) -> tuple[bool, float]:
     """Runs step_response's run on a resolved cell.
 
     check_quiet is for rheobase_current's probes: see _dispatch.response;
     a _dispatch.Stretch with events, whose probes all check the stretch
     of the list as given, not of the list scaled by this probe's amp.
+    own: _own, the search with no ceiling that the run is of (_bisect.Own).
     """
     scale, kept = amp, ()
     protocol = type(check_quiet) is _dispatch.Stretch
@@ -185,6 +187,7 @@ def _response(
         syn=syn,
         factor=_factor(criterion, cell),
         check_quiet=check_quiet,
+        **own,
     )
 
 
@@ -231,6 +234,7 @@ def rheobase_current(
     criterion: coincidence.Criterion = FACTOR,
     rel_tol: float = 1e-4,
     guess: float = 2000.0,
+    ceiling: float = 1e6,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> float:
@@ -254,10 +258,15 @@ def rheobase_current(
             starts the search there. Where no step from it up to the
             ceiling fires (from about 1e5 pA a step no longer spikes by
             the criterion), the search halves down from it too.
+        ceiling: The largest step worth trying [pA]. With inf, a search
+            that finds no spike ends where the solver fails, far outside
+            any real input, and returns inf with
+            msoaxon.SearchLimitWarning, as coincident_threshold() does
+            (see there).
         events: An event list (see step_fires()): the search then finds
             the smallest scale of its peaks that fires, an EPSG train's
             rheobase in the sense of "how much synaptic drive". `guess`
-            and the ceiling (1e6) are then in that scale's units: pass a
+            and `ceiling` are then in that scale's units: pass a
             guess near the answer (the default 2000 suits pA). The time the
             events start matters: a default Multi is still settling early in a
             run, so events before the usual 5 ms can give another answer.
@@ -266,13 +275,17 @@ def rheobase_current(
 
     Returns:
         The rheobase [pA], or inf if none is found: the search steps up
-        from `guess` to 1e6 pA, then halves down from it
+        from `guess` to `ceiling`, then halves down from it
         (_bisect.BELOW_STEPS times); with events, the scale of the list
-        (inf above 1e6).
+        (inf above `ceiling`).
 
     Raises:
         ValueError: If the cell fires with no input.
-        ValueError: If rel_tol or guess is not > 0 and finite.
+        ValueError: If rel_tol or guess is not > 0 and finite, or ceiling
+            is nan.
+        RuntimeError: If the solver fails on a run. With ceiling=inf that
+            is a warning instead, unless the run at the guess itself
+            fails or a run spiked.
     """
     given, first_guess = cell, guess
     cell = models._enter(
@@ -281,14 +294,36 @@ def rheobase_current(
     _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
-    coincidence._check_source(coincidence._source(events), T_END)
+    _checks.check_finite_or_inf(ceiling=ceiling)
+    source = coincidence._source(events)
+    coincidence._check_source(source, T_END)
     factor = _factor(criterion, cell)
-    ceiling = 1e6
     guess = _bisect.start(guess, ceiling)
-    try:
+    # with no ceiling the search ends at its own solver failure: its runs
+    # are marked as its own, and those in Python are kept (#429)
+    own = _bisect.Own() if ceiling == math.inf else None
+    marked = {} if own is None else {"_own": own}
+    # the stretch before the input, one for all probes (#430)
+    stretch = _dispatch.Stretch()
+
+    def respond(I: float) -> tuple[bool, float]:
+        # a list's events are scaled by I; the step's onset is fixed
+        quiet = events is not None and stretch
+        return _response(cell, I, factor, events, quiet, **marked)
+
+    probes = None if own is None else _bisect.Probes(respond, own)
+
+    def find(top: float, run: _bisect.Response | None = None) -> float:
+        # top is the ceiling, or the guess after a failed search with none;
+        # run: that search in Python over it (_dispatch.unbounded)
+        if run is not None:  # with what Rust was given
+            tol, level = own.rel_tol(rel_tol), own.level(factor)
+            return _bisect.smallest_crossing(
+                run, guess, top, tol, level, descent=2.0
+            )
         # the step search whole in Rust, its runs set up once
         search = None
-        if events is None and not guess > ceiling:
+        if events is None and not guess > top:
             (stim, start, stop), amp, _ = _run_args(guess, None)
             search = _dispatch.search(
                 cell,
@@ -299,26 +334,17 @@ def rheobase_current(
                 T_END,
                 input_node=1,
                 factor=factor,
+                **marked,
             )
         if search is not None:
-            return search(guess, ceiling, rel_tol, descent=2.0)
-        # the stretch before the input, one for all probes (#430)
-        stretch = _dispatch.Stretch()
+            return search(guess, top, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
-            lambda I: _response(
-                cell,
-                I,
-                factor,
-                events,
-                # a list's events are scaled by I; the step's onset is fixed
-                events is not None and stretch,
-            ),
-            guess,
-            ceiling,
-            rel_tol,
-            factor,
-            descent=2.0,
+            probes or respond, guess, top, rel_tol, factor, descent=2.0
         )
+
+    unit = "pA" if events is None else coincidence._amplitude_unit(source)
+    try:
+        return _dispatch.unbounded(find, probes, guess, ceiling, factor, unit)
     except _bisect.FiresWithoutInputError as e:
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
@@ -330,6 +356,7 @@ def rheobase_current(
                     criterion=criterion,
                     rel_tol=rel_tol,
                     guess=first_guess,
+                    ceiling=ceiling,
                     events=events,
                 ),
             )

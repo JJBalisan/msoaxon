@@ -95,6 +95,15 @@ def test_the_two_lists_are_the_model_s_own():
             assert two.get_params(-68.0, node, 1, name).gNa2 == 140.0
 
 
+def test_the_model_and_its_check_read_one_list(monkeypatch):
+    # so that they cannot differ after an edit of one of them (#563)
+    refused(Two(node=9, model_type="Active-sodium"))
+    monkeypatch.setattr(_common, "TWO_NA_MODEL_TYPES", ("active-full",))
+    assert two.get_params(-68.0, 9, 1, "Active-sodium").gNa2 == 0.0
+    step(Two(node=9, model_type="Active-sodium"))
+    refused(Two(node=9, model_type="active-full"))
+
+
 @pytest.mark.parametrize("kind", [Two, Mine])
 @pytest.mark.parametrize("node", NODES)
 @pytest.mark.parametrize("model_type", NO_NA)
