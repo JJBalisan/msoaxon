@@ -3187,7 +3187,7 @@ def mso_axon(
             - step: current amp [pA] on from start to stop, into the soma
               whatever input_node is, unless input_scaling="none";
             - sine: amp max(0, sin(2 pi f (t - start) / 1000)) [pA] from
-              start to stop (t in ms, f = syn.f in Hz): half-wave
+              start to stop (t in ms, f = syn.sine_freq in Hz): half-wave
               rectified, so its mean over a whole cycle is amp/pi;
             - ramp: rises from 0 at start to amp [pA] at stop, then off,
               and only after t = 5 ms (msoAxon.m's hardcoded 5): one that

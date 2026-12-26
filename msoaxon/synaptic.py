@@ -198,7 +198,7 @@ def _pair(name: str, tau: Any) -> tuple[Any, ...]:
 @_checks.numbers_first
 def epsc_train(
     n: int,
-    rate: float,
+    freq: float,
     amp: float,
     t0: float = T0,
     node: int = 1,
@@ -208,27 +208,27 @@ def epsc_train(
 
     Args:
         n: The number of pulses.
-        rate: The pulse rate [Hz].
+        freq: The pulses per second [Hz].
         amp: Each pulse's peak current [pA].
         t0: The first onset [ms].
         node: The compartment it enters, 1-indexed.
         tau: The (rise, decay) time constants of each pulse [ms].
 
     Returns:
-        n current events, 1000 / rate ms apart.
+        n current events, 1000 / freq ms apart.
 
     Raises:
-        ValueError: If n is not a whole number >= 1, rate is not
+        ValueError: If n is not a whole number >= 1, freq is not
             finite and > 0, or amp, t0 or a time constant is not finite.
     """
     n = _checks.count("n", n)
-    _checks.check_finite(rate=rate)
-    if rate <= 0:
-        raise ValueError(f"rate must be > 0, got {rate!r}")
+    _checks.check_finite(freq=freq)
+    if freq <= 0:
+        raise ValueError(f"freq must be > 0, got {freq!r}")
     _checks.finite(amp=amp, t0=t0)
     tau = _pair("tau", tau)  # once: every pulse has the same
     return tuple(
-        current_event(t0 + k * 1000.0 / rate, amp, node, tau) for k in range(n)
+        current_event(t0 + k * 1000.0 / freq, amp, node, tau) for k in range(n)
     )
 
 
@@ -1056,6 +1056,7 @@ class DefaultTEnd(float):
 
 
 @_checks.input_class
+@_removed.renamed_inputs
 @dataclasses.dataclass
 class SynParams:
     """Stand-in for the MATLAB `Syn` struct.
@@ -1068,12 +1069,12 @@ class SynParams:
         t_end: End of the conductance table [ms]; there is no input after
             it. Give it the run's length: a run that is cut short because
             it was left out issues msoaxon.ShortInputWarning.
-        freq: Input frequency [Hz].
+        syn_freq: Input frequency of the synaptic noise [Hz].
         gE: EPSG conductance (non-meaningful units).
         VsynE: Excitatory reversal potential [mV].
         random_in: RNG seed.
         diff: Time offset of the second input for SynapticPair [ms].
-        f: Sine frequency [Hz]. While the sine is on, a run takes about
+        sine_freq: Sine frequency [Hz]. While the sine is on, a run takes about
             4 steps a period or more, whatever the tolerance; from about a
             million steps on it warns first (msoaxon.StimulusWarning).
         epsg_tau: EPSG/EPSGpair (rise, decay) [ms]; Myoga et al 2014
@@ -1083,12 +1084,12 @@ class SynParams:
     """
 
     t_end: float = DefaultTEnd(20.0)
-    freq: float = 350.0  # input frequency [Hz]
+    syn_freq: float = 350.0  # input frequency [Hz]
     gE: float = 1.3e7  # epsg conductance (non-meaningful units)
     VsynE: float = 0.0  # excitatory reversal potential [mV]
     random_in: int = 1396  # RNG seed
     diff: float = 1.0  # time offset of the second input for SynapticPair [ms]
-    f: float = 200.0  # sine frequency [Hz]
+    sine_freq: float = 200.0  # sine frequency [Hz]
     # EPSG/EPSGpair (rise, decay) [ms]; Myoga et al 2014 used decay 0.3
     epsg_tau: tuple = EPSG_TAU
     events: tuple[Event, ...] = ()  # the "Events" stimulus (see Event)
@@ -1116,12 +1117,12 @@ class SynParams:
         """
         if not (
             type(self.t_end) is float
-            and type(self.freq) is float
+            and type(self.syn_freq) is float
             and type(self.gE) is float
             and type(self.VsynE) is float
             and type(self.random_in) is int
             and type(self.diff) is float
-            and type(self.f) is float
+            and type(self.sine_freq) is float
         ):  # what nearly every one is
             _checks.plain_fields(self)
         _own_events(self.events, "SynParams")
@@ -1171,6 +1172,11 @@ def _own_copy(syn: SynParams) -> SynParams:
     the caller's objects, in the holder that it gave.
     """
     return _checks.own_copy(syn)
+
+
+def _field_1x(syn: Any, name: str) -> Any:
+    """Reads a field of a syn of a class of the caller's: as in 1.x."""
+    return _checks.field_1x(SynParams, syn, name)
 
 
 def _epsg_tau_1x(epsg_tau: Any) -> None:
@@ -1257,7 +1263,7 @@ _blas_lock = threading.RLock()
 
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
-    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
     _checks.number_1x(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
@@ -1275,26 +1281,26 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     from MATLAB's rng/randn, so the same seed gives a different
     (statistically equivalent) noise realisation.
 
-    The table depends only on t_end, freq, gE and random_in, and every
+    The table depends only on t_end, syn_freq, gE and random_in, and every
     Synaptic or SynapticPair run asks for it again, so recent tables are
     kept (see _table). The arrays are shared between calls and read-only.
 
     Args:
-        syn: The settings (t_end, freq, gE, random_in).
+        syn: The settings (t_end, syn_freq, gE, random_in).
 
     Returns:
         (tSyn, gSyn): the time grid [ms] and the conductance on it, both
         read-only.
 
     Raises:
-        ValueError: If t_end, freq or gE is not a number, t_end is not finite
-            and >= 0, or random_in not a whole number >= 0.
+        ValueError: If t_end, syn_freq or gE is not a number, t_end is not
+            finite and >= 0, or random_in not a whole number >= 0.
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)
     syn = _own_copy(syn)  # read once: checked and used as read
     _checks.held("syn", syn, "synaptic")  # a field may have been set since
-    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "freq", "gE")}
+    given = {f"syn.{k}": getattr(syn, k) for k in ("t_end", "syn_freq", "gE")}
     _checks.check_number(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):

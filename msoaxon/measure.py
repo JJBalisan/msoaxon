@@ -362,7 +362,7 @@ class TrainResistance(NamedTuple):
 def train_resistance(
     cell: models.Cell,
     *,
-    rate: float = 300.0,
+    freq: float = 300.0,
     n: int = 10,
     amp: float = 30.0,
     probe: float = -100.0,
@@ -383,7 +383,7 @@ def train_resistance(
     period. Rest is the same without the train.
 
     The response is not quite steady, so rin_rest is above the steady
-    input resistance and depends on the rate (Two(): 2.50 MOhm at 20 Hz,
+    input resistance and depends on freq (Two(): 2.50 MOhm at 20 Hz,
     2.95 at 300 Hz, 2.42 steady). Both values use the same probe, so the
     change compares like with like.
 
@@ -395,7 +395,7 @@ def train_resistance(
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
             is the compartment it stands for.
-        rate: The train rate [Hz].
+        freq: The train's pulses per second [Hz].
         n: The number of pulses.
         amp: Each pulse's peak current [pA].
         probe: The probe's peak current [pA], nonzero.
@@ -410,8 +410,8 @@ def train_resistance(
 
     Raises:
         ValueError: If probe is zero, the train is too short to hold
-            the probe's peak, rate, amp, probe or probe_tau is not
-            finite, rate is not > 0, n is not a whole number >= 1, or
+            the probe's peak, freq, amp, probe or probe_tau is not
+            finite, freq is not > 0, n is not a whole number >= 1, or
             probe_tau is not 0 < rise < decay (checked before any run).
     """
     cell = models._enter(
@@ -420,20 +420,20 @@ def train_resistance(
         run={"max_step": max_step},
     )
     _checks.refuse_mode(cell.kw)
-    _checks.check_finite(rate=rate, amp=amp, probe=probe)
+    _checks.check_finite(freq=freq, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)
-    _bisect.check_positive("rate", rate)
+    _bisect.check_positive("freq", freq)
     n = _checks.count("n", n)
     if probe == 0:
         raise ValueError("train_resistance needs a nonzero probe current")
     rise, decay = probe_tau
     t_peak = np.log(decay / rise) * rise * decay / (decay - rise)
-    dt = 1000.0 / rate
+    dt = 1000.0 / freq
     t0 = synaptic.T0
     t_probe = t0 + (n - 1) * dt / 2 - t_peak
     if t_probe < 0.5:
         raise ValueError(
-            f"a train of {n} pulses at {rate} Hz is too short for a "
+            f"a train of {n} pulses at {freq} Hz is too short for a "
             f"probe peaking {t_peak:.1f} ms after its onset"
         )
     t_end = t0 + n * dt + 10.0
@@ -441,7 +441,7 @@ def train_resistance(
         cell.model, cell.v0, cell.node, {"max_step": 0.01, **cell.kw}
     )
     when = t_probe + t_peak
-    train = synaptic.epsc_train(n, rate, amp, t0)
+    train = synaptic.epsc_train(n, freq, amp, t0)
     pulse = synaptic.current_event(t_probe, probe, tau=probe_tau)
     null = synaptic.current_event(t0, 0.0)
 

@@ -334,7 +334,7 @@ def soma_impedance(
             current_amp,
             t_end,
             input_node=1,
-            syn=synaptic.SynParams(t_end=t_end, f=freq),
+            syn=synaptic.SynParams(t_end=t_end, sine_freq=freq),
         )
         g, phase = grid()
         # between the steps by a cubic spline: a linear read is 4e-4 to 9e-4
@@ -439,7 +439,7 @@ def sine_threshold_current(
         )
     stop = START + dur
     t_end = stop + TAIL
-    syn = synaptic.SynParams(t_end=t_end, f=freq)
+    syn = synaptic.SynParams(t_end=t_end, sine_freq=freq)
     run = (cell, "sine", START, stop, t_end, syn)
     return _threshold(run, guess, ceiling, rel_tol)
 
@@ -520,30 +520,30 @@ def _threshold(
     )
 
 
-def _train(rate: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
+def _train(freq: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
     """epsg_train_events without the check of the environment."""
-    _checks.check_finite(rate=rate, dur=dur)
-    _bisect.check_positive("rate", rate)
+    _checks.check_finite(freq=freq, dur=dur)
+    _bisect.check_positive("freq", freq)
     _checks.check_not_negative(dur=dur)
     node = _checks.whole("input_node", node)
-    n = max(1, math.ceil(rate * dur / 1000.0 - 1e-9))
+    n = max(1, math.ceil(freq * dur / 1000.0 - 1e-9))
     return tuple(
-        synaptic.Event(START + k * 1000.0 / rate, node, 1.0) for k in range(n)
+        synaptic.Event(START + k * 1000.0 / freq, node, 1.0) for k in range(n)
     )
 
 
 @_checks.numbers_first
 def epsg_train_events(
-    rate: float, *, dur: float = DUR, input_node: int = 1
+    freq: float, *, dur: float = DUR, input_node: int = 1
 ) -> tuple[synaptic.Event, ...]:
-    """Returns an EPSG train: events every 1/rate from START for dur ms.
+    """Returns an EPSG train: events every 1/freq from START for dur ms.
 
     Args:
-        rate: Events per second.
+        freq: Events per second [Hz].
         dur: Train length [ms]: the train has every event that starts
-            before it, ceil(rate * dur / 1000) of them, at least one, so
+            before it, ceil(freq * dur / 1000) of them, at least one, so
             it lasts up to dur (not rounded to the nearest count, which
-            would make the length jump with the rate).
+            would make the length jump with freq).
         input_node: The compartment every event enters, 1-indexed.
 
     Returns:
@@ -551,18 +551,18 @@ def epsg_train_events(
         run scales them).
 
     Raises:
-        ValueError: If rate is not > 0 or dur not >= 0, one of them is
+        ValueError: If freq is not > 0 or dur not >= 0, one of them is
             not finite, or input_node is not a whole number; or if
             MSOAXON_MODE asks for a mode 2.0.0 removed.
     """
     _checks.check_environment()  # as every name of the package does (#321)
-    return _train(rate, dur, input_node)
+    return _train(freq, dur, input_node)
 
 
 @_keywords.checked
 def epsg_train_threshold_conductance(
     cell: models.Cell,
-    rate: float,
+    freq: float,
     *,
     dur: float = DUR,
     rel_tol: float = REL_TOL,
@@ -570,9 +570,9 @@ def epsg_train_threshold_conductance(
     ceiling: float = EPSG_CEILING,
     max_step: float | None = None,
 ) -> float:
-    """Finds the smallest EPSG train at one rate that fires [nS per event].
+    """Finds the smallest EPSG train at one frequency that fires [nS per event].
 
-    Searches. The events are epsg_train_events(rate, dur=dur) at the
+    Searches. The events are epsg_train_events(freq, dur=dur) at the
     soma, all of one peak conductance (the waveform of the Events
     stimulus, rise and decay 0.1 and 0.18 ms, reversal 0 mV); a spike is
     cell.node rising FACTOR mV above the soma. Near resonance the cell
@@ -580,7 +580,7 @@ def epsg_train_threshold_conductance(
     of the lowest one found that is at least 0.1% wide. Narrower ranges
     can exist below it and are left out on purpose, and a range almost
     exactly 0.1% wide can tip either way, so the threshold can step from
-    one rate to the next (_bisect.lowest_crossing).
+    one frequency to the next (_bisect.lowest_crossing).
 
     What it can still miss (#557): it returns the lowest such range that
     it finds, and it does not test every amplitude. A range 0.111% wide or
@@ -593,7 +593,7 @@ def epsg_train_threshold_conductance(
 
     Args:
         cell: A models.Multi or models.Two.
-        rate: Events per second.
+        freq: Events per second [Hz].
         dur: Train length [ms].
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
             acts as 1e-4. A smaller one can decide whether a range about
@@ -617,7 +617,7 @@ def epsg_train_threshold_conductance(
         ones fire.
 
     Raises:
-        ValueError: If rate, dur, rel_tol or guess is not positive and
+        ValueError: If freq, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
         RuntimeError: If the solver fails on a run, with a finite ceiling:
@@ -628,9 +628,9 @@ def epsg_train_threshold_conductance(
         fn="epsg_train_threshold_conductance",
         run={"max_step": max_step},
     )
-    _bisect.check_positive("rate", rate)
+    _bisect.check_positive("freq", freq)
     _bisect.check_positive("dur", dur)
-    events = _train(rate, dur, 1)
+    events = _train(freq, dur, 1)
     t_end = events[-1].t + TAIL
     syn = synaptic.SynParams(t_end=t_end, events=events)
     run = (cell, "Events", START, t_end, t_end, syn)
@@ -674,15 +674,18 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
     epsg_train_threshold_conductance,
 )
 
-# the name each one's frequency had before 2.0.0 (#438)
-_OLD_FREQUENCY = {soma_impedance: ("f",), sine_threshold_current: ("f",)}
+# the name each one's frequency had before 2.0.0 (#438, #550)
+_OLD_FREQUENCY = {
+    soma_impedance: ("f",),
+    sine_threshold_current: ("f",),
+    epsg_train_threshold_conductance: ("rate",),
+}
 # their own first two arguments, which a kw must not give again
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
 # the same two under the names they had before 2.0.0: all that a key which
 # is not a plain str is compared with, as it was before the rename
 _FIRST_BEFORE = {
-    fn: (first[0], *_OLD_FREQUENCY.get(fn, first[1:]))
-    for fn, first in _FIRST.items()
+    fn: (first[0], *_OLD_FREQUENCY[fn]) for fn, first in _FIRST.items()
 }
 
 
@@ -784,7 +787,7 @@ def best_frequency(
         _checks.refuse_mode(kw)  # as each of its runs would
         _checks.handed_on("kw", kw, "best_frequency", fn)
         # fn's own first two arguments (1.x's model and f or rate, now
-        # cell and f or rate): refused before any pool gets work
+        # cell and freq): refused before any pool gets work
         for k in kw:
             # the type first: nothing of a caller's own key (its __eq__,
             # __hash__, __repr__) runs for the new name or for a hint. It
@@ -796,7 +799,7 @@ def best_frequency(
                 )
             # the name 2.0.0 took from fn's frequency (#438): refused here
             # too, as it was under its old name
-            if type(k) is str and k in _OLD_FREQUENCY.get(fn, ()):
+            if type(k) is str and k in _OLD_FREQUENCY[fn]:
                 raise _old_frequency(fn, k)
         if fn is soma_impedance and "cycles" in kw:
             # each run would refuse it, but only once the pool is up
@@ -949,8 +952,8 @@ def _scan_refusal(
     elif found not in kw:
         return None
     own = _keywords.keywords(globals()[name])
-    # not fn's cell and frequency or rate, which the scan sets
-    skip = {*own, "freq", "rate"}
+    # not fn's cell and frequency, which the scan sets
+    skip = {*own, "freq"}
     handed = [k for k in _keywords.keywords(fn) if k not in skip]
     valid = _keywords.describe(found, [*own, *handed])
     removed = _removed.keyword(globals()[name], found)

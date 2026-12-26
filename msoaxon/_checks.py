@@ -1164,7 +1164,7 @@ _OWN_NAMES = {
     "fibre_window": {"n": "n_fibres"},
     "prepulse_coincident_thresholds": {"tau": "epsg_tau"},
     "initiation_fractions": {
-        "syn.freq": "freq",
+        "syn.syn_freq": "freq",
         "syn.gE": "g_e",
         "syn.random_in": "random_in",
     },
@@ -1727,6 +1727,69 @@ def _convertible(kind: type) -> Any:
     return None
 
 
+def _is_there(obj: Any, name: str) -> bool:
+    """Whether obj has an attribute that failed with an AttributeError.
+
+    A slot that is not set is a missing field.
+    """
+    static = inspect.getattr_static(obj, name, _MISSING)
+    return static is not _MISSING and not is_a(
+        static, types.MemberDescriptorType
+    )
+
+
+def field_1x(cls: type, obj: Any, field: str) -> Any:
+    """Reads a field from an object of a class of the caller's, once.
+
+    An object that has the field only under the name it had before 2.0.0
+    (_removed.RENAMED_FIELDS) is refused: its value would be lost in
+    silence. A class derived from cls has every new name from cls, so what
+    counts is what the classes derived from it define. That is read from
+    the classes; the old name is asked of the object only when it lacks
+    the new one.
+
+    Args:
+        cls: msoaxon's own class that has the field.
+        obj: The object.
+        field: The field's name.
+
+    Raises:
+        TypeError: For an object with only the old name.
+        AttributeError: For an object with neither.
+    """
+    old = None
+    for name, new in _removed.old_fields(cls.__name__).items():
+        if new == field:
+            old = name
+    if old is None:
+        return getattr(obj, field)
+    if is_a(obj, cls):
+        kinds = _mro(type(obj))
+        above = [_dict_of(kind) for kind in kinds[: kinds.index(cls)]]
+        lost = any(old in d for d in above) and not any(
+            field in d for d in above
+        )
+        if not lost:
+            return getattr(obj, field)
+    else:
+        try:
+            return getattr(obj, field)
+        except AttributeError:
+            try:
+                getattr(obj, old)
+            except AttributeError:
+                if not _is_there(obj, old):
+                    old = None
+            except Exception:  # noqa: BLE001, S110  (it is there, and fails)
+                pass
+            if old is None:
+                raise
+    raise TypeError(
+        f"{_class_name(type(obj))} has the field {old!r}. "
+        f"{_removed.renamed_field(cls.__name__, old)}"
+    )
+
+
 def _converted(cls: type, obj: Any) -> Any:
     """Returns what of() makes, for one of msoaxon's own classes."""
     if type(obj) is cls:
@@ -1749,12 +1812,9 @@ def _converted(cls: type, obj: Any) -> Any:
     values, missing = {}, []
     for f in dataclasses.fields(cls):
         try:
-            value = getattr(obj, f.name)
+            value = field_1x(cls, obj, f.name)
         except AttributeError:
-            static = inspect.getattr_static(obj, f.name, _MISSING)
-            if static is not _MISSING and not is_a(
-                static, types.MemberDescriptorType
-            ):  # a slot that is not set is a missing field
+            if _is_there(obj, f.name):
                 raise  # the field is there: an error of its property
             if f.default is dataclasses.MISSING:
                 missing.append(f.name)

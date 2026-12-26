@@ -200,7 +200,8 @@ def synaptic_run(cell: Any) -> dict:
     """A Synaptic run, on MATLAB's saved noise trace when it is given."""
     syn = msoaxon.SynParams(
         t_end=T_END,
-        **{k: CASES["synaptic"][k] for k in ("freq", "gE", "VsynE")},
+        syn_freq=CASES["synaptic"]["freq"],  # MATLAB's name (cases.json)
+        **{k: CASES["synaptic"][k] for k in ("gE", "VsynE")},
         random_in=CASES["synaptic"]["randomIn"],
     )
     c = {"stim": "Synaptic", "start": 5, "stop": 15, "amp": 0}

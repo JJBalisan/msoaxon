@@ -407,7 +407,7 @@ def sustained_run(
     """
     cell = make_cell(geometry)
     args = ("Synaptic", coincidence.START, t_end, 0.0, t_end)
-    syn = synaptic.SynParams(t_end=t_end, freq=FREQ, gE=g_e, random_in=seed)
+    syn = synaptic.SynParams(t_end=t_end, syn_freq=FREQ, gE=g_e, random_in=seed)
     try:
         return (*checked.run(cell, *args, syn=syn), [])
     except RuntimeError as e:

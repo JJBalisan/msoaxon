@@ -152,7 +152,7 @@ def trains(a: argparse.Namespace, pool: futures.Executor) -> dict[str, Any]:
         (name, rate): pool.submit(
             measure.train_resistance,
             CELLS[model],
-            rate=rate,
+            freq=rate,
             n=n,
             amp=3000.0,
         )

@@ -800,7 +800,7 @@ def initiation_fractions(
         morph or (mem.morph if mem is not None else multi.LUMPED)
     )
     syn = synaptic.SynParams(
-        t_end=t_end, freq=freq, gE=g_e, random_in=random_in
+        t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
     )
     t, x = multi.mso_axon(
         "Synaptic",

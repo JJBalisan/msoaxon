@@ -744,7 +744,9 @@ def initiation_sites() -> Numbers:
     ahead = [x[2] - x[0] for x in map(times, np.arange(5, 13) / 4)]
 
     def sustained(freq: float, g_e: float, seed: int) -> Any:
-        syn = synaptic.SynParams(t_end=200.0, freq=freq, gE=g_e, random_in=seed)
+        syn = synaptic.SynParams(
+            t_end=200.0, syn_freq=freq, gE=g_e, random_in=seed
+        )
         return checked.run(cell, "Synaptic", 5.0, 200.0, 0.0, 200.0, syn=syn)
 
     seeds = (1396, 1, 2)
