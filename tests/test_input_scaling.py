@@ -30,7 +30,7 @@ from msoaxon import (
 CURRENTS = ("step", "ramp", "ramp2", "sine")
 SYNAPTIC = ("Synaptic", "SynapticPair")
 START, STOP, T_END = 5.0, 6.0, 6.5
-SYN = SynParams(t_end=T_END, f=500.0)
+SYN = SynParams(t_end=T_END, sine_freq=500.0)
 TWO_VALUES = "input_scaling must be 'area' .* or 'none' "
 AIS, NODE = 3, 5  # the distal AIS and a node of Ranvier
 

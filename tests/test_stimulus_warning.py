@@ -22,7 +22,7 @@ from msoaxon import (
 )
 
 TAU = (0.1, 0.3)
-F0 = SynParams(f=0.0, t_end=12.0)
+F0 = SynParams(sine_freq=0.0, t_end=12.0)
 
 
 def caught(fn, action="always"):
@@ -308,7 +308,7 @@ def test_the_factor_is_that_of_the_cells_own_morphology():
     ("stim", "times", "syn"),
     [
         ("ramp", (1.0, 3.0), SynParams()),
-        ("sine", (5.0, 8.0), SynParams(f=0.0)),
+        ("sine", (5.0, 8.0), SynParams(sine_freq=0.0)),
     ],
 )
 def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
@@ -321,5 +321,7 @@ def test_no_input_is_not_also_said_to_deliver_a_share(stim, times, syn):
 
 def test_the_zero_frequency_text_has_the_formula_of_the_docs():
     """t is in ms and f in Hz, so the wave has a / 1000 (review of #452)."""
-    text = _common.stimulus_quirk("two", "sine", 5.0, 8.0, SynParams(f=0.0))
+    text = _common.stimulus_quirk(
+        "two", "sine", 5.0, 8.0, SynParams(sine_freq=0.0)
+    )
     assert "sin(2 pi f (t - start) / 1000) with t in ms" in text

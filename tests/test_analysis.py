@@ -44,7 +44,7 @@ def test_synaptic_memo_returns_equal_read_only_arrays():
     # the cached arrays are the same objects, equal to a fresh computation,
     # and a caller cannot change them
     assert t2 is t and g2 is g
-    t_new, g_new = synaptic._table.__wrapped__(12.5, syn.freq, syn.gE, 4242)
+    t_new, g_new = synaptic._table.__wrapped__(12.5, syn.syn_freq, syn.gE, 4242)
     assert np.array_equal(t, t_new) and np.array_equal(g, g_new)
     for arr in (t, g):
         assert not arr.flags.writeable
@@ -59,7 +59,7 @@ def test_synaptic_memo_keys_on_the_fields_that_fix_the_waveform():
     # a different seed, frequency, gE or length is a different table
     for other in (
         msoaxon.SynParams(t_end=10.0, random_in=12),
-        msoaxon.SynParams(t_end=10.0, random_in=11, freq=300.0),
+        msoaxon.SynParams(t_end=10.0, random_in=11, syn_freq=300.0),
         msoaxon.SynParams(t_end=10.0, random_in=11, gE=2e7),
     ):
         _, g_other = synaptic.synaptic(other)
@@ -70,7 +70,7 @@ def test_synaptic_memo_keys_on_the_fields_that_fix_the_waveform():
     assert len(g_long) > len(g) and len(t_long) == len(g_long)
     # the fields the waveform ignores share the entry
     same = msoaxon.SynParams(
-        t_end=10.0, random_in=11, VsynE=-10.0, diff=2.0, f=100.0
+        t_end=10.0, random_in=11, VsynE=-10.0, diff=2.0, sine_freq=100.0
     )
     assert synaptic.synaptic(same)[1] is g
 
@@ -97,7 +97,7 @@ def test_sweep_settings_follow_binarysearch_m():
     )
     stop, syn, _ = threshold.sweep_setting("sine", 2)
     assert (
-        syn.f == 200 and stop == threshold.START + 1000 / 400
+        syn.sine_freq == 200 and stop == threshold.START + 1000 / 400
     )  # the positive half-cycle
     assert threshold.sweep_x("sine", 2) == 200
     assert (

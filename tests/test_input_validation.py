@@ -405,9 +405,9 @@ def test_a_ramp_needs_a_finite_stop(no_solver, model):
 @pytest.mark.parametrize(
     ("stim", "field"),
     [
-        ("sine", "f"),
+        ("sine", "sine_freq"),
         ("Synaptic", "t_end"),
-        ("Synaptic", "freq"),
+        ("Synaptic", "syn_freq"),
         ("Synaptic", "gE"),
         ("SynapticPair", "VsynE"),
         ("SynapticPair", "diff"),
@@ -495,7 +495,9 @@ def test_what_a_stimulus_ignores_is_not_checked():
         got = _run(model, "Synaptic", syn=short)[1]
         want = _run(model, "Synaptic", syn=synaptic.SynParams(t_end=10.0))[1]
         np.testing.assert_array_equal(got, want)
-    syn = synaptic.SynParams(f=NAN, gE=NAN, events=(synaptic.Event(2.0),))
+    syn = synaptic.SynParams(
+        sine_freq=NAN, gE=NAN, events=(synaptic.Event(2.0),)
+    )
     for model in (multi.mso_axon, two.two_cpt):
         for stim, bad in (
             ("step", {}),
@@ -611,10 +613,10 @@ def test_random_events_are_checked_before_any_draw(change, message):
         (-1, 200.0, "n must be >= 1, got -1"),
         (0, 200.0, "n must be >= 1, got 0"),
         (1.5, 200.0, "n must be a whole number, got 1.5"),
-        (2, 0.0, "rate must be > 0, got 0.0"),
-        (2, -5.0, "rate must be > 0, got -5.0"),
-        (2, NAN, "rate must be finite, got nan"),
-        (2, math.inf, "rate must be finite, got inf"),
+        (2, 0.0, "freq must be > 0, got 0.0"),
+        (2, -5.0, "freq must be > 0, got -5.0"),
+        (2, NAN, "freq must be finite, got nan"),
+        (2, math.inf, "freq must be finite, got inf"),
     ],
 )
 def test_an_epsc_train_needs_pulses_and_a_rate(n, rate, message):

@@ -33,7 +33,7 @@ def tight():
 @pytest.mark.parametrize(
     ("stim", "stop", "amp", "syn"),
     [
-        ("sine", 7.0, 5000.0, SynParams(f=800.0)),
+        ("sine", 7.0, 5000.0, SynParams(sine_freq=800.0)),
         ("EPSGpair", 5.0, 700.0, SynParams(epsg_tau=TAU)),
     ],
     ids=["sine", "pair"],
@@ -105,6 +105,6 @@ def test_a_pulse_of_picoseconds_and_a_huge_peak_is_seen():
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
 def test_a_sine_of_no_amplitude_bounds_no_step(cell):
     # 100 MHz for 0.1 ms: 40,000 steps with the bound
-    syn = SynParams(f=1e8)
+    syn = SynParams(sine_freq=1e8)
     ts, _ = run(cell, "sine", 0.0, 0.1, 0.0, 0.1, syn=syn)
     assert len(ts) < 200

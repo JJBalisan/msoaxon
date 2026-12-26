@@ -201,14 +201,14 @@ PARAMS: dict[str, Kw] = {
         "kht_tau": 0.6,
     },
 }
-NOISE = {"freq": 500.0, "gE": 8e6, "random_in": 7, "VsynE": -10.0}
+NOISE = {"syn_freq": 500.0, "gE": 8e6, "random_in": 7, "VsynE": -10.0}
 # stimulus, SynParams keywords, the run's
 INPUTS: dict[str, tuple[tuple[str, float, float, float], Kw, Kw]] = {
     "step": (("step", 5.0, 10.0, 4500.0), {}, {"input_node": 3}),
     "hyperpolarising step": (("step", 5.0, 10.0, -4000.0), {}, {}),
     "ramp": (("ramp", 4.0, 5.5, 9000.0), {}, {}),
     "ramp2": (("ramp2", 4.0, 5.5, 9000.0), {}, {}),
-    "sine": (("sine", 5.0, 11.0, 5000.0), {"f": 400.0}, {}),
+    "sine": (("sine", 5.0, 11.0, 5000.0), {"sine_freq": 400.0}, {}),
     "noise": (("Synaptic", 5.0, 9.0, 0.0), NOISE, {}),
     "noise, twice": (
         ("SynapticPair", 5.0, 14.5, 0.0),

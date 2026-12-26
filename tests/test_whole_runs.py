@@ -42,7 +42,7 @@ CELLS = {"two": Two(), "multi": Multi()}
 MEASURES = {
     "step": (measure.passive_response, 2),
     "sine": (lambda cell: resonance.soma_impedance(cell, 300.0), 1),
-    "Events": (lambda cell: measure.train_resistance(cell, rate=500.0), 4),
+    "Events": (lambda cell: measure.train_resistance(cell, freq=500.0), 4),
 }
 
 
@@ -70,7 +70,7 @@ def test_every_run_a_measurement_reads_is_whole(
 @pytest.mark.parametrize("stim", MEASURES)
 def test_a_run_that_the_solver_cannot_finish_raises(model, stim):
     events = (synaptic.Event(5.0, 1, 1e60),)
-    syn = synaptic.SynParams(t_end=12.0, f=200.0, events=events)
+    syn = synaptic.SynParams(t_end=12.0, sine_freq=200.0, events=events)
     with (
         np.errstate(all="ignore"),
         pytest.raises(RuntimeError, match="integration failed"),

@@ -48,7 +48,7 @@ def test_a_search_takes_steps_as_long_as_a_run_does():  # R06
     assert not fires(cell, "step", 5.0, 105.0, amp * (1 - 2e-6), 110.0)
 
     amp = resonance.sine_threshold_current(cell, 300.0, rel_tol=1e-6)
-    syn = SynParams(t_end=60.0, f=300.0)
+    syn = SynParams(t_end=60.0, sine_freq=300.0)
     assert fires(cell, "sine", 5.0, 55.0, amp, 60.0, syn=syn)
     assert not fires(cell, "sine", 5.0, 55.0, amp * (1 - 2e-6), 60.0, syn=syn)
 

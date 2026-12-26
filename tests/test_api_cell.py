@@ -70,7 +70,7 @@ def test_somatic(name):
 @pytest.mark.parametrize("name", ["two", "multi-scott"])
 def test_train_resistance(name):
     cell, model, v0, kw = CELLS[name]
-    args = {"rate": 400.0, "n": 6, "amp": 300.0}
+    args = {"freq": 400.0, "n": 6, "amp": 300.0}
     old = measure.train_resistance(given(model, v0, **kw), **args)
     same(measure.train_resistance(cell, **args), old)
     if name == "two":
@@ -108,7 +108,9 @@ def test_initiation():
     cell = Multi(-62.0, 4, morph=morph, membrane={"soma_na_vhalf": -70.0})
     kw = {"t_end": 20.0, "g_e": 1.04e8}
     mem = multi.membrane(-62.0, morph=morph, soma_na_vhalf=-70.0)
-    syn = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
+    syn = msoaxon.SynParams(
+        t_end=20.0, syn_freq=350.0, gE=1.04e8, random_in=1396
+    )
     # the arguments themselves: the model's run, read out by hand
     t, x = multi.mso_axon(
         *("Synaptic", 5.0, 20.0, 0.0, 4, "active-full", 20.0, -62.0, 1),

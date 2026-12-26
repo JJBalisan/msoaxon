@@ -23,7 +23,7 @@ from msoaxon import (
     ("name", "value"),
     [
         ("t_end", np.float32(15.005)),  # one sample less than in double
-        ("freq", np.float32(350.0)),
+        ("syn_freq", np.float32(350.0)),
         ("gE", np.int32(100_000_000)),  # times 37 is past an int32
         ("gE", np.float16(2000.0)),
         ("gE", np.array(2e7, np.float32)),

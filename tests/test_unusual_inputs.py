@@ -916,7 +916,7 @@ BY_HAND = [
     (lambda: synaptic.current_event(5.0, True), "amp", "current_event"),
     (lambda: synaptic.current_event(True, 1.0), "t", "current_event"),
     (lambda: synaptic.epsc_train(2, 100, True), "amp", "epsc_train"),
-    (lambda: synaptic.epsc_train(2, True, 1.0), "rate", "epsc_train"),
+    (lambda: synaptic.epsc_train(2, True, 1.0), "freq", "epsc_train"),
     (lambda: synaptic.epsc_train(2, 100, 1.0, t0=True), "t0", "epsc_train"),
     (
         lambda: synaptic.PairSource()(True, 1.0),
@@ -1619,12 +1619,12 @@ def later(**fields):
     ("stim", "field"),
     [
         ("Synaptic", "gE"),
-        ("Synaptic", "freq"),
+        ("Synaptic", "syn_freq"),
         ("Synaptic", "t_end"),
         ("Synaptic", "random_in"),
         ("EPSG", "VsynE"),
         ("EPSGpair", "diff"),
-        ("sine", "f"),
+        ("sine", "sine_freq"),
         ("step", "gE"),
     ],
 )
@@ -1850,7 +1850,7 @@ def test_a_number_that_is_not_finite_does_not_come_out_as_a_result(
 
 
 def test_a_table_of_the_noise_needs_finite_settings():
-    for field in ("gE", "freq"):
+    for field in ("gE", "syn_freq"):
         syn = msoaxon.SynParams(t_end=0.1)
         setattr(syn, field, NAN)
         with pytest.raises(ValueError, match=f"syn.{field} must be finite"):
@@ -1963,7 +1963,7 @@ SAYS = {
     "prepulse_coincident_thresholds-epsg_tau": "^tau must be finite, got ",
     "soma_impedance-settle": T_END,
     "sine_threshold_current-dur": T_END,
-    "initiation_fractions-freq": "^syn.freq must be finite, got ",
+    "initiation_fractions-freq": "^syn.syn_freq must be finite, got ",
     "initiation_fractions-g_e": "^syn.gE must be finite, got ",
     "initiation_fractions-random_in": "^syn.random_in must be a whole number",
     # SciPy's own words, where a slope is read from the voltage
@@ -2728,7 +2728,15 @@ def test_events_themselves_are_read_from_any_holder_as_before(cell, no_run):
             coincidence.coincident_threshold(cell, events=events)
 
 
-SYN_FIELDS = ("t_end", "freq", "gE", "VsynE", "random_in", "diff", "f")
+SYN_FIELDS = (
+    "t_end",
+    "syn_freq",
+    "gE",
+    "VsynE",
+    "random_in",
+    "diff",
+    "sine_freq",
+)
 
 
 @CELLS

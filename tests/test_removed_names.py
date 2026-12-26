@@ -48,7 +48,7 @@ PAIRS = [synaptic.PairSource()(0.0, g) for g in (60.0, 74.0)]
 X, P = np.array([0.0, 0.1, 0.2, 0.3, 0.4]), [0.0, 0.4, 1.0, 0.6, 0.1]
 T = np.linspace(0.0, 2.0, 21)
 STATE = np.column_stack([np.sin(T), np.cos(T)])
-SYN = msoaxon.SynParams(t_end=20.0, freq=350.0, gE=1.04e8, random_in=1396)
+SYN = msoaxon.SynParams(t_end=20.0, syn_freq=350.0, gE=1.04e8, random_in=1396)
 
 
 def synaptic_run():
@@ -100,7 +100,7 @@ REPLACED = {
     "measure.passive_response": lambda f: f(TWO, n_grid=2001),
     "measure.soma_voltage": lambda f: f(T, STATE, -1.0, 0.5, 1.5, 0.01),
     "measure.tuning_summary": lambda f: f(X, P),
-    "measure.train_resistance": lambda f: f(TWO, rate=400.0, n=6, amp=300.0),
+    "measure.train_resistance": lambda f: f(TWO, freq=400.0, n=6, amp=300.0),
     "initiation.spike_sites": lambda f: f(*synaptic_run()),
     "initiation.site_fractions": lambda f: f(
         initiation.spike_sites(*synaptic_run())

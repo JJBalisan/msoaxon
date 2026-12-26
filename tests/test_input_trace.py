@@ -18,7 +18,7 @@ T_END = 20.0
 START, STOP = 5.0, 9.0
 # before, at and after each edge, and between them
 TIMES = (0.0, 4.999, 5.0, 5.001, 5.3, 6.25, 7.0, 8.999, 9.0, 9.001, 12.5, 19.9)
-SYN = synaptic.SynParams(t_end=T_END, f=400.0, diff=0.7, random_in=3)
+SYN = synaptic.SynParams(t_end=T_END, sine_freq=400.0, diff=0.7, random_in=3)
 AMP = {"Synaptic": 0.0, "SynapticPair": 0.0, "EPSG": 30.0, "EPSGpair": 30.0}
 
 

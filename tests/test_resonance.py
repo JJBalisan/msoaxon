@@ -197,7 +197,7 @@ def test_epsg_train_threshold_dips_where_the_period_matches_the_ring():
 def test_threshold_functions_check_their_arguments():
     with pytest.raises(ValueError, match="dur"):
         R.sine_threshold_current(TWO, 300.0, dur=0.0)
-    with pytest.raises(ValueError, match="rate"):
+    with pytest.raises(ValueError, match="freq"):
         R.epsg_train_threshold_conductance(TWO, -1.0)
 
 

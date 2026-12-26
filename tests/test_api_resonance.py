@@ -181,8 +181,8 @@ SIGNATURES = {
     R.impedance_times: "freq * settle cycles",
     R.soma_impedance: "cell freq * amp settle cycles max_step",
     R.sine_threshold_current: "cell freq * dur rel_tol guess ceiling max_step",
-    R.epsg_train_events: "rate * dur input_node",
-    R.epsg_train_threshold_conductance: "cell rate * dur rel_tol guess ceiling "
+    R.epsg_train_events: "freq * dur input_node",
+    R.epsg_train_threshold_conductance: "cell freq * dur rel_tol guess ceiling "
     "max_step",
     R.best_frequency: "fn cell freqs * maximum kw workers executor key n_fine",
     R.subthreshold_resonance_scan: "cell * freqs workers executor n_fine "
@@ -260,7 +260,7 @@ SHORT = {"dur": 5.0, "rel_tol": 1e-2}
 THRESHOLDS = {
     R.soma_impedance: ({}, "freq"),
     R.sine_threshold_current: (SHORT, "freq"),
-    R.epsg_train_threshold_conductance: (SHORT, "rate"),
+    R.epsg_train_threshold_conductance: (SHORT, "freq"),
 }
 SCANS = {
     R.subthreshold_resonance_scan: ({}, "freqs"),

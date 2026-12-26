@@ -90,7 +90,14 @@ def train(rate, dur, amp):
 
 def sine(f, dur, amp):
     t_end = 5.0 + dur + resonance.TAIL
-    return "sine", 5.0, 5.0 + dur, amp, t_end, SynParams(t_end=t_end, f=f)
+    return (
+        "sine",
+        5.0,
+        5.0 + dur,
+        amp,
+        t_end,
+        SynParams(t_end=t_end, sine_freq=f),
+    )
 
 
 def fires(cell, stimulus, criterion):
