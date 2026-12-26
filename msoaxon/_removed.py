@@ -9,6 +9,7 @@ with the same text. Any other name gets Python's own message. Not public:
 the reference lists none of these (docs/_ext/public_api.py).
 """
 
+import dataclasses
 import dis
 import functools
 import inspect
@@ -467,6 +468,20 @@ class _OldField:
         raise AttributeError(self._text, name=self._name)
 
 
+def _takes_keyword(cls: type, name: str) -> bool:
+    """Whether a subclass can take name for its own use outside its fields."""
+    if any(field.name == name for field in dataclasses.fields(cls)):
+        return False
+    try:
+        params = inspect.signature(cls.__init__).parameters
+    except (TypeError, ValueError):
+        # Let a constructor without a signature decide what it accepts.
+        return True
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
 def renamed_inputs(cls: type) -> type:
     """Makes a class of settings refuse the old names of its fields.
 
@@ -484,9 +499,17 @@ def renamed_inputs(cls: type) -> type:
     # A dataclass subclass gets its own __init__ but inherits __new__.
     @functools.wraps(init)
     def __new__(_cls: type, *_args: Any, **kw: Any) -> Any:  # noqa: N807
-        if kw:
-            _refuse_old(old, kw, f"{_cls.__name__}()")
+        if _cls is not cls and kw:
+            for name in kw:
+                if name in old and not _takes_keyword(_cls, name):
+                    _refuse_old(old, (name,), f"{_cls.__name__}()")
         return object.__new__(_cls)
+
+    @functools.wraps(init)
+    def __init__(self: Any, *args: Any, **kw: Any) -> None:  # noqa: N807
+        if kw:
+            _refuse_old(old, kw, f"{type(self).__name__}()")
+        init(self, *args, **kw)
 
     def __setstate__(self: Any, state: Any) -> None:  # noqa: N807
         # (fields, slots) for a derived class that has __slots__
@@ -506,6 +529,7 @@ def renamed_inputs(cls: type) -> type:
             setattr(self, name, value)
 
     cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
+    cls.__init__ = __init__  # type: ignore[misc]
     cls.__setstate__ = __setstate__  # type: ignore[attr-defined]
     for name in old:
         setattr(cls, name, _OldField(cls.__name__, name))
