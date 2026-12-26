@@ -217,6 +217,7 @@ def _simulate(
     mem: multi.Membrane | None = None,
     morph: multi.Morphology | None = None,
     input_node2: int | None = None,
+    input_scaling: str = _common.BY_AREA,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision:
     """Runs mso_axon (model="multi") or two_cpt (model="two"): _run's body.
@@ -230,12 +231,14 @@ def _simulate(
         node: The compared compartment, 1-indexed.
         t_end: End of the run [ms].
         v0: Initial (and default leak reversal) potential [mV].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         model_type: Which channels are active.
         mem: Channel overrides from multi.membrane(); multi only.
         morph: A multi-compartment morphology; multi only.
         input_node2: Second input site for "EPSGbilateral"; multi only.
+        input_scaling: "area" or "none" (see mso_axon); multi only.
         **kw: Further model keywords (max_step, stop_on_spike, r1,
             tau_est, ...), passed on unchanged.
 
@@ -245,9 +248,9 @@ def _simulate(
 
     Raises:
         ValueError: If model is neither "multi" nor "two", or if mem,
-            morph or input_node2 is given with model="two" (they exist
-            only in the multi-compartment model, so they are not
-            silently dropped).
+            morph, input_node2 or input_scaling="none" is given with
+            model="two" (they exist only in the multi-compartment model,
+            so they are not silently dropped).
     """
     # the cell's (_run): a Multi or a Two itself was checked when it was
     # made, and one of a class of the caller's is taken as in 1.x
@@ -275,6 +278,7 @@ def _simulate(
                 mem=mem,
                 morph=morph,
                 input_node2=input_node2,
+                input_scaling=input_scaling,
                 **kw,
             )
         except TypeError as error:
@@ -296,6 +300,14 @@ def _simulate(
             ValueError,
             f"{', '.join(given)} only apply to the multi-compartment model",
             given[0],
+        )
+    if _common.whole_input(input_scaling):
+        option = _common.INPUT_SCALING
+        raise _checks.fault(
+            ValueError,
+            f"{option}={input_scaling!r} applies to a Multi only: a Two does "
+            f"not scale its inputs by compartment area. Leave {option} out",
+            option,
         )
     try:
         return two.two_cpt(
@@ -345,7 +357,7 @@ def _run(
         amp: Stimulus amplitude.
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed; 1 if neither
-            the call nor the cell gives it.
+            the call nor the cell gives it. "Events" ignore it.
         syn: Synaptic waveform settings (SynParams), or None, the same.
         **kw: Further model keywords (max_step, stop_on_spike,
             input_node2, the private _decide, ...); one also in the
@@ -472,7 +484,7 @@ _RUN_NUMBERS = _checks.Numbers(
     "msoaxon.run",
     _RUN_NAMES,
     frozenset(_RUN_NAMES),
-    frozenset(("cell", "stim", "syn", *_RUN_NAMES)),
+    frozenset(("cell", "stim", "syn", _common.INPUT_SCALING, *_RUN_NAMES)),
     open=True,
     whole=frozenset(("input_node", "input_node2")),
     single=frozenset(_RUN_NAMES),  # each is one number
@@ -528,6 +540,7 @@ def run(
     input_node: int = 1,
     syn: synaptic.SynParams | None = None,
     input_node2: int | None = None,
+    input_scaling: str = _common.BY_AREA,
     **kw: Any,
 ) -> tuple[np.ndarray, np.ndarray]:
     """One run of cell, with the cell's v0, node and options.
@@ -545,7 +558,8 @@ def run(
             mean is amp/pi.
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed: in a Two, the
-            soma for 1 and the axon compartment for any other. In a Multi
+            soma for 1 and the axon compartment for any other ("Events"
+            ignore it: each has a node of its own). In a Multi
             only the EPSGs enter another compartment as their arguments
             say. A "ramp", "ramp2", "sine", "Synaptic" or "SynapticPair"
             there is that compartment's area over the soma's of what amp
@@ -553,7 +567,7 @@ def run(
             and 1/4220 at a node of Ranvier), and a "step" enters the soma
             whatever input_node is
             (msoAxon.m's behaviour, kept; such a run issues
-            StimulusWarning).
+            StimulusWarning). input_scaling="none" gives all of it.
         syn: Synaptic waveform settings (SynParams), or None. Give its
             t_end: left out, a synaptic input ends at 20 ms. The time the events
             start matters: a default Multi is still settling early in a run, so
@@ -561,6 +575,15 @@ def run(
             membrane={"rebalance_rest": True} removes this (docs/events.md).
         input_node2: Second input site for "EPSGbilateral"; Multi only.
             An error with any other stimulus.
+        input_scaling: How a Multi takes a current, or a "Synaptic" or
+            "SynapticPair" conductance, away from the soma. "area", the
+            default, is msoAxon.m's: scaled by that compartment's area
+            over the soma's, and a "step" enters the soma (see
+            input_node). "none" puts the whole input into compartment
+            input_node, a "step" too, and issues no StimulusWarning about
+            the site. The two are the same at the soma, and for the EPSGs
+            and "Events". "none" is an error with a Two, which does
+            not scale its inputs by compartment area.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
             cost of a run grows about as t_end / max_step (the solver
             chooses its steps, and a stop on a spike ends it early), and
@@ -585,7 +608,9 @@ def run(
             SynParams' t_end was left out.
         msoaxon.StimulusWarning: If the stimulus gives no input or another
             one than its arguments say (see mso_axon), as a current in a
-            Multi at an input_node other than 1 does.
+            Multi at an input_node other than 1 does, unless
+            input_scaling="none"; or if a "sine" is so fast that it
+            forces about a million solver steps or more.
     """
     # the cell, a mem= and a morph= of the run, and the cell's morphology
     # first, as they are now: a keyword's name can be of a class of the
@@ -605,6 +630,8 @@ def run(
         (start, stop, amp, t_end, input_node, input_node2),
         _checks.NO_KEYWORDS,
     )
+    if input_scaling is not _common.BY_AREA:  # only where it is given
+        kw[_common.INPUT_SCALING] = input_scaling
     try:
         return _run(
             cell,
@@ -890,7 +917,8 @@ def response(
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
         check_quiet: For a search's probe: raise if the cell fires before
@@ -1042,7 +1070,8 @@ def spikes(
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
         **kw: Further _run keywords. Those of the arguments above that

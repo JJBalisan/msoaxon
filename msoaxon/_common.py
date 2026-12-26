@@ -56,7 +56,8 @@ class StimulusWarning(UserWarning):
     MATLAB's quirks, kept for the published results (docs/validation.md,
     "Quirks kept on purpose"): the 45-compartment model cuts an EPSG off at
     stop and applies a ramp only after 5 ms, two_cpt's ramp2 rises from
-    5 ms whatever start is, and a sine of f = 0 is 0 throughout. Each run
+    5 ms whatever start is, and a sine of f = 0 is 0 throughout. A sine so
+    fast that it forces about MANY_STEPS steps issues it too (#449). Each run
     that meets one issues this, its text fixed by the arguments (not the
     amplitude), so a search or sweep shows it once.
     """
@@ -215,7 +216,8 @@ def check_args(
         stim_type: The stimulus name; must be one of `stim_types`.
         model_type: The channel set; must be one of MODEL_TYPES.
         node: The compared compartment, 1-indexed, min_node..node_max.
-        input_node: Where the stimulus enters, 1-indexed, 1..n_max.
+        input_node: Where the stimulus enters, 1-indexed, 1..n_max
+            ("Events" ignore it).
         min_node: The smallest allowed `node` (2 in two_cpt, where node
             1 would be the soma itself).
         start: Stimulus start [ms].
@@ -846,6 +848,30 @@ def _epsg_stop(tau: tuple[float, float]) -> str:
 SOMA_SCALED = ("ramp", "ramp2", "sine", "Synaptic", "SynapticPair")
 
 
+# the option of msoaxon.run and mso_axon that gives the whole input (#472):
+# its name, its default (the soma's area divides, msoAxon.m's) and the other
+INPUT_SCALING = "input_scaling"
+BY_AREA, UNSCALED = "area", "none"
+
+
+def whole_input(input_scaling: str) -> bool:
+    """Returns whether input_scaling asks for the whole input (#472).
+
+    Raises:
+        ValueError: For anything but its two values, which it names.
+    """
+    if not isinstance(input_scaling, str) or (
+        input_scaling not in (BY_AREA, UNSCALED)
+    ):
+        raise ValueError(
+            f"{INPUT_SCALING} must be {BY_AREA!r} (the default: an input away "
+            f"from the soma is scaled by its compartment's area over the "
+            f"soma's, and a step enters the soma) or {UNSCALED!r} (the whole "
+            f"input enters input_node), got {input_scaling!r}"
+        )
+    return input_scaling == UNSCALED
+
+
 def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
     """Returns the text for a 45-compartment input away from the soma (#441).
 
@@ -869,7 +895,9 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
             f"the step enters the soma, not compartment {input_node}: the "
             f"45-compartment model (as msoAxon.m) puts a step into "
             f"compartment 1 whatever input_node is. Pass input_node=1 for the "
-            f"run it gives (two_cpt puts a step into its axon compartment)."
+            f"run it gives (two_cpt puts a step into its axon compartment), or "
+            f"{INPUT_SCALING}={UNSCALED!r} for a step into compartment "
+            f"{input_node}."
         )
     if stim_type not in SOMA_SCALED or share == 1:
         return None
@@ -883,13 +911,13 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
             f"the {stim_type} conductance in compartment {input_node} is "
             f"{share:.4g} times the one SynParams gives (1/{1 / share:.4g} of "
             f"it): {why}. Multiply SynParams' gE by {1 / share:.4g} for the "
-            f"whole conductance there."
+            f"whole conductance there, or pass {INPUT_SCALING}={UNSCALED!r}."
         )
     return (
         f"the {stim_type} puts {share:.4g} times amp into compartment "
         f"{input_node} (amp / {1 / share:.4g}): {why}. Multiply amp by "
         f"{1 / share:.4g} for amp pA there (two_cpt gives its axon "
-        f"compartment the whole amp)."
+        f"compartment the whole amp), or pass {INPUT_SCALING}={UNSCALED!r}."
     )
 
 
@@ -910,7 +938,8 @@ def stimulus_quirk(
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (f, epsg_tau).
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         share: The area of that compartment over the soma's ("multi" only).
 
     Returns:
@@ -1003,6 +1032,72 @@ def warn_stimulus(
     message = stimulus_quirk(
         model, stim_type, start, stop, syn, input_node, share
     )
+    if message is not None:
+        warn_deferred(message, StimulusWarning)
+
+
+# a sine is worth a warning from about this many forced steps on (#449): the
+# rows of such a run are 0.1 GB in a Two and 2.5 GB in a Multi
+MANY_STEPS = 1_000_000
+# while a sine is on, a solver step is held to its period over this, up to the
+# rounding of the times (consts.rs's SINE_STEPS, which only Rust has;
+# test_fast_sine_warning.py counts the rows)
+_STEPS_A_PERIOD = 4
+
+
+def fast_sine(
+    f: float, start: float, stop: float, t_end: float, n_states: int
+) -> str | None:
+    """Returns the text for a sine of about MANY_STEPS or more, or None.
+
+    Args:
+        f: The sine's frequency [Hz].
+        start: Stimulus start [ms].
+        stop: Stimulus stop [ms].
+        t_end: End of the run [ms].
+        n_states: The model's states: a row is these and the time.
+    """
+    end = min(float(stop), float(t_end))
+    on = end - max(float(start), 0.0)
+    # 5.1 - 5 is a little under 0.1: the times' rounding, at most an ulp of
+    # the later one, and that of the products (1e-15 each) must not hide a
+    # sine that is at the limit by the numbers as written
+    steps = _STEPS_A_PERIOD * abs(float(f)) * (on + math.ulp(end)) / 1000.0
+    steps *= 1 + 1e-14
+    if not steps >= MANY_STEPS:
+        return None
+    # rounded down, and "about": where a step is close to the times' own
+    # rounding the solver's steps can be a little longer (999,649 for 1e6)
+    down = decimal.Context(prec=3, rounding=decimal.ROUND_FLOOR)
+    least = float(down.create_decimal_from_float(steps))
+    size = steps * (n_states + 1) * 8 / 1e6
+    memory = f"{size:.3g} MB" if size < 1000 else f"{size / 1000:.3g} GB"
+    return (
+        f"a sine of {float(f):g} Hz holds every solver step to about a quarter "
+        f"of its period, so the {on:g} ms that it is on take about "
+        f"{least:,.0f} steps or more. The run keeps a row for each: "
+        f"about {memory}, and up to about three times that while it runs. "
+        f"If this is not meant, check SynParams(f=...), which is in Hz, or "
+        f"make the sine shorter."
+    )
+
+
+def warn_fast_sine(
+    stim_type: str,
+    start: float,
+    stop: float,
+    amp: float,
+    t_end: float,
+    f: float,
+    n_states: int,
+) -> None:
+    """Issues StimulusWarning if a sine forces very many steps (#449).
+
+    See fast_sine; as warn_stimulus. An amplitude of 0 forces none.
+    """
+    if stim_type != "sine" or amp == 0:
+        return
+    message = fast_sine(f, start, stop, t_end, n_states)
     if message is not None:
         warn_deferred(message, StimulusWarning)
 

@@ -686,6 +686,8 @@ impl MultiRhs {
     /// every name declared in `Gating` to its value (`_fast._gating()`).
     /// "Events" takes its table as the `ev_*` arrays, one entry per event
     /// (`synaptic.event_arrays`; `ev_k` 0-based), with `amp` the run's `I`.
+    /// `whole` puts all of a current or a Synaptic conductance into `k`
+    /// (#472); False is msoAxon.m's share of it.
     /// `g_m` is the M-type K density per compartment (`Membrane.g_m`), or
     /// None: no M current, and the state is 7n long instead of 8n.
     /// `two_gate_h` is the two-gate h current as (fast share, fast, slow),
@@ -699,7 +701,8 @@ impl MultiRhs {
         parent, child, active, gating, stim_type, g_m=None, two_gate_h=None, axon_h=None,
         start=0.0, stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
         t_syn=None, g_syn=None, vsyn=0.0, diff=None, ev_t=None, ev_k=None,
-        ev_g=None, ev_rise=None, ev_decay=None, ev_inv_peak=None, ev_e_rev=None
+        ev_g=None, ev_rise=None, ev_decay=None, ev_inv_peak=None, ev_e_rev=None,
+        whole=false
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -739,6 +742,7 @@ impl MultiRhs {
         ev_decay: Option<Arr1<'_, f64>>,
         ev_inv_peak: Option<Arr1<'_, f64>>,
         ev_e_rev: Option<Arr1<'_, f64>>,
+        whole: bool,
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
         let params = core::Params {
@@ -772,6 +776,7 @@ impl MultiRhs {
             vsyn,
             diff,
             events,
+            whole,
         };
         Ok(MultiRhs {
             quiet: stim_type == "none",
