@@ -705,6 +705,34 @@ def _old_frequency(fn: Callable[..., Any], k: str) -> TypeError:
     )
 
 
+def _check_scan_keys(fn: Callable[..., Any], kw: dict[str, Any]) -> None:
+    """Refuse keywords that duplicate arguments supplied by the scan."""
+    # fn's own first two arguments (1.x's model and f or rate, now
+    # cell and freq): refused before any pool gets work
+    for k in kw:
+        # the type first: nothing of a caller's own key (its __eq__,
+        # __hash__, __repr__) runs for the new name or for a hint. It
+        # is asked what it was asked before the rename, no more
+        names = _FIRST[fn] if type(k) is str else _FIRST_BEFORE[fn]
+        if (
+            fn is epsg_train_threshold_conductance
+            and type(k) is str
+            and k in ("rate", "freq")
+        ):
+            raise TypeError(
+                "best_frequency supplies freq for each run. Please "
+                f"leave {k} out of kw and pass the frequencies as freqs=."
+            )
+        if k in ("model", *names):
+            raise TypeError(
+                f"{fn.__name__}() got multiple values for argument {k!r}"
+            )
+        # the name 2.0.0 took from fn's frequency (#438): refused here
+        # too, as it was under its old name
+        if type(k) is str and k in _OLD_FREQUENCY[fn]:
+            raise _old_frequency(fn, k)
+
+
 @_keywords.checked
 def best_frequency(
     fn: Callable[..., float | complex],
@@ -786,21 +814,7 @@ def best_frequency(
     if ours:
         _checks.refuse_mode(kw)  # as each of its runs would
         _checks.handed_on("kw", kw, "best_frequency", fn)
-        # fn's own first two arguments (1.x's model and f or rate, now
-        # cell and freq): refused before any pool gets work
-        for k in kw:
-            # the type first: nothing of a caller's own key (its __eq__,
-            # __hash__, __repr__) runs for the new name or for a hint. It
-            # is asked what it was asked before the rename, no more
-            names = _FIRST[fn] if type(k) is str else _FIRST_BEFORE[fn]
-            if k in ("model", *names):
-                raise TypeError(
-                    f"{fn.__name__}() got multiple values for argument {k!r}"
-                )
-            # the name 2.0.0 took from fn's frequency (#438): refused here
-            # too, as it was under its old name
-            if type(k) is str and k in _OLD_FREQUENCY[fn]:
-                raise _old_frequency(fn, k)
+        _check_scan_keys(fn, kw)
         if fn is soma_impedance and "cycles" in kw:
             # each run would refuse it, but only once the pool is up
             _checks.count("cycles", kw["cycles"], MIN_CYCLES)
