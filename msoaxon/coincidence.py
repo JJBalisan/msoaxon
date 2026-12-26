@@ -136,12 +136,16 @@ class Relative:
     The reference is measured with the values given, as doubles: a
     float16 timing counts as the double of the same value.
 
+    Relative.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         fraction: The fraction of the spike height, strictly between 0
             and 1.
     """
 
     fraction: float
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Checks the fraction.

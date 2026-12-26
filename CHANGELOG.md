@@ -378,6 +378,12 @@ tables; the nightly check accepts either set as a whole (#318).
 
 ### Added
 
+- `of`, which makes one of msoaxon's input objects from an object of a class
+  of your own: `Event.of(obj)`, and the same for `Inhibition`, `PairSource`,
+  `Fixed`, `SynParams`, `Relative`, `Spike`, `Multi` and `Two` (#493). It reads
+  each field once, by its name, and checks it as the constructor does. An
+  object that is not converted is used as before. `docs/events.md` has an
+  example.
 - A website, built with Sphinx from `docs/`: the quickstart, the eight pages
   that were PYTHON.md, the migration guide, the changelog, CONTRIBUTING and an
   API reference taken from the docstrings. It is built on pull requests and on
@@ -774,8 +780,8 @@ tables; the nightly check accepts either set as a whole (#318).
     passed on to a function or used to make an object of msoaxon's own.
     With `class MyEvent(Event)`,
     `coincident_threshold(Two(), 0.0, events=(MyEvent(5.0, 2,
-    Fraction(30)),))` still returns a threshold. A check of such objects is
-    planned for 2.1 (issue #493).
+    Fraction(30)),))` still returns a threshold. To have such
+    an object checked, convert it: `Event.of(obj)` (#493).
   - A limit, in `docs/port.md`: in a few places the text of a refusal can
     still run code of the caller's, such as the `repr()` of a value (issue
     #486).

@@ -169,6 +169,8 @@ _V0_LOW, _V0_HIGH = _common.V0_RANGE
 class Multi:
     """The 45-compartment model (multi.mso_axon) and its options.
 
+    Multi.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         v0: Initial potential [mV], from -150 to 50, and the rest only with
             membrane={"rebalance_rest": True}: without it the membrane's
@@ -190,7 +192,8 @@ class Multi:
         ValueError: When a Multi is made with a node outside that range,
             an unknown model_type or a tol that is not > 0 (#438), beside
             what __post_init__ refuses. A cell of a class of your own is
-            checked at its first use, as each cell is at every use.
+            checked at its first use, as each cell is at every use;
+            Multi.of() checks it at once.
     """
 
     v0: float = -68.0
@@ -199,6 +202,8 @@ class Multi:
     morph: multi.Morphology | None = None
     membrane: Any = None
     tol: float = multi.RTOL
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Keeps the settings as the cell's own, and checks v0 and morph.
@@ -260,6 +265,8 @@ class Multi:
 class Two:
     """The two-compartment model (two.two_cpt) and its options.
 
+    Two.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         v0: Rest and initial potential [mV], from -150 to 50. Not every
             value in that range runs: far below rest a gate is shut, and
@@ -283,7 +290,8 @@ class Two:
         ValueError: When a Two is made with a node outside that range, an
             unknown model_type or a tol that is not > 0 (#438), beside
             what __post_init__ refuses. A cell of a class of your own is
-            checked at its first use, as each cell is at every use.
+            checked at its first use, as each cell is at every use;
+            Two.of() checks it at once.
     """
 
     v0: float = -68.0
@@ -291,6 +299,8 @@ class Two:
     model_type: str = "active-full"
     params: Any = None
     tol: float = two.RTOL
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Keeps the settings as the cell's own, and checks v0.

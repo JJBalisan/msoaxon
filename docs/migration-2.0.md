@@ -296,8 +296,10 @@ numbers in an `Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`,
 rule. That is for objects of these classes themselves. Fields of a class of your
 own are read as in 1.x, without a check for plain numbers at entry. A value can
 still be refused when passed on to a function or used to make an object of
-msoaxon's own. The whole rule, with what is refused and what stays as it is, is
-in [the notes on the port](port.md).
+msoaxon's own. `Event.of(obj)` makes a checked `Event` from an object of yours,
+and the other classes named here have `of` too, but for `Membrane` and
+`Morphology` (#493). The whole rule, with what is refused and what stays as it
+is, is in [the notes on the port](port.md).
 
 **Calls that ran in 1.x and are refused now**, besides the numbers above:
 
