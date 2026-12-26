@@ -725,12 +725,14 @@ mod tests {
     #[test]
     fn halving_tests_as_binary_search_m() {
         // a threshold of 300 under a 1000 ceiling: 1000, 500, 250, 375, ...
+        // and after the first the run with no input, which it did not make
         let mut seen = Vec::new();
         let mut fires = |x: f64| -> Result<bool, ()> {
             seen.push(x);
             Ok(x >= 300.0)
         };
         assert_eq!(halving(&mut fires, 1000.0, 10.0), Ok(296.875));
+        assert_eq!(seen.remove(1), 0.0);
         assert_eq!(seen, [1000.0, 500.0, 250.0, 375.0, 312.5, 281.25, 296.875]);
         let never = |_| -> Result<bool, ()> { Ok(false) };
         assert_eq!(halving(never, 1000.0, 10.0), Ok(1000.0));
