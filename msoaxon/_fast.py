@@ -428,6 +428,7 @@ def build_native(
     mem: 'multi.Membrane',
     morph: 'multi.Morphology',
     input_node2: int | None = None,
+    whole: bool = False,
 ) -> 'Native':
     """Builds the Rust right-hand side and integrator for one run.
 
@@ -440,13 +441,23 @@ def build_native(
         mem: Channel overrides (multi.membrane()).
         morph: The morphology.
         input_node2: The second input site, for "EPSGbilateral".
+        whole: Whether a current or a Synaptic conductance enters
+            input_node whole (multi.mso_axon).
 
     Returns:
         A Native: callable as f(t, x), and solving whole segments in Rust.
     """
     gating = _gating(mem)
     rhs = _build(
-        stim_type, s, input_node, active, mem, morph, input_node2, gating
+        stim_type,
+        s,
+        input_node,
+        active,
+        mem,
+        morph,
+        input_node2,
+        gating,
+        whole,
     )
     return Native(rhs, gating)
 
@@ -946,6 +957,7 @@ def _build(
     morph: 'multi.Morphology',
     input_node2: int | None = None,
     gating: dict[str, float] | None = None,
+    whole: bool = False,
 ) -> Rhs:
     """The right-hand side alone: f(t, x) -> dx/dt, for one run.
 
@@ -960,6 +972,7 @@ def _build(
         "amp": float(s.I),
         "k": input_node - 1,
         "k2": (input_node2 or 1) - 1,
+        "whole": whole,
         "epsg": _epsg(tuple(s.epsg_tau)),
     }
     if stim_type == "sine":

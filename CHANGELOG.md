@@ -398,6 +398,12 @@ tables; the nightly check accepts either set as a whole (#318).
 - `docs/events.md` and the functions that take events say that the time an
   event starts matters in a default `Multi`, which is still settling early in a
   run, with a table of the threshold by that time (#560).
+- `input_scaling="none"`, an option of `msoaxon.run` and `multi.mso_axon`,
+  gives the whole input at `input_node` of a `Multi`: all of `amp` for a
+  `"step"`, `"ramp"`, `"ramp2"` or `"sine"`, and the whole conductance for a
+  `"Synaptic"` or `"SynapticPair"`. The default, `input_scaling="area"`, keeps
+  `msoAxon.m`'s share, with every step in the soma (see "Known faults"), to the
+  bit (#472).
 - A 1.x keyword that the functions taking a cell lost (`mem=`, `model_kw=`,
   `model=`, `v0=`, `node=`, `mode=`) gets an error that says what to write
   instead.
@@ -604,7 +610,8 @@ tables; the nightly check accepts either set as a whole (#318).
   `"SynapticPair"`, `amp` is required but ignored: the same area factor
   applies to the conductance set by `SynParams.gE`. In the default morphology
   the factor is 1/422 at compartment 3 and 1/4220 at a node of Ranvier; the
-  text gives the number to multiply by. A `"step"` enters the soma. No result
+  text gives the number to multiply by, and names `input_scaling="none"`
+  (see "Added"). A `"step"` enters the soma. No result
   changes: this is `msoAxon.m`'s behaviour, kept. EPSGs, `Events` and every
   `Two` do not warn about the input site; the warnings about the timing of an
   input (#412,
@@ -1489,8 +1496,8 @@ tables; the nightly check accepts either set as a whole (#318).
   kept on purpose ([validation](docs/validation.md), "Quirks kept on
   purpose"). Where what enters differs from the arguments, such a run now
   warns (`StimulusWarning`, see "Changed"), and the docstrings say what
-  enters, but the default stays: an option for the whole
-  current is planned for 2.1. EPSGs and events are right, and no analysis
+  enters. The default stays; `input_scaling="none"` gives the whole
+  input at `input_node` (#472). EPSGs and events are right, and no analysis
   function uses a current away from the soma (#441).
 - `initiation.initiation_fractions` can name a later compartment than the
   true start of a spike when its look-back from the last node's spike (`lead`,

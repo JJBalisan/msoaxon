@@ -1189,7 +1189,8 @@ def get_params(
 #                 step always into the soma)     else axon
 #   area          the soma's for every stimulus  -
 #                 but EPSG/EPSGpair, even at
-#                 another node
+#                 another node unless
+#                 input_scaling="none"
 #   window        start < t <= stop (step,       start <= t < stop (step);
 #                 sine, Synaptic*, EPSG)         start <= t <= stop (sine,
 #                                                Synaptic*)

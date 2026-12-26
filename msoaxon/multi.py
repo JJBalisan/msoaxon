@@ -3166,6 +3166,7 @@ def mso_axon(
     stop_when_settled: bool = False,
     *,
     tol: float | None = None,
+    input_scaling: str = _common.BY_AREA,
     _decide: bool | str = False,
     _own: Any = None,
     _until: float | None = None,
@@ -3178,8 +3179,8 @@ def mso_axon(
         stim: One of MSO_STIM_TYPES. What `start`, `stop` and `amp`
             mean depends on it:
 
-            - step: current amp [pA] on from start to stop, always into the
-              soma, whatever input_node is;
+            - step: current amp [pA] on from start to stop, into the soma
+              whatever input_node is, unless input_scaling="none";
             - sine: amp max(0, sin(2 pi f (t - start) / 1000)) [pA] from
               start to stop (t in ms, f = syn.f in Hz): half-wave
               rectified, so its mean over a whole cycle is amp/pi;
@@ -3222,7 +3223,7 @@ def mso_axon(
             compartment's area over the soma's of what amp or syn says
             (in the default morphology 1/422 at compartment 3 and 1/4220
             at a node of Ranvier), and a step enters the soma (msoAxon.m's,
-            kept; StimulusWarning).
+            kept; StimulusWarning). input_scaling="none" gives all of it.
         syn: Synaptic waveform settings (SynParams), also the EPSG time
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
@@ -3248,7 +3249,16 @@ def mso_axon(
             is over and the run has settled (_solve.settled_event), for
             callers that only need yes/no.
         tol: The BDF's rtol = atol, finite and > 0; None is RTOL and ATOL.
-
+        input_scaling: "area", the default, is msoAxon.m's: a ramp,
+            ramp2, sine, Synaptic or SynapticPair away from the soma is
+            scaled by its compartment's area over the soma's, and a step
+            enters the soma whatever input_node is. "none": a step, ramp,
+            ramp2 or sine puts all of amp [pA] into compartment
+            input_node, and a Synaptic or SynapticPair there has the
+            whole conductance that syn gives (the total that the soma
+            gets at input_node=1, not one per area). The two are the same
+            at the soma, and for the EPSGs and Events, which are whole
+            either way.
         _decide: Private, for _dispatch's spike tests: return
             _solve.spike_decision's Decision instead of (t, x),
             computed in Rust. Needs stop_on_spike. "search": a
@@ -3287,7 +3297,8 @@ def mso_axon(
             one than its arguments say: an EPSG cut off by a stop that
             removes more than 1% of it, a ramp that starts before 5 ms, a
             sine of f = 0, and a current or a Synaptic input at an
-            input_node other than 1 (see input_node).
+            input_node other than 1 (see input_node), unless
+            input_scaling="none".
         msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
             other than -68 mV and a mem that is not rebalanced
             (starts_at_rest): the cell is then not at rest at v0.
@@ -3316,6 +3327,7 @@ def mso_axon(
         listed=_common.MULTI_MODEL_TYPES,
     )
     _common.check_times(t_end, max_step, tol)
+    whole = _common.whole_input(input_scaling)
     if input_node2 is not None:
         input_node2 = _checks.whole("input_node2", input_node2)
     if stim == "EPSGbilateral" and not (
@@ -3345,7 +3357,9 @@ def mso_axon(
 
     _common.warn_short_input(stim, stop, t_end, syn)
     share = float(morph.sa[input_node - 1] / morph.sa[0])
-    _common.warn_stimulus("multi", stim, start, stop, syn, input_node, share)
+    # the whole input is what the arguments say, as one at the soma is
+    site = 1 if whole else input_node
+    _common.warn_stimulus("multi", stim, start, stop, syn, site, share)
     # frame 1 is no_mode's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):
@@ -3362,7 +3376,16 @@ def mso_axon(
     )
     cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
     build = _fast.build_native
-    rhs = build(stim, s, input_node, active, mem, morph, input_node2)
+    rhs = build(
+        stim,
+        s,
+        input_node,
+        active,
+        mem,
+        morph,
+        input_node2,
+        whole,
+    )
     quiet_rhs = build("none", s, input_node, active, mem, morph)
     key = ("mso", model_type, float(v0), _contents(mem))
     quiet = None
