@@ -894,9 +894,9 @@ def resonance_text() -> Numbers:
         *((leak - soma.g_lk[0]) * soma.sa[0], soma.cap[0] * soma.sa[0]),
         *(constants.tauw(-68.0), 100 * constants.KLT_FRAC[0]),
         peak(Multi(morph=heavy)),
-        # |Z| of the third cell falls only 1.7% within 50 Hz of its peak, and
-        # with the usual 10 cycles its jag of 0.06% puts the peak anywhere
-        # from 528 to 532 Hz; with 40 it is 529.3 +- 0.4 Hz
+        # |Z| of the third cell falls only 1.7% within 50 Hz of its peak, so
+        # the number of cycles shows: 528.8 Hz with the usual 10, 529.4 Hz
+        # with 40
         *(slow_klt_peak(), peak(CELLS[2], cycles=40), largest(flat)),
     ]
 

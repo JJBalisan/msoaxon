@@ -29,10 +29,11 @@ judged by these:
   scripts behind the published tables again and fails on a number outside the
   tolerance approved for it.
 
-The published subthreshold resonance frequencies are expected to differ
-between platforms within their tolerance, by about 1 Hz, and the impedance by
-several parts in 10,000; these are the changes seen, not bounds (see
-[Somatic spike and resonance](spike-and-resonance.md#resonance), #518).
+The subthreshold resonance numbers are read by a cubic spline between the
+solver's steps, so that where the steps fall hardly matters: a change in the
+last bits of `v0` moved the impedance by about 1 part in 100,000 and the
+published frequencies by about 0.01 Hz; these are the changes seen, not bounds
+(see [Somatic spike and resonance](spike-and-resonance.md#resonance), #518).
 
 `scripts/benchmark_search.py --check` is not among them. It runs every spike
 decision of 20 searches with and without the settled stop, which is off by

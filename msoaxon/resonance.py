@@ -267,7 +267,10 @@ def soma_impedance(
     whatever cell.node is (for a Two, the compartment it stands for).
     The response over the last `cycles` whole cycles is projected on the
     sine (see _fundamental) and divided by the stimulus' own projection,
-    which for the half-wave sine is amp / 2.
+    which for the half-wave sine is amp / 2. Between the solver's steps the
+    voltage is read by a cubic spline, so that the result hardly depends on
+    where the steps fall, which differs between platforms: a change of v0 in
+    its last bits moved it by 1.3e-5 (relative) at most (#518).
 
     Args:
         cell: A models.Multi or models.Two.

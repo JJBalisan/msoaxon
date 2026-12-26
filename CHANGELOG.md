@@ -959,17 +959,16 @@ tables; the nightly check accepts either set as a whole (#318).
   result", says what each function returns then: `inf` for a threshold that was
   not found, `nan` for a derived number (#438). It also has the one search that
   raises, `coincident_threshold` where the axon fired elsewhere (#506).
-- `docs/spike-and-resonance.md` says how far the subthreshold resonance numbers
-  agree between platforms (#518). The impedance is read by linear
-  interpolation between the adaptive solver's steps, and the steps differ in
-  the last bit between platforms: |Z| can differ by several parts in 10,000
-  and `f_res` by about 1 Hz, so each of the three published frequencies can
-  print one lower on another platform (362, 366 and 354 Hz for 363, 367 and
-  355). These are the changes seen in the cases tried, not bounds. In those
-  cases Q and the input resistance kept their published digits and the table's
-  threshold frequencies their whole hertz; results on one platform are the
-  same from run to run. No number changed. A read that does not depend on the
-  steps is planned.
+- `resonance.soma_impedance`, and so `subthreshold_resonance_scan`, reads the
+  voltage between the solver's steps by a cubic spline; it was a linear read
+  (#518). That read was 0.04 to 0.08% low, by an amount that changed with where
+  the steps fall, which differs in the last bit between platforms: |Z| could
+  differ by several parts in 10,000 and `f_res` by about 1 Hz. **The numbers
+  move:** |Z| rises by about 0.07%, and `f_res` goes from 363.27 to 362.66 Hz
+  for `Multi()`, from 366.76 to 366.88 Hz with `rebalance_rest=True` and from
+  354.92 to 354.82 Hz for `Two()`. Q moves by at most 0.02%. The digits in the
+  resonance table are the same. The solver's steps, the spikes and the
+  thresholds do not change.
 
 ### Fixed
 
