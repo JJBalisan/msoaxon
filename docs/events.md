@@ -284,8 +284,8 @@ coincidence.coincident_threshold(Two(), events=events)
   what it holds.
 - takes the fields only. A `__call__` of your own is not kept: give such an
   event source as it is.
-- refuses an object with none of the fields, and one of another of the nine
-  classes (`Multi.of(Two())`).
+- refuses an object with none of the fields, one of another of the nine classes
+  (`Multi.of(Two())`), and a class in the place of an object (`Event.of(Synapse)`).
 
 You do not have to convert. An object that is not converted is used without
 these checks, and may be read more than once: see [the notes on the

@@ -1709,7 +1709,7 @@ def of(cls: type, obj: Any) -> Any:  # noqa: D417  (cls is no argument)
     Raises:
         TypeError: If obj lacks a field that has no default, or has none
             of the fields, or is of another of the classes that have this
-            method.
+            method, or is itself a class.
         Exception: What the constructor raises for a field.
     """
     return _converted(_convertible(cls), obj)
@@ -1732,6 +1732,11 @@ def _converted(cls: type, obj: Any) -> Any:
     if type(obj) is cls:
         return obj
     name = cls.__name__
+    if is_a(obj, type):  # its attributes are the defaults of its fields
+        raise TypeError(
+            f"{name}.of() needs an object, got the class "
+            f"{_class_name(obj)}. Give an object of that class"
+        )
     if not is_a(obj, cls) and _convertible(type(obj)):
         # they share names of fields: the others would be lost in silence
         raise TypeError(
@@ -1746,7 +1751,10 @@ def _converted(cls: type, obj: Any) -> Any:
         try:
             value = getattr(obj, f.name)
         except AttributeError:
-            if inspect.getattr_static(obj, f.name, _MISSING) is not _MISSING:
+            static = inspect.getattr_static(obj, f.name, _MISSING)
+            if static is not _MISSING and not is_a(
+                static, types.MemberDescriptorType
+            ):  # a slot that is not set is a missing field
                 raise  # the field is there: an error of its property
             if f.default is dataclasses.MISSING:
                 missing.append(f.name)
