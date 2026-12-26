@@ -457,9 +457,9 @@ tables; the nightly check accepts either set as a whole (#318).
   stops before or soon after it starts, a `Multi` ramp that starts before 5 ms,
   a `Two` `ramp2` that starts at another time than 5 ms, and a sine of `f = 0`.
   These are the MATLAB code's quirks, kept: the results do not change (#412).
-- A `"sine"` so fast that it forces a million solver steps or more warns before
-  the run starts (`msoaxon.StimulusWarning`), with its frequency, the steps and
-  the memory: 1e8 Hz for 5 ms take 2 million steps, 0.19 GB in a `Two` and 5 GB
+- A `"sine"` so fast that it forces about a million solver steps or more warns
+  before the run starts (`msoaxon.StimulusWarning`), with its frequency, the
+  steps and the memory: 1e8 Hz for 5 ms take 2 million steps, 0.19 GB in a `Two` and 5 GB
   in a `Multi`. Nothing is refused, and no result changes (#449).
 - The `msoaxon-core` packages carry the copyright and licence texts of the Rust
   code compiled into them (`THIRD-PARTY-LICENSES.txt`), and no longer hold

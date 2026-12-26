@@ -3304,7 +3304,7 @@ def mso_axon(
             sine of f = 0, and a current or a Synaptic input at an
             input_node other than 1 (see input_node), unless
             input_scaling="none". Also if a sine is so fast that it
-            forces a million solver steps or more (docs/models.md,
+            forces about a million solver steps or more (docs/models.md,
             "Stimuli"): the run is made all the same.
         msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
             other than -68 mV and a mem that is not rebalanced
