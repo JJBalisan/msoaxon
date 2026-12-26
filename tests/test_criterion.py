@@ -306,10 +306,12 @@ def test_relative_criterion_on_the_45_compartment_model():
 # scripts/benchmark_search.py reports), at the 10 mV default
 # and at 50% of the spike height: (coincident threshold, 3% window, rheobase),
 # and the spike height's own runs. The 45-compartment counts (9; 10, 14, 10
-# and 12, 11, 12) are documented only: they take minutes here.
+# and 12, 11, 12) are documented only: they take minutes here. Those of the
+# docs are 1.x's: the run with no input that every search makes since #477 is
+# one more where the guess is silent.
 RUNS = {
-    "two": {"height": 8, 10.0: (9, 11, 10), 0.5: (14, 12, 13)},
-    "goldwyn": {"height": 12, 10.0: (12, 11, 8), 0.5: (12, 12, 8)},
+    "two": {"height": 8, 10.0: (9, 12, 11), 0.5: (14, 13, 15)},
+    "goldwyn": {"height": 12, 10.0: (12, 12, 8), 0.5: (12, 12, 8)},
 }
 
 

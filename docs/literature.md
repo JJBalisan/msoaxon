@@ -312,7 +312,7 @@ ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
 is read to the end of the run. Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
-zero, which a search makes when its guess fires, has no such event of its own
+zero, which every search makes (#477), has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at
 the cell's `node` like any run. That run has every event of the guess's
 list besides its own, at no conductance: an event shapes how a run is solved
@@ -329,10 +329,9 @@ to 23.057696 nS; with `max_step=0.001` both are refused). So for events at
 fixed times the stretch is
 the same for every amplitude, and a source, a list and a `PairSource` of the
 same events are treated alike; a source that moves its onsets with the
-amplitude is checked up to the first input of each amplitude tried. What the
-run at zero finds still depends on the guess, as before: a cell that crosses
-the criterion at its `node` with no input, later than the input starts, is
-refused from a guess that fires and searched from one that does not. The
+amplitude is checked up to the first input of each amplitude tried. A cell
+that crosses the criterion at its `node` with no input, later than the input
+starts, is refused whatever the guess is. The
 stretch is read whenever there is one, and it may end before the crossing:
 the default cell started at −60 mV has passed the criterion by 0.27 ms
 (11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
@@ -452,7 +451,9 @@ default):
   30 → 14 + 12 + 13 = 39 (`TwoCpt.m`) and 12 + 11 + 8 = 31 → 12 + 12 + 8 = 32
   (`GOLDWYN_2019`) at 10 mV → 50%: 95 → 106 over the three models, 12% more.
   The spike height costs 9, 8 and 12 runs more, once per configuration.
-  `tests/test_criterion.py` pins the two-compartment counts.
+  Since 2.0 a search whose guess does not fire takes one run more, the one
+  with no input (#477). `tests/test_criterion.py` pins today's
+  two-compartment counts.
 
 ### Pre-pulse: Franken et al. 2015 in their protocol
 

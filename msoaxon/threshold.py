@@ -111,10 +111,12 @@ def _search(
 ) -> float:
     """Runs the halving search exactly as BinarySearch.m does it.
 
-    Returns the last tested value.
+    But for one more run, with no input, after the first: no value it tests
+    or returns depends on it (_bisect, #477). Returns the last tested value.
 
     Raises:
         ValueError: If zoom is not > 0.
+        FiresWithoutInputError: If the run with no input spikes.
     """
     _bisect.check_positive("zoom", zoom)
     location, previous, distance, first = max_I, 0.0, max_I, 0.0
@@ -126,6 +128,10 @@ def _search(
         # nonzero: any sampled crossing is a sign change the terminal event
         # catches
         spiked = spiked_at(stim_type, START, stop, I, syn, factor)
+        if previous == 0:  # the first run
+            _bisect._check_quiet(
+                spiked_at(stim_type, START, stop, 0.0, syn, factor)
+            )
         tested = location
         first = location
         distance = abs((location - previous) / 2)
@@ -144,21 +150,7 @@ def _point(
     model, stim_type, i, node, factor, max_I, zoom, epsg_pair_dt, kw = task
     cell = models._Resolved(model, V0, node, {"model_type": MODEL_TYPE, **kw})
     stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
-    # every run in Rust (and none when the loop would run none)
-    if max_I > zoom > 0:
-        search = _dispatch.search(
-            cell,
-            stim_type,
-            START,
-            stop,
-            max_I,
-            T_END,
-            input_node=INPUT_NODE,
-            syn=syn,
-            factor=factor,
-        )
-        if search is not None:
-            return search.halving(max_I, zoom)
+    own = _bisect.Own()  # the search ends at its own solver failure
 
     def spiked_at(
         stim: str,
@@ -168,19 +160,48 @@ def _point(
         syn: synaptic.SynParams,
         factor: float,
     ) -> bool:  # the search only needs yes/no
-        return _dispatch.spikes(
-            cell,
-            stim,
-            start,
-            stop,
-            I,
-            T_END,
-            input_node=INPUT_NODE,
-            syn=syn,
-            factor=factor,
-        )
+        try:
+            return _dispatch.spikes(
+                cell,
+                stim,
+                start,
+                stop,
+                I,
+                T_END,
+                input_node=INPUT_NODE,
+                syn=syn,
+                factor=factor,
+                _own=own,
+            )
+        except RuntimeError as e:
+            own.failed_at(e, I)
+            raise
 
-    return _search(spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt)
+    try:
+        # every run in Rust (and none when the loop would run none)
+        if max_I > zoom > 0:
+            search = _dispatch.search(
+                cell,
+                stim_type,
+                START,
+                stop,
+                max_I,
+                T_END,
+                input_node=INPUT_NODE,
+                syn=syn,
+                factor=factor,
+                _own=own,
+            )
+            if search is not None:
+                return search.halving(max_I, zoom)
+        return _search(
+            spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt
+        )
+    except RuntimeError as e:
+        if not own.failed(e):
+            raise
+        unit = "nS" if stim_type in ("EPSG", "EPSGpair") else "pA"
+        raise _dispatch.untested(e, max_I, unit, "max_amp") from e
 
 
 @_keywords.checked
@@ -246,6 +267,9 @@ def halving_threshold(
             give 0), epsg_pair_dt is not finite, or n_points is not a whole
             number >= 0 (checked before any run), or if MSOAXON_MODE asks
             for a mode 2.0.0 removed.
+        ValueError: If a cell fires with no input.
+        RuntimeError: If the solver fails on a run; the message names the
+            amplitude. Give a lower max_amp.
         TypeError: If model_kw has 1.x's mode.
     """
     _checks.check_environment()  # before the arguments, as since #321

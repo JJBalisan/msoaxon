@@ -8,10 +8,14 @@ against). The MATLAB port's own search (threshold._search, BinarySearch.m's
 halving search) is separate and stays as it is by choice: the threshold
 graphs and the comparison with the repo's jpgs use its values.
 
-Both searches assume zero input doesn't fire. When their first value fires
-they check that with one run at zero, and raise FiresWithoutInputError if the
-cell fires anyway (otherwise they would halve towards zero: smallest_firing
-for ~1000 runs, smallest_crossing for ever).
+Every search assumes that zero input doesn't fire, the halving one too, and
+checks it with one run at zero right after its first run, whether that one
+fired or not (#477). FiresWithoutInputError says that the cell fires anyway:
+there is then no smallest input, and what a search found depended on its
+guess (or it halved towards zero: smallest_firing for ~1000 runs,
+smallest_crossing for ever). A search whose ceiling is below LEAST makes no
+run at all. Where one threshold takes more than one search, or replays one
+after a failure, the later ones are told of that run (Own.quiet).
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)
@@ -96,8 +100,7 @@ def smallest_firing(
     until fires(hi), giving up with inf once the next doubling would
     exceed `ceiling` (so values between the last tested one and the
     ceiling are never tried), then bisects [lo, hi] until
-    hi - lo <= rel_tol * hi. If `guess` itself fires, the bracket's
-    lower end is zero, so zero is tested once first.
+    hi - lo <= rel_tol * hi. Zero is tested once, after `guess`.
 
     Args:
         fires: The predicate, fires(x) -> bool.
@@ -110,17 +113,17 @@ def smallest_firing(
 
     Raises:
         ValueError: See _limits.
-        FiresWithoutInputError: If fires(0.0), tested only when `guess`
-            fires.
+        FiresWithoutInputError: If fires(0.0).
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     lo, hi = 0.0, guess
-    while not fires(hi):
+    fired = fires(hi)
+    _check_quiet(fires(0.0))
+    while not fired:
         lo, hi = hi, hi * 2
         if hi > ceiling:
             return math.inf
-    if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
-        _check_quiet(fires(0.0))
+        fired = fires(hi)
     while hi - lo > rel_tol * hi and _divisible(lo, hi):
         mid = (lo + hi) / 2
         _check_quiet(mid < LEAST)
@@ -285,7 +288,7 @@ def smallest_crossing(
     values tried fires, it gives that range's edge, another range's, or inf. It
     keeps the same guarantee as smallest_firing; the value differs from
     smallest_firing's within the tolerance. Like smallest_firing, it tests zero
-    once if `guess` spikes; that run is not used for prediction.
+    once, after `guess`; that run is not used for prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).
@@ -306,8 +309,7 @@ def smallest_crossing(
 
     Raises:
         ValueError: See _limits; or if `descent` is not > 1.
-        FiresWithoutInputError: If respond(0.0) spikes, tested only when
-            `guess` spikes.
+        FiresWithoutInputError: If respond(0.0) spikes.
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     descent = float(descent)
@@ -323,7 +325,7 @@ def smallest_crossing(
                 return math.inf
             x = ceiling  # the threshold may lie between lo and it (#299)
         spiked, peak = respond(x)
-        if spiked and lo is None and hi is None:  # only ever the guess
+        if lo is None and hi is None:  # the first run, at the guess
             _check_quiet(respond(0.0)[0])
         if spiked:
             hi = x if hi is None else min(hi, x)
@@ -403,10 +405,15 @@ class Own:
             computes with these, as Rust did, and not with the caller's
             values again: a criterion given as np.float16 is a double in
             Rust, and steps computed in float16 are other steps.
+        quiet: Whether this search has made its run with no input, which
+            did not fire. One threshold can take more than one search
+            (coincidence._threshold's retry, and what follows a failure):
+            the later ones do not make that run again (#477).
     """
 
     def __init__(self) -> None:
         self.native: Held | None = None
+        self.quiet = False
 
     def claim(self, e: BaseException) -> None:
         """Makes the solver's failure `e` this search's, if it is no one's."""
@@ -416,6 +423,14 @@ class Own:
     def failed(self, e: BaseException) -> bool:
         """Whether `e` is the solver's failure on a run of this search."""
         return solver_failed(e) and getattr(e, "search", None) is self
+
+    def failed_at(self, e: BaseException, amplitude: float) -> None:
+        """Notes on a failure of this search the amplitude of its run.
+
+        For a run in Python; a search in Rust notes its own (lib.rs).
+        """
+        if self.failed(e):
+            e.amplitude = amplitude  # type: ignore[attr-defined]
 
     def level(self, level: float) -> float:
         """The criterion to compute with after a failure: Rust's, or `level`."""
@@ -441,14 +456,15 @@ def own_or_none(function: str, own: object) -> Own | None:
 class Probes:
     """A search's runs in Python, with the outcome of each amplitude kept.
 
-    For a search with no ceiling that ends where the solver fails (#429,
-    _dispatch.unbounded). What follows the failure goes over amplitudes
-    the search has tried already, and a run may hold a source of the
-    caller's, which need not give the same events twice (one that draws
-    its peaks at random does not). So no amplitude is run twice: with
-    `reuse` set, one tried before gives what it gave then (ran without a
-    spike, spiked, or the solver failed), and the source is called only
-    for an amplitude that is new (third review of #467).
+    With a finite ceiling only its note of the amplitude where the solver
+    failed is used (Own.failed_at). The rest is for a search with no ceiling,
+    which ends there (#429, _dispatch.unbounded). What follows the failure
+    goes over amplitudes the search has tried already, and a run may hold a
+    source of the caller's, which need not give the same events twice (one
+    that draws its peaks at random does not). So no amplitude is run twice:
+    with `reuse` set, one tried before gives what it gave then (ran without a
+    spike, spiked, or the solver failed), and the source is called only for an
+    amplitude that is new (third review of #467).
 
     Attributes:
         respond: One run: amplitude -> (spiked, peak).
@@ -457,7 +473,8 @@ class Probes:
         seen: Amplitude -> (spiked, peak), or the solver's error.
         reuse: Whether an amplitude in `seen` is answered from it. Not
             during the search itself, which runs what it asks for, as it
-            always did.
+            always did. The run with no input is made once in any case
+            (Own.quiet).
     """
 
     def __init__(self, respond: Response, own: Own) -> None:
@@ -467,6 +484,8 @@ class Probes:
 
     def __call__(self, x: float) -> tuple[bool, float]:
         x = float(x)
+        if x == 0 and self.own.quiet:
+            return False, -math.inf  # no search reads the peak of this run
         if self.reuse and x in self.seen:
             kept = self.seen[x]
             if isinstance(kept, RuntimeError):
@@ -476,9 +495,12 @@ class Probes:
             spiked, peak = self.respond(x)
         except RuntimeError as e:
             if self.own.failed(e):
+                self.own.failed_at(e, x)
                 self.seen[x] = e
             raise
         self.seen[x] = (spiked, peak)
+        if x == 0 and not spiked:
+            self.own.quiet = True
         return spiked, peak
 
 
@@ -531,8 +553,8 @@ def last_run(
     except _SpikedError:
         return None
     except RuntimeError as e:
-        if not own.failed(e) or not ran:
-            raise
+        if not own.failed(e) or not ran or tried[-1] == 0:
+            raise  # (at zero: that is no end of the way up)
         return ran[0], max(ran), tried[-1]
     return None
 
@@ -730,13 +752,11 @@ class FiresWithoutInputError(ValueError):
     up to that of the guess, where its run is cut as if the guess's
     event were listed there: from there on it is watched at the cell's
     node by the run's own spike event, also before the first event it
-    still lists. So for events at fixed times it is one stretch for every
+    still lists. Every search makes that probe, whatever its guess (#477).
+    So for events at fixed times it is one stretch for every
     amplitude the search tries, and a source, a list and a PairSource of
     the same events are treated alike; a source that moves its onsets
-    with the amplitude has no one stretch. (The probe at zero is made
-    only when the guess fires, as it always was: a cell that crosses at
-    its node with no input, after the input's start, is refused from a
-    guess that fires and searched from one that does not.)
+    with the amplitude has no one stretch.
     The stretch is read whenever there is one, and it may end before the
     crossing: the default cell started at -60 mV has passed the
     criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that

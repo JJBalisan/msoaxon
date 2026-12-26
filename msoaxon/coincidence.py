@@ -356,7 +356,7 @@ def _respond(
     with the delay or the amplitude set it; a _dispatch.Stretch for the
     probes of a search over a source's amplitude, which all check the
     protocol's stretch. own: the search this run is
-    a probe of, if it ends at its own solver failure (_dispatch.unbounded):
+    a probe of, which ends at its own solver failure (_dispatch.unbounded):
     handed down to the call of the solver (_bisect.Own). largest: told
     what this run is given.
     """
@@ -972,6 +972,7 @@ def _threshold(
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
     elsewhere: bool | Callable[[str], ValueError] = False,
+    quiet: bool = False,
 ) -> float:
     """coincident_threshold's body, on a resolved cell.
 
@@ -983,6 +984,8 @@ def _threshold(
     function, and by the spike height, which gives what makes its error, as
     it has no value without a spike (#550): for every other search inf is a
     value (#506).
+    `quiet`: the run with no input is known not to fire, from an earlier
+    search of the same call at this delay (_bisect.Own.quiet).
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
@@ -1034,10 +1037,11 @@ def _threshold(
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    # with no ceiling the search ends at its own solver failure (#429):
-    # its runs are marked as its own, and those in Python are kept
-    own = _bisect.Own() if ceiling == math.inf else None
-    if own is not None:
+    # the search ends at its own solver failure (#429, #477): its runs are
+    # marked as its own, and those in Python are kept
+    own = _bisect.Own()
+    own.quiet = quiet
+    if ceiling == math.inf:
         # what follows a failure runs the search's amplitudes again in
         # Python. Those runs get the inputs that the search is built from
         # here, read once, and not the caller's objects again: time
@@ -1075,14 +1079,14 @@ def _threshold(
             error = _reads_as_silence if elsewhere is True else elsewhere
             _check_elsewhere(largest, ceiling, factor, unit, error)
 
-    probes = None if own is None else _bisect.Probes(respond, own)
+    probes = _bisect.Probes(respond, own)
 
     def find(top: float, run: _bisect.Response | None = None) -> float:
         # top is the ceiling, or the guess after a failed search with none;
         # run: that search in Python over it (_dispatch.unbounded)
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source, probes or respond, run, own, largest,
+            model_kw, factor, source, probes, run, own, largest,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -1093,8 +1097,8 @@ def _threshold(
             if known is not None and known <= ceiling:
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
-                    epsg_tau, site, model_kw, factor, source,
-                    probes or respond, run, own, largest,
+                    epsg_tau, site, model_kw, factor, source, probes, run,
+                    own, largest,
                 )  # fmt: skip
         return found
 
@@ -1109,6 +1113,8 @@ def _threshold(
             factor,
             _amplitude_unit(source),
             nothing=nothing,
+            # of the functions with a name here none takes a ceiling
+            argument="ceiling" if named is None else None,
         )
     except _bisect.FiresWithoutInputError as e:
         if named is _UNNAMED:
@@ -1789,8 +1795,13 @@ def _best_delay(
         named=named,
     )
 
+    # the delays whose run with no input did not fire (#477), as float.hex():
+    # a source can tell -5.6e-17, which the search visits, from 0, and -0.0
+    quiet: set[str] = set()
+
     def th(d: float) -> float:
-        return _threshold(
+        at = float(d).hex()
+        found = _threshold(
             models._Resolved(model, v0, node, model_kw),
             float(d),
             epsg_tau,
@@ -1798,7 +1809,10 @@ def _best_delay(
             criterion=factor,
             events=source,
             named=named,
+            quiet=at in quiet,
         )
+        quiet.add(at)
+        return found
 
     def refine(lo: float, hi: float) -> tuple[float, float]:
         res = optimize.minimize_scalar(
@@ -1836,9 +1850,15 @@ def _best_delay(
         # sources fire at it, but its first onset is still checked (#280)
         less = 1 - 2 * rel_tol if rel_tol <= 0.5 else 1e-9
         amp, site = best[1] * less, ("EPSGpair", 1, None)
+        if amp == 0 and d.hex() in quiet:  # a rel_tol of 0.5
+            return False
         run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
         # each delay may move the first onset, so each is checked (#280)
-        return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
+        kw = {"factor": factor, "source": source, "check_quiet": True}
+        fired = _respond(*run, **kw)[0]
+        if amp == 0 and not fired:
+            quiet.add(d.hex())
+        return fired
 
     # an odd number of delays, so that delay 0 is one of them
     n_grid = max(GRID_DELAYS, 2 * math.ceil(span / GRID_STEP) + 1)
@@ -3333,8 +3353,11 @@ def coincident_threshold(
             input can meet it by the input alone, with no spike.) Only
             this function raises it: the curve, lowest_threshold(), the
             windows and the other searches return inf.
-        RuntimeError: If the solver fails on a run. With ceiling=inf that
-            is a warning instead (see ceiling), unless the run at the
+        RuntimeError: If the solver fails on a run: the message names the
+            amplitude, and a ceiling below it is the way out. inf is
+            never given for a range that could not be tested (#477).
+            With ceiling=inf that is a warning instead (see ceiling),
+            unless the run at the
             guess itself fails (no amplitude ran: give a smaller guess)
             or a run spiked. An error raised by an event source of your
             own is raised as it is.
@@ -3681,7 +3704,8 @@ def lowest_threshold(
     that they are at most GRID_STEP (0.05 ms) apart. One run each, below
     the threshold found, says whether that delay needs less: at 1 - 2 *
     rel_tol of it, so that a difference within the tolerance does not
-    count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
+    count, at 0 for a rel_tol of 0.5 (no run where that delay is known to
+    be silent) and at 1e-9 of it above that, where no
     fraction is left. If one fires, the minimisation is repeated around the
     lowest. A minimum narrower than the grid's spacing can still be
     missed. A plain pair whose minimum lies
