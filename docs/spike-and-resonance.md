@@ -297,9 +297,9 @@ width against a resonance, a mismatch of measure.
   each) is read by a cubic spline, which adds much less: against a converged
   run (a tolerance of 1e-11 and 1024 steps per period) |Z| is within 3.1 parts
   in 100,000 at all 17 frequencies of the default scan's first pass (20 to 800
-  Hz, both models), the complex value within 1.4 parts in 10,000, and with a
-  largest step of 0.002 ms `f_res` of the default scan moves by less than 0.01
-  Hz.
+  Hz, both models), the complex value within 1.4 parts in 10,000 on Windows
+  (1.7 on macOS, with `v0` changed in its last bits), and with a largest step
+  of 0.002 ms `f_res` of the default scan moves by less than 0.01 Hz.
   So these numbers barely depend on the platform
   ([#518](https://github.com/JJBalisan/msoaxon/issues/518)). Where the
   adaptive solver's steps fall differs in the last bit from one platform to
@@ -309,9 +309,10 @@ width against a resonance, a mismatch of measure.
   the spline, changing `v0` in its last bits, which moves the steps as another
   platform does, moved |Z| by at most 2.8 parts in 100,000 at those
   frequencies and the table's three `f_res` by at most 0.011 Hz. This was
-  measured on Windows; these are the cases tried, not bounds. A threshold printed with many digits can still
-  change in its last one (see the sine scan's example below). On one platform
-  the results are the same from run to run, in one process or several.
+  measured on Windows; these are the cases tried, not bounds. A threshold
+  printed with many digits can still change in its last one (see the sine
+  scan's example below). On one platform the results are the same from run to
+  run, in one process or several.
   Q is the peak over |Z| at 20 Hz, not over the input
   resistance the paper uses; |Z| at 20 Hz is 3% below the step resistance
   in the table for the 45-compartment model (2.41 against 2.48 MΩ, which raises

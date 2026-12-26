@@ -638,8 +638,8 @@ number:
 | `resonance.epsg_train_threshold("two", 400, dur=20, rel_tol=1e-2)` | 84.666 nS | 84.140 nS |
 | `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA; the last digit of each can differ on another platform, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
-| `resonance.impedance(...)`, now `resonance.soma_impedance`: every impedance | `abs(Z)` 0.04 to 0.09% too low, by an amount that differs between platforms | about 0.07% higher |
-| `resonance.subthreshold(...)`, now `resonance.subthreshold_resonance_scan` | `f_res` can differ by about 1 Hz between platforms | about 0.6 Hz lower for `Multi()`, 0.1 Hz lower for `Two()`; `z_peak` and `z_low` about 0.07% higher, `q` within 0.02% |
+| `resonance.impedance(...)`, now `resonance.soma_impedance`, with the default `max_step` | `abs(Z)` 0.04 to 0.09% too low, by an amount that differs between platforms | about 0.07% higher; with a small `max_step` the change is smaller (0.0002% at 350 Hz with 0.002 ms) |
+| `resonance.subthreshold(...)`, now `resonance.subthreshold_resonance_scan` | `f_res` can differ by about 1 Hz between platforms | on Windows 0.6 Hz lower for `Multi()` and 0.1 Hz lower for `Two()`, on macOS 0.5 Hz and 0.1 Hz higher: the old value depended on the platform, the new one hardly does; `z_peak` and `z_low` about 0.07% higher, `q` within 0.03% |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.677 µs, 3.2838 nS |
 | the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 77.842 µs, 2.0434 nS |
