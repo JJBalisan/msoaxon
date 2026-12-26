@@ -55,7 +55,7 @@ def test_it_names_the_frequency_the_steps_and_the_memory(cell, size, low):
     assert w.filename == __file__
     text = str(w.message)
     assert "a sine of 1e+08 Hz" in text
-    assert "at least 20,000 steps" in text
+    assert "about 20,000 steps or more" in text
     assert f"about {size}" in text
 
 
@@ -88,7 +88,7 @@ def test_it_warns_before_the_run(low, monkeypatch):
     monkeypatch.setattr(_common, "integrate", solver)
     for cell in (Two(), Multi()):
         with (
-            pytest.warns(msoaxon.StimulusWarning, match="at least 20,000"),
+            pytest.warns(msoaxon.StimulusWarning, match="about 20,000 steps"),
             pytest.raises(AssertionError, match="the run started"),
         ):
             sine(cell)
@@ -136,7 +136,7 @@ def test_a_search_warns_once_however_many_runs_it_makes(cell, monkeypatch):
     )
     assert len(record) == 1
     assert record[0].filename == __file__
-    assert "at least 80 steps" in str(record[0].message)
+    assert "about 80 steps or more" in str(record[0].message)
 
 
 def _peak(amp):
@@ -189,7 +189,7 @@ def test_the_limit_itself_warns_wherever_the_sine_starts(f, start, stop):
     """Review of #575: each is a million steps, by the numbers as written."""
     text = _common.fast_sine(f, start, stop, stop, 11)
     assert text is not None
-    assert "at least 1,000,000 steps" in text
+    assert "about 1,000,000 steps or more" in text
     # and a millionth less does not
     assert _common.fast_sine(f * (1 - 1e-6), start, stop, stop, 11) is None
 
@@ -198,7 +198,7 @@ def test_a_run_at_the_limit_warns():
     """Review of #575: 1,000,095 rows, and no warning."""
     record = []
     (w,) = caught(lambda: record.append(sine(Two(), 2.5e9, 5.0, 5.1, 1.0, 5.1)))
-    assert "at least 1,000,000 steps" in str(w.message)
+    assert "about 1,000,000 steps or more" in str(w.message)
     assert len(record[0][0]) >= 1_000_000
 
 
@@ -211,10 +211,23 @@ def test_a_run_at_the_limit_warns():
         (100_000_000, "2,000,000"),
     ],
 )
-def test_at_least_is_never_more_than_the_steps(f, said):
+def test_the_steps_are_rounded_down(f, said):
     """Review of #575: 1,006,000 steps were "at least 1,010,000"."""
     text = _common.fast_sine(f, 5.0, 10.0, 10.0, 11)
-    assert f"at least {said} steps" in text
+    assert f"about {said} steps or more" in text
+
+
+def test_steps_near_the_rounding_of_the_times_are_an_estimate():
+    """Second review of #575: "at least 1,000,000" for 999,649 rows."""
+    record = []
+    start, stop = 100.0, 100.00001
+    (w,) = caught(
+        lambda: record.append(sine(Two(), 2.5e13, start, stop, 1.0, stop))
+    )
+    rows = len(record[0][0])
+    assert rows == pytest.approx(1e6, rel=0.01)
+    assert "about 1,000,000 steps or more" in str(w.message)
+    assert "at least" not in str(w.message)
 
 
 def test_the_largest_frequency_has_a_text():
