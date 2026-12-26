@@ -1795,12 +1795,12 @@ def _best_delay(
         named=named,
     )
 
-    # the delays searched, whose runs with no input did not fire: delay 0 is
-    # searched twice, on the grid below as -5.6e-17, say (#477)
-    quiet = set()
+    # the delays whose run with no input did not fire (#477), as float.hex():
+    # a source can tell -5.6e-17, which the search visits, from 0, and -0.0
+    quiet: set[str] = set()
 
     def th(d: float) -> float:
-        at = round(float(d), 12)
+        at = float(d).hex()
         found = _threshold(
             models._Resolved(model, v0, node, model_kw),
             float(d),
@@ -1850,9 +1850,15 @@ def _best_delay(
         # sources fire at it, but its first onset is still checked (#280)
         less = 1 - 2 * rel_tol if rel_tol <= 0.5 else 1e-9
         amp, site = best[1] * less, ("EPSGpair", 1, None)
+        if amp == 0 and d.hex() in quiet:  # a rel_tol of 0.5
+            return False
         run = (model, amp, d, node, v0, epsg_tau, site, model_kw or {})
         # each delay may move the first onset, so each is checked (#280)
-        return _respond(*run, factor=factor, source=source, check_quiet=True)[0]
+        kw = {"factor": factor, "source": source, "check_quiet": True}
+        fired = _respond(*run, **kw)[0]
+        if amp == 0 and not fired:
+            quiet.add(d.hex())
+        return fired
 
     # an odd number of delays, so that delay 0 is one of them
     n_grid = max(GRID_DELAYS, 2 * math.ceil(span / GRID_STEP) + 1)
