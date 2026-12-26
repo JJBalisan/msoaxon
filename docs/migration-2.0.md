@@ -143,8 +143,7 @@ does.
   `initiation_fractions`. 1.x took it in `model_kw` and returned a wrong number
   without a word for a run it ended early: with `model_kw={"stop_on_spike":
   0.01}`, the impedance of `Two` at −55 mV and 350 Hz came out near 0 MΩ instead
-  of 6.729−1.761j (its last digit can differ between platforms, see
-  [Somatic spike and resonance](spike-and-resonance.md#resonance)), and with
+  of 6.73−1.76j, and with
   `stop_on_spike` 5.0 the initiation sites of
   `Multi()` counted 0 spikes instead of 25. Now `stop_on_spike=` is a
   `TypeError` that says why. Leave it out.
