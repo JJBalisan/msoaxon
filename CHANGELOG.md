@@ -1151,7 +1151,8 @@ tables; the nightly check accepts either set as a whole (#318).
   ceiling below it; so do the errors of the searches whose range is fixed
   (`rheobase_current`, `lowest_threshold`, the curves and windows) and of
   `halving_threshold`, each with the advice that fits it (#477).
-- Every threshold search now makes one run with no input, whatever its guess.
+- Every threshold search now makes one run with no input, whatever its guess
+  (a function that searches at several delays makes one at each).
   It made that run only when a run fired, so a cell that fires with no input
   after the input's start could be refused from one guess and searched from
   another. It now raises `FiresWithoutInputError` from every guess, also where

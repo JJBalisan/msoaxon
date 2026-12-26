@@ -954,6 +954,7 @@ def _threshold(
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
     elsewhere: bool = False,
+    quiet: bool = False,
 ) -> float:
     """coincident_threshold's body, on a resolved cell.
 
@@ -963,6 +964,8 @@ def _threshold(
     `elsewhere`: raise where the search gives inf although the axon met the
     criterion at another compartment (_check_elsewhere). Set by the public
     function alone: for every other search inf is a value (#506).
+    `quiet`: the run with no input is known not to fire, from an earlier
+    search of the same call at this delay (_bisect.Own.quiet).
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
@@ -1017,6 +1020,7 @@ def _threshold(
     # the search ends at its own solver failure (#429, #477): its runs are
     # marked as its own, and those in Python are kept
     own = _bisect.Own()
+    own.quiet = quiet
     if ceiling == math.inf:
         # what follows a failure runs the search's amplitudes again in
         # Python. Those runs get the inputs that the search is built from
@@ -1770,8 +1774,13 @@ def _best_delay(
         named=named,
     )
 
+    # the delays searched, whose runs with no input did not fire: delay 0 is
+    # searched twice, on the grid below as -5.6e-17, say (#477)
+    quiet = set()
+
     def th(d: float) -> float:
-        return _threshold(
+        at = round(float(d), 12)
+        found = _threshold(
             models._Resolved(model, v0, node, model_kw),
             float(d),
             epsg_tau,
@@ -1779,7 +1788,10 @@ def _best_delay(
             criterion=factor,
             events=source,
             named=named,
+            quiet=at in quiet,
         )
+        quiet.add(at)
+        return found
 
     def refine(lo: float, hi: float) -> tuple[float, float]:
         res = optimize.minimize_scalar(

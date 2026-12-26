@@ -786,10 +786,13 @@ class NativeSearch:
         kw = {"scan": True} if scan else {"descent": float(descent)}
         # converted once, before the call: what Rust gets is what is kept
         guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
-        if self.own is not None:
-            self.own.native = _bisect.Held(rel_tol, self._spike[1])
+        own = self.own
+        if own is not None:
+            own.native = _bisect.Held(rel_tol, self._spike[1])
+            if own.quiet:  # the run with no input is known (#477)
+                kw["quiet"] = True
         try:
-            return _solver(
+            found = _solver(
                 self._it.smallest_crossing,
                 self._y,
                 self._edges,
@@ -800,9 +803,23 @@ class NativeSearch:
                 guess,
                 ceiling,
                 rel_tol,
-                own=self.own,
+                own=own,
                 **kw,
             )
+            if own is not None and not guess > ceiling:  # else no run at all
+                own.quiet = True
+            return found
+        except RuntimeError as e:
+            # Rust makes that run right after the one at the guess
+            first = min(max(guess, _bisect.LEAST), _bisect.MOST)
+            amp = getattr(e, "amplitude", None)
+            if (
+                own is not None
+                and own.failed(e)
+                and amp not in (None, 0, first)
+            ):
+                own.quiet = True
+            raise
         except TypeError as e:
             if not scan or "scan" not in str(e):
                 raise

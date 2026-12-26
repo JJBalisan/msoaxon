@@ -969,14 +969,14 @@ impl AnyIntegrator {
         events: &integrate::Events,
         prefix_peak: f64,
         search: (f64, f64, f64, f64),
-        scan: bool,
+        how: (bool, bool),
     ) -> Result<f64, searches::SearchError<integrate::ProbeError>> {
         match self {
             AnyIntegrator::Multi(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, how)
             }
             AnyIntegrator::Two(it) => {
-                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, how)
             }
         }
     }
@@ -1249,9 +1249,10 @@ impl Integrator {
     /// is decide_segments(y0, edges, ...) at its amplitude, its peak folded
     /// with `prefix_peak` (the quiet prefix's, or -inf), the spike factor
     /// the level. With `scan`, `_bisect.lowest_crossing` instead, which
-    /// takes no `descent`. Returns the smallest amplitude that spikes, or
+    /// takes no `descent`. With `quiet` the run at zero is known to be
+    /// silent and is not made (`_bisect.Own.quiet`). Returns the smallest amplitude that spikes, or
     /// inf; raises as `smallest_crossing` and run_segments do.
-    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=searches::DESCENT, scan=false))]
+    #[pyo3(signature = (y0, edges, rtol, atol, max_step, spike, settled, prefix_peak, guess, ceiling, rel_tol, *, descent=searches::DESCENT, scan=false, quiet=false))]
     #[allow(clippy::too_many_arguments)]
     fn smallest_crossing<'py>(
         &self,
@@ -1269,13 +1270,15 @@ impl Integrator {
         rel_tol: f64,
         descent: f64,
         scan: bool,
+        quiet: bool,
     ) -> PyResult<f64> {
         let tols = (rtol, atol, max_step);
         let (y0, events) = self.checked(y0, &edges, tols, Some(spike), settled)?;
+        let how = (scan, quiet);
         let found = py.detach(|| -> Result<_, Busy> {
             let mut it = self.held()?;
             let search = (guess, ceiling, rel_tol, descent);
-            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
+            Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, how))
         })?;
         found.map_err(|e| search_err(py, e.map(|e| probe_err(py, e))))
     }

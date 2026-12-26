@@ -16,13 +16,16 @@ import re
 import msoaxon_core as core
 import pytest
 
+import msoaxon
 from msoaxon import (
     FiresWithoutInputError,
     Multi,
     Two,
     _bisect,
     _dispatch,
+    _fast,
     coincidence,
+    models,
     multi,
     resonance,
     somatic,
@@ -238,3 +241,141 @@ def test_a_callers_own_error_is_raised_as_it_is():
 
     with pytest.raises(RuntimeError, match="^the table is gone$"):
         coincidence.coincident_threshold(SILENT, events=broken)
+
+
+# --- one calculation of more than one search ---------------------------------
+
+# a Relative criterion so high that nothing fires from the guess up to the
+# ceiling: the search is made again from the reference spike's amplitude
+RETRIED = Two(node=7, params={"gNa2": 140.0})
+RETRY = {
+    "criterion": coincidence.Relative(0.98),
+    "guess": 1e5,
+    "ceiling": 1e7,
+}
+
+
+@pytest.fixture
+def native(monkeypatch):
+    """(guess, whether the run with no input was known) of Rust's searches."""
+    calls = []
+    real = _fast.NativeSearch.__call__
+
+    def spy(self, guess, *args, **kw):
+        calls.append((guess, getattr(self.own, "quiet", False)))
+        return real(self, guess, *args, **kw)
+
+    monkeypatch.setattr(_fast.NativeSearch, "__call__", spy)
+    return calls
+
+
+def test_a_retry_does_not_call_a_source_at_zero_again():
+    """The source of the review of #573, cold and with a warm cache."""
+    want = coincidence.coincident_threshold(RETRIED, **RETRY)
+    for _ in range(2):
+        asked = []
+
+        def source(delay, amp, asked=asked):
+            asked.append(amp)
+            return synaptic.PairSource()(delay, amp)
+
+        got = coincidence.coincident_threshold(RETRIED, events=source, **RETRY)
+        assert got == want == pytest.approx(10.4555, rel=1e-4)
+        assert asked[:2] == [1e5, 0.0] and asked.count(0.0) == 1
+        assert max(asked) == 1e7 and asked.count(asked[-1]) == 1
+
+
+@pytest.mark.parametrize("events", [None, synaptic.PairSource()])
+def test_a_retry_in_rust_does_not_make_the_run_again(events, native):
+    for _ in range(2):
+        native.clear()
+        coincidence.coincident_threshold(RETRIED, events=events, **RETRY)
+        # the searches for the reference spike, from 50 nS, are of another
+        # criterion, and so each makes its own run with no input
+        assert not any(known for guess, known in native if guess == 50.0)
+        first, retry = (call for call in native if call[0] != 50.0)
+        assert first == (1e5, False)
+        assert retry[0] < 1e5 and retry[1]
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_a_search_in_rust_told_of_a_quiet_run_does_not_make_it():
+    """This cell fires with no input: only that run can say so."""
+
+    def search(quiet):
+        cell = models._Resolved("multi", -62.5, 3, {"morph": EDGE.morph})
+        syn = synaptic.SynParams(t_end=15.0)
+        own = _bisect.Own()
+        own.quiet = quiet
+        run = _dispatch.search(
+            cell, "EPSGpair", 0.1, 0.1, 10.0, 15.0, syn=syn, factor=LEVEL,
+            _own=own,
+        )  # fmt: skip
+        return run(10.0, 2000.0, 1e-4)
+
+    with pytest.raises(FiresWithoutInputError):
+        search(quiet=False)
+    assert 10.0 < search(quiet=True) < 30.0
+
+
+@pytest.mark.parametrize("events", [None, "own"])
+def test_the_search_after_a_failure_does_not_make_the_run_again(
+    events, monkeypatch, native
+):
+    """With no ceiling, the search goes on in Python where Rust's failed."""
+    asked = []
+    real = coincidence._respond
+
+    def respond(model, amp, *args, **kw):
+        if not kw.get("search"):
+            asked.append(amp)
+        return real(model, amp, *args, **kw)
+
+    monkeypatch.setattr(coincidence, "_respond", respond)
+    if events:
+
+        def events(delay, amp):
+            return synaptic.PairSource()(delay, amp)
+
+    with pytest.warns(msoaxon.SearchLimitWarning):
+        found = coincidence.coincident_threshold(
+            SILENT, events=events, ceiling=math.inf
+        )
+    assert found == math.inf
+    # Rust made the run in its own search, and Python in its own
+    assert len(native) == (events is None)
+    assert asked.count(0.0) == (events is not None)
+
+
+def test_a_failure_at_the_guess_leaves_the_run_unmade():
+    own = _bisect.Own()
+    with pytest.raises(RuntimeError, match="integration failed"):
+        coincidence._search_threshold(
+            "two", 1e300, math.inf, 1e-3, 0.0, 3, -68.0, (0.1, 0.18),
+            ("EPSGpair", 1, None), {}, 10.0, None, lambda x: (False, 0.0),
+            own=own,
+        )  # fmt: skip
+    assert own.quiet is False
+
+
+@pytest.mark.parametrize(
+    "search",
+    [
+        coincidence.lowest_threshold,
+        lambda cell, **kw: coincidence.coincidence_window(cell, 0.05, **kw),
+    ],
+    ids=["lowest_threshold", "coincidence_window"],
+)
+@pytest.mark.parametrize("node", [3, 9])
+def test_a_search_over_delays_makes_the_run_once_at_each(search, node):
+    """Delay 0 is searched first and again on the grid (-5.6e-17 there)."""
+    asked = []
+
+    def source(delay, amp):
+        asked.append((round(float(delay), 9), float(amp)))
+        return synaptic.PairSource()(delay, amp)
+
+    params = None if node == 3 else {"gNa2": 140.0}
+    search(Two(node=node, params=params), events=source)
+    zeros = [delay for delay, amp in asked if amp == 0]
+    assert 0.0 in zeros and len(zeros) == len(set(zeros)) > 3
