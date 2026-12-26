@@ -384,14 +384,70 @@ def test_a_failure_at_the_guess_leaves_the_run_unmade():
 )
 @pytest.mark.parametrize("node", [3, 9])
 def test_a_search_over_delays_makes_the_run_once_at_each(search, node):
-    """Delay 0 is searched first and again on the grid (-5.6e-17 there)."""
+    """-7e-17 ms, which the search visits after 0, is a delay of its own."""
     asked = []
 
     def source(delay, amp):
-        asked.append((round(float(delay), 9), float(amp)))
+        asked.append((float(delay), float(amp)))
         return synaptic.PairSource()(delay, amp)
 
     params = None if node == 3 else {"gNa2": 140.0}
     search(Two(node=node, params=params), events=source)
     zeros = [delay for delay, amp in asked if amp == 0]
     assert 0.0 in zeros and len(zeros) == len(set(zeros)) > 3
+
+
+OVER_DELAYS = pytest.mark.parametrize(
+    "search",
+    [
+        lambda source, **kw: coincidence.lowest_threshold(
+            Two(), events=source, **kw
+        ),
+        lambda source, **kw: coincidence.coincidence_window(
+            Two(), 1.1 * kw.get("rel_tol", 0.05), events=source, **kw
+        ),
+    ],
+    ids=["lowest_threshold", "coincidence_window"],
+)
+
+
+@OVER_DELAYS
+def test_a_delay_beside_another_makes_its_own_run(search):
+    """The default search visits -7e-17 ms after 0; this source differs."""
+
+    def source(delay, amp):
+        if -1e-4 < delay < 0:
+            amp = 100 if amp == 0 else 2 * amp
+        return synaptic.PairSource()(delay, amp)
+
+    with pytest.raises(FiresWithoutInputError):
+        search(source)
+
+
+@OVER_DELAYS
+def test_the_error_of_a_source_beside_another_delay_is_raised(search):
+    def source(delay, amp):
+        if -1e-4 < delay < 0:
+            if amp == 0:
+                raise RuntimeError("the source's own")
+            amp = 2 * amp
+        return synaptic.PairSource()(delay, amp)
+
+    with pytest.raises(RuntimeError, match=r"^the source's own$"):
+        search(source)
+
+
+@OVER_DELAYS
+@pytest.mark.parametrize("rel_tol", [1e-4, 0.5])
+def test_no_delay_is_asked_twice_with_no_input(search, rel_tol):
+    """At a rel_tol of 0.5 the grid's own probes are at amplitude 0."""
+    zeros = []
+
+    def source(delay, amp):
+        if amp == 0:
+            zeros.append(float(delay).hex())  # to the bit, -0.0 is not 0.0
+        return synaptic.PairSource()(delay, amp)
+
+    search(source, rel_tol=rel_tol)
+    assert (0.0).hex() in zeros
+    assert len(zeros) == len(set(zeros)) > (30 if rel_tol == 0.5 else 3)
