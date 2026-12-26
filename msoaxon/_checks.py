@@ -1684,6 +1684,142 @@ def own_tuple(kind: type) -> bool:
     return id(kind) in _OWN_IDS and issubclass(kind, tuple)
 
 
+@classmethod
+def of(cls: type, obj: Any) -> Any:  # noqa: D417  (cls is no argument)
+    """Makes an object of this class from one of a class of your own.
+
+    For an object of a derived class, or of any class with the same
+    fields (a dataclass, a named tuple). Each field is read once, by its
+    name, and checked as the constructor checks it. What is made has
+    msoaxon's own class, also where this is called on a derived class, so
+    a call reads and checks it as such. An object that is not converted
+    is used as before (docs/port.md).
+
+    Events and an Inhibition inside are converted too, the events into a
+    tuple, and a list or an array is copied. Only the fields are taken: a
+    method of your class, such as a __call__, is not.
+
+    Args:
+        obj: The object. One of this class itself is returned as it is,
+            with what it holds.
+
+    Returns:
+        The object. A field that obj does not have has its default.
+
+    Raises:
+        TypeError: If obj lacks a field that has no default, or has none
+            of the fields, or is of another of the classes that have this
+            method, or is itself a class.
+        Exception: What the constructor raises for a field.
+    """
+    return _converted(_convertible(cls), obj)
+
+
+def _convertible(kind: type) -> Any:
+    """Returns the class with `of` that kind is or is derived from, or None.
+
+    The nine classes whose objects a function takes and reads (#493) each
+    have the line `of = _checks.of`, the one object that is looked for.
+    """
+    for base in _mro(kind):
+        if _dict_of(base).get("of") is of:
+            return base
+    return None
+
+
+def _converted(cls: type, obj: Any) -> Any:
+    """Returns what of() makes, for one of msoaxon's own classes."""
+    if type(obj) is cls:
+        return obj
+    name = cls.__name__
+    if is_a(obj, type):  # its attributes are the defaults of its fields
+        raise TypeError(
+            f"{name}.of() needs an object, got the class "
+            f"{_class_name(obj)}. Give an object of that class"
+        )
+    if not is_a(obj, cls) and _convertible(type(obj)):
+        # they share names of fields: the others would be lost in silence
+        raise TypeError(
+            f"{name}.of() takes an object with the fields of {name}, got "
+            f"{shown(obj)}"
+        )
+    known = _NUMERIC_FIELDS.get(id(cls))
+    _, others = known[1] if known else _fields(cls)
+    inputs = {field: kinds[0] for field, kinds in others if kinds}
+    values, missing = {}, []
+    for f in dataclasses.fields(cls):
+        try:
+            value = getattr(obj, f.name)
+        except AttributeError:
+            static = inspect.getattr_static(obj, f.name, _MISSING)
+            if static is not _MISSING and not is_a(
+                static, types.MemberDescriptorType
+            ):  # a slot that is not set is a missing field
+                raise  # the field is there: an error of its property
+            if f.default is dataclasses.MISSING:
+                missing.append(f.name)
+            continue
+        if f.name in inputs:
+            value = _converted_field(name, f.name, inputs[f.name], value)
+        values[f.name] = _apart(value)
+    if not values:
+        fields = ", ".join(f.name for f in dataclasses.fields(cls))
+        raise TypeError(
+            f"{name}.of() needs an object with the fields of {name} "
+            f"({fields}), got {shown(obj)}"
+        )
+    if missing:
+        raise TypeError(
+            f"{name}.of() found no field {' and no field '.join(missing)} "
+            f"in {shown(obj)}"
+        )
+    return cls(**values)
+
+
+def _converted_field(where: str, field: str, kind: type, value: Any) -> Any:
+    """Converts what a field holds: the events, or one Inhibition or None.
+
+    An event that is given twice is read once, and is one object again.
+    """
+    if field != "events":
+        return None if value is None else _converted(kind, value)
+    try:
+        items = iter(value)
+    except TypeError as error:
+        raise TypeError(
+            f"events must be a list or a tuple of events, got {shown(value)} "
+            f"(events of {where}.of())"
+        ) from error
+    items = tuple(items)
+    made: dict[int, Any] = {}
+    for i, item in enumerate(items):
+        if id(item) not in made:
+            try:
+                made[id(item)] = _converted(kind, item)
+            except Exception as error:
+                error.add_note(f"(events[{i}] of {where}.of())")
+                raise
+    return tuple(made[id(item)] for item in items)
+
+
+def _apart(value: Any, deep: int = 2) -> Any:
+    """Returns value, or a copy of a list or an array, inside a tuple too.
+
+    So that a later change of the caller's does not reach the new object.
+    No field that is taken is nested deeper than `deep` (PairSource.pre).
+    """
+    kind = type(value)
+    if kind is np.ndarray:
+        return value.copy()
+    if deep and (kind is list or kind is tuple):
+        items = [_apart(item, deep - 1) for item in value]
+        if kind is list:
+            return items
+        if any(a is not b for a, b in zip(items, value, strict=True)):
+            return tuple(items)
+    return value
+
+
 def own_copy(obj: Any) -> Any:
     """Returns msoaxon's own copy of an object of an input class itself.
 
