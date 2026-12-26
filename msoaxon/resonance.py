@@ -374,7 +374,7 @@ def sine_threshold_current(
     (_bisect.lowest_crossing).
 
     What it can still miss (#557): it returns the lowest such range that
-    it finds, and it does not test every amplitude. A range 0.11% wide or
+    it finds, and it does not test every amplitude. A range 0.111% wide or
     wider that lies wholly in the 0.32% below the value returned is always
     found. Further down the search passes over steps of 0.32% where the
     peak without a spike is under 0.8 * FACTOR and rises with the input,
@@ -574,7 +574,7 @@ def epsg_train_threshold_conductance(
     one rate to the next (_bisect.lowest_crossing).
 
     What it can still miss (#557): it returns the lowest such range that
-    it finds, and it does not test every amplitude. A range 0.11% wide or
+    it finds, and it does not test every amplitude. A range 0.111% wide or
     wider that lies wholly in the 0.32% below the value returned is always
     found. Further down the search passes over steps of 0.32% where the
     peak without a spike is under 0.8 * FACTOR and rises with the input,

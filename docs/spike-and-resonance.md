@@ -354,17 +354,18 @@ width against a resonance, a mismatch of measure.
   is inf where only narrower ranges fire up to the search's ceiling.
   `_bisect.lowest_crossing` defines the width.
 - **What the search can still miss (#557):** it does not test every amplitude,
-  so it does not promise the lowest of all ranges 0.1% wide. A range 0.11% wide
+  so it does not promise the lowest of all ranges 0.1% wide. A range 0.111% wide
   or wider that lies wholly in the 0.32% below the value returned is always
-  found. Further down the search passes over steps of 0.32% where the peak
-  without a spike is under 8 mV (80% of the criterion) and rises with the
-  amplitude. It stops at the first of these with a peak under 6 mV, or about
-  5.3% down. A range that lies there is missed, and the threshold is then too
-  high. When the search passed over such steps right below the value too, it was
-  up to 0.37% too high in 1 of 295 searches with random cells and trains, and in
-  11 of 450 around one cell where that was known to happen. With the present
-  rule none of these 745 missed a range that a scan of every step of 0.08% down
-  to 5.3% finds.
+  found (the width is tested from a value up to `rel_tol`, at most 0.01%, above
+  the range's edge, so one 0.1% to 0.11001% wide can fail the test). Further
+  down the search passes over steps of 0.32% where the peak without a spike is
+  under 8 mV (80% of the criterion) and rises with the amplitude. It stops at
+  the first of these with a peak under 6 mV, or about 5.3% down. A range that
+  lies there is missed, and the threshold is then too high. When the search
+  passed over such steps right below the value too, it was up to 0.37% too high
+  in 1 of 295 searches with random cells and trains, and in 11 of 450 around one
+  cell where that was known to happen. With the present rule none of these 745
+  missed a range that a scan of every step of 0.08% down to 5.3% finds.
 - The thresholds below follow this rule. Checked in 1.x's exact
   mode, the printed values are the same.
 

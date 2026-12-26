@@ -880,8 +880,9 @@ def lowest_crossing(
     and EDGE_TOL (relative) above the range's lower edge, x and the
     WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
     ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
-    can go unseen. As x can lie above the true edge, a range from 0.10% to
-    0.11% wide can tip either way; one under 0.10% never counts. Where a
+    can go unseen. As x can lie above the true edge, a range up to
+    (1 + MIN_WIDTH) / (1 - EDGE_TOL) - 1 = 0.110011% wide can tip either
+    way (less with a finer rel_tol); one under 0.10% never counts. Where a
     range crosses that width as the cell or the train's
     frequency changes, the value steps.
 
@@ -893,7 +894,7 @@ def lowest_crossing(
     found up to the ceiling, it scans down from there once. The scan's
     points depend on neither guess nor rel_tol. A rel_tol below EDGE_TOL
     narrows the edge further and so moves the points that test the width:
-    a range 0.10% to 0.11% wide can then count, or a gap just above the edge
+    a range 0.10% to 0.111% wide can then count, or a gap just above the edge
     show.
 
     Where nothing spikes at all, that last scan is the extra cost: one run
