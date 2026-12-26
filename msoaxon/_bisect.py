@@ -14,7 +14,8 @@ fired or not (#477). FiresWithoutInputError says that the cell fires anyway:
 there is then no smallest input, and what a search found depended on its
 guess (or it halved towards zero: smallest_firing for ~1000 runs,
 smallest_crossing for ever). A search whose ceiling is below LEAST makes no
-run at all.
+run at all. Where one threshold takes more than one search, or replays one
+after a failure, the later ones are told of that run (Own.quiet).
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)
