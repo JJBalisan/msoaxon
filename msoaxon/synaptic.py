@@ -1054,9 +1054,9 @@ class SynParams:
         VsynE: Excitatory reversal potential [mV].
         random_in: RNG seed.
         diff: Time offset of the second input for SynapticPair [ms].
-        f: Sine frequency [Hz]. While the sine is on, a run takes at
-            least 4 steps a period, whatever the tolerance; from a million
-            steps on it warns first (msoaxon.StimulusWarning).
+        f: Sine frequency [Hz]. While the sine is on, a run takes about
+            4 steps a period or more, whatever the tolerance; from about a
+            million steps on it warns first (msoaxon.StimulusWarning).
         epsg_tau: EPSG/EPSGpair (rise, decay) [ms]; Myoga et al 2014
             used decay 0.3.
         events: The "Events" stimulus: any number of Event records (see
