@@ -188,6 +188,10 @@ FAILING = {
         ),
         "nS",
     ),
+    "rheobase_current": (
+        lambda **kw: somatic.rheobase_current(SILENT, **kw),
+        "pA",
+    ),
 }
 
 
@@ -208,13 +212,25 @@ def test_a_failure_inside_the_range_names_the_amplitude(name):
         search(guess=float(amp), ceiling=float(amp))
 
 
-def test_a_search_with_no_ceiling_argument_does_not_advise_one():
+def test_the_scale_of_a_list_has_its_own_unit():
     """rheobase_current goes up to 1e6 times these peaks, which fails."""
     huge = (synaptic.Event(5.0, 1, 1e200),)
     with pytest.raises(RuntimeError) as caught:
         somatic.rheobase_current(SILENT, events=huge, guess=1e6)
     text = str(caught.value)
     assert "an amplitude of 1000000.0 (a factor on the events'" in text
+    assert "Give a ceiling below 1000000.0" in text
+
+
+def test_a_search_with_no_ceiling_argument_does_not_advise_one():
+    def huge(delay, amp):
+        return synaptic.PairSource()(delay, amp * 1e200)
+
+    with pytest.raises(RuntimeError) as caught:
+        coincidence.lowest_threshold(SILENT, events=huge)
+    text = str(caught.value)
+    assert "The solver failed at an amplitude of " in text
+    assert "The range of this function is fixed" in text
     assert "Give a ceiling" not in text
 
 

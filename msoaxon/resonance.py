@@ -217,7 +217,7 @@ def _times(freq: float, settle: float, cycles: int) -> np.ndarray:
     """impedance_times without the check of the environment."""
     _checks.check_finite(freq=freq, settle=settle)
     _bisect.check_positive("freq", freq)
-    _checks.check_not_negative(settle=settle)
+    _bisect.check_positive("settle", settle)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     step = 1000.0 / freq / STEPS_PER_CYCLE
     return START + settle + np.arange(cycles * STEPS_PER_CYCLE) * step
@@ -235,14 +235,15 @@ def impedance_times(
 
     Args:
         freq: Frequency [Hz].
-        settle: Time from the onset to the window [ms].
+        settle: Time from the onset to the window [ms], > 0 as
+            soma_impedance() takes it.
         cycles: Whole cycles in the window.
 
     Returns:
         The sample times, cycles * STEPS_PER_CYCLE of them.
 
     Raises:
-        ValueError: If freq is not > 0 or settle not >= 0, one of them is
+        ValueError: If freq or settle is not > 0, one of them is
             not finite, or cycles is not a whole number >= 2; or if
             MSOAXON_MODE asks for a mode 2.0.0 removed.
     """

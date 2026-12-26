@@ -248,6 +248,49 @@ the sweep is tuned; Casarez's own value is not in those notes).
    the centre sits within 10 µs of 0, as a symmetric input should, and the
    residue is trial noise at 30 trials.
 
+### Objects of a class of your own (#493)
+
+If your code has its own class for a synaptic input, make msoaxon's object
+from it with `of`:
+
+```python
+import dataclasses
+
+from msoaxon import Event, Two, coincidence
+
+
+@dataclasses.dataclass
+class Synapse:
+    t: float
+    g: float
+    label: str
+
+
+synapses = [Synapse(5.0, 1.0, "left"), Synapse(5.0, 1.0, "right")]
+events = [Event.of(s) for s in synapses]
+coincidence.coincident_threshold(Two(), events=events)
+```
+
+`Event`, `Inhibition`, `PairSource`, `Fixed`, `SynParams`, `Relative`, `Spike`,
+`Multi` and `Two` have it. `X.of(obj)`:
+
+- reads each field of `X` once, by its name, and checks it as `X(...)` does. A
+  field that `obj` does not have gets its default (`node`, `tau` and `e_rev`
+  above); without a default it is an error that names the field. So a field
+  that has another name in your class is not found: check the names.
+- returns a plain `X`, also for an object of a class derived from `X`. The
+  events and the `Inhibition` that it holds are converted too, and lists and
+  arrays are copied. An object that is an `X` itself is returned as it is, with
+  what it holds.
+- takes the fields only. A `__call__` of your own is not kept: give such an
+  event source as it is.
+- refuses an object with none of the fields, one of another of the nine classes
+  (`Multi.of(Two())`), and a class in the place of an object (`Event.of(Synapse)`).
+
+You do not have to convert. An object that is not converted is used without
+these checks, and may be read more than once: see [the notes on the
+port](port.md).
+
 ### Inhibition: the IPSG and `dt_inh` (#77)
 
 `synaptic.ipsg(t, g=40, node=1, tau=(0.28, 1.5), e_rev=-80)` is one glycinergic

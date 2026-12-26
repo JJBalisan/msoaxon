@@ -1013,12 +1013,13 @@ def test_a_long_list_is_made_an_array_once_and_gives_the_same():
 
 
 def test_the_advice_for_a_seed_is_taken():
-    # the review: a seed of "7" was told float(...), and 7.0 is refused
+    # the review: a seed of "7" was told float(...), and 7.0 was refused
     def seeded(seed):
         return coincidence.spike_probability(
             Two(), [0.0], 100.0, n_trials=1, workers=1, seed=seed
         )
 
     assert seeded(int("7")).shape == (1,)
-    with pytest.raises(TypeError, match="a float is not an integer"):
-        seeded(float("7"))
+    assert seeded(float("7")) == seeded(7)  # a whole float is one (#550)
+    with pytest.raises(TypeError, match="a float must be whole"):
+        seeded(float("7.5"))

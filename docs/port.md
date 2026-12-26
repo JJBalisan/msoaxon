@@ -200,10 +200,10 @@ on 32 CPUs make 3 pools of 10 processes, not of 32 (#433). A quantity that you
 start in a thread yourself, without `executor=`, still makes a pool of all
 CPUs. A process computes one noise table (`synaptic.synaptic`) at a time, so
 that the BLAS thread count is put back as it was: threads that each need a
-new table wait for each other (sixteen new tables of 150 ms took 1.017,
-0.950 and 0.935 s when 1, 2 and 4 threads asked for them; before, 0.945,
-0.517 and 0.284 s). Tables that are cached, and worker processes, are not
-affected. One limit remains with threads and Ctrl-C (read from the code, not
+new table wait for each other (sixteen new tables of 150 ms took about one
+second, whether 1, 2 or 4 threads asked for them; before, 0.945, 0.517 and
+0.284 s). Tables that are cached, and worker processes, are not affected.
+One limit remains with threads and Ctrl-C (read from the code, not
 tested): a run asks for Ctrl-C only in the thread that was Python's main
 thread when msoaxon was imported. In a process that was forked later from
 another thread (`os.fork`, or a pool of your own with the `fork` start
@@ -310,7 +310,8 @@ These are no numbers, and stay as they are:
   `RandomState`, in `spike_probability`, `bilateral_spike_probability`,
   `fibre_window`, `itd_tuning`, `fibre_events` and `bilateral_events`
   (`batch` takes a whole number, a sequence of whole numbers or `None`, and
-  `SynParams.random_in` a whole number only, both as before);
+  `SynParams.random_in` a whole number only, both as before). A whole float is
+  a whole number: `1396.0` is `1396`;
 - the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
   given to the window functions;
 - flags such as `rebalance_rest=True`, and the markers of
@@ -403,9 +404,10 @@ other object with the same fields). It is used as in 1.x:
   objects among the events (`isinstance`). An object that only looks like an
   `Event` is not counted, as in 1.x.
 
-So if you want the checks, give msoaxon's own classes: `Event(e.t, e.node,
-e.g, e.tau, e.e_rev)` for each of your events. A check of objects of your own
-classes is planned for 2.1.
+So if you want the checks, convert the object first: `Event.of(e)` for each of
+your events, and the same for the other eight classes (#493). It reads each
+field once, checks it and returns an object of msoaxon's own class:
+[Objects of a class of your own](events.md#objects-of-a-class-of-your-own-493).
 
 That such an object is used as in 1.x is tested, not only said.
 `tests/field_read_counts.py` makes 4,609 calls, on 2.0 before #431 and after
@@ -679,7 +681,7 @@ without a check.
 | Function | Where there is no result | It gives |
 |---|---|---|
 | `somatic.rheobase_current`, `coincidence.coincident_threshold`, `resonance.sine_threshold_current`, `resonance.epsg_train_threshold_conductance` | nothing fires up to the ceiling | `inf` |
-| `coincidence.coincident_threshold` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
+| `coincidence.coincident_threshold` and `axon_spike_height` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
 | `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | nothing fires up to the ceiling at one delay or pre-pulse | `inf` in that place |
 | `coincidence.lowest_threshold` | nothing fires at any delay | `threshold` `inf`, `delay` `nan` |
 | `coincidence.coincidence_window` | nothing fires | `threshold` `inf`, `width` `nan` |
