@@ -50,6 +50,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _fast,
     _keywords,
     _parallel,
     _removed,
@@ -331,7 +332,10 @@ def soma_impedance(
             syn=synaptic.SynParams(t_end=t_end, f=freq),
         )
         g, phase = grid()
-        return _fundamental(phase, np.interp(g, t, x[:, 0]))
+        # between the steps by a cubic spline: a linear read is 7e-4 low, by an
+        # amount that moves with the steps, and so with the platform (#518)
+        (soma,) = _fast._ext.cubic_spline(t, x[:, 0], g, [0])
+        return _fundamental(phase, soma)
 
     response = fitted(amp)
     phase = grid()[1]

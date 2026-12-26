@@ -117,6 +117,23 @@ def test_two_cycles_are_enough():
     assert z2 == pytest.approx(z10, rel=0.02)
 
 
+@pytest.mark.parametrize("cell", [models.Two, models.Multi])
+@pytest.mark.parametrize("f", [200.0, 350.0])
+def test_impedance_does_not_depend_on_where_the_solver_steps(cell, f):
+    """The read between the steps was linear: 7e-4 low, 5e-4 apart (#518).
+
+    Now 5e-6 from the converged value and 1.3e-5 apart at most. The bounds
+    leave a margin of 4 or more, and the linear read is well outside both.
+    """
+    fine = 1000.0 / f / 512
+    converged = R.soma_impedance(cell(tol=1e-10), f, max_step=fine)
+    # a few last bits of v0 move the steps, as another platform's maths does
+    ulp = np.spacing(68.0)
+    z = [R.soma_impedance(cell(v0=-68.0 + k * ulp), f) for k in range(-6, 7)]
+    assert max(abs(x / converged - 1) for x in z) < 1e-4
+    assert np.ptp(np.abs(z)) / abs(converged) < 5e-5
+
+
 def test_two_compartment_model_resonates_in_the_subthreshold_range():
     r = R.subthreshold_resonance_scan(TWO, freqs=COARSE, workers=1, n_fine=3)
     assert r.resonant
