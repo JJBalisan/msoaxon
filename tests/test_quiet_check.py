@@ -356,3 +356,26 @@ def test_a_failure_at_the_guess_leaves_the_run_unmade():
             own=own,
         )  # fmt: skip
     assert own.quiet is False
+
+
+@pytest.mark.parametrize(
+    "search",
+    [
+        coincidence.lowest_threshold,
+        lambda cell, **kw: coincidence.coincidence_window(cell, 0.05, **kw),
+    ],
+    ids=["lowest_threshold", "coincidence_window"],
+)
+@pytest.mark.parametrize("node", [3, 9])
+def test_a_search_over_delays_makes_the_run_once_at_each(search, node):
+    """Delay 0 is searched first and again on the grid (-5.6e-17 there)."""
+    asked = []
+
+    def source(delay, amp):
+        asked.append((round(float(delay), 9), float(amp)))
+        return synaptic.PairSource()(delay, amp)
+
+    params = None if node == 3 else {"gNa2": 140.0}
+    search(Two(node=node, params=params), events=source)
+    zeros = [delay for delay, amp in asked if amp == 0]
+    assert 0.0 in zeros and len(zeros) == len(set(zeros)) > 3
