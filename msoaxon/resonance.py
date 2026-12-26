@@ -50,6 +50,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _fast,
     _keywords,
     _parallel,
     _removed,
@@ -267,7 +268,11 @@ def soma_impedance(
     whatever cell.node is (for a Two, the compartment it stands for).
     The response over the last `cycles` whole cycles is projected on the
     sine (see _fundamental) and divided by the stimulus' own projection,
-    which for the half-wave sine is amp / 2.
+    which for the half-wave sine is amp / 2. Between the solver's steps the
+    voltage is read by a cubic spline, so that the result hardly depends on
+    where the steps fall, which differs between platforms: in the cases
+    tried (IMPEDANCE_FREQS, both models) a change of v0 in its last bits
+    moved abs() of it by 2.8e-5 (relative) at most (#518).
 
     Args:
         cell: A models.Multi or models.Two.
@@ -332,7 +337,10 @@ def soma_impedance(
             syn=synaptic.SynParams(t_end=t_end, f=freq),
         )
         g, phase = grid()
-        return _fundamental(phase, np.interp(g, t, x[:, 0]))
+        # between the steps by a cubic spline: a linear read is 4e-4 to 9e-4
+        # low, which moves with the steps, and so with the platform (#518)
+        (soma,) = _fast._ext.cubic_spline(t, x[:, 0], g, [0])
+        return _fundamental(phase, soma)
 
     response = fitted(amp)
     phase = grid()[1]
