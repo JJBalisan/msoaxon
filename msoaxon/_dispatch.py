@@ -304,9 +304,8 @@ def _simulate(
         option = _common.INPUT_SCALING
         raise _checks.fault(
             ValueError,
-            f"{option}={input_scaling!r} applies to a Multi only: a Two has no "
-            f"share by area, and already gives the whole input to the "
-            f"compartment that input_node selects. Leave {option} out",
+            f"{option}={input_scaling!r} applies to a Multi only: a Two does "
+            f"not scale its inputs by compartment area. Leave {option} out",
             option,
         )
     try:
@@ -581,9 +580,8 @@ def run(
             input_node). "none" puts the whole input into compartment
             input_node, a "step" too, and issues no StimulusWarning about
             the site. The two are the same at the soma, and for the EPSGs
-            and "Events". "none" is an error with a Two, which already
-            gives the whole input to the compartment that input_node
-            selects.
+            and "Events". "none" is an error with a Two, which does
+            not scale its inputs by compartment area.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
             cost of a run grows about as t_end / max_step (the solver
             chooses its steps, and a stop on a spike ends it early), and

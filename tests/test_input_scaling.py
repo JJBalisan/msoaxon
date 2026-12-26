@@ -238,6 +238,7 @@ def test_the_twos_refusal_is_true_of_either_compartment(k):
     with pytest.raises(ValueError, match="'none' applies to a Multi") as e:
         run("step", k, cell=Two(), input_scaling="none")
     text = str(e.value)
-    assert "already gives the whole input to the compartment that" in text
-    assert "input_node selects" in text
+    assert "a Two does not scale its inputs by compartment area" in text
+    # "Events" do not read input_node, so the text must not name it
+    assert "input_node" not in text
     assert "axon compartment" not in text
