@@ -1167,7 +1167,9 @@ tables; the nightly check accepts either set as a whole (#318).
   (`lowest_threshold`, the curves and windows) and of
   `halving_threshold`, each with the advice that fits it (#477).
 - Every threshold search now makes one run with no input, whatever its guess
-  (a function that searches at several delays makes one at each).
+  (a function that searches at several delays makes one at each delay, and
+  none again at a delay, the same to the bit, where it was silent; the
+  reference spike of a `Relative` criterion has a search of its own).
   It made that run only when a run fired, so a cell that fires with no input
   after the input's start could be refused from one guess and searched from
   another. It now raises `FiresWithoutInputError` from every guess, also where
