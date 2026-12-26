@@ -726,8 +726,8 @@ class Stretch:
     for the whole search, and a source that moves its onsets with the
     amplitude is checked up to each first input it gives (#280).
 
-    The probe at an amplitude of zero is apart. The search makes it when
-    its guess fires, to ask whether the cell fires with nothing; the
+    The probe at an amplitude of zero is apart. Every search makes
+    it, to ask whether the cell fires with nothing (#477); the
     scaled events have no conductance there (or the source leaves them
     out), so what is left of the list, an IPSG of fixed size, say, would
     set a later stretch than the protocol has, and the search would
@@ -1219,8 +1219,8 @@ def unbounded(
     find(ceiling) is the search. With a finite ceiling, a failure of the
     solver on one of its runs is an error that names the amplitude
     (untested): it is never inf, which would be of a range that was not
-    tested (#477). With an infinite ceiling, on a cell that
-    cannot fire, it steps up until the solver fails, at about 1e15 nS for an
+    tested (#477). With an infinite ceiling, on a cell that cannot fire,
+    it steps up until the solver fails, at about 1e15 nS for an
     EPSG pair (1e12 on some platforms: where the solver fails is their
     arithmetic's; #429). If no run failed, the way up would end at
     _bisect.MOST and the search return inf with no warning. What follows a

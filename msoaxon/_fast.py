@@ -150,8 +150,8 @@ def _solver(
 
     No code of a caller's runs inside these calls, so a RuntimeError that
     starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
-    which _bisect.solver_failed reads. A search ends at
-    such a failure on a run of its own (#429, #477): `own` is that search, and
+    which _bisect.solver_failed reads. A search ends at such a failure on
+    a run of its own (#429, #477): `own` is that search, and
     the failure is claimed for it here, and in _integrator_for where the
     solver refuses to be built for a run (the same error, made there),
     and nowhere else. The arguments are

@@ -3306,8 +3306,8 @@ def coincident_threshold(
         RuntimeError: If the solver fails on a run: the message names the
             amplitude, and a ceiling below it is the way out. inf is
             never given for a range that could not be tested (#477).
-            With ceiling=inf that
-            is a warning instead (see ceiling), unless the run at the
+            With ceiling=inf that is a warning instead (see ceiling),
+            unless the run at the
             guess itself fails (no amplitude ran: give a smaller guess)
             or a run spiked. An error raised by an event source of your
             own is raised as it is.

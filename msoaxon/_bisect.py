@@ -451,14 +451,14 @@ class Probes:
     """A search's runs in Python, with the outcome of each amplitude kept.
 
     With a finite ceiling only its note of the amplitude where the solver
-    failed is used (Own.failed_at). The rest is for a search with no
-    ceiling, which ends there (#429, _dispatch.unbounded). What follows the failure goes over amplitudes
-    the search has tried already, and a run may hold a source of the
-    caller's, which need not give the same events twice (one that draws
-    its peaks at random does not). So no amplitude is run twice: with
-    `reuse` set, one tried before gives what it gave then (ran without a
-    spike, spiked, or the solver failed), and the source is called only
-    for an amplitude that is new (third review of #467).
+    failed is used (Own.failed_at). The rest is for a search with no ceiling,
+    which ends there (#429, _dispatch.unbounded). What follows the failure
+    goes over amplitudes the search has tried already, and a run may hold a
+    source of the caller's, which need not give the same events twice (one
+    that draws its peaks at random does not). So no amplitude is run twice:
+    with `reuse` set, one tried before gives what it gave then (ran without a
+    spike, spiked, or the solver failed), and the source is called only for an
+    amplitude that is new (third review of #467).
 
     Attributes:
         respond: One run: amplitude -> (spiked, peak).

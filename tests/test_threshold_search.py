@@ -3,8 +3,8 @@
 No ODE solves: the fake spikes at I >= threshold and records what it was
 asked, so each test pins the probe sequence, the returned value and the run
 count of BinarySearch.m's halving search. The run with no input, which every
-search makes since #477 and BinarySearch.m did not, is counted apart. Every value below is a dyadic
-fraction of MAX_I, so the comparisons are exact.
+search makes since #477 and BinarySearch.m did not, is counted apart. Every
+value below is a dyadic fraction of MAX_I, so the comparisons are exact.
 """
 
 import itertools

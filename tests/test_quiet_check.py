@@ -103,7 +103,9 @@ EDGE_PAIR = synaptic.PairSource(
 @pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
 @pytest.mark.parametrize("guess", [10.0, 50.0])
 @pytest.mark.parametrize(
-    "source", [EDGE_PAIR, lambda d, g: EDGE_PAIR(d, g)], ids=["rust", "py"]
+    "source",
+    [EDGE_PAIR, lambda d, g: EDGE_PAIR(d, g)],  # noqa: PLW0108 (a function)
+    ids=["rust", "py"],
 )
 @pytest.mark.parametrize(
     "search", [coincidence.coincident_threshold, somatic.rheobase_current]
@@ -165,7 +167,9 @@ FAILING = {
     ),
     "coincident_threshold, own source": (
         lambda **kw: coincidence.coincident_threshold(
-            SILENT, events=lambda d, g: synaptic.PairSource()(d, g), **kw
+            SILENT,
+            events=lambda d, g: synaptic.PairSource()(d, g),  # noqa: PLW0108
+            **kw,
         ),
         "(the amp given to the event source)",
     ),
@@ -222,7 +226,7 @@ def test_the_halving_search_names_its_own_argument():
 def test_the_error_survives_a_worker_process():
     with pytest.raises(RuntimeError) as caught:
         coincidence.coincident_threshold(SILENT, ceiling=TOP)
-    again = pickle.loads(pickle.dumps(caught.value))
+    again = pickle.loads(pickle.dumps(caught.value))  # noqa: S301
     assert type(again) is RuntimeError and str(again) == str(caught.value)
 
 
