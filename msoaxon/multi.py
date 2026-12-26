@@ -3358,7 +3358,7 @@ def mso_axon(
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
     mem = _membrane_for(mem or _own_membrane(v0, morph), shape, morph)
     y0 = initial_state(morph, mem, v0)
-    _common.warn_fast_sine(stim, start, stop, amp, t_end, syn.f, len(y0))
+    _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(y0))
     until = _first_input(stim, _decide, s, t_end, _until)
     onsets, start = _cut_at_stretch(
         () if s.events is None else s.events["t"], start, until, t_end

@@ -1700,7 +1700,7 @@ def two_cpt(
     if stim == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
-    _common.warn_fast_sine(stim, start, stop, amp, t_end, syn.f, len(x0))
+    _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(x0))
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
