@@ -56,7 +56,8 @@ class StimulusWarning(UserWarning):
     MATLAB's quirks, kept for the published results (docs/validation.md,
     "Quirks kept on purpose"): the 45-compartment model cuts an EPSG off at
     stop and applies a ramp only after 5 ms, two_cpt's ramp2 rises from
-    5 ms whatever start is, and a sine of f = 0 is 0 throughout. Each run
+    5 ms whatever start is, and a sine of f = 0 is 0 throughout. A sine so
+    fast that it forces MANY_STEPS solver steps issues it too (#449). Each run
     that meets one issues this, its text fixed by the arguments (not the
     amplitude), so a search or sweep shows it once.
     """
@@ -1029,6 +1030,70 @@ def warn_stimulus(
     message = stimulus_quirk(
         model, stim_type, start, stop, syn, input_node, share
     )
+    if message is not None:
+        warn_deferred(message, StimulusWarning)
+
+
+# a sine is worth a warning from this many forced solver steps on (#449): the
+# rows of such a run are 0.1 GB in a Two and 2.5 GB in a Multi
+MANY_STEPS = 1_000_000
+# while a sine is on, a solver step is at most its period over this (consts.rs's
+# SINE_STEPS, which only Rust has; test_fast_sine_warning.py counts the rows)
+_STEPS_A_PERIOD = 4
+
+
+def fast_sine(
+    f: float, start: float, stop: float, t_end: float, n_states: int
+) -> str | None:
+    """Returns the text for a sine that forces MANY_STEPS or more, or None.
+
+    Args:
+        f: The sine's frequency [Hz].
+        start: Stimulus start [ms].
+        stop: Stimulus stop [ms].
+        t_end: End of the run [ms].
+        n_states: The model's states: a row is these and the time.
+    """
+    end = min(float(stop), float(t_end))
+    on = end - max(float(start), 0.0)
+    # 5.1 - 5 is a little under 0.1: the times' rounding, at most an ulp of
+    # the later one, and that of the products (1e-15 each) must not hide a
+    # sine that is at the limit by the numbers as written
+    steps = _STEPS_A_PERIOD * abs(float(f)) * (on + math.ulp(end)) / 1000.0
+    steps *= 1 + 1e-14
+    if not steps >= MANY_STEPS:
+        return None
+    # rounded down, so that "at least" is true
+    down = decimal.Context(prec=3, rounding=decimal.ROUND_FLOOR)
+    least = float(down.create_decimal_from_float(steps))
+    size = steps * (n_states + 1) * 8 / 1e6
+    memory = f"{size:.3g} MB" if size < 1000 else f"{size / 1000:.3g} GB"
+    return (
+        f"a sine of {float(f):g} Hz holds every solver step under a quarter "
+        f"of its period, so the {on:g} ms that it is on take at least "
+        f"{least:,.0f} steps. The run keeps a row for each: "
+        f"about {memory}, and up to about three times that while it runs. "
+        f"If this is not meant, check SynParams(f=...), which is in Hz, or "
+        f"make the sine shorter."
+    )
+
+
+def warn_fast_sine(
+    stim_type: str,
+    start: float,
+    stop: float,
+    amp: float,
+    t_end: float,
+    f: float,
+    n_states: int,
+) -> None:
+    """Issues StimulusWarning if a sine forces very many steps (#449).
+
+    See fast_sine; as warn_stimulus. An amplitude of 0 forces none.
+    """
+    if stim_type != "sine" or amp == 0:
+        return
+    message = fast_sine(f, start, stop, t_end, n_states)
     if message is not None:
         warn_deferred(message, StimulusWarning)
 

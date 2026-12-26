@@ -3303,7 +3303,9 @@ def mso_axon(
             removes more than 1% of it, a ramp that starts before 5 ms, a
             sine of f = 0, and a current or a Synaptic input at an
             input_node other than 1 (see input_node), unless
-            input_scaling="none".
+            input_scaling="none". Also if a sine is so fast that it
+            forces a million solver steps or more (docs/models.md,
+            "Stimuli"): the run is made all the same.
         msoaxon.NotAtRestWarning: If called from outside msoaxon with a v0
             other than -68 mV and a mem that is not rebalanced
             (starts_at_rest): the cell is then not at rest at v0.
@@ -3375,6 +3377,7 @@ def mso_axon(
     active = tuple(bool(g) for g in ACTIVE_GATES[model_type])
     mem = _membrane_for(mem or _own_membrane(v0, morph), shape, morph)
     y0 = initial_state(morph, mem, v0)
+    _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(y0))
     until = _first_input(stim, _decide, s, t_end, _until)
     onsets, start = _cut_at_stretch(
         () if s.events is None else s.events["t"], start, until, t_end

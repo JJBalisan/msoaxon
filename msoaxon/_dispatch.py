@@ -609,7 +609,8 @@ def run(
         msoaxon.StimulusWarning: If the stimulus gives no input or another
             one than its arguments say (see mso_axon), as a current in a
             Multi at an input_node other than 1 does, unless
-            input_scaling="none".
+            input_scaling="none"; or if a "sine" is so fast that it
+            forces a million solver steps or more.
     """
     # the cell, a mem= and a morph= of the run, and the cell's morphology
     # first, as they are now: a keyword's name can be of a class of the
