@@ -57,7 +57,7 @@ class StimulusWarning(UserWarning):
     "Quirks kept on purpose"): the 45-compartment model cuts an EPSG off at
     stop and applies a ramp only after 5 ms, two_cpt's ramp2 rises from
     5 ms whatever start is, and a sine of f = 0 is 0 throughout. A sine so
-    fast that it forces MANY_STEPS solver steps issues it too (#449). Each run
+    fast that it forces about MANY_STEPS steps issues it too (#449). Each run
     that meets one issues this, its text fixed by the arguments (not the
     amplitude), so a search or sweep shows it once.
     """
@@ -1005,18 +1005,19 @@ def warn_stimulus(
         warn_deferred(message, StimulusWarning)
 
 
-# a sine is worth a warning from this many forced solver steps on (#449): the
+# a sine is worth a warning from about this many forced steps on (#449): the
 # rows of such a run are 0.1 GB in a Two and 2.5 GB in a Multi
 MANY_STEPS = 1_000_000
-# while a sine is on, a solver step is at most its period over this (consts.rs's
-# SINE_STEPS, which only Rust has; test_fast_sine_warning.py counts the rows)
+# while a sine is on, a solver step is held to its period over this, up to the
+# rounding of the times (consts.rs's SINE_STEPS, which only Rust has;
+# test_fast_sine_warning.py counts the rows)
 _STEPS_A_PERIOD = 4
 
 
 def fast_sine(
     f: float, start: float, stop: float, t_end: float, n_states: int
 ) -> str | None:
-    """Returns the text for a sine that forces MANY_STEPS or more, or None.
+    """Returns the text for a sine of about MANY_STEPS or more, or None.
 
     Args:
         f: The sine's frequency [Hz].
