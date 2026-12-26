@@ -379,7 +379,10 @@ def test_the_check_for_another_minimum_never_probes_below_0(
         events=synaptic.PairSource(inh=synaptic.Inhibition(-0.2, g=40.0)),
         rel_tol=rel_tol,
     )
-    assert len(probes) == coincidence.GRID_DELAYS
+    # at 0.5 the probe is the run with no input, which the search has made at
+    # delay 0: silent there, it is not made again (#477)
+    known = 1 if rel_tol == 0.5 else 0
+    assert len(probes) == coincidence.GRID_DELAYS - known
     if rel_tol <= 0.5:  # the same numbers as before
         assert set(probes) == {low.threshold * (1 - 2 * rel_tol)}
     else:
