@@ -1041,7 +1041,7 @@ def fast_sine(
     size = steps * (n_states + 1) * 8 / 1e6
     memory = f"{size:.3g} MB" if size < 1000 else f"{size / 1000:.3g} GB"
     return (
-        f"a sine of {float(f):g} Hz holds every solver step under a quarter "
+        f"a sine of {float(f):g} Hz holds every solver step to about a quarter "
         f"of its period, so the {on:g} ms that it is on take about "
         f"{least:,.0f} steps or more. The run keeps a row for each: "
         f"about {memory}, and up to about three times that while it runs. "

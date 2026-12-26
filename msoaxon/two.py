@@ -1626,8 +1626,8 @@ def two_cpt(
         StimulusWarning: If the stimulus gives no input or another one
             than its arguments say: a ramp2 whose start is not 5 ms, as it
             rises from 5 ms whatever start is, or a sine of f = 0. Also
-            if a sine is so fast that it forces a million solver steps or
-            more (docs/models.md, "Stimuli"): the run is made all the same.
+            if a sine is so fast that it forces about a million solver steps
+            or more (docs/models.md, "Stimuli"): the run is made all the same.
     """
     if max_step is None:  # mso_axon's default; here the step is a number
         raise _checks.fault(

@@ -472,12 +472,13 @@ you mean, to silence it. A run with no `syn` at all gets a table of its own
 length.
 
 A `sine` of very high frequency makes a long and large run. While it is on,
-each solver step is at most a quarter of its period, so that no half-wave is
-stepped over, whatever the tolerance: about 4 × `f` × (time on in ms) / 1000
-steps or more, and the run keeps a row for each. 1e8 Hz for 5 ms are 2 million rows:
+each solver step is held to a quarter of its period (up to the rounding of the
+times), so that no half-wave is stepped over, whatever the tolerance: about 4 ×
+`f` × (time on in ms) / 1000 steps or more, and the run keeps a row for each.
+1e8 Hz for 5 ms are 2 million rows:
 0.19 GB for a `Two` (96 bytes a row) and 5 GB for a default `Multi` (2.5 kB a
-row), and up to about three times that while it runs. From a million such steps
-on, the run issues `msoaxon.StimulusWarning` before it starts, with the
+row), and up to about three times that while it runs. From about a million such
+steps on, the run issues `msoaxon.StimulusWarning` before it starts, with the
 frequency, the steps and the memory; a search does so once. Nothing is refused.
 So fast an input is hardly worth its cost: from about 100 kHz the soma follows
 only its mean, and a `step` of `amp`/π gives the same rise to about 1%.
