@@ -1034,15 +1034,16 @@ def fast_sine(
     steps *= 1 + 1e-14
     if not steps >= MANY_STEPS:
         return None
-    # rounded down, so that "at least" is true
+    # rounded down, and "about": where a step is close to the times' own
+    # rounding the solver's steps can be a little longer (999,649 for 1e6)
     down = decimal.Context(prec=3, rounding=decimal.ROUND_FLOOR)
     least = float(down.create_decimal_from_float(steps))
     size = steps * (n_states + 1) * 8 / 1e6
     memory = f"{size:.3g} MB" if size < 1000 else f"{size / 1000:.3g} GB"
     return (
         f"a sine of {float(f):g} Hz holds every solver step under a quarter "
-        f"of its period, so the {on:g} ms that it is on take at least "
-        f"{least:,.0f} steps. The run keeps a row for each: "
+        f"of its period, so the {on:g} ms that it is on take about "
+        f"{least:,.0f} steps or more. The run keeps a row for each: "
         f"about {memory}, and up to about three times that while it runs. "
         f"If this is not meant, check SynParams(f=...), which is in Hz, or "
         f"make the sine shorter."
