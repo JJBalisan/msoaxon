@@ -319,3 +319,53 @@ def test_an_old_pickle_with_conflicting_frequencies_is_refused(old, new):
 def test_freq_advice_distinguishes_noise_from_a_sine():
     with pytest.raises(TypeError, match="syn_freq=.*sine_freq="):
         SynParams(freq=300.0)
+
+
+class Tone(SynParams):
+    def __init__(self, f):
+        super().__init__()
+        self.hz = f
+
+
+def test_a_child_can_take_its_own_frequency_by_name_or_position():
+    assert Tone(300.0).hz == Tone(f=300.0).hz == 300.0
+    assert list(inspect.signature(Tone).parameters) == ["f"]
+
+
+def test_a_child_can_take_its_own_frequency_from_keywords():
+    class FromKeywords(SynParams):
+        def __init__(self, **kw):
+            self.hz = kw.pop("f")
+            super().__init__(**kw)
+
+    tone = FromKeywords(f=300.0, sine_freq=475.0)
+    assert (tone.hz, tone.sine_freq) == (300.0, 475.0)
+
+
+def test_the_base_constructor_refuses_an_old_name_from_a_child():
+    class Noise(SynParams):
+        def __init__(self, hz):
+            super().__init__(freq=hz)
+
+    with pytest.raises(TypeError, match=keyword("freq", "syn_freq")):
+        Noise(300.0)
+
+
+def test_forwarded_keywords_reach_the_base_constructor():
+    received = []
+
+    class Forward(SynParams):
+        def __init__(self, **kw):
+            received.append(kw)
+            super().__init__(**kw)
+
+    with pytest.raises(TypeError, match=keyword("f", "sine_freq")):
+        Forward(f=300.0)
+    assert received == [{"f": 300.0}]
+
+
+def test_copies_of_a_child_keep_its_own_frequency():
+    tone = Tone(300.0)
+    again = pickle.loads(pickle.dumps(tone))  # noqa: S301
+    for made in (copy.copy(tone), copy.deepcopy(tone), again):
+        assert vars(made) == vars(tone)
