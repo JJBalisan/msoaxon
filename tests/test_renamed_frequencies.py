@@ -259,3 +259,63 @@ def test_a_rate_that_is_no_train_s_frequency_keeps_its_name():
     # a temperature factor, and the mean rate of a Poisson process
     assert msoaxon.multi.membrane(-68.0).rate == 1.0
     assert "rate" in inspect.signature(synaptic.fibre_events).parameters
+
+
+@FIELDS
+def test_deleting_an_old_field_gives_the_new_name(old, new):
+    with pytest.raises(AttributeError, match=renamed(old, new)):
+        delattr(SynParams(), old)
+
+
+@dataclasses.dataclass
+class Child(SynParams):
+    extra: int = 7
+
+
+@FIELDS
+@pytest.mark.parametrize(
+    "make",
+    [
+        Child,
+        lambda **kw: dataclasses.replace(Child(), **kw),
+        *(
+            [lambda **kw: copy.replace(Child(), **kw)]
+            if hasattr(copy, "replace")
+            else []
+        ),
+    ],
+)
+def test_a_dataclass_child_refuses_old_keywords(make, old, new):
+    with pytest.raises(TypeError, match=keyword(old, new)):
+        make(**{old: 300.0})
+
+
+def test_a_child_cannot_accept_an_old_keyword_as_its_own_field():
+    @dataclasses.dataclass
+    class Own(SynParams):
+        f: float = 100.0
+
+    with pytest.raises(TypeError, match=keyword("f", "sine_freq")):
+        Own(f=300.0)
+
+
+@FIELDS
+def test_an_old_pickle_keeps_only_one_copy_of_a_frequency(old, new):
+    syn = SynParams(**{new: 300.0})
+    vars(syn)[old] = 300.0
+    again = pickle.loads(pickle.dumps(syn))  # noqa: S301
+    assert old not in vars(again)
+    assert getattr(again, new) == 300.0
+
+
+@FIELDS
+def test_an_old_pickle_with_conflicting_frequencies_is_refused(old, new):
+    syn = SynParams(**{new: 300.0})
+    vars(syn)[old] = 475.0
+    with pytest.raises(ValueError, match=rf"'{old}'.*'{new}'"):
+        pickle.loads(pickle.dumps(syn))  # noqa: S301
+
+
+def test_freq_advice_distinguishes_noise_from_a_sine():
+    with pytest.raises(TypeError, match="syn_freq=.*sine_freq="):
+        SynParams(freq=300.0)
