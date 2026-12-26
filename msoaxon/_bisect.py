@@ -65,8 +65,11 @@ EDGE_TOL = 1e-4
 SCAN_STEP = 8e-4
 SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
 SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
+# fine steps below the lowest value that fires of which none is passed over:
+# 0.32%. The silent peak beside a range can be a third of the level (#557)
+SCAN_NEAR = 4
 # the peak, over the level, below which a rise towards the threshold is taken
-# to hide no firing range, and below which the scan ends
+# to hide no firing range further down, and below which the scan ends
 SCAN_QUIET = 0.8
 SCAN_END = 0.6
 
@@ -877,8 +880,9 @@ def lowest_crossing(
     and EDGE_TOL (relative) above the range's lower edge, x and the
     WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
     ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
-    can go unseen. As x can lie above the true edge, a range from 0.10% to
-    0.11% wide can tip either way; one under 0.10% never counts. Where a
+    can go unseen. As x can lie above the true edge, a range up to
+    (1 + MIN_WIDTH) / (1 - EDGE_TOL) - 1 = 0.110011% wide can tip either
+    way (less with a finer rel_tol); one under 0.10% never counts. Where a
     range crosses that width as the cell or the train's
     frequency changes, the value steps.
 
@@ -890,7 +894,7 @@ def lowest_crossing(
     found up to the ceiling, it scans down from there once. The scan's
     points depend on neither guess nor rel_tol. A rel_tol below EDGE_TOL
     narrows the edge further and so moves the points that test the width:
-    a range 0.10% to 0.11% wide can then count, or a gap just above the edge
+    a range 0.10% to 0.111% wide can then count, or a gap just above the edge
     show.
 
     Where nothing spikes at all, that last scan is the extra cost: one run
@@ -900,9 +904,11 @@ def lowest_crossing(
     guess and ceiling, instead of 5 to 7 (5 s for 45 compartments).
     No amplitude is run twice.
 
-    It can still miss a wide range inside a step the scan passed over, or
-    one below where the scan ended (SCAN_STEPS * SCAN_STEP in log x, 5.29%,
-    below the lowest value that had spiked by then): also one that
+    Within SCAN_NEAR steps (0.32%) below the lowest value that spiked, the
+    scan passes over nothing. It can still miss a wide range further down:
+    inside a step it passed over there (_scan), or below where it ended
+    (SCAN_STEPS * SCAN_STEP in log x, 5.29%, below the lowest value that had
+    spiked by then, or earlier where the peak is low): also one that
     smallest_crossing stepped over on the way up, where that is further
     below what it found, or below the ceiling.
 
@@ -941,11 +947,12 @@ def lowest_crossing(
         found = smallest_crossing(
             probe, guess, known, MIN_WIDTH, level, below=False
         )
-        if found == math.inf:  # so the ceiling is silent
+        edge = found < math.inf
+        if not edge:  # so the ceiling is silent
             top = found = ceiling
         else:
             top = max(_silent(seen, found))
-        _scan(probe, top, floor, level)
+        _scan(probe, top, floor, level, edge=edge)
         if not fires(floor, found):
             break
         while above := fires(floor, found):
@@ -976,30 +983,40 @@ def _scan(
     top: float,
     floor: float,
     level: float,
+    *,
+    edge: bool,
 ) -> None:
     """lowest_crossing's scan down from `top`, which is silent.
 
-    In steps of SCAN_COARSE points of its grid. Where the two ends of a
-    step are silent and the peak rises from the lower to the upper, to less
-    than SCAN_QUIET of `level`, the step is passed over; otherwise it is
-    halved, down to neighbouring points. The scan ends at least SCAN_STEPS
-    points below the lowest that spiked, or below `top` if none did, at
-    `floor`, or where a passed step ends with a peak below SCAN_END of
+    In steps of SCAN_COARSE points of its grid. Where the two ends of a step
+    are silent and the peak rises from the lower to the upper, to less than
+    SCAN_QUIET of `level`, the step is passed over; otherwise it is halved,
+    down to neighbouring points. No step is passed over that begins less than
+    SCAN_NEAR points below the lowest that spiked, or below `top` if none did
+    and `edge` says that the value found just above it did (#557: the peak
+    there says little about what fires beside it). The scan ends at least
+    SCAN_STEPS points below the lowest that spiked, or below `top` if none did,
+    at `floor`, or where a passed step ends with a peak below SCAN_END of
     `level`.
     """
     k = SCAN_COARSE * math.ceil(math.log(top) / SCAN_STEP / SCAN_COARSE)
     lowest = k - SCAN_COARSE  # k itself can lie a step above top
 
     def at(k: int) -> tuple[bool, float]:
-        nonlocal lowest
+        nonlocal lowest, edge
         x = min(_exp(k * SCAN_STEP), top)
         spiked, peak = probe(x)
         if spiked:
             _check_quiet(x < LEAST)
-            lowest = min(lowest, k)
+            lowest, edge = min(lowest, k), True
         return spiked, peak
 
-    def passes(below: tuple[bool, float], above: tuple[bool, float]) -> bool:
+    def passes(
+        k: int, below: tuple[bool, float], above: tuple[bool, float]
+    ) -> bool:
+        """Whether the step down from point k is passed over."""
+        if edge and k > lowest - SCAN_NEAR:
+            return False
         return not (below[0] or above[0]) and (
             below[1] < above[1] < SCAN_QUIET * level
         )
@@ -1008,7 +1025,7 @@ def _scan(
         k: int, above: tuple[bool, float], n: int, below: tuple[bool, float]
     ) -> None:
         """Probes between points k and k - n, whose responses are known."""
-        if n > 1 and not passes(below, above):
+        if n > 1 and not passes(k, below, above):
             middle = at(k - n // 2)
             halve(k, above, n // 2, middle)
             halve(k - n // 2, middle, n // 2, below)
@@ -1018,6 +1035,6 @@ def _scan(
     while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
         below = at(k - SCAN_COARSE)
         halve(k, above, SCAN_COARSE, below)
-        if passes(below, above) and below[1] < SCAN_END * level:
+        if passes(k, below, above) and below[1] < SCAN_END * level:
             break
         k, above = k - SCAN_COARSE, below

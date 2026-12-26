@@ -663,7 +663,7 @@ def test_rust_consts_equal_python():
         for name in got
     }
     assert got == want
-    assert len(got) == 27
+    assert len(got) == 28
     assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
 
 
@@ -678,7 +678,7 @@ def test_every_constant_python_has_too_is_in_the_list():
     above, listed = text.split("pub const ALL", 1)
     names = set(re.findall(r"^pub const (\w+):", above, re.M))
     in_list = set(re.findall(r", (\w+)(?: as f64)?\),", listed))
-    assert len(in_list) == 27
+    assert len(in_list) == 28
     assert names - in_list == {
         "ONSET_STEP",
         "ONSET_DECAY",

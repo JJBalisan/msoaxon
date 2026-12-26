@@ -10,7 +10,7 @@
 
 use crate::consts::{BELOW_STEPS, EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
-use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
+use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_NEAR, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
 
 /// The default `descent` of `_bisect.smallest_crossing`.
 pub const DESCENT: f64 = 1.25;
@@ -416,12 +416,14 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
 
 /// `_bisect._scan`: a scan down from `top`, which is silent, over the points
 /// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
-/// last coarse one that can lie below `top`.
+/// last coarse one that can lie below `top`; `edge` is whether a value fires
+/// just above that point.
 struct Scan<'a, F> {
     probes: &'a mut Probes<F>,
     top: f64,
     level: f64,
     lowest: i64,
+    edge: bool,
 }
 
 impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
@@ -431,13 +433,18 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         if got.0 {
             check_quiet(x < LEAST)?;
             self.lowest = self.lowest.min(k);
+            self.edge = true;
         }
         Ok(got)
     }
 
-    /// Whether the step between two responses is passed over: both silent,
-    /// the peak rising to less than `SCAN_QUIET` of the level.
-    fn passes(&self, below: (bool, f64), above: (bool, f64)) -> bool {
+    /// Whether the step down from point k, between two responses, is passed
+    /// over: both silent, the peak rising to less than `SCAN_QUIET` of the
+    /// level, and k no less than `SCAN_NEAR` points below what fires (#557).
+    fn passes(&self, k: i64, below: (bool, f64), above: (bool, f64)) -> bool {
+        if self.edge && k > self.lowest - SCAN_NEAR {
+            return false;
+        }
         !(below.0 || above.0) && below.1 < above.1 && above.1 < SCAN_QUIET * self.level
     }
 
@@ -449,7 +456,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         n: i64,
         below: (bool, f64),
     ) -> Result<(), SearchError<E>> {
-        if n > 1 && !self.passes(below, above) {
+        if n > 1 && !self.passes(k, below, above) {
             let middle = self.at(k - n / 2)?;
             self.halve(k, above, n / 2, middle)?;
             self.halve(k - n / 2, middle, n / 2, below)?;
@@ -465,7 +472,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         while k > self.lowest - SCAN_STEPS && grid(k) > floor {
             let below = self.at(k - SCAN_COARSE)?;
             self.halve(k, above, SCAN_COARSE, below)?;
-            if self.passes(below, above) && below.1 < SCAN_END * self.level {
+            if self.passes(k, below, above) && below.1 < SCAN_END * self.level {
                 break;
             }
             (k, above) = (k - SCAN_COARSE, below);
@@ -503,7 +510,8 @@ pub fn lowest_crossing<E>(
         let known = probes.lowest(floor, ceiling).unwrap_or(ceiling);
         let probe = |x: f64| probes.at(x);
         let mut found = search_crossing(probe, guess, known, MIN_WIDTH, level, DESCENT, false)?;
-        let top = if found == f64::INFINITY {
+        let edge = found < f64::INFINITY;
+        let top = if !edge {
             found = ceiling; // it is silent
             ceiling
         } else {
@@ -516,6 +524,7 @@ pub fn lowest_crossing<E>(
             top,
             level,
             lowest: start - SCAN_COARSE, // start can lie a step above top
+            edge,
         };
         scan.run(start, floor)?;
         if probes.lowest(floor, found).is_none() {
