@@ -449,14 +449,15 @@ class _OldField:
     reads.
     """
 
-    def __init__(self, text: str) -> None:
-        self._text = text
+    def __init__(self, cls: str, name: str) -> None:
+        self._name, self._text = name, renamed_field(cls, name)
 
     def __get__(self, obj: object, owner: type | None = None) -> NoReturn:
-        raise AttributeError(self._text)
+        # with its name, or Python adds "Did you mean: 'of'?" for an f
+        raise AttributeError(self._text, name=self._name)
 
     def __set__(self, obj: object, value: object) -> NoReturn:
-        raise AttributeError(self._text)
+        raise AttributeError(self._text, name=self._name)
 
 
 def renamed_inputs(cls: type) -> type:
@@ -495,7 +496,7 @@ def renamed_inputs(cls: type) -> type:
     cls.__init__ = __init__  # type: ignore[misc]
     cls.__setstate__ = __setstate__  # type: ignore[attr-defined]
     for name in old:
-        setattr(cls, name, _OldField(renamed_field(cls.__name__, name)))
+        setattr(cls, name, _OldField(cls.__name__, name))
     return cls
 
 

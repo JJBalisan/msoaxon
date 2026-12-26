@@ -12,6 +12,7 @@ import dataclasses
 import inspect
 import pickle
 import re
+import traceback
 import types
 from concurrent import futures
 
@@ -110,8 +111,11 @@ def test_replace_refuses_an_old_name(old, new):
 @FIELDS
 def test_reading_an_old_name_gives_the_new_one(old, new):
     for owner in (SynParams(), SynParams):
-        with pytest.raises(AttributeError, match=renamed(old, new)):
+        with pytest.raises(AttributeError, match=renamed(old, new)) as caught:
             getattr(owner, old)
+        # Python must not add a guess ("Did you mean: 'of'?")
+        shown = "".join(traceback.format_exception(caught.value))
+        assert "Did you mean" not in shown
         assert not hasattr(owner, old)
 
 
