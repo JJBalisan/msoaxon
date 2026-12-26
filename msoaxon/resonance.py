@@ -400,6 +400,8 @@ def sine_threshold_current(
         ValueError: If freq, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run, with a finite ceiling:
+            the message names the amplitude; give a lower ceiling.
     """
     cell = models._enter(
         cell, fn="sine_threshold_current", run={"max_step": max_step}
@@ -456,11 +458,10 @@ def _threshold(
     cell, stim, start, stop, t_end, syn = run
     guess = _bisect.start(guess, ceiling)
 
-    # with no ceiling the search ends at its own solver failure (#429):
-    # its runs are marked as its own down at the call of the solver, and
-    # those in Python are kept (_dispatch.unbounded)
-    mine = _bisect.Own() if ceiling == math.inf else None
-    marked = {} if mine is None else {"_own": mine}
+    # the search ends at its own solver failure (#429, #477): its runs are
+    # marked as its own down at the call of the solver, and those in Python
+    # are kept (_dispatch.unbounded)
+    mine = _bisect.Own()
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
@@ -468,10 +469,10 @@ def _threshold(
             input_node=1,
             syn=syn,
             factor=FACTOR,
-            **marked,
+            _own=mine,
         )
 
-    probes = None if mine is None else _bisect.Probes(respond, mine)
+    probes = _bisect.Probes(respond, mine)
 
     def find(ceiling: float, own: _bisect.Response | None = None) -> float:
         # the call's ceiling, or the guess after a failed search with none;
@@ -486,13 +487,11 @@ def _threshold(
                 input_node=1,
                 syn=syn,
                 factor=FACTOR,
-                **marked,
+                _own=mine,
             )
             if search is not None:
                 return search(guess, ceiling, rel_tol, scan=True)
-        return _bisect.lowest_crossing(
-            probes or respond, guess, ceiling, rel_tol, FACTOR
-        )
+        return _bisect.lowest_crossing(probes, guess, ceiling, rel_tol, FACTOR)
 
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
@@ -593,6 +592,8 @@ def epsg_train_threshold_conductance(
         ValueError: If rate, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run, with a finite ceiling:
+            the message names the amplitude; give a lower ceiling.
     """
     cell = models._enter(
         cell,

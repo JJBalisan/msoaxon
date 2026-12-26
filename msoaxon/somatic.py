@@ -160,12 +160,14 @@ def _response(
     criterion: coincidence.Criterion,
     events: synaptic.EventsLike | None,
     check_quiet: bool | _dispatch.Stretch,
+    **own: _bisect.Own,
 ) -> tuple[bool, float]:
     """Runs step_response's run on a resolved cell.
 
     check_quiet is for rheobase_current's probes: see _dispatch.response;
     a _dispatch.Stretch with events, whose probes all check the stretch
-    of the list as given, not of the list scaled by this probe's amp.
+    of the list as given, not of the list scaled by this probe's amp. So
+    is own, its `_own`: the search this run is a probe of (_bisect.Own).
     """
     scale, kept = amp, ()
     protocol = type(check_quiet) is _dispatch.Stretch
@@ -185,6 +187,7 @@ def _response(
         syn=syn,
         factor=_factor(criterion, cell),
         check_quiet=check_quiet,
+        **own,
     )
 
 
@@ -273,6 +276,8 @@ def rheobase_current(
     Raises:
         ValueError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite.
+        RuntimeError: If the solver fails on a run; the message names the
+            amplitude.
     """
     given, first_guess = cell, guess
     cell = models._enter(
@@ -285,7 +290,23 @@ def rheobase_current(
     factor = _factor(criterion, cell)
     ceiling = 1e6
     guess = _bisect.start(guess, ceiling)
-    try:
+    own = _bisect.Own()
+    # the stretch before the input, one for all probes (#430)
+    stretch = _dispatch.Stretch()
+    probes = _bisect.Probes(
+        lambda I: _response(
+            cell,
+            I,
+            factor,
+            events,
+            # a list's events are scaled by I; the step's onset is fixed
+            events is not None and stretch,
+            _own=own,
+        ),
+        own,
+    )
+
+    def find(ceiling: float) -> float:
         # the step search whole in Rust, its runs set up once
         search = None
         if events is None and not guess > ceiling:
@@ -299,25 +320,19 @@ def rheobase_current(
                 T_END,
                 input_node=1,
                 factor=factor,
+                _own=own,
             )
         if search is not None:
             return search(guess, ceiling, rel_tol, descent=2.0)
-        # the stretch before the input, one for all probes (#430)
-        stretch = _dispatch.Stretch()
         return _bisect.smallest_crossing(
-            lambda I: _response(
-                cell,
-                I,
-                factor,
-                events,
-                # a list's events are scaled by I; the step's onset is fixed
-                events is not None and stretch,
-            ),
-            guess,
-            ceiling,
-            rel_tol,
-            factor,
-            descent=2.0,
+            probes, guess, ceiling, rel_tol, factor, descent=2.0
+        )
+
+    source = None if events is None else coincidence._source(events)
+    unit = "pA" if source is None else coincidence._amplitude_unit(source)
+    try:
+        return _dispatch.unbounded(
+            find, probes, guess, ceiling, factor, unit, argument=None
         )
     except _bisect.FiresWithoutInputError as e:
         raise _bisect.FiresWithoutInputError(

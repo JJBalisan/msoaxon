@@ -106,7 +106,7 @@ fn divisible(a: f64, b: f64) -> bool {
 
 /// `_bisect.smallest_firing`: the smallest x with `fires(x)`, by doubling
 /// from `guess` (inf once past `ceiling`) and then bisection until
-/// `hi - lo <= rel_tol * hi`; zero is tested once if `guess` fires.
+/// `hi - lo <= rel_tol * hi`; zero is tested once, after `guess` (#477).
 pub fn smallest_firing<E>(
     mut fires: impl FnMut(f64) -> Result<bool, E>,
     guess: f64,
@@ -115,14 +115,14 @@ pub fn smallest_firing<E>(
 ) -> Result<f64, SearchError<E>> {
     let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     let (mut lo, mut hi) = (0.0, guess);
-    while !fires(hi)? {
+    let mut fired = fires(hi)?;
+    check_quiet(fires(0.0)?)?;
+    while !fired {
         (lo, hi) = (hi, hi * 2.0);
         if hi > ceiling {
             return Ok(f64::INFINITY);
         }
-    }
-    if lo == 0.0 {
-        check_quiet(fires(0.0)?)?;
+        fired = fires(hi)?;
     }
     while hi - lo > rel_tol * hi && divisible(lo, hi) {
         let mid = (lo + hi) / 2.0;
@@ -234,8 +234,8 @@ pub fn crossing<E>(
 /// halving) while everything spikes, up (to the prediction, between
 /// `MIN_STEP_UP` and 2x) while nothing does, trying `ceiling` itself before
 /// giving up with inf (#299; a `guess` above it starts at it), then
-/// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
-/// spikes. Where nothing spikes up to the ceiling it looks below the
+/// [`crossing`] in log x to `rel_tol`; zero is tested once, after `guess`
+/// (#477). Where nothing spikes up to the ceiling it looks below the
 /// guess first ([`below`], deep review B3).
 pub fn smallest_crossing<E>(
     respond: impl FnMut(f64) -> Result<(bool, f64), E>,
@@ -282,7 +282,7 @@ fn search_crossing<E>(
             _ => {}
         }
         let (spiked, peak) = respond(x)?;
-        if spiked && lo.is_none() && hi.is_none() {
+        if lo.is_none() && hi.is_none() {
             check_quiet(respond(0.0)?.0)?;
         }
         if spiked {
@@ -538,6 +538,7 @@ pub fn lowest_crossing<E>(
 /// from the value tested before (0 at first), while the step is above `zoom`
 /// and the value at most `max_i`. Returns the last value tested (0 if none
 /// was: `zoom >= max_i`), so every result is a multiple of `max_i / 2^k`.
+/// One more run, with no input, follows the first (#477).
 pub fn halving<E>(
     mut fires: impl FnMut(f64) -> Result<bool, E>,
     max_i: f64,
@@ -547,6 +548,9 @@ pub fn halving<E>(
     let (mut location, mut previous, mut distance, mut tested) = (max_i, 0.0, max_i, 0.0);
     while distance > zoom && location <= max_i {
         let spiked = fires(location)?;
+        if previous == 0.0 {
+            check_quiet(fires(0.0)?)?; // after the first run
+        }
         tested = location;
         distance = ((location - previous) / 2.0).abs();
         location = if spiked {

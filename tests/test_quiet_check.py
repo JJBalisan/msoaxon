@@ -190,10 +190,10 @@ def test_a_failure_inside_the_range_names_the_amplitude(name):
     with pytest.raises(RuntimeError) as caught:
         search(ceiling=TOP)
     text = str(caught.value)
-    amp = re.match(r"the solver failed at an amplitude of (\S+) ", text)[1]
+    amp = re.search(r"The solver failed at an amplitude of (\S+) ", text)[1]
     assert f"an amplitude of {amp} {unit}, inside the range" in text
     assert f"Give a ceiling below {amp}" in text
-    assert "integration failed on [" in text  # the solver's own words
+    assert text.startswith("integration failed on [")  # the solver's words
     # the amplitude is the one that fails, to the bit: started there, the
     # search fails there, and it gives no answer
     assert 1e6 < float(amp) <= TOP
@@ -215,7 +215,7 @@ def test_the_halving_search_names_its_own_argument():
     with pytest.raises(RuntimeError) as caught:
         threshold.halving_threshold("EPSGpair", 1, 3, 10.0, TOP, workers=1)
     text = str(caught.value)
-    assert "the solver failed at an amplitude of 1e+300 nS" in text
+    assert "The solver failed at an amplitude of 1e+300 nS" in text
     assert "Give a max_amp below 1e+300" in text
 
 

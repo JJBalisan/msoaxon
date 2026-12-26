@@ -293,6 +293,9 @@ pub fn nan_max(a: f64, b: f64) -> f64 {
 /// A failed run: the failing segment's bounds and the error.
 pub type RunError = (f64, f64, CoreError);
 
+/// A search's failed run: the amplitude it was made at, and its error.
+pub type ProbeError = (f64, RunError);
+
 /// The error of a run that its caller stopped ([`Integrator::with_stop`]).
 pub const STOPPED: &str = "stopped by the caller";
 
@@ -1357,8 +1360,9 @@ impl<R: Model> Integrator<R> {
     /// at the last probe's. With `scan`, `searches::lowest_crossing` instead
     /// (`descent` is then the default, whatever is given).
     ///
-    /// On failure, returns the failing segment's bounds with the error (a
-    /// stimulus without an amplitude, over the whole run).
+    /// On failure, returns the probe's amplitude, and the failing segment's
+    /// bounds with the error (a stimulus without an amplitude, over the
+    /// whole run).
     #[allow(clippy::too_many_arguments)]
     pub fn smallest_crossing(
         &mut self,
@@ -1369,11 +1373,13 @@ impl<R: Model> Integrator<R> {
         prefix_peak: f64,
         (guess, ceiling, rel_tol, descent): (f64, f64, f64, f64),
         scan: bool,
-    ) -> Result<f64, SearchError<RunError>> {
+    ) -> Result<f64, SearchError<ProbeError>> {
         let factor = events.spike.expect("a search stops on spikes").factor;
         let whole = (edges[0], edges[edges.len() - 1]);
-        self.or_undo(whole, |it| {
+        let mut at = guess;
+        let found = self.or_undo(whole, |it| {
             let respond = |x: f64| {
+                at = x;
                 let rhs = &mut it.problem.eqn.rhs;
                 rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
                 it.respond(y0, edges, tols, events, prefix_peak)
@@ -1382,7 +1388,8 @@ impl<R: Model> Integrator<R> {
                 return searches::lowest_crossing(respond, guess, ceiling, rel_tol, factor);
             }
             searches::smallest_crossing(respond, guess, ceiling, rel_tol, factor, descent)
-        })
+        });
+        found.map_err(|e: SearchError<RunError>| e.map(|e| (at, e)))
     }
 
     /// `searches::halving` over this model's runs, BinarySearch.m's search
@@ -1390,7 +1397,8 @@ impl<R: Model> Integrator<R> {
     /// amplitude and is [`respond`](Self::respond)'s yes/no. Leaves the
     /// amplitude at the last probe's.
     ///
-    /// On failure, returns the failing segment's bounds with the error.
+    /// On failure, returns the probe's amplitude, and the failing segment's
+    /// bounds with the error.
     pub fn halving(
         &mut self,
         y0: &[f64],
@@ -1398,16 +1406,19 @@ impl<R: Model> Integrator<R> {
         tols: (f64, f64, f64),
         events: &Events,
         (max_i, zoom): (f64, f64),
-    ) -> Result<f64, SearchError<RunError>> {
+    ) -> Result<f64, SearchError<ProbeError>> {
         let whole = (edges[0], edges[edges.len() - 1]);
-        self.or_undo(whole, |it| {
+        let mut at = max_i;
+        let found = self.or_undo(whole, |it| {
             let fires = |x: f64| {
+                at = x;
                 let rhs = &mut it.problem.eqn.rhs;
                 rhs.set_amp(x).map_err(|e| (whole.0, whole.1, e))?;
                 Ok(it.respond(y0, edges, tols, events, f64::NEG_INFINITY)?.0)
             };
             searches::halving(fires, max_i, zoom)
-        })
+        });
+        found.map_err(|e: SearchError<RunError>| e.map(|e| (at, e)))
     }
 
     /// [`respond`](Self::respond) for an EPSG pair with its onsets moved to

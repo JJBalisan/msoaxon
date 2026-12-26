@@ -338,7 +338,7 @@ def _respond(
     with the delay or the amplitude set it; a _dispatch.Stretch for the
     probes of a search over a source's amplitude, which all check the
     protocol's stretch. own: the search this run is
-    a probe of, if it ends at its own solver failure (_dispatch.unbounded):
+    a probe of, which ends at its own solver failure (_dispatch.unbounded):
     handed down to the call of the solver (_bisect.Own). largest: told
     what this run is given.
     """
@@ -1014,10 +1014,10 @@ def _threshold(
 
     # a pair's (or a PairSource's) runs differ only in I: the whole search
     # runs in Rust, from one run's setup (_dispatch.search)
-    # with no ceiling the search ends at its own solver failure (#429):
-    # its runs are marked as its own, and those in Python are kept
-    own = _bisect.Own() if ceiling == math.inf else None
-    if own is not None:
+    # the search ends at its own solver failure (#429, #477): its runs are
+    # marked as its own, and those in Python are kept
+    own = _bisect.Own()
+    if ceiling == math.inf:
         # what follows a failure runs the search's amplitudes again in
         # Python. Those runs get the inputs that the search is built from
         # here, read once, and not the caller's objects again: time
@@ -1054,14 +1054,14 @@ def _threshold(
             unit = _amplitude_unit(source)
             _check_elsewhere(largest, ceiling, factor, unit)
 
-    probes = None if own is None else _bisect.Probes(respond, own)
+    probes = _bisect.Probes(respond, own)
 
     def find(top: float, run: _bisect.Response | None = None) -> float:
         # top is the ceiling, or the guess after a failed search with none;
         # run: that search in Python over it (_dispatch.unbounded)
         found = _search_threshold(
             model, guess, top, rel_tol, delay, node, v0, epsg_tau, site,
-            model_kw, factor, source, probes or respond, run, own, largest,
+            model_kw, factor, source, probes, run, own, largest,
         )  # fmt: skip
         if found == math.inf:
             # deep review B3: the reference spike's own drive fires at
@@ -1072,8 +1072,8 @@ def _threshold(
             if known is not None and known <= ceiling:
                 found = _search_threshold(
                     model, known, max(top, known), rel_tol, delay, node, v0,
-                    epsg_tau, site, model_kw, factor, source,
-                    probes or respond, run, own, largest,
+                    epsg_tau, site, model_kw, factor, source, probes, run,
+                    own, largest,
                 )  # fmt: skip
         return found
 
@@ -1088,6 +1088,8 @@ def _threshold(
             factor,
             _amplitude_unit(source),
             nothing=nothing,
+            # of the functions with a name here none takes a ceiling
+            argument="ceiling" if named is None else None,
         )
     except _bisect.FiresWithoutInputError as e:
         if named is _UNNAMED:
@@ -3301,7 +3303,10 @@ def coincident_threshold(
             input can meet it by the input alone, with no spike.) Only
             this function raises it: the curve, lowest_threshold(), the
             windows and the other searches return inf.
-        RuntimeError: If the solver fails on a run. With ceiling=inf that
+        RuntimeError: If the solver fails on a run: the message names the
+            amplitude, and a ceiling below it is the way out. inf is
+            never given for a range that could not be tested (#477).
+            With ceiling=inf that
             is a warning instead (see ceiling), unless the run at the
             guess itself fails (no amplitude ran: give a smaller guess)
             or a run spiked. An error raised by an event source of your

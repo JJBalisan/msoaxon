@@ -970,7 +970,7 @@ impl AnyIntegrator {
         prefix_peak: f64,
         search: (f64, f64, f64, f64),
         scan: bool,
-    ) -> Result<f64, searches::SearchError<integrate::RunError>> {
+    ) -> Result<f64, searches::SearchError<integrate::ProbeError>> {
         match self {
             AnyIntegrator::Multi(it) => {
                 it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, scan)
@@ -989,7 +989,7 @@ impl AnyIntegrator {
         tols: (f64, f64, f64),
         events: &integrate::Events,
         search: (f64, f64),
-    ) -> Result<f64, searches::SearchError<integrate::RunError>> {
+    ) -> Result<f64, searches::SearchError<integrate::ProbeError>> {
         match self {
             AnyIntegrator::Multi(it) => it.halving(y0, edges, tols, events, search),
             AnyIntegrator::Two(it) => it.halving(y0, edges, tols, events, search),
@@ -1124,6 +1124,18 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
         }
         (Err(err), _) | (_, Err(err)) => err,
     }
+}
+
+/// The same for a search's run, with the run's amplitude as the exception's
+/// `amplitude` (`_dispatch.untested` names it, #477).
+fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
+    let err = segment_err(py, a, b, e);
+    if err.is_instance_of::<PyRuntimeError>(py) {
+        if let Err(other) = err.value(py).setattr("amplitude", at) {
+            return other;
+        }
+    }
+    err
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
@@ -1265,7 +1277,7 @@ impl Integrator {
             let search = (guess, ceiling, rel_tol, descent);
             Ok(it.smallest_crossing(&y0, &edges, tols, &events, prefix_peak, search, scan))
         })?;
-        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+        found.map_err(|e| search_err(py, e.map(|e| probe_err(py, e))))
     }
 
     /// `threshold._search` (BinarySearch.m's halving) over
@@ -1298,7 +1310,7 @@ impl Integrator {
             let mut it = self.held()?;
             Ok(it.halving(&y0, &edges, tols, &events, (max_i, zoom)))
         })?;
-        found.map_err(|e| search_err(py, e.map(|(a, b, e)| segment_err(py, a, b, e))))
+        found.map_err(|e| search_err(py, e.map(|e| probe_err(py, e))))
     }
 
     /// `coincidence.window`'s delay search over an EPSG pair, every run in

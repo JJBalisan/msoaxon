@@ -1205,17 +1205,21 @@ def _differing(
 
 def unbounded(
     find: Callable[..., float],
-    probes: _bisect.Probes | None,
+    probes: _bisect.Probes,
     guess: float,
     ceiling: float,
     level: float,
     unit: str,
     width: float | None = None,
     nothing: Callable[[], None] | None = None,
+    argument: str | None = "ceiling",
 ) -> float:
     """A threshold search that ends where the solver fails, if ceiling=inf.
 
-    find(ceiling) is the search. With an infinite ceiling, on a cell that
+    find(ceiling) is the search. With a finite ceiling, a failure of the
+    solver on one of its runs is an error that names the amplitude
+    (untested): it is never inf, which would be of a range that was not
+    tested (#477). With an infinite ceiling, on a cell that
     cannot fire, it steps up until the solver fails, at about 1e15 nS for an
     EPSG pair (1e12 on some platforms: where the solver fails is their
     arithmetic's; #429). If no run failed, the way up would end at
@@ -1253,8 +1257,7 @@ def unbounded(
 
     Where the result is inf, SearchLimitWarning gives the amplitudes, each
     as the float it is. A search that finds a spike on its way up never
-    comes here, and is the one run of find: its value does not change. A
-    finite ceiling that the solver cannot reach still raises.
+    comes here, and is the one run of find: its value does not change.
 
     Only the solver's failure on a run of this search is handled: one
     claimed for it where the solver is called (_fast._solver), after every
@@ -1268,8 +1271,7 @@ def unbounded(
             same search in Python over `run` in place of its own runs.
         probes: One run of the search, amplitude -> (spiked, peak), as
             the _bisect.Probes that find's own runs in Python go through
-            too; its `own` is the search's. None with a finite ceiling,
-            which is find(ceiling) and no more.
+            too; its `own` is the search's.
         guess: The first amplitude tried.
         ceiling: The call's.
         level: The spike criterion [mV].
@@ -1281,16 +1283,21 @@ def unbounded(
         nothing: Called with no argument before inf is returned, and
             before the warning of it, so that it may raise in their
             place (coincidence.coincident_threshold's check, #506).
+        argument: What the caller's function calls its ceiling, for
+            untested(); None: it takes none.
 
     Raises:
-        RuntimeError: The solver's failure, if the ceiling is finite, the
-            run at the guess fails, or something spikes: see above.
+        RuntimeError: The solver's failure, if the run at the guess
+            fails or something spikes: see above. With a finite ceiling,
+            untested()'s error for any failure.
     """
     try:
         found = find(ceiling)
     except RuntimeError as e:
-        if probes is None or ceiling != np.inf or not probes.own.failed(e):
+        if not probes.own.failed(e):
             raise
+        if ceiling != np.inf:
+            raise untested(e, ceiling, unit, argument) from e
         error = e
     else:
         if found == np.inf and nothing is not None:
@@ -1326,6 +1333,49 @@ def unbounded(
             _common.SearchLimitWarning,
         )
     return found
+
+
+def untested(
+    error: RuntimeError,
+    ceiling: float,
+    unit: str,
+    argument: str | None = "ceiling",
+) -> RuntimeError:
+    """The error of a search whose solver failed inside its range (#477).
+
+    Args:
+        error: The solver's failure on a run of the search, with the
+            run's amplitude on it (_bisect.Own.failed_at, lib.rs). One
+            with none, of the stretch before the input, comes back as it
+            is: no amplitude failed.
+        ceiling: The search's finite ceiling.
+        unit: What the amplitudes are (unbounded).
+        argument: What the caller's function calls its ceiling; None: it
+            takes none, and none is advised.
+
+    Returns:
+        The error to raise from `error`: its text, then what it means for
+        the search. The amplitude is the float that failed (repr), as in
+        search_limit's text. It keeps the solver's mark.
+    """
+    amp = getattr(error, "amplitude", None)
+    if amp is None:
+        return error
+    if amp == 0:
+        more = "The solver failed on the run with no input"
+    else:
+        advice = "The range of this function is fixed"
+        if argument is not None:
+            advice = f"Give a {argument} below {amp!r}"
+        more = (
+            f"The solver failed at an amplitude of {amp!r} {unit}, inside the "
+            f"range of the search (up to {float(ceiling)!r}), so not all of "
+            f"that range could be tested and there is no answer for it. "
+            f"{advice}"
+        )
+    raised = RuntimeError(f"{error}. {more}")
+    raised.from_solver = True  # type: ignore[attr-defined]
+    return raised
 
 
 def named(
