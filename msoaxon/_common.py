@@ -1025,16 +1025,24 @@ def fast_sine(
         t_end: End of the run [ms].
         n_states: The model's states: a row is these and the time.
     """
-    on = min(float(stop), float(t_end)) - max(float(start), 0.0)
-    steps = _STEPS_A_PERIOD * abs(float(f)) * on / 1000.0
+    end = min(float(stop), float(t_end))
+    on = end - max(float(start), 0.0)
+    # 5.1 - 5 is a little under 0.1: the times' rounding, at most an ulp of
+    # the later one, and that of the products (1e-15 each) must not hide a
+    # sine that is at the limit by the numbers as written
+    steps = _STEPS_A_PERIOD * abs(float(f)) * (on + math.ulp(end)) / 1000.0
+    steps *= 1 + 1e-14
     if not steps >= MANY_STEPS:
         return None
+    # rounded down, so that "at least" is true
+    down = decimal.Context(prec=3, rounding=decimal.ROUND_FLOOR)
+    least = float(down.create_decimal_from_float(steps))
     size = steps * (n_states + 1) * 8 / 1e6
     memory = f"{size:.3g} MB" if size < 1000 else f"{size / 1000:.3g} GB"
     return (
         f"a sine of {float(f):g} Hz holds every solver step under a quarter "
         f"of its period, so the {on:g} ms that it is on take at least "
-        f"{float(f'{steps:.3g}'):,.0f} steps. The run keeps a row for each: "
+        f"{least:,.0f} steps. The run keeps a row for each: "
         f"about {memory}, and up to about three times that while it runs. "
         f"If this is not meant, check SynParams(f=...), which is in Hz, or "
         f"make the sine shorter."

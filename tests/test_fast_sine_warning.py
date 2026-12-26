@@ -175,3 +175,47 @@ def test_batch_warns_once(workers):
         action="default",
     )
     assert len(record) == 1
+
+
+@pytest.mark.parametrize(
+    ("f", "start", "stop"),
+    [
+        (2.5e9, 5.0, 5.1),  # 5.1 - 5 is a little under 0.1 as a float
+        (2.5e9, 1000.0, 1000.1),
+        (2.5e6, 0.3, 100.3),
+    ],
+)
+def test_the_limit_itself_warns_wherever_the_sine_starts(f, start, stop):
+    """Review of #575: each is a million steps, by the numbers as written."""
+    text = _common.fast_sine(f, start, stop, stop, 11)
+    assert text is not None
+    assert "at least 1,000,000 steps" in text
+    # and a millionth less does not
+    assert _common.fast_sine(f * (1 - 1e-6), start, stop, stop, 11) is None
+
+
+def test_a_run_at_the_limit_warns():
+    """Review of #575: 1,000,095 rows, and no warning."""
+    record = []
+    (w,) = caught(lambda: record.append(sine(Two(), 2.5e9, 5.0, 5.1, 1.0, 5.1)))
+    assert "at least 1,000,000 steps" in str(w.message)
+    assert len(record[0][0]) >= 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("f", "said"),
+    [
+        (50_300_000, "1,000,000"),  # 1,006,000 steps
+        (50_600_000, "1,010,000"),  # 1,012,000
+        (99_999_999, "1,990,000"),
+        (100_000_000, "2,000,000"),
+    ],
+)
+def test_at_least_is_never_more_than_the_steps(f, said):
+    """Review of #575: 1,006,000 steps were "at least 1,010,000"."""
+    text = _common.fast_sine(f, 5.0, 10.0, 10.0, 11)
+    assert f"at least {said} steps" in text
+
+
+def test_the_largest_frequency_has_a_text():
+    assert "steps" in _common.fast_sine(1e308, 0.0, 1e3, 1e3, 11)
