@@ -150,7 +150,8 @@ Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
 subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
 unused; every gate starts at its exact steady state at v0. Integration:
 BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
-else the axon compartment.
+else the axon compartment; `Events` ignore it, as each event has a node of its
+own.
 
 The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
 is what the golden traces and the analyses use for nodes 3 and 5. A
