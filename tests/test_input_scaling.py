@@ -214,3 +214,19 @@ def test_an_analysis_function_refuses_it_by_name(call):
     """None of them puts a current anywhere but into the soma."""
     with pytest.raises(TypeError, match="input_scaling"):
         call(input_scaling="none")
+
+
+def test_the_sweep_over_both_models_refuses_it():
+    """halving_threshold hands model_kw to a Multi and a Two, at the soma."""
+
+    def sweep(**model_kw):
+        return threshold.halving_threshold(
+            *("ramp", 1, 3, 10.0, 20000.0),
+            zoom=1000.0,
+            workers=1,
+            model_kw=model_kw,
+        )
+
+    assert repr(sweep(input_scaling="area")) == repr(sweep())
+    with pytest.raises(ValueError, match="'none' applies to a Multi only"):
+        sweep(input_scaling="none")
