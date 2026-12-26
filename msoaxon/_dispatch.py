@@ -231,7 +231,8 @@ def _simulate(
         node: The compared compartment, 1-indexed.
         t_end: End of the run [ms].
         v0: Initial (and default leak reversal) potential [mV].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         model_type: Which channels are active.
         mem: Channel overrides from multi.membrane(); multi only.
@@ -356,7 +357,7 @@ def _run(
         amp: Stimulus amplitude.
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed; 1 if neither
-            the call nor the cell gives it.
+            the call nor the cell gives it. "Events" ignore it.
         syn: Synaptic waveform settings (SynParams), or None, the same.
         **kw: Further model keywords (max_step, stop_on_spike,
             input_node2, the private _decide, ...); one also in the
@@ -916,7 +917,8 @@ def response(
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
         check_quiet: For a search's probe: raise if the cell fires before
@@ -1068,7 +1070,8 @@ def spikes(
         stop: Stimulus stop [ms].
         I: Stimulus amplitude.
         t_end: End of the run [ms].
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
         **kw: Further _run keywords. Those of the arguments above that

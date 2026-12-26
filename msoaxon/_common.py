@@ -216,7 +216,8 @@ def check_args(
         stim_type: The stimulus name; must be one of `stim_types`.
         model_type: The channel set; must be one of MODEL_TYPES.
         node: The compared compartment, 1-indexed, min_node..node_max.
-        input_node: Where the stimulus enters, 1-indexed, 1..n_max.
+        input_node: Where the stimulus enters, 1-indexed, 1..n_max
+            ("Events" ignore it).
         min_node: The smallest allowed `node` (2 in two_cpt, where node
             1 would be the soma itself).
         start: Stimulus start [ms].
@@ -937,7 +938,8 @@ def stimulus_quirk(
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (f, epsg_tau).
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         share: The area of that compartment over the soma's ("multi" only).
 
     Returns:

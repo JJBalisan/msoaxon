@@ -436,7 +436,8 @@ def build_native(
         stim_type: The stimulus name, or "none".
         s: The stimulus settings (_common.stimulus); for "Events" its
             event table (s.events) goes to Rust whole.
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         active: Which gates (m, h, p, w, z, a) evolve.
         mem: Channel overrides (multi.membrane()).
         morph: The morphology.
