@@ -451,7 +451,9 @@ default):
   30 → 14 + 12 + 13 = 39 (`TwoCpt.m`) and 12 + 11 + 8 = 31 → 12 + 12 + 8 = 32
   (`GOLDWYN_2019`) at 10 mV → 50%: 95 → 106 over the three models, 12% more.
   The spike height costs 9, 8 and 12 runs more, once per configuration.
-  `tests/test_criterion.py` pins the two-compartment counts.
+  Since 2.0 a search whose guess does not fire takes one run more, the one
+  with no input (#477). `tests/test_criterion.py` pins today's
+  two-compartment counts.
 
 ### Pre-pulse: Franken et al. 2015 in their protocol
 
