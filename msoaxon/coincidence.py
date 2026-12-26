@@ -215,8 +215,24 @@ class _Largest:
         return top, (cell, stim, start, stop, amp, input_node, syn)
 
 
+def _reads_as_silence(found: str) -> ValueError:
+    """coincident_threshold's error where the axon fired elsewhere (#506).
+
+    found: _check_elsewhere's sentence, without its full stop.
+    """
+    return ValueError(
+        f"{found}. A threshold of inf would read as no spike anywhere. Give "
+        "the cell a node that met the criterion, Multi(node=...) with one of "
+        "those compartments, or give a lower criterion"
+    )
+
+
 def _check_elsewhere(
-    largest: _Largest, ceiling: float, factor: float, unit: str
+    largest: _Largest,
+    ceiling: float,
+    factor: float,
+    unit: str,
+    error: Callable[[str], ValueError],
 ) -> None:
     """Raises if a search found no spike, but the axon met the criterion.
 
@@ -235,7 +251,8 @@ def _check_elsewhere(
 
     Raises:
         ValueError: If a compartment of the axon other than the cell's
-            node met the criterion in that run.
+            node met the criterion in that run: what `error` makes of
+            the sentence that says so.
     """
     run = largest.run(ceiling)
     if run is None:
@@ -267,15 +284,12 @@ def _check_elsewhere(
         return
     # rounded down: a rise just short of the criterion does not show as it
     own = math.floor(above_soma[:, node].max() * 100) / 100
-    raise ValueError(
+    raise error(
         f"the search found no spike at the cell's node, compartment "
         f"{node + 1}, but the axon met the spike criterion at another "
         f"compartment: at {largest_amp:g} {unit}, the largest amplitude that "
         f"ran, {_compartments(np.flatnonzero(met) + 1)} rose {factor:g} mV or "
-        f"more above the soma, while compartment {node + 1} rose {own:g} mV. "
-        "A threshold of inf would read as no spike anywhere. Give the cell a "
-        "node that met the criterion, Multi(node=...) with one of those "
-        "compartments, or give a lower criterion"
+        f"more above the soma, while compartment {node + 1} rose {own:g} mV"
     )
 
 
@@ -953,7 +967,7 @@ def _threshold(
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
-    elsewhere: bool = False,
+    elsewhere: bool | Callable[[str], ValueError] = False,
 ) -> float:
     """coincident_threshold's body, on a resolved cell.
 
@@ -962,7 +976,9 @@ def _threshold(
     None: coincident_threshold with this call's own.
     `elsewhere`: raise where the search gives inf although the axon met the
     criterion at another compartment (_check_elsewhere). Set by the public
-    function alone: for every other search inf is a value (#506).
+    function, and by the spike height, which gives what makes its error, as
+    it has no value without a spike (#550): for every other search inf is a
+    value (#506).
     """
     model, v0, node, model_kw = cell
     _bisect.check_positive("rel_tol", rel_tol)
@@ -1052,7 +1068,8 @@ def _threshold(
     def nothing() -> None:
         if largest is not None:
             unit = _amplitude_unit(source)
-            _check_elsewhere(largest, ceiling, factor, unit)
+            error = _reads_as_silence if elsewhere is True else elsewhere
+            _check_elsewhere(largest, ceiling, factor, unit, error)
 
     probes = None if own is None else _bisect.Probes(respond, own)
 
@@ -2212,7 +2229,7 @@ def _probability_trials(
         input_node=input_node,
         input_node2=input_node2,
     )
-    _checks.check_seed("seed", seed)
+    seed = _checks.check_seed("seed", seed)
     rng = _checks.default_rng(seed)
     draws = []
     two_sites = _swapped(site) is not None
@@ -2266,7 +2283,7 @@ def _probability_events(
     (Two(), an axonal PairSource at 6.3 nS, 20 trials, seed 1: 0.45
     without and 0.50 with a coincident IPSG of 0 nS).
     """
-    _checks.check_seed("seed", seed)
+    seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
     _check_in_run(source, delays, finite_only=True)
     rng = _checks.default_rng(seed)
@@ -2435,6 +2452,21 @@ def _spike_height(
             models._Resolved(model, v0, node, model_kw), input_node
         )
         return height
+
+    def no_spike(why: str) -> ValueError:
+        # names the call (#446)
+        return _fires_alone(
+            _given(
+                "axon_spike_height",
+                epsg_tau=epsg_tau,
+                input_node=input_node,
+                input_node2=input_node2,
+            ),
+            models._Resolved(model, v0, node, model_kw),
+            why,
+            ValueError,
+        )
+
     try:
         th = _threshold(
             models._Resolved(model, v0, node, model_kw),
@@ -2449,6 +2481,11 @@ def _spike_height(
                 input_node=input_node,
                 input_node2=input_node2,
             ),
+            elsewhere=lambda found: no_spike(
+                f"{found}. So there is no spike height at that node. Give the "
+                "cell a node that met the criterion, Multi(node=...) with one "
+                "of those compartments"
+            ),
         )
     except _bisect.FiresWithoutInputError as e:
         if str(e).startswith("coincidence.axon_spike_height("):
@@ -2457,17 +2494,8 @@ def _spike_height(
             f"coincidence.axon_spike_height: {e}"
         ) from e
     if not np.isfinite(th):
-        raise _fires_alone(
-            _given(
-                "axon_spike_height",
-                epsg_tau=epsg_tau,
-                input_node=input_node,
-                input_node2=input_node2,
-            ),
-            models._Resolved(model, v0, node, model_kw),
-            "no EPSG pair up to the ceiling spikes, so there is no "
-            "spike height",
-            ValueError,
+        raise no_spike(
+            "no EPSG pair up to the ceiling spikes, so there is no spike height"
         )
     syn = synaptic.SynParams(t_end=T_END, epsg_tau=tuple(epsg_tau))
     kw = model_kw
@@ -2945,7 +2973,7 @@ def _bilateral_probability(
     n_trials = _checks.count("n_trials", n_trials)
     repeats = _checks.count("repeats", repeats)
     drive = {"n": 4, "g": 37.0, "jitter": 0.32, **drive}
-    _checks.check_seed("seed", seed)
+    seed = _checks.check_seed("seed", seed)
     rng = _checks.default_rng(seed)
     silent = (synaptic.Event(START, 1, 0.0),)  # a run needs one event
     trials = []
@@ -3816,7 +3844,8 @@ def axon_spike_height(
     Raises:
         ValueError: If the cell fires with no input.
         ValueError: If no EPSG pair up to coincident_threshold()'s ceiling
-            spikes, so there is no spike to measure.
+            spikes, so there is no spike to measure. Where other
+            compartments of a Multi's axon fired, the message says which.
         TypeError: If a model keyword can't be part of the cache key.
     """
     return _spike_height(

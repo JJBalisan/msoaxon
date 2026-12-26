@@ -1930,8 +1930,10 @@ def default_rng(seed: Any) -> np.random.Generator:
 
 def check_seed(
     name: str, value: Any, where: str = "", generator: bool = True
-) -> None:
-    """Raises ValueError naming the argument for a seed below 0.
+) -> Any:
+    """Returns a seed as NumPy takes it: 3 for 3.0, any other as it is.
+
+    A whole float is the whole number, as for SynParams.random_in (#550).
 
     `generator` is False where neither a Generator nor a SeedSequence is a
     seed (batch, which makes its own SeedSequence of it): the message then
@@ -1943,12 +1945,15 @@ def check_seed(
 
     Raises:
         TypeError: For what is no plain number (only_plain), and for a
-            float, which NumPy takes as no seed, whole or not.
+            float that is not whole.
+        ValueError: For a number below 0.
     """
     if generator and is_a(value, *_SEEDS):
-        return
+        return value
     only_plain(name, value, where, whole=True)
-    held = scalar(value)
+    seed, held = value, scalar(value)
+    if isinstance(held, float | np.floating) and held.is_integer():
+        seed = held = int(held)
     if isinstance(held, float | np.floating):
         # NumPy's own words name no argument: "SeedSequence expects int or
         # sequence of ints for entropy not nan"
@@ -1960,7 +1965,7 @@ def check_seed(
         )
         raise fault(
             TypeError,
-            f"{name} must be {taken}, got {value!r}: a float is not an integer",
+            f"{name} must be {taken}, got {value!r}: a float must be whole",
             name,
             where,
         )
@@ -1968,6 +1973,7 @@ def check_seed(
         raise fault(
             ValueError, f"{name} must be >= 0, got {value!r}", name, where
         )
+    return seed
 
 
 def finite(_where: str = "", /, **values: Any) -> None:

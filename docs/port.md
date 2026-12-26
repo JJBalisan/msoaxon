@@ -310,7 +310,8 @@ These are no numbers, and stay as they are:
   `RandomState`, in `spike_probability`, `bilateral_spike_probability`,
   `fibre_window`, `itd_tuning`, `fibre_events` and `bilateral_events`
   (`batch` takes a whole number, a sequence of whole numbers or `None`, and
-  `SynParams.random_in` a whole number only, both as before);
+  `SynParams.random_in` a whole number only, both as before). A whole float is
+  a whole number: `1396.0` is `1396`;
 - the documented markers: `+inf` for "no limit", and a `nan` or `inf` threshold
   given to the window functions;
 - flags such as `rebalance_rest=True`, and the markers of
@@ -679,7 +680,7 @@ without a check.
 | Function | Where there is no result | It gives |
 |---|---|---|
 | `somatic.rheobase_current`, `coincidence.coincident_threshold`, `resonance.sine_threshold_current`, `resonance.epsg_train_threshold_conductance` | nothing fires up to the ceiling | `inf` |
-| `coincidence.coincident_threshold` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
+| `coincidence.coincident_threshold` and `axon_spike_height` of a `Multi` | no spike at the cell's `node`, but the axon met the criterion at another compartment (#506) | a `ValueError` that names the compartments |
 | `coincidence.coincident_threshold_curve`, `prepulse_coincident_thresholds` | nothing fires up to the ceiling at one delay or pre-pulse | `inf` in that place |
 | `coincidence.lowest_threshold` | nothing fires at any delay | `threshold` `inf`, `delay` `nan` |
 | `coincidence.coincidence_window` | nothing fires | `threshold` `inf`, `width` `nan` |

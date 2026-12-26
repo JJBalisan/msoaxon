@@ -137,6 +137,8 @@ instead:
     `ValueError` (#430).
 - `SynParams.random_in` must be a whole number of 0 or more; the error names it.
   1.x also took a tuple such as `(1, 2)` (#419).
+- `resonance.impedance_times` with `settle=0`: a `ValueError`,
+  "settle must be > 0", as `soma_impedance` has it (#550).
 - `workers=0` and a negative `workers`, in `map_tasks`, `batch` and every
   function with `workers` (`ValueError`). Without an executor, `0` selected
   the default number of workers and a negative integer ran in the calling
@@ -489,6 +491,13 @@ tables; the nightly check accepts either set as a whole (#318).
   returns `inf` with this warning, which names the last amplitude that ran on
   the way up and the next, which failed. A finite ceiling gives no warning
   (#429, under "Fixed").
+- `somatic.rheobase_current` takes `ceiling=`, the largest step worth trying,
+  as the other threshold searches do. The default is the 1e6 pA it always had,
+  and gives the same results to the bit. With `events=` it is in the scale's
+  units, and `ceiling=math.inf` works as for `coincident_threshold` (#550).
+- A whole float is taken as a seed, as it was for `SynParams.random_in`:
+  `seed=1396.0` is `seed=1396`, in every function with a `seed` or an `rng`,
+  `batch` included. `0.5` and `True` are still refused (#550).
 - Two comparisons with the literature in
   [the literature page](docs/literature.md) (#436). They are new published
   numbers; none that was published before changes.
@@ -1194,6 +1203,13 @@ tables; the nightly check accepts either set as a whole (#318).
   reads its spikes. A model with more compartments than memory holds can
   still end the process in the solver's own matrices. Calls through msoaxon's
   own functions are unchanged (#435).
+- `coincidence.axon_spike_height`, and a `Relative` criterion that measures it,
+  say which compartments fired where the axon of a `Multi` fired but not at the
+  cell's `node`, as with `input_node=4`. The message said that no EPSG pair
+  spikes. It is a `ValueError` as before (#550).
+- `msoaxon.batch(resonance.subthreshold_resonance_scan, ...,
+  stop_on_spike=...)` is refused with a `TypeError` before the first run, not
+  in each row (#550).
 - More error messages print the call that was made, as code to paste (#460):
   - "no EPSG pair up to the ceiling spikes" (`axon_spike_height`, and a
     `Relative` criterion whose reference is the plain pair): for a plain
