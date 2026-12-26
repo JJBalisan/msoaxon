@@ -269,8 +269,9 @@ def soma_impedance(
     sine (see _fundamental) and divided by the stimulus' own projection,
     which for the half-wave sine is amp / 2. Between the solver's steps the
     voltage is read by a cubic spline, so that the result hardly depends on
-    where the steps fall, which differs between platforms: a change of v0 in
-    its last bits moved it by 1.3e-5 (relative) at most (#518).
+    where the steps fall, which differs between platforms: in the cases
+    tried (IMPEDANCE_FREQS, both models) a change of v0 in its last bits
+    moved abs() of it by 2.8e-5 (relative) at most (#518).
 
     Args:
         cell: A models.Multi or models.Two.
@@ -335,8 +336,8 @@ def soma_impedance(
             syn=synaptic.SynParams(t_end=t_end, f=freq),
         )
         g, phase = grid()
-        # between the steps by a cubic spline: a linear read is 7e-4 low, by an
-        # amount that moves with the steps, and so with the platform (#518)
+        # between the steps by a cubic spline: a linear read is 4e-4 to 9e-4
+        # low, which moves with the steps, and so with the platform (#518)
         (soma,) = _fast._ext.cubic_spline(t, x[:, 0], g, [0])
         return _fundamental(phase, soma)
 

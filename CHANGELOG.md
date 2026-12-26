@@ -961,13 +961,14 @@ tables; the nightly check accepts either set as a whole (#318).
   raises, `coincident_threshold` where the axon fired elsewhere (#506).
 - `resonance.soma_impedance`, and so `subthreshold_resonance_scan`, reads the
   voltage between the solver's steps by a cubic spline; it was a linear read
-  (#518). That read was 0.04 to 0.08% low, by an amount that changed with where
+  (#518). That read was 0.04 to 0.09% low, by an amount that changed with where
   the steps fall, which differs in the last bit between platforms: |Z| could
   differ by several parts in 10,000 and `f_res` by about 1 Hz. **The numbers
-  move:** |Z| rises by about 0.07%, and `f_res` goes from 363.27 to 362.66 Hz
-  for `Multi()`, from 366.76 to 366.88 Hz with `rebalance_rest=True` and from
-  354.92 to 354.82 Hz for `Two()`. Q moves by at most 0.02%. The digits in the
-  resonance table are the same. The solver's steps, the spikes and the
+  move:** |Z| rises by about 0.07%. `f_res` falls by about 0.6 Hz for `Multi()`
+  and 0.1 Hz for `Two()`, and rises by 0.1 Hz with `rebalance_rest=True`. Q
+  moves by at most 0.02%. A change in the last bits of `v0` now moves |Z| by at
+  most 2.8 parts in 100,000 (in the cases tried). The digits in the resonance
+  table are the same. The solver's steps, the spikes and the
   thresholds do not change.
 
 ### Fixed

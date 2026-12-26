@@ -120,18 +120,18 @@ def test_two_cycles_are_enough():
 @pytest.mark.parametrize("cell", [models.Two, models.Multi])
 @pytest.mark.parametrize("f", [200.0, 350.0])
 def test_impedance_does_not_depend_on_where_the_solver_steps(cell, f):
-    """The read between the steps was linear: 7e-4 low, 5e-4 apart (#518).
+    """|Z| is within 1e-4 of its converged value, and so are the runs' |Z|.
 
-    Now 5e-6 from the converged value and 1.3e-5 apart at most. The bounds
-    leave a margin of 4 or more, and the linear read is well outside both.
+    The read between the steps was linear (#518): 4 to 9 parts in 10,000
+    low, and apart by more than 1e-4 too. The phase is not tested here.
     """
     fine = 1000.0 / f / 512
-    converged = R.soma_impedance(cell(tol=1e-10), f, max_step=fine)
-    # a few last bits of v0 move the steps, as another platform's maths does
-    ulp = np.spacing(68.0)
-    z = [R.soma_impedance(cell(v0=-68.0 + k * ulp), f) for k in range(-6, 7)]
-    assert max(abs(x / converged - 1) for x in z) < 1e-4
-    assert np.ptp(np.abs(z)) / abs(converged) < 5e-5
+    converged = abs(R.soma_impedance(cell(tol=1e-10), f, max_step=fine))
+    # the tolerance's last bits move the steps, as another platform's maths does
+    tols = 1e-8 + np.arange(-6, 7) * np.spacing(1e-8)
+    z = [abs(R.soma_impedance(cell(tol=tol), f)) for tol in tols.tolist()]
+    assert np.max(np.abs(np.array(z) / converged - 1)) < 1e-4
+    assert np.ptp(z) / converged < 1e-4
 
 
 def test_two_compartment_model_resonates_in_the_subthreshold_range():

@@ -31,7 +31,7 @@ judged by these:
 
 The subthreshold resonance numbers are read by a cubic spline between the
 solver's steps, so that where the steps fall hardly matters: a change in the
-last bits of `v0` moved the impedance by about 1 part in 100,000 and the
+last bits of `v0` moved |Z| by at most 2.8 parts in 100,000 and the
 published frequencies by about 0.01 Hz; these are the changes seen, not bounds
 (see [Somatic spike and resonance](spike-and-resonance.md#resonance), #518).
 
