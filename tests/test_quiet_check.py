@@ -1,0 +1,236 @@
+"""What a threshold search does whatever its guess and its ceiling (#477).
+
+It always makes the run with no input, right after its first run: a cell that
+fires then has no smallest input that fires. Until 2.0.0rc1 it made that run
+only when the guess fired, so the guess decided between a number and
+FiresWithoutInputError.
+
+And with a finite ceiling, a run that the solver gives up on ends the search
+with an error that names the amplitude. inf is for a range that was tested.
+"""
+
+import math
+import pickle
+import re
+
+import msoaxon_core as core
+import pytest
+
+from msoaxon import (
+    FiresWithoutInputError,
+    Multi,
+    Two,
+    _bisect,
+    _dispatch,
+    coincidence,
+    multi,
+    resonance,
+    somatic,
+    synaptic,
+    threshold,
+)
+
+LEVEL = 10.0
+SEARCHES = {
+    "smallest_firing": lambda m, respond, guess, top: m.smallest_firing(
+        lambda x: respond(x)[0], guess, top, 1e-3
+    ),
+    "smallest_crossing": lambda m, respond, guess, top: m.smallest_crossing(
+        respond, guess, top, 1e-3, LEVEL
+    ),
+    "lowest_crossing": lambda m, respond, guess, top: m.lowest_crossing(
+        respond, guess, top, 1e-3, LEVEL
+    ),
+}
+ENGINES = pytest.mark.parametrize("engine", [_bisect, core], ids=["py", "rust"])
+
+
+class Cell:
+    """Fires from `threshold` up and, if `alone`, with no input at all."""
+
+    def __init__(self, threshold, alone=False):
+        self.threshold, self.alone, self.runs = threshold, alone, []
+
+    def __call__(self, x):
+        self.runs.append(x)
+        if x >= self.threshold or (self.alone and x == 0):
+            return True, LEVEL
+        return False, LEVEL * (x / self.threshold) ** 6
+
+
+@ENGINES
+@pytest.mark.parametrize("search", SEARCHES)
+@pytest.mark.parametrize("guess", [20.0, 80.0])
+def test_the_guess_does_not_decide_whether_a_cell_is_refused(
+    engine, search, guess
+):
+    cell = Cell(50.0, alone=True)
+    with pytest.raises(FiresWithoutInputError):
+        SEARCHES[search](engine, cell, guess, 1000.0)
+    assert cell.runs == [guess, 0.0]
+
+
+@ENGINES
+@pytest.mark.parametrize("search", SEARCHES)
+@pytest.mark.parametrize("guess, top", [(20.0, 1e3), (80.0, 1e3), (20.0, 40.0)])
+def test_the_run_with_no_input_is_made_once(engine, search, guess, top):
+    cell = Cell(50.0)
+    found = SEARCHES[search](engine, cell, guess, top)
+    assert found == (math.inf if top < 50 else pytest.approx(50.0, rel=1e-3))
+    assert cell.runs.count(0.0) == 1
+
+
+@pytest.mark.parametrize("top", [30.0, 100.0])
+def test_the_halving_search_makes_it_too(top):
+    cell = Cell(50.0, alone=True)
+
+    def spiked_at(stim, start, stop, amp, syn, factor):  # noqa: ARG001
+        return cell(amp)[0]
+
+    with pytest.raises(FiresWithoutInputError):
+        threshold._search(spiked_at, "step", 1, LEVEL, top, 1.0, 1 / 25)
+    assert cell.runs == [top, 0.0]
+
+
+# crosses the criterion at its node at 1.27 ms with no input, which is after
+# the stretch that every probe checks (0.1 ms)
+EDGE = Multi(-62.5, morph=multi.with_axon(ais_length=50.0))
+EDGE_PAIR = synaptic.PairSource(
+    start=0.1, inh=synaptic.Inhibition(dt=2.0, g=1.0)
+)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("guess", [10.0, 50.0])
+@pytest.mark.parametrize(
+    "source", [EDGE_PAIR, lambda d, g: EDGE_PAIR(d, g)], ids=["rust", "py"]
+)
+@pytest.mark.parametrize(
+    "search", [coincidence.coincident_threshold, somatic.rheobase_current]
+)
+def test_a_cell_off_rest_is_refused_from_any_guess(search, source, guess):
+    """The issue's cell: 17.36 nS from a guess of 10, refused from 50."""
+    with pytest.raises(FiresWithoutInputError):
+        search(EDGE, events=source, guess=guess)
+
+
+PUBLIC = {
+    "coincident_threshold": lambda c: coincidence.coincident_threshold(
+        c, guess=5.0
+    ),
+    "coincident_threshold_curve": lambda c: (
+        coincidence.coincident_threshold_curve(c, [0.0], workers=1)
+    ),
+    "rheobase_current": lambda c: somatic.rheobase_current(c, guess=50.0),
+    "sine_threshold_current": lambda c: resonance.sine_threshold_current(
+        c, 300.0, dur=5.0, guess=50.0
+    ),
+    "epsg_train_threshold_conductance": lambda c: (
+        resonance.epsg_train_threshold_conductance(c, 300.0, dur=5.0, guess=1.0)
+    ),
+    "halving_threshold": lambda _: threshold.halving_threshold(
+        "EPSGpair", 1, 3, 10.0, 20.0, workers=1
+    ),
+}
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_every_public_search_makes_the_run_with_no_input(name, monkeypatch):
+    """Over Python's runs, which can be seen; Rust makes the same ones.
+
+    tests/test_searches.py holds the two to the same runs.
+    """
+    amps, real = [], _dispatch._run
+
+    def run(cell, stim, start, stop, amp, *args, **kw):
+        if kw.get("_decide") == "search":
+            return None  # as under a stand-in: the search runs in Python
+        amps.append(amp)
+        return real(cell, stim, start, stop, amp, *args, **kw)
+
+    monkeypatch.setattr(_dispatch, "_run", run)
+    PUBLIC[name](Two(node=9, model_type="active-H"))
+    # the halving search is two searches, one for each model
+    assert amps.count(0.0) == (2 if name == "halving_threshold" else 1)
+
+
+# --- a finite ceiling --------------------------------------------------------
+
+SILENT = Two(node=9, model_type="active-H")
+TOP = 1e300  # fails on every platform
+FAILING = {
+    "coincident_threshold": (
+        lambda **kw: coincidence.coincident_threshold(SILENT, **kw),
+        "nS",
+    ),
+    "coincident_threshold, own source": (
+        lambda **kw: coincidence.coincident_threshold(
+            SILENT, events=lambda d, g: synaptic.PairSource()(d, g), **kw
+        ),
+        "(the amp given to the event source)",
+    ),
+    "sine_threshold_current": (
+        lambda **kw: resonance.sine_threshold_current(
+            SILENT, 300.0, dur=5.0, **kw
+        ),
+        "pA",
+    ),
+    "epsg_train_threshold_conductance": (
+        lambda **kw: resonance.epsg_train_threshold_conductance(
+            SILENT, 300.0, dur=5.0, **kw
+        ),
+        "nS",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FAILING)
+def test_a_failure_inside_the_range_names_the_amplitude(name):
+    search, unit = FAILING[name]
+    with pytest.raises(RuntimeError) as caught:
+        search(ceiling=TOP)
+    text = str(caught.value)
+    amp = re.match(r"the solver failed at an amplitude of (\S+) ", text)[1]
+    assert f"an amplitude of {amp} {unit}, inside the range" in text
+    assert f"Give a ceiling below {amp}" in text
+    assert "integration failed on [" in text  # the solver's own words
+    # the amplitude is the one that fails, to the bit: started there, the
+    # search fails there, and it gives no answer
+    assert 1e6 < float(amp) <= TOP
+    with pytest.raises(RuntimeError, match=re.escape(f"amplitude of {amp} ")):
+        search(guess=float(amp), ceiling=float(amp))
+
+
+def test_a_search_with_no_ceiling_argument_does_not_advise_one():
+    """rheobase_current goes up to 1e6 times these peaks, which fails."""
+    huge = (synaptic.Event(5.0, 1, 1e200),)
+    with pytest.raises(RuntimeError) as caught:
+        somatic.rheobase_current(SILENT, events=huge, guess=1e6)
+    text = str(caught.value)
+    assert "an amplitude of 1000000.0 (a factor on the events'" in text
+    assert "Give a ceiling" not in text
+
+
+def test_the_halving_search_names_its_own_argument():
+    with pytest.raises(RuntimeError) as caught:
+        threshold.halving_threshold("EPSGpair", 1, 3, 10.0, TOP, workers=1)
+    text = str(caught.value)
+    assert "the solver failed at an amplitude of 1e+300 nS" in text
+    assert "Give a max_amp below 1e+300" in text
+
+
+def test_the_error_survives_a_worker_process():
+    with pytest.raises(RuntimeError) as caught:
+        coincidence.coincident_threshold(SILENT, ceiling=TOP)
+    again = pickle.loads(pickle.dumps(caught.value))
+    assert type(again) is RuntimeError and str(again) == str(caught.value)
+
+
+def test_a_callers_own_error_is_raised_as_it_is():
+    def broken(delay, amp):
+        if amp > 60:
+            raise RuntimeError("the table is gone")
+        return synaptic.PairSource()(delay, amp)
+
+    with pytest.raises(RuntimeError, match="^the table is gone$"):
+        coincidence.coincident_threshold(SILENT, events=broken)
