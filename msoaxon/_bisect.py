@@ -404,10 +404,15 @@ class Own:
             computes with these, as Rust did, and not with the caller's
             values again: a criterion given as np.float16 is a double in
             Rust, and steps computed in float16 are other steps.
+        quiet: Whether this search has made its run with no input, which
+            did not fire. One threshold can take more than one search
+            (coincidence._threshold's retry, and what follows a failure):
+            the later ones do not make that run again (#477).
     """
 
     def __init__(self) -> None:
         self.native: Held | None = None
+        self.quiet = False
 
     def claim(self, e: BaseException) -> None:
         """Makes the solver's failure `e` this search's, if it is no one's."""
@@ -467,7 +472,8 @@ class Probes:
         seen: Amplitude -> (spiked, peak), or the solver's error.
         reuse: Whether an amplitude in `seen` is answered from it. Not
             during the search itself, which runs what it asks for, as it
-            always did.
+            always did. The run with no input is made once in any case
+            (Own.quiet).
     """
 
     def __init__(self, respond: Response, own: Own) -> None:
@@ -477,6 +483,8 @@ class Probes:
 
     def __call__(self, x: float) -> tuple[bool, float]:
         x = float(x)
+        if x == 0 and self.own.quiet:
+            return False, -math.inf  # no search reads the peak of this run
         if self.reuse and x in self.seen:
             kept = self.seen[x]
             if isinstance(kept, RuntimeError):
@@ -490,6 +498,8 @@ class Probes:
                 self.seen[x] = e
             raise
         self.seen[x] = (spiked, peak)
+        if x == 0 and not spiked:
+            self.own.quiet = True
         return spiked, peak
 
 
