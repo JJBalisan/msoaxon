@@ -585,7 +585,7 @@ for every function.
 | `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on, `abs(Z)` of `Two()` is within 4% of the 10-cycle value from 50 to 1000 Hz (3.4% at 285 Hz) |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(freq, dur=dur, input_node=node)` |
-| `resonance.epsg_train(rate=x)` | `resonance.epsg_train_events(freq=x)`; by position nothing changes |
+| `resonance.epsg_train(rate=x)` | `resonance.epsg_train_events(freq=x)`; only the frequency keeps its place. Pass `dur` and `input_node` by name |
 | `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), freq)` |
 | `resonance.epsg_train_threshold("two", rate=x)` | `resonance.epsg_train_threshold_conductance(Two(), freq=x)` |
 | `measure.train_rin("two", rate=x)` | `measure.train_resistance(Two(), freq=x)` |
