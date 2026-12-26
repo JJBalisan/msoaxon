@@ -692,6 +692,9 @@ pub(crate) fn copied<T: Copy>(v: &[T]) -> Result<Vec<T>, CoreError> {
 
 /// One stimulus, with what `_common.stimulus` stores for it. A copy shares
 /// a Synaptic table (`Arc`): the table never changes after it is built.
+///
+/// `per` is the compartment whose area divides the input: the soma (0), as
+/// in msoAxon.m, or `k` itself for the whole input there (`StimSpec::whole`).
 #[derive(Clone, Debug)]
 enum Stim {
     None,
@@ -699,6 +702,7 @@ enum Stim {
         start: f64,
         amp: f64,
         k: usize,
+        per: usize,
         slope: f64,
         t_top: f64,
         t_end_local: f64,
@@ -707,24 +711,29 @@ enum Stim {
         start: f64,
         amp: f64,
         k: usize,
+        per: usize,
         slope: f64,
     },
     Step {
         start: f64,
         stop: f64,
         amp: f64,
+        k: usize,
+        per: usize,
     },
     Sine {
         start: f64,
         stop: f64,
         amp: f64,
         k: usize,
+        per: usize,
         two_pi_f: f64,
     },
     Synaptic {
         start: f64,
         stop: f64,
         k: usize,
+        per: usize,
         table: Arc<Table>,
         vsyn: f64,
         diff: Option<f64>,
@@ -837,13 +846,14 @@ impl Stim {
                 start,
                 amp,
                 k,
+                per,
                 slope,
                 t_top,
                 t_end_local,
             } => {
                 let i0 = on(start <= t && t <= t_top) * amp * (t - start) * slope / 1000.0;
                 if RAMP_RISE < t && t <= t_end_local {
-                    (k, -i0 * 1e3 / sa[0])
+                    (k, -i0 * 1e3 / sa[per])
                 } else {
                     (0, 0.0)
                 }
@@ -852,6 +862,7 @@ impl Stim {
                 start,
                 amp,
                 k,
+                per,
                 slope,
             } => {
                 let a = on(t >= start) * amp * (t - start) * slope / 1000.0;
@@ -869,11 +880,17 @@ impl Stim {
                 } else {
                     a
                 };
-                (k, -i0 * 1e3 / sa[0])
+                (k, -i0 * 1e3 / sa[per])
             }
-            Stim::Step { start, stop, amp } => {
+            Stim::Step {
+                start,
+                stop,
+                amp,
+                k,
+                per,
+            } => {
                 if start < t && t <= stop {
-                    (0, -amp / sa[0])
+                    (k, -amp / sa[per])
                 } else {
                     (0, 0.0)
                 }
@@ -883,11 +900,12 @@ impl Stim {
                 stop,
                 amp,
                 k,
+                per,
                 two_pi_f,
             } => {
                 let wave = (two_pi_f * (t - start) / 1000.0).sin();
                 if start < t && t <= stop {
-                    (k, -(amp * wave * on(wave > 0.0)) / sa[0])
+                    (k, -(amp * wave * on(wave > 0.0)) / sa[per])
                 } else {
                     (0, 0.0)
                 }
@@ -896,6 +914,7 @@ impl Stim {
                 start,
                 stop,
                 k,
+                per,
                 ref table,
                 vsyn,
                 diff,
@@ -905,7 +924,7 @@ impl Stim {
                         None => table.interp(t),
                         Some(d) => table.interp(t) + table.interp(t + d),
                     };
-                    (k, g * (v[k] - vsyn) / sa[0])
+                    (k, g * (v[k] - vsyn) / sa[per])
                 } else {
                     (0, 0.0)
                 }
@@ -992,6 +1011,7 @@ impl Stim {
                 start,
                 stop,
                 k,
+                per,
                 ref table,
                 diff,
                 ..
@@ -1001,8 +1021,8 @@ impl Stim {
                         None => table.interp(t),
                         Some(d) => table.interp(t) + table.interp(t + d),
                     };
-                    // g (V - vsyn) / sa[0]
-                    f(k, g / sa[0]);
+                    // g (V - vsyn) / sa[per]
+                    f(k, g / sa[per]);
                 }
             }
             Stim::Epsg {
@@ -1123,6 +1143,10 @@ pub struct StimSpec {
     pub diff: Option<f64>,
     /// The event table of "Events"; `amp` is the run's `I`, scaling every peak.
     pub events: Option<EventTable>,
+    /// Whether a current or a Synaptic conductance enters compartment `k`
+    /// whole (#472). False is msoAxon.m: it gets its area over the soma's
+    /// of it, and a step enters the soma.
+    pub whole: bool,
 }
 
 /// The arrays of `synaptic.event_arrays`, one entry per event.
@@ -1156,6 +1180,7 @@ impl Default for StimSpec {
             vsyn: 0.0,
             diff: None,
             events: None,
+            whole: false,
         }
     }
 }
@@ -1314,33 +1339,61 @@ impl MultiRhs {
             vsyn,
             diff,
             ref events,
+            whole,
         } = *spec;
+        // the input compartment, and the one whose area divides the input
+        let site = || {
+            let k = index("k", k, n)?;
+            Ok::<_, CoreError>((k, if whole { k } else { 0 }))
+        };
         let w = Epsg::from(epsg);
         let slope = 1.0 / (stop - start);
         let stim = match stim_type.as_str() {
             "none" => Stim::None,
-            "ramp" => Stim::Ramp {
-                start,
-                amp,
-                k: index("k", k, n)?,
-                slope,
-                t_top: start + 1.0 / slope,
-                t_end_local: stop + RAMP_RISE,
-            },
-            "ramp2" => Stim::Ramp2 {
-                start,
-                amp,
-                k: index("k", k, n)?,
-                slope,
-            },
-            "step" => Stim::Step { start, stop, amp },
-            "sine" => Stim::Sine {
-                start,
-                stop,
-                amp,
-                k: index("k", k, n)?,
-                two_pi_f: 2.0 * std::f64::consts::PI * f,
-            },
+            "ramp" => {
+                let (k, per) = site()?;
+                Stim::Ramp {
+                    start,
+                    amp,
+                    k,
+                    per,
+                    slope,
+                    t_top: start + 1.0 / slope,
+                    t_end_local: stop + RAMP_RISE,
+                }
+            }
+            "ramp2" => {
+                let (k, per) = site()?;
+                Stim::Ramp2 {
+                    start,
+                    amp,
+                    k,
+                    per,
+                    slope,
+                }
+            }
+            "step" => {
+                // msoAxon.m's enters the soma, and reads no `k`
+                let (k, per) = if whole { site()? } else { (0, 0) };
+                Stim::Step {
+                    start,
+                    stop,
+                    amp,
+                    k,
+                    per,
+                }
+            }
+            "sine" => {
+                let (k, per) = site()?;
+                Stim::Sine {
+                    start,
+                    stop,
+                    amp,
+                    k,
+                    per,
+                    two_pi_f: 2.0 * std::f64::consts::PI * f,
+                }
+            }
             "Synaptic" | "SynapticPair" => {
                 let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let diff = if stim_type == "SynapticPair" {
@@ -1348,10 +1401,12 @@ impl MultiRhs {
                 } else {
                     None
                 };
+                let (k, per) = site()?;
                 Stim::Synaptic {
                     start,
                     stop,
-                    k: index("k", k, n)?,
+                    k,
+                    per,
                     table,
                     vsyn,
                     diff,
@@ -2194,6 +2249,8 @@ pub(crate) mod tests {
                 start: 0.0,
                 stop: 50.0,
                 amp,
+                k: 0,
+                per: 0,
             },
             ..model()
         }
@@ -2206,6 +2263,7 @@ pub(crate) mod tests {
                 start: 0.0,
                 stop: 50.0,
                 k,
+                per: 0,
                 table: table(&[0.0, 1.0, 50.0], &[0.0, 5.0, 0.0]).into(),
                 vsyn: 0.0,
                 diff: None,
@@ -2315,6 +2373,7 @@ pub(crate) mod tests {
             vsyn: 0.0,
             diff: Some(0.4),
             events: Some(events_table()),
+            whole: false,
         };
         let build = |s: StimSpec| MultiRhs::new(model_params(), &s).unwrap();
         let mut frozen = model_params();
@@ -2847,6 +2906,62 @@ pub(crate) mod tests {
             "central differences: worst {:e} ({}, {})",
             worst.0, worst.1, worst.2
         );
+    }
+
+    #[test]
+    fn the_whole_input_is_divided_by_its_own_compartments_area() {
+        // #472: what enters k (and its slope in V[k]) is sa[0] / sa[k] times
+        // the default's share, and a step enters k in place of the soma
+        let k = 2;
+        let build = |stim_type: &str, whole: bool| {
+            let spec = StimSpec {
+                stim_type: stim_type.to_string(),
+                stop: 50.0,
+                amp: 1000.0,
+                k: k as i64,
+                f: 100.0,
+                t_syn: Some(vec![0.0, 1.0, 50.0]),
+                g_syn: Some(vec![0.0, 5.0, 0.0]),
+                diff: Some(0.4),
+                whole,
+                ..StimSpec::default()
+            };
+            MultiRhs::new(model_params(), &spec).unwrap()
+        };
+        let (none, x, t) = (build("none", false), state(), 10.3);
+        let eval = |rhs: &MultiRhs, x: &[f64]| {
+            let mut out = vec![0.0; rhs.nstates()];
+            rhs.eval(t, x, &mut out);
+            out
+        };
+        let entered = |rhs: &MultiRhs, i: usize| eval(rhs, &x)[i] - eval(&none, &x)[i];
+        let ratio = none.sa[0] / none.sa[k];
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * b.abs(), "{a} vs {b}");
+        for name in ["ramp", "ramp2", "sine", "Synaptic", "SynapticPair"] {
+            let (share, whole) = (build(name, false), build(name, true));
+            near(entered(&whole, k), ratio * entered(&share, k));
+            assert_eq!(entered(&whole, 0), 0.0, "{name}");
+        }
+        let (share, whole) = (build("step", false), build("step", true));
+        near(
+            entered(&whole, k),
+            ratio * entered(&share, 0) * none.cap[0] / none.cap[k],
+        );
+        assert_eq!((entered(&share, k), entered(&whole, 0)), (0.0, 0.0));
+
+        let rhs = build("SynapticPair", true);
+        let (rows, cols) = tree_jac_sparsity(rhs.n(), &rhs.parent, &rhs.child, rhs.gates());
+        let mut jac = vec![0.0; rows.len()];
+        rhs.jacobian(t, &x, &mut jac);
+        let e = (0..rows.len())
+            .find(|&e| rows[e] == k && cols[e] == k)
+            .unwrap();
+        let at = |h: f64| {
+            let mut y = x.clone();
+            y[k] += h;
+            eval(&rhs, &y)[k]
+        };
+        near(jac[e], (at(1e-4) - at(-1e-4)) / 2e-4);
     }
 
     #[test]

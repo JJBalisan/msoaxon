@@ -189,7 +189,8 @@ class TwoCptParams:
         glk2: Axonal leak conductance [nS].
         gNa1: Somatic Na conductance [nS].
         ENa: Na reversal potential [mV].
-        IappLoc: The compartment (1 or 2) the stimulus enters.
+        IappLoc: The compartment (1 or 2) the stimulus enters
+            ("Events" ignore it).
         INa0_1: Somatic Na current at rest, subtracted [pA].
         INa0_2: Axonal Na current at rest, subtracted [pA].
         IKLT0_1: Somatic KLT current at rest, subtracted [pA].
@@ -905,7 +906,8 @@ def get_params(
         node: The axon compartment, 1-indexed like the MATLAB code,
             whose coupling constants and channel fractions set the
             second compartment.
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         model_type: Which channels are active. The fractions and gNa2
             below only matter for the channels it switches on.
         r1: Soma input resistance of the passive model [MOhm].
@@ -1189,7 +1191,8 @@ def get_params(
 #                 step always into the soma)     else axon
 #   area          the soma's for every stimulus  -
 #                 but EPSG/EPSGpair, even at
-#                 another node
+#                 another node unless
+#                 input_scaling="none"
 #   window        start < t <= stop (step,       start <= t < stop (step);
 #                 sine, Synaptic*, EPSG)         start <= t <= stop (sine,
 #                                                Synaptic*)
@@ -1397,7 +1400,8 @@ def warn_rest(
     Args:
         v0: The resting potential [mV].
         node: The node the axon compartment stands for.
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         model_kw: two_cpt's other keywords.
     """
     P = get_params(
@@ -1519,6 +1523,7 @@ def two_cpt(
         t_end: End time [ms].
         v0: Initial and leak reversal potential [mV].
         input_node: 1 for the soma; anything else means the axon.
+            "Events" ignore it.
         syn: Synaptic waveform settings (SynParams).
         stop_on_spike: If given (mV, above 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before

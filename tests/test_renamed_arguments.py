@@ -186,7 +186,7 @@ def test_model_kw_cannot_give_the_amplitude_the_sweep_sets(n_points, value):
     text = (
         r"^msoaxon.run\(\) got an unexpected keyword argument 'amp'. "
         r"The keywords are: input_node, syn, max_step, stop_on_spike, "
-        r"input_node2, stop_when_settled.$"
+        r"input_node2, stop_when_settled, input_scaling.$"
     )
     with pytest.raises(TypeError, match=text):
         threshold.halving_threshold(

@@ -150,7 +150,8 @@ Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
 subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
 unused; every gate starts at its exact steady state at v0. Integration:
 BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
-else the axon compartment.
+else the axon compartment; `Events` ignore it, as each event has a node of its
+own.
 
 The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
 is what the golden traces and the analyses use for nodes 3 and 5. A
@@ -458,7 +459,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | `Events` | The same waveform for each `Event`, with its own peak `g` in nS and time constants; `amp` is a number without a unit that multiplies every `g` | as above |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
-| `step`, `ramp`, `ramp2`, `sine` | Current `amp` [pA]; sine at `f` = 200 Hz, half-wave rectified in both models: `amp` max(0, sin(2π`f`(t − `start`)/1000)), with t in ms and `f` in Hz, so the half where the sine is negative is zero (for a negative `amp` too) and the mean over a whole cycle is `amp`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`) |
+| `step`, `ramp`, `ramp2`, `sine` | Current `amp` [pA]; sine at `f` = 200 Hz, half-wave rectified in both models: `amp` max(0, sin(2π`f`(t − `start`)/1000)), with t in ms and `f` in Hz, so the half where the sine is negative is zero (for a negative `amp` too) and the mean over a whole cycle is `amp`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`). In a `Multi` away from the soma, see `input_scaling` below |
 
 The conductance table of `Synaptic` and `SynapticPair` ends at
 `SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
@@ -499,9 +500,20 @@ that is kept (docs/validation.md, "Quirks kept on purpose"):
 - A `step` enters the soma, whatever `input_node` is.
 
 Such a run issues `msoaxon.StimulusWarning` with the factor, and its result
-is as before. In the two-compartment model an `input_node` other than 1 gives
-the axon compartment the whole current. No analysis function and no published
-number uses a current away from the soma.
+is as before. This is `input_scaling="area"`, the default of `msoaxon.run` and
+`multi.mso_axon`. `input_scaling="none"` gives the whole input at `input_node`,
+with no warning about the site: all of `amp` [pA] for a `step`, `ramp`, `ramp2`
+or `sine`, and for `Synaptic` and `SynapticPair` the whole conductance of the
+table, the total that the soma gets at `input_node=1` (not one per area). At
+the soma it changes no bit, and the EPSGs and `Events` are whole either way:
+
+```python
+msoaxon.run(Multi(), "step", 5, 6, 50.0, 10, input_node=3, input_scaling="none")
+```
+
+`"none"` is for a `Multi` only. In the two-compartment model an `input_node`
+other than 1 gives the axon compartment the whole current. No analysis function
+and no published number uses a current away from the soma.
 
 A second stimulus site a call would not use (`input_node2`) is an error
 (#281); an `input_node` it would not use is not: a `step` away from the soma

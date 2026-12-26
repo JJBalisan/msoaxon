@@ -216,7 +216,8 @@ def check_args(
         stim_type: The stimulus name; must be one of `stim_types`.
         model_type: The channel set; must be one of MODEL_TYPES.
         node: The compared compartment, 1-indexed, min_node..node_max.
-        input_node: Where the stimulus enters, 1-indexed, 1..n_max.
+        input_node: Where the stimulus enters, 1-indexed, 1..n_max
+            ("Events" ignore it).
         min_node: The smallest allowed `node` (2 in two_cpt, where node
             1 would be the soma itself).
         start: Stimulus start [ms].
@@ -847,6 +848,30 @@ def _epsg_stop(tau: tuple[float, float]) -> str:
 SOMA_SCALED = ("ramp", "ramp2", "sine", "Synaptic", "SynapticPair")
 
 
+# the option of msoaxon.run and mso_axon that gives the whole input (#472):
+# its name, its default (the soma's area divides, msoAxon.m's) and the other
+INPUT_SCALING = "input_scaling"
+BY_AREA, UNSCALED = "area", "none"
+
+
+def whole_input(input_scaling: str) -> bool:
+    """Returns whether input_scaling asks for the whole input (#472).
+
+    Raises:
+        ValueError: For anything but its two values, which it names.
+    """
+    if not isinstance(input_scaling, str) or (
+        input_scaling not in (BY_AREA, UNSCALED)
+    ):
+        raise ValueError(
+            f"{INPUT_SCALING} must be {BY_AREA!r} (the default: an input away "
+            f"from the soma is scaled by its compartment's area over the "
+            f"soma's, and a step enters the soma) or {UNSCALED!r} (the whole "
+            f"input enters input_node), got {input_scaling!r}"
+        )
+    return input_scaling == UNSCALED
+
+
 def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
     """Returns the text for a 45-compartment input away from the soma (#441).
 
@@ -870,7 +895,9 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
             f"the step enters the soma, not compartment {input_node}: the "
             f"45-compartment model (as msoAxon.m) puts a step into "
             f"compartment 1 whatever input_node is. Pass input_node=1 for the "
-            f"run it gives (two_cpt puts a step into its axon compartment)."
+            f"run it gives (two_cpt puts a step into its axon compartment), or "
+            f"{INPUT_SCALING}={UNSCALED!r} for a step into compartment "
+            f"{input_node}."
         )
     if stim_type not in SOMA_SCALED or share == 1:
         return None
@@ -884,13 +911,13 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
             f"the {stim_type} conductance in compartment {input_node} is "
             f"{share:.4g} times the one SynParams gives (1/{1 / share:.4g} of "
             f"it): {why}. Multiply SynParams' gE by {1 / share:.4g} for the "
-            f"whole conductance there."
+            f"whole conductance there, or pass {INPUT_SCALING}={UNSCALED!r}."
         )
     return (
         f"the {stim_type} puts {share:.4g} times amp into compartment "
         f"{input_node} (amp / {1 / share:.4g}): {why}. Multiply amp by "
         f"{1 / share:.4g} for amp pA there (two_cpt gives its axon "
-        f"compartment the whole amp)."
+        f"compartment the whole amp), or pass {INPUT_SCALING}={UNSCALED!r}."
     )
 
 
@@ -911,7 +938,8 @@ def stimulus_quirk(
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (f, epsg_tau).
-        input_node: Where the stimulus enters, 1-indexed.
+        input_node: Where the stimulus enters, 1-indexed ("Events"
+            ignore it).
         share: The area of that compartment over the soma's ("multi" only).
 
     Returns:
