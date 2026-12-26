@@ -160,14 +160,14 @@ def _response(
     criterion: coincidence.Criterion,
     events: synaptic.EventsLike | None,
     check_quiet: bool | _dispatch.Stretch,
-    **own: Any,
+    **own: _bisect.Own,
 ) -> tuple[bool, float]:
     """Runs step_response's run on a resolved cell.
 
     check_quiet is for rheobase_current's probes: see _dispatch.response;
     a _dispatch.Stretch with events, whose probes all check the stretch
-    of the list as given, not of the list scaled by this probe's amp.
-    own: _own, the search with no ceiling that the run is of (_bisect.Own).
+    of the list as given, not of the list scaled by this probe's amp. So
+    is own, its `_own`: the search this run is a probe of (_bisect.Own).
     """
     scale, kept = amp, ()
     protocol = type(check_quiet) is _dispatch.Stretch
@@ -283,9 +283,10 @@ def rheobase_current(
         ValueError: If the cell fires with no input.
         ValueError: If rel_tol or guess is not > 0 and finite, or ceiling
             is nan.
-        RuntimeError: If the solver fails on a run. With ceiling=inf that
-            is a warning instead, unless the run at the guess itself
-            fails or a run spiked.
+        RuntimeError: If the solver fails on a run: the message names the
+            amplitude, and a ceiling below it is the way out. With
+            ceiling=inf that is a warning instead, unless the run at the
+            guess itself fails or a run spiked.
     """
     given, first_guess = cell, guess
     cell = models._enter(
@@ -299,19 +300,18 @@ def rheobase_current(
     coincidence._check_source(source, T_END)
     factor = _factor(criterion, cell)
     guess = _bisect.start(guess, ceiling)
-    # with no ceiling the search ends at its own solver failure: its runs
-    # are marked as its own, and those in Python are kept (#429)
-    own = _bisect.Own() if ceiling == math.inf else None
-    marked = {} if own is None else {"_own": own}
+    # the search ends at its own solver failure (#429, #477): its runs are
+    # marked as its own, and those in Python are kept
+    own = _bisect.Own()
     # the stretch before the input, one for all probes (#430)
     stretch = _dispatch.Stretch()
 
     def respond(I: float) -> tuple[bool, float]:
         # a list's events are scaled by I; the step's onset is fixed
         quiet = events is not None and stretch
-        return _response(cell, I, factor, events, quiet, **marked)
+        return _response(cell, I, factor, events, quiet, _own=own)
 
-    probes = None if own is None else _bisect.Probes(respond, own)
+    probes = _bisect.Probes(respond, own)
 
     def find(top: float, run: _bisect.Response | None = None) -> float:
         # top is the ceiling, or the guess after a failed search with none;
@@ -334,12 +334,12 @@ def rheobase_current(
                 T_END,
                 input_node=1,
                 factor=factor,
-                **marked,
+                _own=own,
             )
         if search is not None:
             return search(guess, top, rel_tol, descent=2.0)
         return _bisect.smallest_crossing(
-            probes or respond, guess, top, rel_tol, factor, descent=2.0
+            probes, guess, top, rel_tol, factor, descent=2.0
         )
 
     unit = "pA" if events is None else coincidence._amplitude_unit(source)

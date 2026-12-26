@@ -150,8 +150,8 @@ def _solver(
 
     No code of a caller's runs inside these calls, so a RuntimeError that
     starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
-    which _bisect.solver_failed reads. A search with ceiling=inf ends at
-    such a failure on a run of its own (#429): `own` is that search, and
+    which _bisect.solver_failed reads. A search ends at such a failure on
+    a run of its own (#429, #477): `own` is that search, and
     the failure is claimed for it here, and in _integrator_for where the
     solver refuses to be built for a run (the same error, made there),
     and nowhere else. The arguments are
@@ -798,10 +798,13 @@ class NativeSearch:
         kw = {"scan": True} if scan else {"descent": float(descent)}
         # converted once, before the call: what Rust gets is what is kept
         guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
-        if self.own is not None:
-            self.own.native = _bisect.Held(rel_tol, self._spike[1])
+        own = self.own
+        if own is not None:
+            own.native = _bisect.Held(rel_tol, self._spike[1])
+            if own.quiet:  # the run with no input is known (#477)
+                kw["quiet"] = True
         try:
-            return _solver(
+            found = _solver(
                 self._it.smallest_crossing,
                 self._y,
                 self._edges,
@@ -812,9 +815,23 @@ class NativeSearch:
                 guess,
                 ceiling,
                 rel_tol,
-                own=self.own,
+                own=own,
                 **kw,
             )
+            if own is not None and not guess > ceiling:  # else no run at all
+                own.quiet = True
+            return found
+        except RuntimeError as e:
+            # Rust makes that run right after the one at the guess
+            first = min(max(guess, _bisect.LEAST), _bisect.MOST)
+            amp = getattr(e, "amplitude", None)
+            if (
+                own is not None
+                and own.failed(e)
+                and amp not in (None, 0, first)
+            ):
+                own.quiet = True
+            raise
         except TypeError as e:
             if not scan or "scan" not in str(e):
                 raise
@@ -852,6 +869,7 @@ class NativeSearch:
             self._settled,
             float(max_i),
             float(zoom),
+            own=self.own,
         )
 
     def delay(

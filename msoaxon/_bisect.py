@@ -8,10 +8,14 @@ against). The MATLAB port's own search (threshold._search, BinarySearch.m's
 halving search) is separate and stays as it is by choice: the threshold
 graphs and the comparison with the repo's jpgs use its values.
 
-Both searches assume zero input doesn't fire. When their first value fires
-they check that with one run at zero, and raise FiresWithoutInputError if the
-cell fires anyway (otherwise they would halve towards zero: smallest_firing
-for ~1000 runs, smallest_crossing for ever).
+Every search assumes that zero input doesn't fire, the halving one too, and
+checks it with one run at zero right after its first run, whether that one
+fired or not (#477). FiresWithoutInputError says that the cell fires anyway:
+there is then no smallest input, and what a search found depended on its
+guess (or it halved towards zero: smallest_firing for ~1000 runs,
+smallest_crossing for ever). A search whose ceiling is below LEAST makes no
+run at all. Where one threshold takes more than one search, or replays one
+after a failure, the later ones are told of that run (Own.quiet).
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)
@@ -61,8 +65,11 @@ EDGE_TOL = 1e-4
 SCAN_STEP = 8e-4
 SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
 SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
+# fine steps below the lowest value that fires of which none is passed over:
+# 0.32%. The silent peak beside a range can be a third of the level (#557)
+SCAN_NEAR = 4
 # the peak, over the level, below which a rise towards the threshold is taken
-# to hide no firing range, and below which the scan ends
+# to hide no firing range further down, and below which the scan ends
 SCAN_QUIET = 0.8
 SCAN_END = 0.6
 
@@ -96,8 +103,7 @@ def smallest_firing(
     until fires(hi), giving up with inf once the next doubling would
     exceed `ceiling` (so values between the last tested one and the
     ceiling are never tried), then bisects [lo, hi] until
-    hi - lo <= rel_tol * hi. If `guess` itself fires, the bracket's
-    lower end is zero, so zero is tested once first.
+    hi - lo <= rel_tol * hi. Zero is tested once, after `guess`.
 
     Args:
         fires: The predicate, fires(x) -> bool.
@@ -110,17 +116,17 @@ def smallest_firing(
 
     Raises:
         ValueError: See _limits.
-        FiresWithoutInputError: If fires(0.0), tested only when `guess`
-            fires.
+        FiresWithoutInputError: If fires(0.0).
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     lo, hi = 0.0, guess
-    while not fires(hi):
+    fired = fires(hi)
+    _check_quiet(fires(0.0))
+    while not fired:
         lo, hi = hi, hi * 2
         if hi > ceiling:
             return math.inf
-    if lo == 0.0:  # guess fired: nothing yet shows zero is quiet
-        _check_quiet(fires(0.0))
+        fired = fires(hi)
     while hi - lo > rel_tol * hi and _divisible(lo, hi):
         mid = (lo + hi) / 2
         _check_quiet(mid < LEAST)
@@ -285,7 +291,7 @@ def smallest_crossing(
     values tried fires, it gives that range's edge, another range's, or inf. It
     keeps the same guarantee as smallest_firing; the value differs from
     smallest_firing's within the tolerance. Like smallest_firing, it tests zero
-    once if `guess` spikes; that run is not used for prediction.
+    once, after `guess`; that run is not used for prediction.
 
     Args:
         respond: respond(x) -> (spiked, peak).
@@ -306,8 +312,7 @@ def smallest_crossing(
 
     Raises:
         ValueError: See _limits; or if `descent` is not > 1.
-        FiresWithoutInputError: If respond(0.0) spikes, tested only when
-            `guess` spikes.
+        FiresWithoutInputError: If respond(0.0) spikes.
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     descent = float(descent)
@@ -323,7 +328,7 @@ def smallest_crossing(
                 return math.inf
             x = ceiling  # the threshold may lie between lo and it (#299)
         spiked, peak = respond(x)
-        if spiked and lo is None and hi is None:  # only ever the guess
+        if lo is None and hi is None:  # the first run, at the guess
             _check_quiet(respond(0.0)[0])
         if spiked:
             hi = x if hi is None else min(hi, x)
@@ -403,10 +408,15 @@ class Own:
             computes with these, as Rust did, and not with the caller's
             values again: a criterion given as np.float16 is a double in
             Rust, and steps computed in float16 are other steps.
+        quiet: Whether this search has made its run with no input, which
+            did not fire. One threshold can take more than one search
+            (coincidence._threshold's retry, and what follows a failure):
+            the later ones do not make that run again (#477).
     """
 
     def __init__(self) -> None:
         self.native: Held | None = None
+        self.quiet = False
 
     def claim(self, e: BaseException) -> None:
         """Makes the solver's failure `e` this search's, if it is no one's."""
@@ -416,6 +426,14 @@ class Own:
     def failed(self, e: BaseException) -> bool:
         """Whether `e` is the solver's failure on a run of this search."""
         return solver_failed(e) and getattr(e, "search", None) is self
+
+    def failed_at(self, e: BaseException, amplitude: float) -> None:
+        """Notes on a failure of this search the amplitude of its run.
+
+        For a run in Python; a search in Rust notes its own (lib.rs).
+        """
+        if self.failed(e):
+            e.amplitude = amplitude  # type: ignore[attr-defined]
 
     def level(self, level: float) -> float:
         """The criterion to compute with after a failure: Rust's, or `level`."""
@@ -441,14 +459,15 @@ def own_or_none(function: str, own: object) -> Own | None:
 class Probes:
     """A search's runs in Python, with the outcome of each amplitude kept.
 
-    For a search with no ceiling that ends where the solver fails (#429,
-    _dispatch.unbounded). What follows the failure goes over amplitudes
-    the search has tried already, and a run may hold a source of the
-    caller's, which need not give the same events twice (one that draws
-    its peaks at random does not). So no amplitude is run twice: with
-    `reuse` set, one tried before gives what it gave then (ran without a
-    spike, spiked, or the solver failed), and the source is called only
-    for an amplitude that is new (third review of #467).
+    With a finite ceiling only its note of the amplitude where the solver
+    failed is used (Own.failed_at). The rest is for a search with no ceiling,
+    which ends there (#429, _dispatch.unbounded). What follows the failure
+    goes over amplitudes the search has tried already, and a run may hold a
+    source of the caller's, which need not give the same events twice (one
+    that draws its peaks at random does not). So no amplitude is run twice:
+    with `reuse` set, one tried before gives what it gave then (ran without a
+    spike, spiked, or the solver failed), and the source is called only for an
+    amplitude that is new (third review of #467).
 
     Attributes:
         respond: One run: amplitude -> (spiked, peak).
@@ -457,7 +476,8 @@ class Probes:
         seen: Amplitude -> (spiked, peak), or the solver's error.
         reuse: Whether an amplitude in `seen` is answered from it. Not
             during the search itself, which runs what it asks for, as it
-            always did.
+            always did. The run with no input is made once in any case
+            (Own.quiet).
     """
 
     def __init__(self, respond: Response, own: Own) -> None:
@@ -467,6 +487,8 @@ class Probes:
 
     def __call__(self, x: float) -> tuple[bool, float]:
         x = float(x)
+        if x == 0 and self.own.quiet:
+            return False, -math.inf  # no search reads the peak of this run
         if self.reuse and x in self.seen:
             kept = self.seen[x]
             if isinstance(kept, RuntimeError):
@@ -476,9 +498,12 @@ class Probes:
             spiked, peak = self.respond(x)
         except RuntimeError as e:
             if self.own.failed(e):
+                self.own.failed_at(e, x)
                 self.seen[x] = e
             raise
         self.seen[x] = (spiked, peak)
+        if x == 0 and not spiked:
+            self.own.quiet = True
         return spiked, peak
 
 
@@ -531,8 +556,8 @@ def last_run(
     except _SpikedError:
         return None
     except RuntimeError as e:
-        if not own.failed(e) or not ran:
-            raise
+        if not own.failed(e) or not ran or tried[-1] == 0:
+            raise  # (at zero: that is no end of the way up)
         return ran[0], max(ran), tried[-1]
     return None
 
@@ -730,13 +755,11 @@ class FiresWithoutInputError(ValueError):
     up to that of the guess, where its run is cut as if the guess's
     event were listed there: from there on it is watched at the cell's
     node by the run's own spike event, also before the first event it
-    still lists. So for events at fixed times it is one stretch for every
+    still lists. Every search makes that probe, whatever its guess (#477).
+    So for events at fixed times it is one stretch for every
     amplitude the search tries, and a source, a list and a PairSource of
     the same events are treated alike; a source that moves its onsets
-    with the amplitude has no one stretch. (The probe at zero is made
-    only when the guess fires, as it always was: a cell that crosses at
-    its node with no input, after the input's start, is refused from a
-    guess that fires and searched from one that does not.)
+    with the amplitude has no one stretch.
     The stretch is read whenever there is one, and it may end before the
     crossing: the default cell started at -60 mV has passed the
     criterion by 0.27 ms (11.3 mV, refused), not yet by 0.25 ms (that
@@ -857,8 +880,9 @@ def lowest_crossing(
     and EDGE_TOL (relative) above the range's lower edge, x and the
     WIDTH_PROBES points x * (1 + j / WIDTH_PROBES * MIN_WIDTH), j = 1, 2,
     ..., all spike. A gap narrower than MIN_WIDTH / WIDTH_PROBES (0.02%)
-    can go unseen. As x can lie above the true edge, a range from 0.10% to
-    0.11% wide can tip either way; one under 0.10% never counts. Where a
+    can go unseen. As x can lie above the true edge, a range up to
+    (1 + MIN_WIDTH) / (1 - EDGE_TOL) - 1 = 0.110011% wide can tip either
+    way (less with a finer rel_tol); one under 0.10% never counts. Where a
     range crosses that width as the cell or the train's
     frequency changes, the value steps.
 
@@ -870,7 +894,7 @@ def lowest_crossing(
     found up to the ceiling, it scans down from there once. The scan's
     points depend on neither guess nor rel_tol. A rel_tol below EDGE_TOL
     narrows the edge further and so moves the points that test the width:
-    a range 0.10% to 0.11% wide can then count, or a gap just above the edge
+    a range 0.10% to 0.111% wide can then count, or a gap just above the edge
     show.
 
     Where nothing spikes at all, that last scan is the extra cost: one run
@@ -880,9 +904,11 @@ def lowest_crossing(
     guess and ceiling, instead of 5 to 7 (5 s for 45 compartments).
     No amplitude is run twice.
 
-    It can still miss a wide range inside a step the scan passed over, or
-    one below where the scan ended (SCAN_STEPS * SCAN_STEP in log x, 5.29%,
-    below the lowest value that had spiked by then): also one that
+    Within SCAN_NEAR steps (0.32%) below the lowest value that spiked, the
+    scan passes over nothing. It can still miss a wide range further down:
+    inside a step it passed over there (_scan), or below where it ended
+    (SCAN_STEPS * SCAN_STEP in log x, 5.29%, below the lowest value that had
+    spiked by then, or earlier where the peak is low): also one that
     smallest_crossing stepped over on the way up, where that is further
     below what it found, or below the ceiling.
 
@@ -921,11 +947,12 @@ def lowest_crossing(
         found = smallest_crossing(
             probe, guess, known, MIN_WIDTH, level, below=False
         )
-        if found == math.inf:  # so the ceiling is silent
+        edge = found < math.inf
+        if not edge:  # so the ceiling is silent
             top = found = ceiling
         else:
             top = max(_silent(seen, found))
-        _scan(probe, top, floor, level)
+        _scan(probe, top, floor, level, edge=edge)
         if not fires(floor, found):
             break
         while above := fires(floor, found):
@@ -956,30 +983,40 @@ def _scan(
     top: float,
     floor: float,
     level: float,
+    *,
+    edge: bool,
 ) -> None:
     """lowest_crossing's scan down from `top`, which is silent.
 
-    In steps of SCAN_COARSE points of its grid. Where the two ends of a
-    step are silent and the peak rises from the lower to the upper, to less
-    than SCAN_QUIET of `level`, the step is passed over; otherwise it is
-    halved, down to neighbouring points. The scan ends at least SCAN_STEPS
-    points below the lowest that spiked, or below `top` if none did, at
-    `floor`, or where a passed step ends with a peak below SCAN_END of
+    In steps of SCAN_COARSE points of its grid. Where the two ends of a step
+    are silent and the peak rises from the lower to the upper, to less than
+    SCAN_QUIET of `level`, the step is passed over; otherwise it is halved,
+    down to neighbouring points. No step is passed over that begins less than
+    SCAN_NEAR points below the lowest that spiked, or below `top` if none did
+    and `edge` says that the value found just above it did (#557: the peak
+    there says little about what fires beside it). The scan ends at least
+    SCAN_STEPS points below the lowest that spiked, or below `top` if none did,
+    at `floor`, or where a passed step ends with a peak below SCAN_END of
     `level`.
     """
     k = SCAN_COARSE * math.ceil(math.log(top) / SCAN_STEP / SCAN_COARSE)
     lowest = k - SCAN_COARSE  # k itself can lie a step above top
 
     def at(k: int) -> tuple[bool, float]:
-        nonlocal lowest
+        nonlocal lowest, edge
         x = min(_exp(k * SCAN_STEP), top)
         spiked, peak = probe(x)
         if spiked:
             _check_quiet(x < LEAST)
-            lowest = min(lowest, k)
+            lowest, edge = min(lowest, k), True
         return spiked, peak
 
-    def passes(below: tuple[bool, float], above: tuple[bool, float]) -> bool:
+    def passes(
+        k: int, below: tuple[bool, float], above: tuple[bool, float]
+    ) -> bool:
+        """Whether the step down from point k is passed over."""
+        if edge and k > lowest - SCAN_NEAR:
+            return False
         return not (below[0] or above[0]) and (
             below[1] < above[1] < SCAN_QUIET * level
         )
@@ -988,7 +1025,7 @@ def _scan(
         k: int, above: tuple[bool, float], n: int, below: tuple[bool, float]
     ) -> None:
         """Probes between points k and k - n, whose responses are known."""
-        if n > 1 and not passes(below, above):
+        if n > 1 and not passes(k, below, above):
             middle = at(k - n // 2)
             halve(k, above, n // 2, middle)
             halve(k - n // 2, middle, n // 2, below)
@@ -998,6 +1035,6 @@ def _scan(
     while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
         below = at(k - SCAN_COARSE)
         halve(k, above, SCAN_COARSE, below)
-        if passes(below, above) and below[1] < SCAN_END * level:
+        if passes(k, below, above) and below[1] < SCAN_END * level:
             break
         k, above = k - SCAN_COARSE, below

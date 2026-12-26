@@ -339,14 +339,27 @@ width against a resonance, a mismatch of measure.
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is
   0.0005% wide. Which of the narrowest fire differs between the solvers. The
-  threshold reported is therefore the lower edge of the lowest range at least
-  **0.1%** wide (`_bisect.MIN_WIDTH`, over that edge). **Narrower ranges exist
+  threshold reported is therefore the lower edge of the lowest range found that is
+  at least **0.1%** wide (`_bisect.MIN_WIDTH`, over that edge). **Narrower ranges exist
   below it and are left out on purpose.** A range almost exactly 0.1% wide can
   tip either way, and where a range crosses that width the curve steps from one
   frequency to the next, by up to 1.4% in the 45-compartment cells. The result
   is inf where only narrower ranges fire up to the search's ceiling.
-  `_bisect.lowest_crossing` defines the width and says what the search can miss.
-  The thresholds below follow this rule. Checked in 1.x's exact
+  `_bisect.lowest_crossing` defines the width.
+- **What the search can still miss (#557):** it does not test every amplitude,
+  so it does not promise the lowest of all ranges 0.1% wide. A range 0.111% wide
+  or wider that lies wholly in the 0.32% below the value returned is always
+  found (the width is tested from a value up to `rel_tol`, at most 0.01%, above
+  the range's edge, so one 0.1% to 0.11001% wide can fail the test). Further
+  down the search passes over steps of 0.32% where the peak without a spike is
+  under 8 mV (80% of the criterion) and rises with the amplitude. It stops at
+  the first of these with a peak under 6 mV, or about 5.3% down. A range that
+  lies there is missed, and the threshold is then too high. When the search
+  passed over such steps right below the value too, it was up to 0.37% too high
+  in 1 of 295 searches with random cells and trains, and in 11 of 450 around one
+  cell where that was known to happen. With the present rule none of these 745
+  missed a range that a scan of every step of 0.08% down to 5.3% finds.
+- The thresholds below follow this rule. Checked in 1.x's exact
   mode, the printed values are the same.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |

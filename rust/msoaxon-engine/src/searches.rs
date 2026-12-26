@@ -10,7 +10,7 @@
 
 use crate::consts::{BELOW_STEPS, EDGE_TOL, LEAST, MIN_WIDTH, MOST, WIDTH_PROBES};
 use crate::consts::{HEDGE, LOG_SLOPE, MIN_STEP_UP, PEAK_FLOOR, PREDICT_MARGIN, STALL_PROBES};
-use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
+use crate::consts::{SCAN_COARSE, SCAN_END, SCAN_NEAR, SCAN_QUIET, SCAN_STEP, SCAN_STEPS};
 
 /// The default `descent` of `_bisect.smallest_crossing`.
 pub const DESCENT: f64 = 1.25;
@@ -106,7 +106,7 @@ fn divisible(a: f64, b: f64) -> bool {
 
 /// `_bisect.smallest_firing`: the smallest x with `fires(x)`, by doubling
 /// from `guess` (inf once past `ceiling`) and then bisection until
-/// `hi - lo <= rel_tol * hi`; zero is tested once if `guess` fires.
+/// `hi - lo <= rel_tol * hi`; zero is tested once, after `guess` (#477).
 pub fn smallest_firing<E>(
     mut fires: impl FnMut(f64) -> Result<bool, E>,
     guess: f64,
@@ -115,14 +115,14 @@ pub fn smallest_firing<E>(
 ) -> Result<f64, SearchError<E>> {
     let (guess, ceiling) = limits(guess, ceiling, rel_tol)?;
     let (mut lo, mut hi) = (0.0, guess);
-    while !fires(hi)? {
+    let mut fired = fires(hi)?;
+    check_quiet(fires(0.0)?)?;
+    while !fired {
         (lo, hi) = (hi, hi * 2.0);
         if hi > ceiling {
             return Ok(f64::INFINITY);
         }
-    }
-    if lo == 0.0 {
-        check_quiet(fires(0.0)?)?;
+        fired = fires(hi)?;
     }
     while hi - lo > rel_tol * hi && divisible(lo, hi) {
         let mid = (lo + hi) / 2.0;
@@ -234,8 +234,8 @@ pub fn crossing<E>(
 /// halving) while everything spikes, up (to the prediction, between
 /// `MIN_STEP_UP` and 2x) while nothing does, trying `ceiling` itself before
 /// giving up with inf (#299; a `guess` above it starts at it), then
-/// [`crossing`] in log x to `rel_tol`; zero is tested once if `guess`
-/// spikes. Where nothing spikes up to the ceiling it looks below the
+/// [`crossing`] in log x to `rel_tol`; zero is tested once, after `guess`
+/// (#477). Where nothing spikes up to the ceiling it looks below the
 /// guess first ([`below`], deep review B3).
 pub fn smallest_crossing<E>(
     respond: impl FnMut(f64) -> Result<(bool, f64), E>,
@@ -282,7 +282,7 @@ fn search_crossing<E>(
             _ => {}
         }
         let (spiked, peak) = respond(x)?;
-        if spiked && lo.is_none() && hi.is_none() {
+        if lo.is_none() && hi.is_none() {
             check_quiet(respond(0.0)?.0)?;
         }
         if spiked {
@@ -416,12 +416,14 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
 
 /// `_bisect._scan`: a scan down from `top`, which is silent, over the points
 /// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
-/// last coarse one that can lie below `top`.
+/// last coarse one that can lie below `top`; `edge` is whether a value fires
+/// just above that point.
 struct Scan<'a, F> {
     probes: &'a mut Probes<F>,
     top: f64,
     level: f64,
     lowest: i64,
+    edge: bool,
 }
 
 impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
@@ -431,13 +433,18 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         if got.0 {
             check_quiet(x < LEAST)?;
             self.lowest = self.lowest.min(k);
+            self.edge = true;
         }
         Ok(got)
     }
 
-    /// Whether the step between two responses is passed over: both silent,
-    /// the peak rising to less than `SCAN_QUIET` of the level.
-    fn passes(&self, below: (bool, f64), above: (bool, f64)) -> bool {
+    /// Whether the step down from point k, between two responses, is passed
+    /// over: both silent, the peak rising to less than `SCAN_QUIET` of the
+    /// level, and k no less than `SCAN_NEAR` points below what fires (#557).
+    fn passes(&self, k: i64, below: (bool, f64), above: (bool, f64)) -> bool {
+        if self.edge && k > self.lowest - SCAN_NEAR {
+            return false;
+        }
         !(below.0 || above.0) && below.1 < above.1 && above.1 < SCAN_QUIET * self.level
     }
 
@@ -449,7 +456,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         n: i64,
         below: (bool, f64),
     ) -> Result<(), SearchError<E>> {
-        if n > 1 && !self.passes(below, above) {
+        if n > 1 && !self.passes(k, below, above) {
             let middle = self.at(k - n / 2)?;
             self.halve(k, above, n / 2, middle)?;
             self.halve(k - n / 2, middle, n / 2, below)?;
@@ -465,7 +472,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Scan<'_, F> {
         while k > self.lowest - SCAN_STEPS && grid(k) > floor {
             let below = self.at(k - SCAN_COARSE)?;
             self.halve(k, above, SCAN_COARSE, below)?;
-            if self.passes(below, above) && below.1 < SCAN_END * self.level {
+            if self.passes(k, below, above) && below.1 < SCAN_END * self.level {
                 break;
             }
             (k, above) = (k - SCAN_COARSE, below);
@@ -503,7 +510,8 @@ pub fn lowest_crossing<E>(
         let known = probes.lowest(floor, ceiling).unwrap_or(ceiling);
         let probe = |x: f64| probes.at(x);
         let mut found = search_crossing(probe, guess, known, MIN_WIDTH, level, DESCENT, false)?;
-        let top = if found == f64::INFINITY {
+        let edge = found < f64::INFINITY;
+        let top = if !edge {
             found = ceiling; // it is silent
             ceiling
         } else {
@@ -516,6 +524,7 @@ pub fn lowest_crossing<E>(
             top,
             level,
             lowest: start - SCAN_COARSE, // start can lie a step above top
+            edge,
         };
         scan.run(start, floor)?;
         if probes.lowest(floor, found).is_none() {
@@ -538,6 +547,7 @@ pub fn lowest_crossing<E>(
 /// from the value tested before (0 at first), while the step is above `zoom`
 /// and the value at most `max_i`. Returns the last value tested (0 if none
 /// was: `zoom >= max_i`), so every result is a multiple of `max_i / 2^k`.
+/// One more run, with no input, follows the first (#477).
 pub fn halving<E>(
     mut fires: impl FnMut(f64) -> Result<bool, E>,
     max_i: f64,
@@ -547,6 +557,9 @@ pub fn halving<E>(
     let (mut location, mut previous, mut distance, mut tested) = (max_i, 0.0, max_i, 0.0);
     while distance > zoom && location <= max_i {
         let spiked = fires(location)?;
+        if previous == 0.0 {
+            check_quiet(fires(0.0)?)?; // after the first run
+        }
         tested = location;
         distance = ((location - previous) / 2.0).abs();
         location = if spiked {
@@ -721,12 +734,14 @@ mod tests {
     #[test]
     fn halving_tests_as_binary_search_m() {
         // a threshold of 300 under a 1000 ceiling: 1000, 500, 250, 375, ...
+        // and after the first the run with no input, which it did not make
         let mut seen = Vec::new();
         let mut fires = |x: f64| -> Result<bool, ()> {
             seen.push(x);
             Ok(x >= 300.0)
         };
         assert_eq!(halving(&mut fires, 1000.0, 10.0), Ok(296.875));
+        assert_eq!(seen.remove(1), 0.0);
         assert_eq!(seen, [1000.0, 500.0, 250.0, 375.0, 312.5, 281.25, 296.875]);
         let never = |_| -> Result<bool, ()> { Ok(false) };
         assert_eq!(halving(never, 1000.0, 10.0), Ok(1000.0));

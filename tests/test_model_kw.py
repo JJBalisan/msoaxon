@@ -198,8 +198,10 @@ def test_binary_search_model_kw_reaches_the_model(seen):
 
 def test_binary_search_defaults_are_unchanged(seen):
     threshold.halving_threshold("EPSGpair", 1, 3, 10.0, 10.0, workers=1)
+    # beside the mark of the search that the run is a part of (#477)
     assert seen and all(
-        kw == {"model_type": threshold.MODEL_TYPE} for kw in seen
+        kw == {"model_type": threshold.MODEL_TYPE, "_own": kw["_own"]}
+        for kw in seen
     )
 
 

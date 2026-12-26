@@ -2,8 +2,9 @@
 
 No ODE solves: the fake spikes at I >= threshold and records what it was
 asked, so each test pins the probe sequence, the returned value and the run
-count of BinarySearch.m's halving search. Every value below is a dyadic
-fraction of MAX_I, so the comparisons are exact.
+count of BinarySearch.m's halving search. The run with no input, which every
+search makes since #477 and BinarySearch.m did not, is counted apart. Every
+value below is a dyadic fraction of MAX_I, so the comparisons are exact.
 """
 
 import itertools
@@ -24,8 +25,12 @@ class Fake:
     def __init__(self, spike_at):
         self.spike_at = spike_at
         self.calls = []
+        self.with_no_input = 0
 
     def __call__(self, stim_type, start, stop, current, syn, factor):
+        if current == 0:
+            self.with_no_input += 1
+            return False
         self.calls.append((stim_type, start, stop, current, syn, factor))
         if len(self.calls) > MAX_CALLS:
             raise RuntimeError(f"search did not end ({MAX_CALLS} runs)")
@@ -37,9 +42,11 @@ class Fake:
 
 
 def search(fake, stim_type="step", i=1, ceiling=MAX_I, zoom=1.0):
-    return threshold._search(
+    found = threshold._search(
         fake, stim_type, i, FACTOR, ceiling, zoom, EPSG_PAIR_DT
     )
+    assert fake.with_no_input == 1
+    return found
 
 
 @pytest.mark.parametrize(

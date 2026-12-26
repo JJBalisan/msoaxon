@@ -207,7 +207,10 @@ is a `ValueError` (#438, under "Changed").
   exact mode's 3851.49 pA (#321).
 - **Sine and EPSG-train thresholds** (`resonance`) are now the lower edge of the
   lowest firing range at least 0.1% wide (#305). Where a model fires in
-  several ranges they can be lower or higher than before.
+  several ranges they can be lower or higher than before. The search does not
+  test every amplitude: the docstrings and
+  [Somatic spike and resonance](docs/spike-and-resonance.md) say which ranges
+  it can still miss (#557).
 - **In these searches a `rel_tol` above 1e-4 now acts as 1e-4** (#305), so a
   threshold lies within 1e-4 of the firing edge whatever you ask for. The
   default, `resonance.REL_TOL`, was 0.001 and is 0.0001 now (#422). This
@@ -353,7 +356,7 @@ the result it gave, and can now issue `msoaxon.StimulusWarning`: a `"step"`
 there always warns, and a `"ramp"`, `"ramp2"`, `"sine"`, `"Synaptic"` or
 `"SynapticPair"` warns when the compartment's area differs from the soma's
 (#441). `msoaxon.FiresWithoutInputError` can be imported from `msoaxon`
-(#446), and more searches raise it (#430, under "Fixed"). A search with
+(#446), and more searches raise it (#430 and #477, under "Fixed"). A search with
 `ceiling=math.inf` whose way up ends where the solver fails can return `inf`
 with `msoaxon.SearchLimitWarning` (#429, under "Fixed").
 `initiation.initiation_fractions` gives the results it gave, and can now
@@ -1168,9 +1171,29 @@ tables; the nightly check accepts either set as a whole (#318).
   The solver's `RuntimeError` is still raised where the run at the
   guess itself fails and where something spikes next to a failed run. A
   finite ceiling gives no warning: `ceiling=1e5` here returns `inf`, and a
-  failure of the solver at an amplitude that the search tries still raises,
-  as with `ceiling=1e300` and, on Windows, with `ceiling=2.5e13`, which is
-  below the largest amplitude that ran with no ceiling (#429).
+  failure of the solver at an amplitude that the search tries still raises
+  (#429), as with `ceiling=1e300` and, on Windows, with `ceiling=2.5e13`,
+  which is below the largest amplitude that ran with no ceiling. The message
+  of that `RuntimeError` now names the amplitude that failed and advises a
+  ceiling below it; so do the errors of the searches whose range is fixed
+  (`lowest_threshold`, the curves and windows) and of
+  `halving_threshold`, each with the advice that fits it (#477).
+- Every threshold search now makes one run with no input, whatever its guess
+  (a function that searches at several delays makes one at each).
+  It made that run only when a run fired, so a cell that fires with no input
+  after the input's start could be refused from one guess and searched from
+  another. It now raises `FiresWithoutInputError` from every guess, also where
+  the search returned `inf`; `halving_threshold` raises it too. No other
+  result changes. A search takes one run more where nothing fired at the
+  guess, and an event source of your own is then called at amplitude 0 as
+  well (#477).
+- Sine and EPSG-train thresholds (`resonance`) could pass over a firing range
+  just below the value they gave, and so be too high, by up to 0.37% in rare
+  cases (1 of 295 random searches). They now look at every step of 0.08% in
+  the 0.32% below: `sine_threshold_current(Multi(node=4,
+  membrane={"rebalance_rest": True}), 314.4, dur=38.3)` is 3808.2 pA, not
+  3819.0. Such a search takes about 8% more runs, at worst 1.8 times as many.
+  No published number moves (#557).
 - A search on a `Multi` is refused when, before the input, a compartment
   rises by more than the criterion both from its own starting voltage and
   relative to the soma. A `Multi` with another v0 than -68 mV and no

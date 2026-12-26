@@ -316,7 +316,7 @@ def test_a_search_in_rust_raises_at_a_failed_run_below_the_guess(monkeypatch):
 
     with pytest.raises(RuntimeError, match=r"integration failed on \[") as e:
         core.smallest_crossing(respond, 1600.0, 1600.0, 1e-4, 10.0)
-    assert seen == [1600.0, 800.0]
+    assert seen == [1600.0, 0.0, 800.0]
     assert _bisect.solver_failed(e.value)
 
 
@@ -368,7 +368,8 @@ def test_an_error_of_the_callers_source_is_raised_as_it_is(text):
             )
     assert str(e.value) == text
     assert not getattr(e.value, "from_solver", False)
-    assert asked == [50.0, 100.0]  # no second way up, none below the guess
+    # no second way up, none below the guess
+    assert asked == [50.0, 0.0, 100.0]
 
 
 # second review 1: the mark alone took a failure that came through the
@@ -508,7 +509,8 @@ def test_the_guess_in_the_text_is_the_one_the_search_started_from():
         )
     )
     assert found == math.inf
-    assert min(asked) >= _bisect.LEAST == 1e-300
+    assert asked[1] == 0  # the run with no input (#477), not a guess
+    assert min(asked[:1] + asked[2:]) >= _bisect.LEAST == 1e-300
     text = str(w.message)
     assert amplitudes(text)[0] == "1e-300"
     assert "from 1e-300 to " in text
@@ -549,6 +551,7 @@ def test_the_text_gives_what_the_search_itself_ran(seed):
     amps = [amp for amp, _ in asked]
     assert len(amps) == len(set(amps))  # the source: once for an amplitude
     peak = dict(asked)
+    assert amps.pop(1) == 0  # the run with no input (#477)
     # the way up is the search's own: it ends at the largest amplitude
     # asked, and the text gives that one and the one before
     up = amps[: amps.index(max(amps)) + 1]
@@ -1033,6 +1036,7 @@ def test_last_run_gives_the_last_amplitude_and_the_failed_one():
 
     first, last, failed = _bisect.last_run(respond, 50.0, 10.0, OWN)
     assert tried[0] == first == 50.0
+    assert tried.pop(1) == 0  # the run with no input (#477)
     assert tried == sorted(tried)
     assert (last, failed) == (tried[-2], tried[-1])
     assert last < 1000.0 <= failed <= 2 * last

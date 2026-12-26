@@ -73,6 +73,9 @@ pub const SCAN_STEP: f64 = 8e-4;
 pub const SCAN_COARSE: i64 = 4;
 /// `_bisect.SCAN_STEPS`: fine steps scanned below the lowest range found.
 pub const SCAN_STEPS: i64 = 68;
+/// `_bisect.SCAN_NEAR`: fine steps below the lowest value that fires of which
+/// none is passed over (#557).
+pub const SCAN_NEAR: i64 = 4;
 /// `_bisect.SCAN_QUIET`: a step is passed over if the peak rises over it to
 /// less than this fraction of the level.
 pub const SCAN_QUIET: f64 = 0.8;
@@ -119,7 +122,7 @@ pub const SPACING: f64 = 1e-5;
 /// Every constant above that Python has too, as (Python's module.name,
 /// value), for the binding's equality test, which reads only this list: a
 /// new constant of both goes here too.
-pub const ALL: [(&str, f64); 27] = [
+pub const ALL: [(&str, f64); 28] = [
     ("synaptic.EPSG_T_FLOOR", EPSG_T_FLOOR),
     ("synaptic.EPSG_NEAR", EPSG_NEAR),
     ("_solve.RAMP_RISE", RAMP_RISE),
@@ -138,6 +141,7 @@ pub const ALL: [(&str, f64); 27] = [
     ("_bisect.SCAN_STEP", SCAN_STEP),
     ("_bisect.SCAN_COARSE", SCAN_COARSE as f64),
     ("_bisect.SCAN_STEPS", SCAN_STEPS as f64),
+    ("_bisect.SCAN_NEAR", SCAN_NEAR as f64),
     ("_bisect.SCAN_QUIET", SCAN_QUIET),
     ("_bisect.SCAN_END", SCAN_END),
     ("_bisect.PEAK_FLOOR", PEAK_FLOOR),

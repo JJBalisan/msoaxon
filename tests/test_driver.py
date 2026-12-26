@@ -700,8 +700,8 @@ def test_another_event_source_is_probed_from_python(monkeypatch):
     monkeypatch.setattr(_fast.NativeSearch, "__call__", searches.append)
     real = _fast.Native.decide_segments
 
-    def spy(self, *args):
-        runs.append(real(self, *args))
+    def spy(self, *args, **kw):
+        runs.append(real(self, *args, **kw))
         return runs[-1]
 
     monkeypatch.setattr(_fast.Native, "decide_segments", spy)

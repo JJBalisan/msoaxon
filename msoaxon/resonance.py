@@ -376,10 +376,20 @@ def sine_threshold_current(
     Searches. The sine is on for `dur` ms from START and the run lasts
     TAIL ms longer; a spike is cell.node rising FACTOR mV above the soma.
     Near resonance the cell can fire in several ranges of the current;
-    this is the lower edge of the lowest one at least 0.1% wide. Narrower
-    ranges can exist below it and are left out on purpose, and a range
-    almost exactly 0.1% wide can tip either way, so the threshold can step
-    from one frequency to the next (_bisect.lowest_crossing).
+    this is the lower edge of the lowest one found that is at least 0.1%
+    wide. Narrower ranges can exist below it and are left out on purpose,
+    and a range almost exactly 0.1% wide can tip either way, so the
+    threshold can step from one frequency to the next
+    (_bisect.lowest_crossing).
+
+    What it can still miss (#557): it returns the lowest such range that
+    it finds, and it does not test every amplitude. A range 0.111% wide or
+    wider that lies wholly in the 0.32% below the value returned is always
+    found. Further down the search passes over steps of 0.32% where the
+    peak without a spike is under 0.8 * FACTOR and rises with the input,
+    and it stops at the first of them with a peak under 0.6 * FACTOR, or
+    about 5.3% down. A range that lies there is missed, and the value is
+    then too high; this is rare.
 
     Args:
         cell: A models.Multi or models.Two.
@@ -409,6 +419,8 @@ def sine_threshold_current(
         ValueError: If freq, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run, with a finite ceiling:
+            the message names the amplitude; give a lower ceiling.
     """
     cell = models._enter(
         cell, fn="sine_threshold_current", run={"max_step": max_step}
@@ -465,11 +477,10 @@ def _threshold(
     cell, stim, start, stop, t_end, syn = run
     guess = _bisect.start(guess, ceiling)
 
-    # with no ceiling the search ends at its own solver failure (#429):
-    # its runs are marked as its own down at the call of the solver, and
-    # those in Python are kept (_dispatch.unbounded)
-    mine = _bisect.Own() if ceiling == math.inf else None
-    marked = {} if mine is None else {"_own": mine}
+    # the search ends at its own solver failure (#429, #477): its runs are
+    # marked as its own down at the call of the solver, and those in Python
+    # are kept (_dispatch.unbounded)
+    mine = _bisect.Own()
 
     def respond(amp: float) -> tuple[bool, float]:
         return _dispatch.response(
@@ -477,10 +488,10 @@ def _threshold(
             input_node=1,
             syn=syn,
             factor=FACTOR,
-            **marked,
+            _own=mine,
         )
 
-    probes = None if mine is None else _bisect.Probes(respond, mine)
+    probes = _bisect.Probes(respond, mine)
 
     def find(ceiling: float, own: _bisect.Response | None = None) -> float:
         # the call's ceiling, or the guess after a failed search with none;
@@ -495,13 +506,11 @@ def _threshold(
                 input_node=1,
                 syn=syn,
                 factor=FACTOR,
-                **marked,
+                _own=mine,
             )
             if search is not None:
                 return search(guess, ceiling, rel_tol, scan=True)
-        return _bisect.lowest_crossing(
-            probes or respond, guess, ceiling, rel_tol, FACTOR
-        )
+        return _bisect.lowest_crossing(probes, guess, ceiling, rel_tol, FACTOR)
 
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
@@ -568,10 +577,19 @@ def epsg_train_threshold_conductance(
     stimulus, rise and decay 0.1 and 0.18 ms, reversal 0 mV); a spike is
     cell.node rising FACTOR mV above the soma. Near resonance the cell
     can fire in several ranges of the conductance; this is the lower edge
-    of the lowest one at least 0.1% wide. Narrower ranges can exist below
-    it and are left out on purpose, and a range almost exactly 0.1% wide
-    can tip either way, so the threshold can step from one rate to the
-    next (_bisect.lowest_crossing).
+    of the lowest one found that is at least 0.1% wide. Narrower ranges
+    can exist below it and are left out on purpose, and a range almost
+    exactly 0.1% wide can tip either way, so the threshold can step from
+    one rate to the next (_bisect.lowest_crossing).
+
+    What it can still miss (#557): it returns the lowest such range that
+    it finds, and it does not test every amplitude. A range 0.111% wide or
+    wider that lies wholly in the 0.32% below the value returned is always
+    found. Further down the search passes over steps of 0.32% where the
+    peak without a spike is under 0.8 * FACTOR and rises with the input,
+    and it stops at the first of them with a peak under 0.6 * FACTOR, or
+    about 5.3% down. A range that lies there is missed, and the value is
+    then too high; this is rare.
 
     Args:
         cell: A models.Multi or models.Two.
@@ -602,6 +620,8 @@ def epsg_train_threshold_conductance(
         ValueError: If rate, dur, rel_tol or guess is not positive and
             finite, or ceiling is nan.
         ValueError: If the cell fires with no input.
+        RuntimeError: If the solver fails on a run, with a finite ceiling:
+            the message names the amplitude; give a lower ceiling.
     """
     cell = models._enter(
         cell,
