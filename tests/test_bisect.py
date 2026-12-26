@@ -77,12 +77,11 @@ def test_smallest_firing_gives_up_when_nothing_fires():
     assert max(fake.calls) <= 100.0  # never tries past the ceiling
 
 
-def test_smallest_firing_does_not_test_zero_when_the_guess_is_quiet():
-    # the guess not firing already shows the cell is quiet at rest (firing
-    # only gets easier as x grows), so the guard costs no run
+def test_smallest_firing_tests_zero_once_when_the_guess_is_quiet():
+    # a cell off rest can fire with no input and not at the guess (#477)
     fake = Fake(400.0)
     _bisect.smallest_firing(fake.fires, 50.0, 2000.0, 1e-4)
-    assert 0.0 not in fake.calls
+    assert fake.calls.count(0.0) == 1
 
 
 def test_smallest_firing_tests_zero_once_when_the_guess_fires():
@@ -217,13 +216,13 @@ def test_smallest_crossing_tries_a_silent_ceiling_once():
     fake = Fake(np.inf, peak=lambda x: 1.0)
     got = _bisect.smallest_crossing(fake.respond, 1500.0, 2000.0, 1e-4, LEVEL)
     below = [1500.0 / 2**k for k in range(1, _bisect.BELOW_STEPS + 1)]
-    assert got == np.inf and fake.calls == [1500.0, 2000.0, *below]
+    assert got == np.inf and fake.calls == [1500.0, 0.0, 2000.0, *below]
 
 
-def test_smallest_crossing_does_not_test_zero_when_the_guess_is_quiet():
+def test_smallest_crossing_tests_zero_once_when_the_guess_is_quiet():
     fake = Fake(400.0)
     _bisect.smallest_crossing(fake.respond, 50.0, 2000.0, 1e-4, LEVEL)
-    assert 0.0 not in fake.calls
+    assert fake.calls.count(0.0) == 1
 
 
 def test_smallest_crossing_tests_zero_once_when_the_guess_fires():
@@ -377,6 +376,7 @@ def test_smallest_crossing_after_an_overshoot_probes_just_short_of_it():
     fake = Fake(94.24, peak=_steepening(94.24))
     hi = _bisect.smallest_crossing(fake.respond, 50.0, 2000.0, 1e-4, LEVEL)
     assert 94.24 <= hi <= 94.24 * (1 + 1e-4)
+    assert fake.calls.pop(1) == 0  # the run with no input (#477)
     spiked = [x >= 94.24 for x in fake.calls]
     # 50, 76.4 (quiet), 137 and 107 (spike), 91.6, 92.7 (quiet), then the
     # first prediction inside the bracket, 94.47, overshoots
@@ -387,6 +387,7 @@ def test_smallest_crossing_after_an_overshoot_probes_just_short_of_it():
     bisection = Fake(94.24, peak=_steepening(94.24))
     _bisect.smallest_firing(bisection.fires, 50.0, 2000.0, 1e-4)
     # was 18, alternating overshoot and midpoint, against bisection's 15
+    assert bisection.calls.pop(1) == 0
     assert len(fake.calls) <= len(bisection.calls) == 15
 
 
@@ -425,7 +426,8 @@ def test_crossing_on_a_smooth_boundary_takes_as_many_runs_as_before(power):
 
 @pytest.mark.parametrize(
     "threshold, runs",
-    [(3.0, 13), (37.0, 10), (49.9, 8), (60.0, 7), (300.0, 11)],
+    # with the run at zero, which a silent guess had none of before #477
+    [(3.0, 13), (37.0, 10), (49.9, 8), (60.0, 8), (300.0, 12)],
 )
 def test_smallest_crossing_on_a_smooth_boundary_takes_as_many_runs_as_before(
     threshold, runs
@@ -503,7 +505,7 @@ def test_predict_from_a_flat_response_overflows_quietly():
 
 
 def test_smallest_crossing_climbs_a_flat_response_to_the_ceiling_quietly():
-    fake = Fake(np.inf, peak=lambda x: 5.0 + 1e-9 * math.log(x))
+    fake = Fake(np.inf, peak=lambda x: 5.0 + 1e-9 * math.log(x or 1.0))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         got = _bisect.smallest_crossing(fake.respond, 1.0, 100.0, 1e-3, LEVEL)
@@ -632,7 +634,8 @@ def test_one_threshold_costs_few_more_runs():
 def test_a_response_that_never_spikes_is_not_scanned():
     fake = Ranges(3000.0)
     assert lowest(fake) == math.inf
-    assert max(fake.calls) <= 2000.0 and min(fake.calls) == 50.0
+    assert max(fake.calls) <= 2000.0
+    assert sorted(fake.calls)[:2] == [0.0, 50.0]
 
 
 def test_a_flat_peak_ends_the_scan_at_its_span():
@@ -869,6 +872,7 @@ def test_the_scan_starts_at_the_ceiling_itself(rust):
     n = math.log(top) / _bisect.SCAN_STEP
     assert math.exp(round(n) * _bisect.SCAN_STEP) < top
     module(rust).lowest_crossing(fake.respond, top, top, 1e-3, LEVEL)
+    assert fake.calls.pop(1) == 0  # the run with no input (#477)
     assert len(fake.calls) == 1 + _bisect.SCAN_STEPS + _bisect.SCAN_COARSE
 
 
@@ -965,4 +969,5 @@ def test_a_range_below_a_silent_guess_is_found(ranges, lo):
     assert (got, calls) == run_search(
         True, "smallest_crossing", fake, 3000.0, 4000.0, 1e-6
     )
+    assert calls.pop(1) == 0  # the run with no input (#477)
     assert all(x >= _bisect.LEAST for x in calls)

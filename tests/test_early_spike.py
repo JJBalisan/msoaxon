@@ -134,7 +134,7 @@ def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     monkeypatch.setattr(
         _fast.Native,
         "quiet_prefix",
-        lambda *a: (prefixes.append(1), prefix(*a))[1],
+        lambda *a, **kw: (prefixes.append(1), prefix(*a, **kw))[1],
     )
     coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
