@@ -1625,7 +1625,9 @@ def two_cpt(
             SynParams' t_end was left out.
         StimulusWarning: If the stimulus gives no input or another one
             than its arguments say: a ramp2 whose start is not 5 ms, as it
-            rises from 5 ms whatever start is, or a sine of f = 0.
+            rises from 5 ms whatever start is, or a sine of f = 0. Also
+            if a sine is so fast that it forces about a million solver steps
+            or more (docs/models.md, "Stimuli"): the run is made all the same.
     """
     if max_step is None:  # mso_axon's default; here the step is a number
         raise _checks.fault(
@@ -1698,6 +1700,7 @@ def two_cpt(
     if stim == "Events":
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
+    _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(x0))
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
