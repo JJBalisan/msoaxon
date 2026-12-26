@@ -2551,10 +2551,10 @@ def test_a_seed_that_is_a_float_is_named(no_run):
 
 def test_a_seed_message_says_what_the_function_takes():
     with pytest.raises(TypeError) as info:
-        msoaxon.batch(measure.passive_response, [Two()], seed=1.0, workers=1)
+        msoaxon.batch(measure.passive_response, [Two()], seed=1.5, workers=1)
     assert str(info.value) == (
         "seed must be an integer >= 0, a sequence of integers or None, "
-        "got 1.0: a float is not an integer (seed of batch())"
+        "got 1.5: a float must be whole (seed of batch())"
     )
     # what the message offers is taken, and nothing else is offered
     for seed in (None, 3, [0, 1]):
@@ -2563,7 +2563,7 @@ def test_a_seed_message_says_what_the_function_takes():
         )
         assert rows[0]["error"] is None
     with pytest.raises(TypeError, match="a Generator, a SeedSequence or None"):
-        synaptic.fibre_events(1, 1.0)
+        synaptic.fibre_events(1, 1.5)
     assert len(synaptic.fibre_events(1, np.random.default_rng(1))) == 1
 
 
