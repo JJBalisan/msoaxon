@@ -261,7 +261,7 @@ def test_an_unknown_keyword_of_run_keeps_its_text():
     assert str(e.value) == (
         "msoaxon.run() got an unexpected keyword argument 'bogus'. The "
         "keywords are: input_node, syn, max_step, stop_on_spike, input_node2, "
-        "stop_when_settled."
+        "stop_when_settled, input_scaling."
     )
 
 
