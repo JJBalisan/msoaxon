@@ -3704,7 +3704,8 @@ def lowest_threshold(
     that they are at most GRID_STEP (0.05 ms) apart. One run each, below
     the threshold found, says whether that delay needs less: at 1 - 2 *
     rel_tol of it, so that a difference within the tolerance does not
-    count, at 0 for a rel_tol of 0.5 and at 1e-9 of it above that, where no
+    count, at 0 for a rel_tol of 0.5 (no run where that delay is known to
+    be silent) and at 1e-9 of it above that, where no
     fraction is left. If one fires, the minimisation is repeated around the
     lowest. A minimum narrower than the grid's spacing can still be
     missed. A plain pair whose minimum lies
