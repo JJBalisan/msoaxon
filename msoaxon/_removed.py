@@ -403,9 +403,13 @@ def _refuse_old(old: dict[str, str], names: Any, where: str) -> None:
     """Raises the TypeError for an old field among keywords."""
     for name in names:
         if name in old:
+            hint = ""
+            if name == "freq" and old[name] == "syn_freq":
+                hint = " For a sine, use sine_freq=."
             raise TypeError(
                 f"{where} got an unexpected keyword argument {name!r}. "
                 f"{name}= {_RENAMED}; use {old[name]}= (see {GUIDE})."
+                f"{hint}"
             )
 
 
@@ -459,6 +463,9 @@ class _OldField:
     def __set__(self, obj: object, value: object) -> NoReturn:
         raise AttributeError(self._text, name=self._name)
 
+    def __delete__(self, obj: object) -> NoReturn:
+        raise AttributeError(self._text, name=self._name)
+
 
 def renamed_inputs(cls: type) -> type:
     """Makes a class of settings refuse the old names of its fields.
@@ -474,26 +481,31 @@ def renamed_inputs(cls: type) -> type:
     old = old_fields(cls.__name__)
     init = cls.__init__  # type: ignore[misc]
 
+    # A dataclass subclass gets its own __init__ but inherits __new__.
     @functools.wraps(init)
-    def __init__(self: Any, *args: Any, **kw: Any) -> None:  # noqa: N807
+    def __new__(_cls: type, *_args: Any, **kw: Any) -> Any:  # noqa: N807
         if kw:
-            _refuse_old(old, kw, f"{type(self).__name__}()")
-        init(self, *args, **kw)
+            _refuse_old(old, kw, f"{_cls.__name__}()")
+        return object.__new__(_cls)
 
     def __setstate__(self: Any, state: Any) -> None:  # noqa: N807
         # (fields, slots) for a derived class that has __slots__
         fields, slots = state if type(state) is tuple else (state, None)
-        fields = fields or {}
-        vars(self).update(
-            {
-                name if old.get(name, name) in fields else old[name]: value
-                for name, value in fields.items()
-            }
-        )
+        fields = dict(fields or {})
+        for before, after in old.items():
+            if before in fields:
+                value = fields.pop(before)
+                if after in fields and fields[after] != value:
+                    raise ValueError(
+                        f"Conflicting values for {before!r} and {after!r} "
+                        f"in a {cls.__name__} pickle."
+                    )
+                fields.setdefault(after, value)
+        vars(self).update(fields)
         for name, value in (slots or {}).items():
             setattr(self, name, value)
 
-    cls.__init__ = __init__  # type: ignore[misc]
+    cls.__new__ = staticmethod(__new__)  # type: ignore[assignment]
     cls.__setstate__ = __setstate__  # type: ignore[attr-defined]
     for name in old:
         setattr(cls, name, _OldField(cls.__name__, name))
