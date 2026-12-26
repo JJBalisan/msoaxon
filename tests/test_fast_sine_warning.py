@@ -65,7 +65,7 @@ def test_the_steps_and_the_memory_are_the_runs(cell, low):
     record += caught(lambda: record.append(sine(cell)))
     (t, x), w = record
     assert 20_000 <= len(t) < 1.1 * 20_000
-    said = float(str(w.message).split("about ")[1].split(" MB")[0])
+    said = float(str(w.message).split("each: about ")[1].split(" MB")[0])
     assert said == pytest.approx((t.nbytes + x.nbytes) / 1e6, rel=0.1)
 
 
