@@ -998,6 +998,96 @@ def test_a_whole_pools_error_at_its_shutdown_stays(monkeypatch):
     pool.shutdown()
 
 
+def _without(monkeypatch, pool, *names):
+    """Takes attributes away that a later Python's pool may not have."""
+    for name in names:
+        monkeypatch.delattr(pool, name)
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_pool_without_the_private_names_takes_a_task(monkeypatch, answered):
+    future = futures.Future()
+    if answered:
+        future.set_result(1)
+    monkeypatch.setattr(
+        futures.ProcessPoolExecutor, "submit", lambda *args, **kw: future
+    )
+    with _parallel.process_pool(1) as pool, monkeypatch.context() as patch:
+        _without(patch, pool, "_broken", "_processes")
+        assert pool.submit(abs, -1) is future
+
+
+def test_a_pool_without_the_private_names_keeps_submits_error(monkeypatch):
+    error = OSError("no worker")
+
+    def submit(self, fn, /, *args, **kw):
+        raise error
+
+    monkeypatch.setattr(futures.ProcessPoolExecutor, "submit", submit)
+    with _parallel.process_pool(1) as pool, monkeypatch.context() as patch:
+        _without(patch, pool, "_broken", "_processes")
+        with pytest.raises(OSError, match="no worker") as e:
+            pool.submit(abs, -1)
+    assert e.value is error
+
+
+def test_a_broken_pool_without_a_list_of_workers_refuses_the_task(monkeypatch):
+    _submit_breaks(monkeypatch, futures.Future())
+    with _parallel.process_pool(1) as pool, monkeypatch.context() as patch:
+        _without(patch, pool, "_processes")
+        with pytest.raises(BrokenProcessPool, match="a worker ended"):
+            pool.submit(abs, -1)
+
+
+def _shutdown_raises(monkeypatch, error):
+    """Makes the standard library's shutdown() raise; returns its calls."""
+    calls = []
+
+    def shutdown(self, wait=True, *, cancel_futures=False):
+        calls.append((wait, cancel_futures))
+        raise error
+
+    monkeypatch.setattr(futures.ProcessPoolExecutor, "shutdown", shutdown)
+    return calls
+
+
+def test_a_pool_without_the_private_names_keeps_shutdowns_error(monkeypatch):
+    pool = _parallel.process_pool(1)
+    error = OSError("the pipe's own")
+    with monkeypatch.context() as patch:
+        _without(patch, pool, "_broken", "_processes")
+        calls = _shutdown_raises(patch, error)
+        with pytest.raises(OSError, match="the pipe's own") as e:
+            pool.shutdown()
+    assert e.value is error
+    assert calls == [(True, False)]  # not tried again
+    pool.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("error", "times"),
+    [
+        (OSError("handle is closed"), 2),
+        (TypeError("an integer is required"), 2),
+        (ValueError("of another kind"), 1),
+        (RuntimeError("of another kind"), 1),
+    ],
+    ids=repr,
+)
+def test_a_broken_pools_shutdown_is_tried_again_for_a_closed_pipe_only(
+    monkeypatch, error, times
+):
+    pool = _parallel.process_pool(1)
+    with monkeypatch.context() as patch:
+        patch.setattr(pool, "_broken", "a worker ended")
+        calls = _shutdown_raises(patch, error)
+        with pytest.raises(type(error)) as e:
+            pool.shutdown(False, cancel_futures=True)
+    assert e.value is error
+    assert calls == [(False, True)] * times
+    pool.shutdown()
+
+
 def _end_when_told(go):
     go.wait(60)
     os._exit(3)
