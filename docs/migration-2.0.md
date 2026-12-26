@@ -143,7 +143,8 @@ does.
   `initiation_fractions`. 1.x took it in `model_kw` and returned a wrong number
   without a word for a run it ended early: with `model_kw={"stop_on_spike":
   0.01}`, the impedance of `Two` at −55 mV and 350 Hz came out near 0 MΩ instead
-  of 6.729−1.761j (its last digit can differ between platforms, see
+  of 6.734−1.763j (its last digit can differ on another platform: a change of
+  `v0` in its last bits gave up to 6.73445, close to printing 6.735; see
   [Somatic spike and resonance](spike-and-resonance.md#resonance)), and with
   `stop_on_spike` 5.0 the initiation sites of
   `Multi()` counted 0 spikes instead of 25. Now `stop_on_spike=` is a
@@ -421,10 +422,11 @@ size of an input is `amp` in every function now. The old keyword raises a
 TypeError: soma_impedance() got an unexpected keyword argument 'f'. f= was renamed in msoaxon 2.0; use freq= (see the migration guide, docs/migration-2.0.md). The keywords are: ...
 ```
 
-A call that gives the argument by position needs no change and gives the
-same numbers: `soma_impedance(Two(), 350.0)`. The four are in the tables
-below: `f` of `resonance.impedance_times`, `soma_impedance` and
-`sine_threshold_current`, and `amplitude` of `coincidence.spike_probability`.
+A call that gives the argument by position, such as
+`soma_impedance(Two(), 350.0)`, needs no change. The new names move no number
+(the impedance moved for another reason, see "Numbers that change"). The four
+are in the tables below: `f` of `resonance.impedance_times`, `soma_impedance`
+and `sine_threshold_current`, and `amplitude` of `coincidence.spike_probability`.
 `SynParams(f=...)` keeps its name.
 
 The same error comes where another function hands the keyword on:
@@ -565,7 +567,7 @@ for every function.
 | `resonance.sine_threshold_current(cell, f=x)` | `resonance.sine_threshold_current(cell, freq=x)`; by position nothing changes |
 | `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)` |
 | `resonance.impedance("multi", f, model_kw={"max_step": 0.01})` | `resonance.soma_impedance(Multi(), f, max_step=0.01)` |
-| `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3544+1.2306j MΩ against 6.4263−1.6099j. From −68 mV both give 6.4272−1.6095j. The last two digits of these can differ between platforms, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
+| `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})`: a membrane built at −68 mV, run from −65 mV | **no 2.0 call.** `Multi(v0=-65.0, membrane={"rebalance_rest": True})` builds the membrane at −65 mV, which gives another number: 4.3581+1.2310j MΩ against 6.4263−1.6099j. From −68 mV both build the same membrane; 1.14.0 gives 6.4272−1.6095j and 2.0 gives 6.4319−1.6108j, by its new read of the voltage (see "Numbers that change"). The last digits can differ on another platform: a change of `v0` in its last bits moved 2.0's by up to 0.0001 (real part) and 0.0004 (imaginary part), and 1.14.0's by up to 0.003; see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.impedance(..., cycles=1)`, or `subthreshold(..., cycles=1)`: over one cycle the fit that removes the drift took up part of the response, and `abs(Z)` of `Two()` at 300 Hz was 4.80 MΩ against 6.57 with 10 cycles | `cycles=2` or more: 1 is a `ValueError` now. From 2 cycles on, `abs(Z)` of `Two()` is within 4% of the 10-cycle value from 50 to 1000 Hz (3.4% at 285 Hz) |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(rate, dur=dur, input_node=node)` |
@@ -639,6 +641,8 @@ number:
 | `resonance.epsg_train_threshold("two", 400, dur=20, rel_tol=1e-2)` | 84.666 nS | 84.140 nS |
 | `resonance.spike_resonance("two", freqs=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 437.554 Hz, 3498.06 pA | 437.518 Hz, 3488.15 pA; the last digit of each can differ on another platform, see [Somatic spike and resonance](spike-and-resonance.md#resonance) |
 | `resonance.epsg_resonance("two", rates=(300, 400, 500), n_fine=3, dur=20, rel_tol=1e-2)` | best 429.851 Hz, 84.666 nS | 429.189 Hz, 84.140 nS |
+| `resonance.impedance(...)`, now `resonance.soma_impedance`, with the default `max_step` | `abs(Z)` 0.04 to 0.09% too low, by an amount that differs between platforms | about 0.07% higher; with a small `max_step` the change is smaller (0.0002% at 350 Hz with 0.002 ms) |
+| `resonance.subthreshold(...)`, now `resonance.subthreshold_resonance_scan` | `f_res` can differ by about 1 Hz between platforms | on Windows 0.6 Hz lower for `Multi()` and 0.1 Hz lower for `Two()`, on macOS 0.5 Hz and 0.1 Hz higher: the old value depended on the platform, the new one hardly does; `z_peak` and `z_low` about 0.07% higher, `q` within 0.03% |
 | the impedance from a membrane built at another voltage | see "Resonance and threshold" | |
 | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` (or `inh=`) | width 144.351 µs, th0 7.0573 nS | 134.677 µs, 3.2838 nS |
 | the same with `input_node=3, input_node2=5` | 170.702 µs, 10.6011 nS | 77.842 µs, 2.0434 nS |
@@ -658,6 +662,9 @@ number:
 | `coincidence.probability_trials("multi", [-0.2, 0.2], 65.0, stim="EPSGbilateral", input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0, model_kw={"mem": multi.membrane(-68.0, morph=multi.with_dendrites())})`, now `coincidence.spike_probability(Multi(morph=multi.with_dendrites()), [-0.2, 0.2], 65.0, input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0)` | 1, 1 | 0, 1 |
 | the same with the delay `np.array([0.2], dtype=np.float16)`, the mirror-image sites 46 and 51, and 52.95 nS | 1 | 0 |
 
+- The impedance rows: the voltage between the solver's steps is read by a cubic
+  spline, where 1.x read it linearly (#518). See
+  [Somatic spike and resonance](spike-and-resonance.md#resonance).
 - The `peak_above_rest` rows: where a `Multi` does not start at rest (a v0
   other than −68 mV without `rebalance_rest`), the soma has left v0 by the
   time of the step, and the peak is now measured from the soma's voltage just
