@@ -237,14 +237,15 @@ def test_batch_refuses_rate(fn, workers):
         msoaxon.batch(fn, [Two()], workers=workers, rate=300.0)
 
 
-def test_best_frequency_refuses_rate_in_kw():
-    with pytest.raises(TypeError, match=keyword("rate", "freq")):
+@pytest.mark.parametrize("name", ["rate", "freq"])
+def test_best_frequency_supplies_the_train_frequency(name):
+    with pytest.raises(TypeError, match=rf"leave {name} out of kw.*freqs"):
         resonance.best_frequency(
             resonance.epsg_train_threshold_conductance,
             Two(),
             (280.0, 350.0),
             maximum=False,
-            kw={"rate": 300.0},
+            kw={name: 300.0},
             executor=Pool(),
         )
 
