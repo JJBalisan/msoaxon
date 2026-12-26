@@ -557,7 +557,8 @@ def run(
             mean is amp/pi.
         t_end: End of the run [ms].
         input_node: Where the stimulus enters, 1-indexed: in a Two, the
-            soma for 1 and the axon compartment for any other. In a Multi
+            soma for 1 and the axon compartment for any other ("Events"
+            ignore it: each has a node of its own). In a Multi
             only the EPSGs enter another compartment as their arguments
             say. A "ramp", "ramp2", "sine", "Synaptic" or "SynapticPair"
             there is that compartment's area over the soma's of what amp

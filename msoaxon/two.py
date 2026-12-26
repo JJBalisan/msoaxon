@@ -1520,6 +1520,7 @@ def two_cpt(
         t_end: End time [ms].
         v0: Initial and leak reversal potential [mV].
         input_node: 1 for the soma; anything else means the axon.
+            "Events" ignore it.
         syn: Synaptic waveform settings (SynParams).
         stop_on_spike: If given (mV, above 0), stop as soon as the axon
             compartment rises that far above the soma; t then ends before
