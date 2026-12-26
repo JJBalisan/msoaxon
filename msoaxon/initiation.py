@@ -144,6 +144,8 @@ GROUPS = ("AIS", "node 1", "node 2", "other")
 class Spike:
     """One spike and where it started.
 
+    Spike.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         compartment: The 1-indexed initiation site: the eligible
             compartment with the earliest steepest rise.
@@ -155,6 +157,8 @@ class Spike:
     compartment: int
     time: float
     times: np.ndarray
+
+    of = _checks.of
 
 
 @_checks.own

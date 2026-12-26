@@ -48,6 +48,8 @@ class Event:
     event never ends (it decays). Events add; any number may share a
     compartment or an onset.
 
+    Event.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         t: Onset [ms], at or after 0 and before the run's t_end.
         node: The compartment it enters, 1-indexed. In two_cpt, 1 is the
@@ -64,6 +66,8 @@ class Event:
     g: float = 1.0
     tau: tuple[float, float] = EPSG_TAU
     e_rev: float = 0.0
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Keeps node as a Python int.
@@ -233,6 +237,8 @@ def epsc_train(
 class Inhibition:
     """An inhibitory event timed against the first EPSG of a pair.
 
+    Inhibition.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         dt: Onset relative to the pair's first EPSG [ms]; negative leads.
         g: Peak conductance [nS]. It does not scale with the searched
@@ -247,6 +253,8 @@ class Inhibition:
     tau: tuple[float, float] = IPSG_TAU
     e_rev: float = IPSG_E_REV
     node: int = 1
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Refuses True or False as one of its numbers (#431).
@@ -267,11 +275,15 @@ class Fixed:
     the input, and the search's amplitude multiplies every g, as `amp`
     does in mso_axon("Events", ...). It has no delay.
 
+    Fixed.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         events: The events; their g is the peak at amplitude 1.
     """
 
     events: tuple[Event, ...]
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Refuses an Event in a list or tuple with a number not plain.
@@ -288,7 +300,7 @@ class Fixed:
 
         An Event itself is checked here as it is now (it may have been
         changed since it was made). An event of a class of the caller's
-        is used as in 1.x.
+        is used as in 1.x; Fixed.of() converts it.
 
         Raises:
             ValueError: If amp is not finite.
@@ -317,6 +329,8 @@ class PairSource:
     their own peaks. With a node2 the two EPSGs enter different
     compartments, as EPSGbilateral does.
 
+    PairSource.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         start: The first EPSG's onset [ms].
         tau: The EPSGs' (rise, decay) time constants [ms].
@@ -334,6 +348,8 @@ class PairSource:
     pre: tuple[tuple[float, float], ...] = ()
     inh: Inhibition | None = None
 
+    of = _checks.of
+
     def __post_init__(self) -> None:
         """Refuses True or False as one of its numbers (#431).
 
@@ -350,7 +366,8 @@ class PairSource:
         The pre-pulses and the time constants of a PairSource itself are
         checked again here, and its Inhibition if that is an Inhibition
         itself: a field may have changed since the source was made. An
-        object of a class of the caller's is used as in 1.x.
+        object of a class of the caller's is used as in 1.x;
+        PairSource.of() converts it.
 
         Raises:
             ValueError: If delay, amp or a time constant is not finite.
@@ -614,7 +631,7 @@ def fibre_events(
                 f"{n}, {release_p}",
                 "n" if n < 0 else "release_p",
             )
-        _checks.check_seed("rng", rng)
+        rng = _checks.check_seed("rng", rng)
         rng = _checks.default_rng(rng)
         if rate is None:
             times = (
@@ -688,7 +705,7 @@ def bilateral_events(
         if np.shape(nodes) != (2,):
             raise ValueError(f"nodes must be two compartments, got {nodes!r}")
         nodes = [_checks.whole("nodes", node) for node in nodes]
-        _checks.check_seed("rng", rng)
+        rng = _checks.check_seed("rng", rng)
         rng = _checks.default_rng(rng)
         first = fibre_events(n, rng, t0, node=nodes[0], **kw)
         second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
@@ -1045,6 +1062,8 @@ class SynParams:
 
     Only the fields the chosen stimulus uses need to be meaningful.
 
+    SynParams.of(obj) makes one from an object of a class of your own.
+
     Attributes:
         t_end: End of the conductance table [ms]; there is no input after
             it. Give it the run's length: a run that is cut short because
@@ -1071,6 +1090,8 @@ class SynParams:
     # EPSG/EPSGpair (rise, decay) [ms]; Myoga et al 2014 used decay 0.3
     epsg_tau: tuple = EPSG_TAU
     events: tuple[Event, ...] = ()  # the "Events" stimulus (see Event)
+
+    of = _checks.of
 
     def __post_init__(self) -> None:
         """Checks the EPSG kinetics (check_epsg_tau).
