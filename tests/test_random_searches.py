@@ -412,7 +412,7 @@ def met_at(cell, stimulus, criterion, compartments):
 # A firing range narrower than this, over its lower edge, may be left out. One
 # under MIN_WIDTH (0.1%) always is. The value that the search tests can lie up
 # to EDGE_TOL (0.01%, over itself) above the range's edge, and the points that
-# test the width start there: so a range up to 0.110011% wide can tip either way.
+# test the width start there: so one up to 0.110011% wide can tip either way.
 LEFT_OUT = (1 + _bisect.MIN_WIDTH) / (1 - _bisect.EDGE_TOL) - 1
 # the steps along a range, over the amplitude; a gap narrower than this is not
 # seen, and the range then measures wider, which is the strict side
