@@ -209,7 +209,6 @@ READS = {
             "s.diff",
             "s.epsg_tau",
             "s.events",
-            "s.f",
             "s.start",
         ],
     ),
@@ -443,7 +442,6 @@ READS = {
             "morph.n",
             "morph.sa",
             "s.events",
-            "s.f",
             "s.start",
             "syn.events",
         ],
@@ -548,7 +546,7 @@ READS = {
         ["s.VsynE", "s.diff", "s.epsg_tau", "s.start", "s.t_end"],
     ),
     "two.py::initial_state": (MADE, ["P.ih_vhalf"]),
-    "two.py::two_cpt": (OWN_SYN, ["s.events", "s.f", "s.start", "syn.events"]),
+    "two.py::two_cpt": (OWN_SYN, ["s.events", "s.start", "syn.events"]),
 }
 
 
