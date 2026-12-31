@@ -13,7 +13,9 @@ For scripts and results of msoaxon 1.14.0.
    gives the new one and this page.
 5. Where a function returned a dict, read the result by field:
    `r.amplitude`, not `r["amplitude"]`; `r._asdict()` gives the dict. A
-   result that was a tuple still unpacks and indexes.
+   result that was a tuple still unpacks and indexes. `ap_amplitude` has an
+   eighth field, `fired`, so unpacking seven values fails. `msoaxon.run` and
+   `halving_threshold` return ordinary tuples.
 6. Look for the lines that fail without an error ("Lines that run but mean
    something else").
 
@@ -36,8 +38,8 @@ else is given by keyword.
 |---|---|
 | `"multi", node=3, v0=-68.0, mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(v0=-68.0, node=3, membrane={"ih_density_scale": 1.5})` |
 | `"two", model_kw={"gC": 56.4, "tol": 1e-5, "model_type": "active-H"}` | `Two(params={"gC": 56.4}, tol=1e-5, model_type="active-H")` |
-| `model_kw={"max_step": x}` | `max_step=x`, a keyword of the function. Only `msoaxon.run` still takes `stop_on_spike` |
-| `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0)` | `msoaxon.run(Two(v0, node), stim, start, stop, amp, t_end)` |
+| `model_kw={"max_step": x}` | `max_step=x`, a keyword of the function (`resonance.best_frequency` takes it in `kw=`). Only `msoaxon.run` still takes `stop_on_spike` |
+| `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node)` | `msoaxon.run(Two(v0, node), stim, start, stop, amp, t_end, input_node=input_node)` |
 | `coincidence.threshold("two", 0.1)` | `coincidence.coincident_threshold(Two(), 0.1)` |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
 | `coincidence.half_width(delays, thresholds, margin)` | `coincidence.threshold_curve_width(delays, thresholds, margin)` |
@@ -46,7 +48,7 @@ else is given by keyword.
 | `coincidence.best_delay("two")` | `coincidence.lowest_threshold(Two())`, a `LowestThreshold(delay, threshold)` |
 | `coincidence.spike_height("two")` | `coincidence.axon_spike_height(Two())` |
 | `coincidence.resolve_criterion(c, "two")` | `coincidence.spike_criterion(Two(), c)`: the cell comes first, also where 1.14.0 had the new name |
-| `coincidence.calibrate_gna2(target, node, v0, model_kw=kw)` | `coincidence.calibrated_gna2(Two(v0, node), target)`: the cell comes first |
+| `coincidence.calibrate_gna2(target, node, v0, model_kw={"gC": 56.4})` | `coincidence.calibrated_gna2(Two(v0, node, params={"gC": 56.4}), target)`: the cell comes first and holds the settings, `tol` and `model_type` as its own arguments; `max_step` is the function's |
 | `coincidence.probability_trials("two", delays, amplitude)` | `coincidence.spike_probability(Two(), delays, amp)` |
 | `coincidence.trial_spikes("two", event_lists)` | `coincidence.spiking_trials(Two(), event_lists)` |
 | `coincidence.bilateral_probability("two", delays)` | `coincidence.bilateral_spike_probability(Two(), delays)` |
@@ -65,7 +67,7 @@ else is given by keyword.
 | `initiation.group_fractions(spikes, morph)` | `initiation.site_fractions(spikes, morph)` |
 | `initiation.sustained_input(t_end=40, g_e=5e6, tol=1e-4)` | `initiation.initiation_fractions(Multi(tol=1e-4), g_e=5e6, t_end=40)`: a `Multi` only. `Fractions` is a named tuple |
 | `resonance.sample_times(f)` | `resonance.impedance_times(f)` |
-| `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)`; `cycles` is 2 at least |
+| `resonance.impedance("multi", f, node=5)` | `resonance.soma_impedance(Multi(node=5), f)`; `cycles` is 2 at least; with an `amp` below 1 pA, what the sine adds to the fitted response must be at least 1e-6 mV and ten times the fitted drift without the sine |
 | `resonance.sine_threshold("two", f, dur=50.0)` | `resonance.sine_threshold_current(Two(), f, dur=50.0)` |
 | `resonance.epsg_train(rate, dur, node)` | `resonance.epsg_train_events(freq, dur=dur, input_node=node)` |
 | `resonance.epsg_train_threshold("two", rate)` | `resonance.epsg_train_threshold_conductance(Two(), freq)` |
@@ -73,7 +75,7 @@ else is given by keyword.
 | `resonance.subthreshold("two", freqs=...)`, a dict | `resonance.subthreshold_resonance_scan(Two(), freqs=...)`, a `SubthresholdResonance` |
 | `resonance.spike_resonance("two", freqs=...)`, a dict | `resonance.spike_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
 | `resonance.epsg_resonance("two", rates=...)`, a dict | `resonance.epsg_resonance_scan(Two(), freqs=...)`, a `ThresholdResonance` |
-| `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)`, the same by position, `model_kw` included; by name `stim`, `criterion` and `max_amp` |
+| `threshold.binary_search(stim_type, n_points, node, factor, max_I, ...)` | `threshold.halving_threshold(...)`, the same by position, with `model_kw` by keyword as before; by name `stim`, `criterion` and `max_amp` |
 | `stim="EPSGbilateral", input_node=a, input_node2=b` in `coincidence` | `input_node=a, input_node2=b`: a second site makes the pair bilateral. No `stim=` |
 | `multi.mso_axon(stim_type=..., I=...)`, `two.two_cpt(...)` | `stim=` and `amp=`; by position nothing changes |
 | `resonance.impedance_times(f=x)`, `resonance.soma_impedance(cell, f=x)`, `resonance.sine_threshold_current(cell, f=x)` | `freq=x` |
@@ -94,16 +96,20 @@ call); `msoaxon.DriftWarning`; `Stimulus.t_end_local`; and the `mode` of
 `plotting.meta()`. The MATLAB files are at the tag `v1.14.0` only; the three
 `.mat` files are in `tests/data/matlab/`.
 
-A script may still set `multi.V_NA`, `V_K`, `V_H` and the Q10 factors
-`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. Any other constant is refused
-with an error that names the argument to use instead
-([The models](models.md#model-descriptions)). Some have no argument: the
+Of the model constants in `constants`, `multi`, `two` and `synaptic`, a
+script may still set six: `multi.V_NA`, `V_K`, `V_H` and the Q10 factors
+`constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. Any other is refused with an
+error that names the argument to use instead
+([The models](models.md#model-descriptions)). An analysis setting is passed
+as an argument: `coincidence.FACTOR = 20` runs without an error and changes
+nothing; `criterion=20` does. Some model constants have no argument: the
 soma's area, length and cross-section (`constants.SA`, `L`, `L_CM`, `SA_CM`,
 `XA`, `XA_CM`, `R_CYL`) go together into the axial coupling.
 `dataclasses.replace(m, sa=...)` changes the membrane area only: for 20% more
-soma area it gives -62.697998 mV, and 1.14.0 with `constants.SA` set gives
--62.697996 mV, with a first axial link that is 0.08% different, so it is not
-the same model.
+soma area the soma's peak in the step `multi.mso_axon("step", 5, 8, 1500, 3,
+"active-full", 12, -68, 1)` is -62.697998 mV, and 1.14.0 with `constants.SA`
+set gives -62.697996 mV, with a first axial link that is 0.08% different, so
+it is not the same model.
 
 ## Lines that run but mean something else
 
@@ -122,30 +128,36 @@ the same model.
 
 ## Numbers that change
 
-2.0 gives the numbers of 1.14.0's `"native"` mode, to the last digit, with
-the same versions of numpy and scipy, except for these causes. 1.14.0 ran
-exact mode by itself where `msoaxon-fast` was not installed.
+With the same versions of numpy and scipy, most calls give the numbers of
+1.14.0's `"native"` mode. The table gives the main causes of a difference;
+the [changelog](changelog.md) has the rest. 1.14.0 ran exact mode by itself
+where `msoaxon-fast` was not installed. The last digits of a number can
+differ between platforms.
 
 | Cause | Example | 1.14.0 | 2.0 |
 |---|---|---|---|
 | Exact or fast mode: the fifth to seventh digit | soma peak of `multi.mso_axon("EPSG", 5, 10, 60, 3, ...)` | −57.831051 mV | −57.831153 mV |
 | | coincident threshold of `Multi()`, delay 0, `rel_tol=1e-3` | 48.007661 nS | 48.007855 nS |
 | | rheobase of `Two()`, `rel_tol=1e-3` | 3851.486 pA | 3851.501 pA |
-| Sine and EPSG-train thresholds are found to 1e-4 at least, at the lowest range that fires | defaults, `Two()`: sine at 300 Hz; EPSG train at 400 Hz | 4486.32 pA; 84.161 nS | 4484.96 pA; 84.140 nS |
+| Sine and EPSG-train thresholds: `rel_tol` is 1e-4 at most, and the result is the lower edge of the lowest firing range found that is at least 0.1% wide | defaults, `Two()`: sine at 300 Hz; EPSG train at 400 Hz | 4486.32 pA; 84.161 nS | 4484.96 pA; 84.140 nS |
+| | EPSG train at 420 Hz, `Multi(membrane={"rebalance_rest": True})`, `rel_tol=1e-4` | 82.99 nS | 83.43 nS |
 | The impedance reads the voltage by a cubic spline | `abs(Z)` of `soma_impedance`; `f_res` | | about 0.07% higher; within about 0.6 Hz |
 | No settled stop: a run that does not spike goes to its end ([Validation](validation.md#deliberate-differences)) | pair threshold of `Two(node=45, params={"gNa2": 140.0})` | 8.86 nS | 2.77 nS |
 | | rheobase of `Multi(node=5)`: another value inside `rel_tol` | 3565.01 pA | 3564.83 pA |
 | A `Relative` criterion measures its spike with the call's own sites, inhibition and `epsg_tau` | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` | 144.351 µs, 7.0573 nS | 134.677 µs, 3.2838 nS |
-| Two different sites: the window adds both edges, and each EPSG stays at its site | `coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)`; sites exchanged | 1.3236 ms; 0.2178 ms | 0.7707 ms; 0.7707 ms |
+| Two different sites: the window adds both edges, and each EPSG stays at its site | `coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` (1.14.0: with `stim="EPSGbilateral"`); sites exchanged | 1.3236 ms; 0.2178 ms | 0.7707 ms; 0.7707 ms |
 | `lowest_threshold` with a `span` above 0.5 ms checks a grid of delays | `lowest_threshold(Two(), span=3.0)` | 84.1 nS at 2.35 ms | 47.757 nS at 0.0007 ms |
-| A given `threshold` that does not spike at delay 0 has no window | `coincidence_window(Two(), 0.1, threshold=40.0)` | 0.0000976 ms | nan |
+| With a given `threshold`, the width is nan if (1 + `margin`) × `threshold` does not fire at delay 0 | `coincidence_window(Two(), 0.1, threshold=40.0)`; with 45.0, which fires | 0.0000976 ms; 0.218917 ms | nan; 0.218917 ms |
 | A negative `ramp2` falls to its target and holds | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | `peak_above_rest` of a `Multi` that does not start at rest is measured from the voltage just before the step | `ap_amplitude(Multi(v0=-55.0), 6000.0)` | 20.347 mV | 33.329 mV |
 | One number given as `np.float16`, `np.float32` or `np.longdouble` is used as its double | `coincident_threshold(Two(), np.float16(0.1))` | 49.2523 nS | 49.2045 nS |
 | `morph=mem.morph` runs the plain cell | soma peak with `ih_density_scale=1.5` | −57.847192 mV | −57.831153 mV |
 | A `Multi` builds its membrane at its own `v0` | `resonance.impedance("multi", 350.0, v0=-65.0, model_kw={"mem": multi.membrane(-68.0, rebalance_rest=True)})` | 6.4263−1.6099j MΩ | no such call |
-| `synaptic.EPSG_TAU` and the axon's geometry constants were applied in part | soma peak with `EPSG_TAU = (0.2, 0.6)`, now `SynParams(epsg_tau=(0.2, 0.6))` | −57.83 mV | −54.71 mV |
-| One of the six constants set between two runs: 1.14.0 kept the old start | soma peak with `multi.V_H = -40.0` set after a run | −62.47 mV | −61.83 mV |
+| `synaptic.EPSG_TAU` and the axon's geometry constants were applied in part | soma peak of the EPSG run of the first row with `EPSG_TAU = (0.2, 0.6)`, now `syn=SynParams(t_end=12, epsg_tau=(0.2, 0.6))` | −57.83 mV | −54.71 mV |
+| One of the six constants set between two runs: 1.14.0 kept the old start | soma peak of the step `multi.mso_axon("step", 5, 8, 1500, 3, "active-full", 12, -68, 1)` with `multi.V_H = -40.0` set after a run of it | −62.47 mV | −61.83 mV |
+| The default EPSG kinetics given as a list give MATLAB's peak factor, as the tuple does | `synaptic.epsg_inv_peak([0.1, 0.18])` | 4.6910833504 | 4.6910916170 |
+| A noise table ends at the last grid point up to `t_end` | last time of `synaptic.synaptic(SynParams(t_end=20.006))` | 20.01 ms | 20.00 ms |
+| `stop_on_spike` is watched from t = 0, so a spike before the stimulus ends the run | end of `msoaxon.run(Multi(v0=-60.0, node=20), "step", 5.0, 15.0, 0.0, 20.0, stop_on_spike=10.0)` | 20 ms | 0.2596 ms |
 
 A cell that does not start at rest (`Multi(v0=-60.0)` without
 `rebalance_rest`) gives the same run, with a `msoaxon.NotAtRestWarning`. A
