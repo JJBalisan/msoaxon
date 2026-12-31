@@ -1,7 +1,14 @@
 # msoaxon against the original MATLAB code
 
-On this machine msoaxon took less time for single runs and delay sweeps.
-The two codes differ in how they search for spikes and how they handle
+In this one run, on one machine, msoaxon took less time for every single run
+and delay sweep. For single runs the median speed ratios were 32.6× for 45
+compartments and 19.7× for two. The codes were timed as shipped and
+[do not do the same work per call](#how-it-was-measured). For the sweep of five
+delays msoaxon took less time on one core than on all cores. In the
+45-compartment model MATLAB's solver was the more accurate at the same nominal
+tolerance.
+
+The two codes also differ in how they search for spikes and how they handle
 KHT in the two-compartment model. Read the [causes](#every-difference-and-its-cause)
 alongside the [timings](#headline-numbers).
 
@@ -21,7 +28,7 @@ figures for msoaxon at tolerances of 1e-12 and 1e-13, and those with
 `TwoCptODE.m`'s resting KHT put back. They are from a later check on
 another machine (Windows), which ran msoaxon again beside MATLAB's runs of
 that run's files. [The run's page](compare-matlab-run.md) is what
-`scripts/compare_matlab/report.py` wrote from that run's files, with a summary added here:
+`scripts/compare_matlab/report.py` writes from that run's files:
 every table of it, with how each number was measured. This page gives its
 headline numbers, the cause of each difference, and what the script cannot
 measure: what each code can do and what it costs.
@@ -240,7 +247,8 @@ What each comparison allows:
   page, by the later check on the other machine: with `TwoCptODE.m`'s way put back in memory, msoaxon at 1e-11
   drifts by the same −3.26094e-7 mV as MATLAB's tight run and is within
   5.4e-10 mV of it over the whole rest run, and within 1.2e-7 mV for the
-  eight inputs.
+  eight inputs. The gap to MATLAB's tight run gets smaller for the rest run and
+  for each of the eight inputs.
 - *`Synaptic`:* 0.72 mV. Cause: **the same departure**, `gKHT` (0.72 mV
   between the tight runs too). With `TwoCpt.m`'s `gKHT`: 0.0034 mV at the
   codes' own tolerances (MATLAB's own error is 0.0075 mV and msoaxon's

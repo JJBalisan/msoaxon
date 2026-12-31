@@ -1,9 +1,6 @@
 # msoaxon against the original MATLAB code: run 51400476439
 
-For single runs the median speed ratios were 32.6× for 45 compartments
-and 19.7× for two. For the five-delay sweep msoaxon took less time on
-one core than on all cores. See the [interpretation](compare-matlab.md)
-for the differences between the codes.
+This page has the tables of one run of the comparison and says how each number was measured. It does not explain the differences. For the headline results and the cause of each difference, see [msoaxon against the original MATLAB code](https://github.com/JJBalisan/msoaxon/blob/main/docs/compare-matlab.md), which discusses the run that it names.
 
 Run 51400476439 of the `compare-matlab` workflow. MATLAB 2026b (GLNXA64) on AMD EPYC 9V74 80-Core Processor. msoaxon 2.0.0rc1, Python 3.13.18, numpy 2.5.3, on AMD EPYC 9V74 80-Core Processor (4 cores), Linux-7.0.0-1020-azure-x86_64-with-glibc2.39. MATLAB's products: MATLAB. Date of the msoaxon files: 2026-12-23.
 

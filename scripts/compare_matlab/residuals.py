@@ -39,6 +39,16 @@ TIGHT = cp.CASES["tight_tol"]
 FINER = (TIGHT, TIGHT / 10, TIGHT / 100)
 REST = {"stim": "step", "start": 5, "stop": 15, "amp": 0}
 SHIPPED = two.get_params
+# The page's first paragraph. It is the same for every run, so it states no
+# result.
+INTRO = (
+    "The two codes still differ a little when both run at a tight tolerance. "
+    "This page tests two possible reasons. The first table puts MATLAB's "
+    "treatment of resting KHT back into msoaxon's two-compartment model. The "
+    "second runs the synaptic noise input at tighter solver tolerances. For "
+    "what the results mean, see [msoaxon against the original MATLAB "
+    "code](compare-matlab.md#every-difference-and-its-cause).\n\n"
+)
 
 
 def matlab_way(*args: Any, **kw: Any) -> Any:
@@ -178,7 +188,7 @@ def main() -> None:
     title = f": run {run}" if run else ""
     of = f" of run {run} of the `compare-matlab` workflow" if run else ""
     page = (
-        f"# What remains between the tight runs{title}\n\n"
+        f"# What remains between the tight runs{title}\n\n{INTRO}"
         "Written by `scripts/compare_matlab/residuals.py` from MATLAB's "
         f"tight runs in the files{of}. msoaxon's runs on this page were "
         f"made again for it, on another machine than the run's: msoaxon "
