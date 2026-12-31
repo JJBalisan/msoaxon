@@ -81,11 +81,16 @@ SCAN_QUIET = 0.8
 SCAN_END = 0.6
 
 
-def _core() -> Any:
-    """msoaxon_core, whose searches (searches.rs) run here too (#343)."""
+def in_rust(search: str, *args: object, **kw: object) -> Any:
+    """Runs a search of msoaxon_core (searches.rs) over a Python function.
+
+    An error of the function leaves it as it is, but for a SolverError, which
+    is for msoaxon's own code: that becomes a RuntimeError (_fast._plain).
+    """
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
-    return _fast._ext
+    call = getattr(_fast._ext, search)
+    return _fast._plain(_fast._solver, call, *args, **kw)
 
 
 def smallest_firing(
@@ -116,7 +121,7 @@ def smallest_firing(
         FiresWithoutInputError: If fires(0.0).
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
-    return _core().smallest_firing(fires, guess, ceiling, rel_tol)
+    return in_rust("smallest_firing", fires, guess, ceiling, rel_tol)
 
 
 def crossing(
@@ -173,7 +178,8 @@ def crossing(
     Returns:
         The final (x_no, x_yes), once |x_yes - x_no| <= tol(x_no, x_yes).
     """
-    return _core().crossing(
+    return in_rust(
+        "crossing",
         respond,
         float(x_no),
         float(x_yes),
@@ -240,7 +246,8 @@ def smallest_crossing(
     descent = float(descent)
     if not descent > 1:
         raise ValueError(f"descent must be > 1, got {descent!r}")
-    return _core().smallest_crossing(
+    return in_rust(
+        "smallest_crossing",
         respond,
         guess,
         ceiling,
@@ -792,6 +799,6 @@ def lowest_crossing(
         As smallest_crossing.
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
-    return _core().lowest_crossing(
-        respond, guess, ceiling, rel_tol, float(level)
+    return in_rust(
+        "lowest_crossing", respond, guess, ceiling, rel_tol, float(level)
     )

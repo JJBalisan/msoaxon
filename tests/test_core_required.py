@@ -35,9 +35,16 @@ def versions(**installed):
     return version
 
 
-def built_as(version):
-    """Stands in for the extension; None: one that tells no version."""
-    told = {} if version is None else {"__version__": version}
+def built_as(version, without=()):
+    """Stands in for the extension; None: one that tells no version.
+
+    `without`: the names that an older build of this version does not have.
+    """
+    told = {"SolverBuildError": ValueError, "SolverError": RuntimeError}
+    if version is not None:
+        told["__version__"] = version
+    for name in without:
+        del told[name]
     return types.SimpleNamespace(**told)
 
 
@@ -135,6 +142,32 @@ def test_metadata_of_another_version_is_an_error(v2):
         lambda name: built_as("2.0.0"), versions(msoaxon_core="2.0.1")
     )
     assert "cannot use the installed msoaxon-core 2.0.1: their" in message
+
+
+@pytest.mark.parametrize("there", [True, False])
+@pytest.mark.parametrize(
+    "without",
+    [
+        ("SolverError",),
+        ("SolverBuildError",),
+        ("SolverBuildError", "SolverError"),
+    ],
+)
+def test_an_older_build_of_this_version_is_an_error(v2, clone, without, there):
+    """Else the first solver failure was an AttributeError (#343)."""
+    clone(there)
+    ext = built_as("2.0.0", without)
+    for installed in ({"msoaxon_core": "2.0.0"}, {}):
+        message = refusal(lambda name: ext, versions(**installed))
+        assert message.startswith(
+            "msoaxon 2.0.0 cannot use the msoaxon-core 2.0.0 that is loaded: "
+            "it was built from older source of the same version (it has no "
+            f"{' and no '.join(without)}). Restart Python after the repair. "
+        )
+        # the advice is the one for an extension that is not there
+        advice = refusal(missing, versions()).partition("not installed. ")[2]
+        assert advice
+        assert message.endswith(advice)
 
 
 def test_the_real_extension_tells_its_version():

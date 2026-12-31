@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 import python_searches as reference
 
-from msoaxon import _bisect, _dispatch, _fast, coincidence, models
+from msoaxon import _bisect, _dispatch, _fast, coincidence, models, threshold
 
 
 def ext():
@@ -326,3 +326,50 @@ def test_lowest_crossings_errors_are_pythons():
         "lowest_crossing", lambda x: (True, 20.0), 4.0, 2e3, 1e-4, 10.0
     )
     assert got[0] is _bisect.FiresWithoutInputError
+
+
+# a search over a Python function that ends at the function's own error
+RAISING = {
+    "crossing": lambda f: _bisect.crossing(
+        f, 1.0, 9.0, lambda lo, hi: 0.1, 10.0
+    ),
+    "smallest_firing": lambda f: _bisect.smallest_firing(f, 1.0, 9.0, 0.1),
+    "smallest_crossing": lambda f: _bisect.smallest_crossing(
+        f, 1.0, 9.0, 0.1, 10.0
+    ),
+    "lowest_crossing": lambda f: _bisect.lowest_crossing(f, 1.0, 9.0, 0.1, 1.0),
+    "halving": lambda f: threshold._search(
+        lambda *a: f(a[3]), "step", 1, 10.0, 4096.0, 1.0, 0.0
+    ),
+}
+
+
+def ended_at(search, error):
+    """What the search raises when its first run raises `error`."""
+
+    def raises(x):
+        raise error
+
+    with pytest.raises(BaseException) as caught:
+        RAISING[search](raises)
+    return caught.value
+
+
+@pytest.mark.parametrize("search", RAISING)
+def test_a_solver_failure_of_a_run_leaves_the_search_plain(search):
+    """SolverError is for msoaxon's own code, never for the user (#343)."""
+    got = ended_at(search, ext().SolverError("diffsol: x"))
+    assert type(got) is RuntimeError and got.args == ("diffsol: x",)
+    assert _bisect.solver_failed(got)
+    assert got.__cause__ is None and got.__context__ is None
+
+
+@pytest.mark.parametrize("search", RAISING)
+@pytest.mark.parametrize(
+    "error", [RuntimeError("diffsol: x"), KeyError(1), KeyboardInterrupt()]
+)
+def test_any_other_error_of_a_run_leaves_the_search_as_it_is(search, error):
+    got = ended_at(search, error)
+    assert got is error
+    assert not _bisect.solver_failed(got)
+    assert got.__cause__ is None and got.__context__ is None
