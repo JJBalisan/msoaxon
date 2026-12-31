@@ -102,9 +102,10 @@ script may still set six: `multi.V_NA`, `V_K`, `V_H` and the Q10 factors
 error that names the argument to use instead
 ([The models](models.md#model-descriptions)). An analysis setting is passed
 as an argument: `coincidence.FACTOR = 20` runs without an error and changes
-nothing; `criterion=20` does. Some model constants have no argument: the
-soma's area, length and cross-section (`constants.SA`, `L`, `L_CM`, `SA_CM`,
-`XA`, `XA_CM`, `R_CYL`) go together into the axial coupling.
+nothing; `criterion=20` changes the result. Some model constants have no
+argument: the soma's area, length and cross-section (`constants.SA`, `L`,
+`L_CM`, `SA_CM`, `XA`, `XA_CM`, `R_CYL`) go together into the axial
+coupling.
 `dataclasses.replace(m, sa=...)` changes the membrane area only: for 20% more
 soma area the soma's peak in the step `multi.mso_axon("step", 5, 8, 1500, 3,
 "active-full", 12, -68, 1)` is -62.697998 mV, and 1.14.0 with `constants.SA`
@@ -147,7 +148,7 @@ differ between platforms.
 | A `Relative` criterion measures its spike with the call's own sites, inhibition and `epsg_tau` | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` | 144.351 µs, 7.0573 nS | 134.677 µs, 3.2838 nS |
 | Two different sites: the window adds both edges, and each EPSG stays at its site | `coincidence_window(Multi(), 0.1, input_node=1, input_node2=2)` (1.14.0: with `stim="EPSGbilateral"`); sites exchanged | 1.3236 ms; 0.2178 ms | 0.7707 ms; 0.7707 ms |
 | `lowest_threshold` with a `span` above 0.5 ms checks a grid of delays | `lowest_threshold(Two(), span=3.0)` | 84.1 nS at 2.35 ms | 47.757 nS at 0.0007 ms |
-| With a given `threshold`, the width is nan if (1 + `margin`) × `threshold` does not fire at delay 0 | `coincidence_window(Two(), 0.1, threshold=40.0)`; with 45.0, which fires | 0.0000976 ms; 0.218917 ms | nan; 0.218917 ms |
+| With a given `threshold`, the width is nan if (1 + `margin`) × `threshold` does not fire at delay 0 | `coincidence_window(Two(), 0.1, threshold=40.0)`; with 45.0 (49.5 nS fires) | 0.0000976 ms; 0.218917 ms | nan; 0.218917 ms |
 | A negative `ramp2` falls to its target and holds | `run(Multi(), "ramp2", 5, 6, -100.0, 15, max_step=0.01)`, soma at 10 and 15 ms | −69.708, −71.779 mV | −68.380, −68.377 mV |
 | `peak_above_rest` of a `Multi` that does not start at rest is measured from the voltage just before the step | `ap_amplitude(Multi(v0=-55.0), 6000.0)` | 20.347 mV | 33.329 mV |
 | One number given as `np.float16`, `np.float32` or `np.longdouble` is used as its double | `coincident_threshold(Two(), np.float16(0.1))` | 49.2523 nS | 49.2045 nS |
