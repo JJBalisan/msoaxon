@@ -237,6 +237,22 @@ the call's tasks not yet handed out are cancelled, and the others still run.
 A terminal's Ctrl-C also reaches your worker processes, and interrupts the
 task each is running.
 
+**If the parent process dies**, each worker started by msoaxon has a
+thread waiting for that event. It exits the worker even in the middle of
+a task, as soon as the thread can run Python. The task's cleanup code
+may never run. This also applies to `process_pool()`. If you supply your
+own executor, its workers keep their usual behaviour. On Linux and macOS,
+if the parent had forked a process that still runs, the workers end up to
+about 1 s later, counted from when the dead parent has been waited for (its
+process id is free then).
+
+Only msoaxon's workers end this way, those of a pool that a task made
+with msoaxon included. Processes that a worker's task starts by itself
+(with `subprocess` or `os.fork`, say) can live on: ending them is up to
+your code. The thread also means that a task that calls `os.fork()` in a
+worker gets Python's `DeprecationWarning` about a fork in a multi-threaded
+process (Python 3.12 or newer).
+
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
