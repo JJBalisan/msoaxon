@@ -35,17 +35,12 @@ def versions(**installed):
     return version
 
 
-def built_as(version, without=()):
-    """Stands in for the extension; None: one that tells no version.
-
-    `without`: the names that an older build of this version does not have.
-    """
-    told = {"SolverBuildError": ValueError, "SolverError": RuntimeError}
-    if version is not None:
-        told["__version__"] = version
-    for name in without:
-        del told[name]
-    return types.SimpleNamespace(**told)
+def built_as(version, interface=_fast._INTERFACE):
+    """Stands in for the extension; None: one that does not tell it."""
+    told = {"__version__": version, "INTERFACE": interface}
+    return types.SimpleNamespace(
+        **{name: value for name, value in told.items() if value is not None}
+    )
 
 
 def refusal(import_module, version):
@@ -145,24 +140,20 @@ def test_metadata_of_another_version_is_an_error(v2):
 
 
 @pytest.mark.parametrize("there", [True, False])
-@pytest.mark.parametrize(
-    "without",
-    [
-        ("SolverError",),
-        ("SolverBuildError",),
-        ("SolverBuildError", "SolverError"),
-    ],
-)
-def test_an_older_build_of_this_version_is_an_error(v2, clone, without, there):
-    """Else the first solver failure was an AttributeError (#343)."""
+@pytest.mark.parametrize("interface", [None, _fast._INTERFACE + 1])
+def test_another_build_of_this_version_is_an_error(v2, clone, interface, there):
+    """Else solver failures were not recognised, or an AttributeError (#343).
+
+    None: a build from before the number, with the error classes or without.
+    """
     clone(there)
-    ext = built_as("2.0.0", without)
+    ext = built_as("2.0.0", interface)
     for installed in ({"msoaxon_core": "2.0.0"}, {}):
         message = refusal(lambda name: ext, versions(**installed))
         assert message.startswith(
             "msoaxon 2.0.0 cannot use the msoaxon-core 2.0.0 that is loaded: "
-            "it was built from older source of the same version (it has no "
-            f"{' and no '.join(without)}). Restart Python after the repair. "
+            "it was built from other source of the same version. Restart "
+            "Python after the repair. "
         )
         # the advice is the one for an extension that is not there
         advice = refusal(missing, versions()).partition("not installed. ")[2]

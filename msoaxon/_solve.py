@@ -428,7 +428,9 @@ def integrate(
         )
         # the prefix's rows count towards the peak too
         return Decision(spiked, float(np.max([early, peak])), t_last)
-    t, sol_y, _ = rhs.run_segments(edges, y, rtol, atol, max_step, stop_event)
+    t, sol_y, _ = rhs.run_segments(
+        edges, y, rtol, atol, max_step, stop_event, **mine
+    )
     if prefix is not None:  # drop the duplicated segment start
         t = np.concatenate([prefix[0], t[1:]])
         sol_y = np.vstack([prefix[1].T, sol_y[1:]])
