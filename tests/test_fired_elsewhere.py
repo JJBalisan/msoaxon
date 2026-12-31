@@ -325,7 +325,9 @@ def test_a_solver_that_fails_on_the_extra_run_leaves_inf(monkeypatch):
         if "_decide" in kw:
             return real(*args, **kw)
         error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: no")
-        error.from_solver = True  # as _fast._solver marks its own
+        error.from_solver = True  # as the solver's is, claimed for its run
+        if kw.get("_own") is not None:
+            kw["_own"].claim(error)
         raise error
 
     monkeypatch.setattr(_dispatch, "_run", run)

@@ -352,6 +352,31 @@ def test_a_solver_failure_raised_again_is_the_callers():
     assert caught.value is error
 
 
+def test_a_failure_raised_again_does_not_end_the_check_of_the_axon():
+    """The search returned inf: it took it for a failure of the extra run."""
+    with pytest.raises(RuntimeError) as failed:
+        msoaxon.run(msoaxon.Two(), "step", 5.0, 10.0, 1e30, 12.0)
+    error = failed.value
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        coincidence.coincident_threshold(msoaxon.Multi(), input_node=4)
+    assert caught.value is error
+
+
+def test_a_run_too_short_raised_again_is_the_callers():
+    with pytest.raises(ValueError, match="too short for a run") as failed:
+        msoaxon.run(msoaxon.Multi(), "step", 0.0, 10.0, 100.0, 1e-20)
+    error = failed.value.__cause__
+    with (
+        pytest.raises(ValueError, match="too short to step") as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        METHODS["run_segments"]()
+    assert caught.value is error
+
+
 # What the tests below run in a process of their own: a lock-up is then a
 # test that fails, and a slow machine has five minutes.
 SETUP = """
