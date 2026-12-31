@@ -357,9 +357,10 @@ impl Cell {
     }
 
     /// The same cell with the channels of `channels` (data/channels.txt).
-    /// With `powf`, a power of a gate is libm's `pow`, as `MultiRhs`'s
-    /// `m.powf(4.0)`; else repeated multiplication.
-    pub fn data(&self, channels: &str, amp: f64, powf: bool) -> DataRhs {
+    /// With `columns`, a gate is evaluated for every compartment at once
+    /// (its kind is looked at once per block); else call by call (once per
+    /// compartment). Both give the same numbers.
+    pub fn data(&self, channels: &str, amp: f64, columns: bool) -> DataRhs {
         let (gates, channels) = read_channels(channels, self);
         let n = self.array("cap").len();
         let (parent, child) = (self.indices("parent"), self.indices("child"));
@@ -403,7 +404,7 @@ impl Cell {
             parent,
             child,
             step: (step[0], step[1], amp),
-            powf,
+            columns,
         }
     }
 }
@@ -533,7 +534,9 @@ pub struct DataRhs {
     child: Vec<usize>,
     /// start, stop, amplitude: `Stim::Step` with k = per = 0
     step: (f64, f64, f64),
-    powf: bool,
+    /// Whether the gates are evaluated a column (a gate of every
+    /// compartment) at a time, or call by call.
+    columns: bool,
     pattern: (Vec<usize>, Vec<usize>),
     /// Where the Jacobian's entries are in its pattern: (V_i, V_i); per edge
     /// (p, p), (p, c), (c, c), (c, p); and per gate g and compartment i, at
@@ -545,24 +548,223 @@ pub struct DataRhs {
     gate_gate: Vec<usize>,
 }
 
-impl DataRhs {
+impl Func {
+    /// Hands `put` every place of `out` with [`value`](Self::value) at its
+    /// voltage of `v`: the kind of function is looked at once, not once per
+    /// voltage.
     #[inline]
-    fn pow(&self, x: f64, p: i32) -> f64 {
-        match p {
-            1 => x,
-            _ if self.powf => x.powf(p as f64),
-            _ => x.powi(p),
+    fn each(&self, v: &[f64], out: &mut [f64], put: impl Fn(&mut f64, f64) + Copy) {
+        let pairs = out.iter_mut().zip(v);
+        match *self {
+            Func::Constant { value } => pairs.for_each(|(o, _)| put(o, value)),
+            Func::Sigmoid {
+                base,
+                scale,
+                mid,
+                slope,
+                power: 1.0,
+            } => pairs.for_each(|(o, &v)| put(o, scale / (1.0 + ((v - mid) / slope).exp()) + base)),
+            Func::Exponential { scale, mid, slope } => {
+                pairs.for_each(|(o, &v)| put(o, scale * ((v - mid) / slope).min(MAX_EXP).exp()))
+            }
+            Func::Gaussian {
+                base,
+                scale,
+                mid,
+                width,
+            } => pairs.for_each(|(o, &v)| {
+                let d = v - mid;
+                put(o, base + scale * (-(d * d) / width).exp());
+            }),
+            _ => pairs.for_each(|(o, &v)| put(o, self.value(v))),
         }
     }
 
+    /// [`value`](Self::value) at every voltage of `v`, the same numbers.
+    pub fn values(&self, v: &[f64], out: &mut [f64]) {
+        self.each(v, out, |o, y| *o = y);
+    }
+
+    /// Adds [`value`](Self::value) at every voltage of `v` to `out`.
+    pub fn add_values(&self, v: &[f64], out: &mut [f64]) {
+        self.each(v, out, |o, y| *o += y);
+    }
+
+    /// [`slope`](Self::slope) at every voltage of `v`.
+    pub fn slopes(&self, v: &[f64], out: &mut [f64], d_out: &mut [f64]) {
+        let pairs = out.iter_mut().zip(d_out).zip(v);
+        match *self {
+            Func::Sigmoid {
+                base,
+                scale,
+                mid,
+                slope,
+                power: 1.0,
+            } => pairs.for_each(|((o, d), &v)| {
+                let e = ((v - mid) / slope).exp();
+                let s = 1.0 / (1.0 + e);
+                let rest = if e.is_finite() { e * s } else { 1.0 };
+                (*o, *d) = (scale * s + base, -scale * s * rest / slope);
+            }),
+            Func::Exponential { scale, mid, slope } => pairs.for_each(|((o, d), &v)| {
+                let y = scale * ((v - mid) / slope).min(MAX_EXP).exp();
+                (*o, *d) = (y, y / slope);
+            }),
+            Func::Gaussian {
+                base,
+                scale,
+                mid,
+                width,
+            } => pairs.for_each(|((o, d), &v)| {
+                let x = v - mid;
+                let bump = scale * (-(x * x) / width).exp();
+                (*o, *d) = (base + bump, bump * (-2.0 * x / width));
+            }),
+            _ => pairs.for_each(|((o, d), &v)| (*o, *d) = self.slope(v)),
+        }
+    }
+}
+
+/// The work space of a block of gates: one number per compartment each
+/// (the slopes' only for the Jacobian).
+struct Columns {
+    inf: Vec<f64>,
+    d_inf: Vec<f64>,
+    tau: Vec<f64>,
+    d_tau: Vec<f64>,
+    term: Vec<f64>,
+    d_term: Vec<f64>,
+}
+
+impl Columns {
+    fn new(n: usize, slopes: bool) -> Self {
+        let zeros = |wanted: bool| vec![0.0f64; if wanted { n } else { 0 }];
+        Columns {
+            inf: zeros(true),
+            d_inf: zeros(slopes),
+            tau: zeros(true),
+            d_tau: zeros(slopes),
+            term: zeros(slopes),
+            d_term: zeros(slopes),
+        }
+    }
+}
+
+impl Gate {
+    /// The rates (x_inf(V) - x) / tau(V) of a block: [`rate`](Self::rate)
+    /// at every voltage of `v` and gate of `x`, the same numbers.
+    fn rates(&self, v: &[f64], x: &[f64], c: &mut Columns, out: &mut [f64]) {
+        match &self.kinetics {
+            Kinetics::InfTau { inf, tau } => {
+                inf.values(v, &mut c.inf);
+                tau.values(v, &mut c.tau);
+            }
+            Kinetics::InfRates {
+                inf,
+                numerator,
+                base,
+                terms,
+            } => {
+                inf.values(v, &mut c.inf);
+                terms[0].values(v, &mut c.tau);
+                for term in &terms[1..] {
+                    term.add_values(v, &mut c.tau);
+                }
+                c.tau
+                    .iter_mut()
+                    .for_each(|tau| *tau = numerator / *tau + base);
+            }
+            Kinetics::AlphaBeta { alpha, beta } => {
+                alpha.values(v, &mut c.inf);
+                beta.values(v, &mut c.tau);
+                for (a, b) in c.inf.iter_mut().zip(&mut c.tau) {
+                    (*a, *b) = (*a / (*a + *b), 1.0 / (*a + *b));
+                }
+            }
+        }
+        let all = out.iter_mut().zip(x).zip(c.inf.iter().zip(&c.tau));
+        match self.scale {
+            Scale::None => all.for_each(|((o, x), (inf, tau))| *o = (inf - x) / tau),
+            Scale::Times(k) => all.for_each(|((o, x), (inf, tau))| *o = (inf - x) / (k * tau)),
+            Scale::Over(k) => all.for_each(|((o, x), (inf, tau))| *o = (inf - x) / (tau / k)),
+        }
+    }
+
+    /// The curves and their slopes at every voltage of `v`, into `c`.
+    fn curve_slopes(&self, v: &[f64], c: &mut Columns) {
+        match &self.kinetics {
+            Kinetics::InfTau { inf, tau } => {
+                inf.slopes(v, &mut c.inf, &mut c.d_inf);
+                tau.slopes(v, &mut c.tau, &mut c.d_tau);
+            }
+            Kinetics::InfRates {
+                inf,
+                numerator,
+                base,
+                terms,
+            } => {
+                inf.slopes(v, &mut c.inf, &mut c.d_inf);
+                terms[0].slopes(v, &mut c.tau, &mut c.d_tau);
+                for term in &terms[1..] {
+                    term.slopes(v, &mut c.term, &mut c.d_term);
+                    c.tau.iter_mut().zip(&c.term).for_each(|(sum, t)| *sum += t);
+                    c.d_tau
+                        .iter_mut()
+                        .zip(&c.d_term)
+                        .for_each(|(sum, t)| *sum += t);
+                }
+                for (s, ds) in c.tau.iter_mut().zip(&mut c.d_tau) {
+                    (*s, *ds) = (numerator / *s + base, -numerator * *ds / (*s * *s));
+                }
+            }
+            Kinetics::AlphaBeta { alpha, beta } => {
+                alpha.slopes(v, &mut c.inf, &mut c.d_inf);
+                beta.slopes(v, &mut c.tau, &mut c.d_tau);
+                let rates = c.inf.iter_mut().zip(&mut c.d_inf);
+                for ((a, da), (b, db)) in rates.zip(c.tau.iter_mut().zip(&mut c.d_tau)) {
+                    let s = *a + *b;
+                    let slopes = ((*da * *b - *a * *db) / (s * s), -(*da + *db) / (s * s));
+                    (*a, *b) = (*a / s, 1.0 / s);
+                    (*da, *db) = slopes;
+                }
+            }
+        }
+        let scaled = c.tau.iter_mut().zip(&mut c.d_tau);
+        match self.scale {
+            Scale::None => {}
+            Scale::Times(k) => scaled.for_each(|(t, dt)| (*t, *dt) = (k * *t, k * *dt)),
+            Scale::Over(k) => scaled.for_each(|(t, dt)| (*t, *dt) = (*t / k, *dt / k)),
+        }
+    }
+}
+
+/// x^p for a whole p of at least 1, by multiplication.
+#[inline]
+fn power(x: f64, p: i32) -> f64 {
+    let mut y = x;
+    for _ in 1..p {
+        y *= x;
+    }
+    y
+}
+
+impl DataRhs {
     /// The gates' rates alone, into `out[n..]`.
     pub fn gate_rates(&self, x: &[f64], out: &mut [f64]) {
         let n = self.n;
+        if !self.columns {
+            for (g, gate) in self.gates.iter().enumerate() {
+                let at = (1 + g) * n;
+                for i in 0..n {
+                    out[at + i] = gate.rate(x[i], x[at + i]);
+                }
+            }
+            return;
+        }
+        let mut c = Columns::new(n, false);
         for (g, gate) in self.gates.iter().enumerate() {
             let at = (1 + g) * n;
-            for i in 0..n {
-                out[at + i] = gate.rate(x[i], x[at + i]);
-            }
+            gate.rates(&x[..n], &x[at..at + n], &mut c, &mut out[at..at + n]);
         }
     }
 }
@@ -595,7 +797,7 @@ impl Model for DataRhs {
                 for (weight, powers) in &channel.terms {
                     let mut term = *weight;
                     for &(g, p) in powers {
-                        term *= self.pow(x[(1 + g) * n + i], p);
+                        term *= power(x[(1 + g) * n + i], p);
                     }
                     open += term;
                 }
@@ -621,25 +823,28 @@ impl Model for DataRhs {
 
     fn jacobian(&self, _t: f64, x: &[f64], out: &mut [f64]) {
         let n = self.n;
-        let ng = self.gates.len();
         out.fill(0.0);
         for i in 0..n {
-            let (vi, cap) = (x[i], self.cap[i]);
+            let cap = self.cap[i];
             let mut g_open = self.g_lk[i];
             let mut di = [0.0f64; MAX_GATES]; // d I_i / d gate
             for channel in &self.channels {
                 let (g, drive) = (channel.g[i], x[i] - channel.e);
                 for (weight, powers) in &channel.terms {
-                    let mut term = *weight;
-                    for &(k, p) in powers {
-                        term *= x[(1 + k) * n + i].powi(p);
+                    // per factor x^p: itself, and its slope p x^(p - 1)
+                    let (mut factor, mut d_factor) = ([1.0f64; MAX_GATES], [0.0f64; MAX_GATES]);
+                    for (j, &(k, p)) in powers.iter().enumerate() {
+                        let xk = x[(1 + k) * n + i];
+                        let lower = if p == 1 { 1.0 } else { power(xk, p - 1) };
+                        (factor[j], d_factor[j]) = (lower * xk, p as f64 * lower);
                     }
-                    g_open += g * term;
-                    for &(k, p) in powers {
-                        let mut d = *weight * p as f64 * x[(1 + k) * n + i].powi(p - 1);
-                        for &(other, q) in powers {
-                            if other != k {
-                                d *= x[(1 + other) * n + i].powi(q);
+                    let count = powers.len();
+                    g_open += g * weight * factor[..count].iter().product::<f64>();
+                    for (j, &(k, _)) in powers.iter().enumerate() {
+                        let mut d = weight * d_factor[j];
+                        for (l, f) in factor[..count].iter().enumerate() {
+                            if l != j {
+                                d *= f;
                             }
                         }
                         di[k] += g * d * drive;
@@ -647,15 +852,30 @@ impl Model for DataRhs {
                 }
             }
             out[self.diag[i]] -= g_open / cap;
-            for (k, gate) in self.gates.iter().enumerate() {
-                let at = k * n + i;
-                let (dv, dx) = gate.jac(vi, x[n + at]);
-                out[self.v_gate[at]] = -di[k] / cap;
-                out[self.gate_v[at]] = dv;
-                out[self.gate_gate[at]] = dx;
+            for (k, d) in di[..self.gates.len()].iter().enumerate() {
+                out[self.v_gate[k * n + i]] = -d / cap;
             }
         }
-        debug_assert!(ng <= MAX_GATES);
+        let mut c = Columns::new(if self.columns { n } else { 0 }, true);
+        for (k, gate) in self.gates.iter().enumerate() {
+            let (v, gates) = (&x[..n], &x[(1 + k) * n..(2 + k) * n]);
+            if self.columns {
+                gate.curve_slopes(v, &mut c);
+            }
+            for i in 0..n {
+                let (dv, dx) = if self.columns {
+                    let (inf, tau) = (c.inf[i], c.tau[i]);
+                    (
+                        (c.d_inf[i] - (inf - gates[i]) * c.d_tau[i] / tau) / tau,
+                        -1.0 / tau,
+                    )
+                } else {
+                    gate.jac(v[i], gates[i])
+                };
+                out[self.gate_v[k * n + i]] = dv;
+                out[self.gate_gate[k * n + i]] = dx;
+            }
+        }
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
             let g = self.g_ax[e] * 1e9;
             let [pp, pc, cc, cp] = self.edge[e];

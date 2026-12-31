@@ -6,16 +6,48 @@
 //!
 //! Every measurement runs its variants in turn, round after round, in one
 //! process, so a change of the machine's load reaches all of them alike; a
-//! ratio is taken within a round. `hard` is msoaxon's own `MultiRhs`; `data`
-//! is [`DataRhs`], with a gate's power by libm `pow` as `MultiRhs` has it
-//! (`data pow`: the cost of the data alone) or by multiplication (`data
-//! mul`: what a general cell would do).
+//! ratio is taken within a round. A time is the thread's own processor time
+//! (on macOS; elsewhere the clock on the wall), which leaves out the time
+//! the thread waited for a processor on a busy machine. `hard` is msoaxon's
+//! own `MultiRhs`; `data, calls` is [`DataRhs`] deciding what a gate
+//! computes once per compartment, `data, columns` once per block of gates.
 
 use channel_data::{Cell, DataRhs};
 use msoaxon_engine::core::MultiRhs;
 use msoaxon_engine::integrate::{Events, Integrator, Model, Settled, Spike};
 use std::hint::black_box;
 use std::time::Instant;
+
+/// The processor time this thread has used [s].
+#[cfg(target_os = "macos")]
+fn clock() -> f64 {
+    #[repr(C)]
+    struct Timespec {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut Timespec) -> i32;
+    }
+    /// CLOCK_THREAD_CPUTIME_ID of macOS's <time.h>
+    const THREAD: i32 = 16;
+    let mut time = Timespec {
+        seconds: 0,
+        nanoseconds: 0,
+    };
+    // SAFETY: clock_gettime writes one timespec, two 64-bit integers on
+    // macOS, through a pointer that is valid for it.
+    let failed = unsafe { clock_gettime(THREAD, &mut time) };
+    assert_eq!(failed, 0, "clock_gettime");
+    time.seconds as f64 + time.nanoseconds as f64 * 1e-9
+}
+
+/// The clock on the wall [s], where the thread's own is not known.
+#[cfg(not(target_os = "macos"))]
+fn clock() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/");
 /// How long one measurement runs its rounds [s].
@@ -66,9 +98,9 @@ fn rounds(fs: &mut [&mut dyn FnMut()]) -> Vec<Vec<f64>> {
     while round < 7 || begin.elapsed().as_secs_f64() < SECONDS {
         for k in 0..fs.len() {
             let i = (k + round) % fs.len();
-            let t = Instant::now();
+            let t = clock();
             fs[i]();
-            times[i].push(t.elapsed().as_secs_f64());
+            times[i].push(clock() - t);
         }
         round += 1;
     }
@@ -115,13 +147,13 @@ fn differences(a: &[f64], b: &[f64]) -> Vec<f64> {
 fn equations(grid: bool) {
     let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
     let hard: MultiRhs = cell.hard(0.0);
-    let pow: DataRhs = cell.data(&channels, 0.0, true);
-    let mul: DataRhs = cell.data(&channels, 0.0, false);
+    let calls: DataRhs = cell.data(&channels, 0.0, false);
+    let columns: DataRhs = cell.data(&channels, 0.0, true);
     let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
     let xs = states(n, len, grid);
     let nnz = Model::pattern(&hard).unwrap().0.len();
-    let passes = if grid { 40 } else { 25 };
-    let calls = (passes * xs.len()) as f64;
+    let passes = if grid { 12 } else { 8 };
+    let count = (passes * xs.len()) as f64;
 
     fn all<R: Model>(rhs: &R, xs: &[Vec<f64>], passes: usize, v_only: bool, len: usize) {
         let mut out = vec![0.0; len];
@@ -147,25 +179,31 @@ fn equations(grid: bool) {
     }
     let t = rounds(&mut [
         &mut || all(&hard, &xs, passes, false, len),
-        &mut || all(&pow, &xs, passes, false, len),
-        &mut || all(&mul, &xs, passes, false, len),
+        &mut || all(&calls, &xs, passes, false, len),
+        &mut || all(&columns, &xs, passes, false, len),
         &mut || all(&hard, &xs, passes, true, len),
-        &mut || all(&pow, &xs, passes, true, len),
-        &mut || all(&mul, &xs, passes, true, len),
+        &mut || all(&calls, &xs, passes, true, len),
         &mut || jac(&hard, &xs, passes, nnz),
-        &mut || jac(&pow, &xs, passes, nnz),
+        &mut || jac(&calls, &xs, passes, nnz),
+        &mut || jac(&columns, &xs, passes, nnz),
     ]);
-    let gates = [0, 1, 2].map(|k| differences(&t[k], &t[k + 3]));
-    let per_gate = 1e9 / calls / (len - n) as f64;
-    let per_call = 1e9 / calls;
+    // a gate's part of a call: the whole of it less the voltages' part
+    let gates = [
+        differences(&t[0], &t[3]),
+        differences(&t[1], &t[4]),
+        differences(&t[2], &t[4]),
+    ];
+    let per_call = 1e9 / count;
     if grid {
+        let per_gate = per_call / (len - n) as f64;
         head(&format!(
             "gates: one gate's rate, ns per call, on -120 to +60 mV in 0.1 mV steps \
              ({} rounds)",
             t[0].len()
         ));
         row("hard", "ns", per_gate, &gates[0], &gates[0]);
-        row("data", "ns", per_gate, &gates[1], &gates[0]);
+        row("data, calls", "ns", per_gate, &gates[1], &gates[0]);
+        row("data, columns", "ns", per_gate, &gates[2], &gates[0]);
         return;
     }
     head(&format!(
@@ -173,15 +211,13 @@ fn equations(grid: bool) {
         t[0].len()
     ));
     row("equations, hard", "ns", per_call, &t[0], &t[0]);
-    row("equations, data pow", "ns", per_call, &t[1], &t[0]);
-    row("equations, data mul", "ns", per_call, &t[2], &t[0]);
+    row("equations, calls", "ns", per_call, &t[1], &t[0]);
+    row("equations, columns", "ns", per_call, &t[2], &t[0]);
     row("voltages, hard", "ns", per_call, &t[3], &t[3]);
-    row("voltages, data pow", "ns", per_call, &t[4], &t[3]);
-    row("voltages, data mul", "ns", per_call, &t[5], &t[3]);
-    row("gates, hard", "ns", per_call, &gates[0], &gates[0]);
-    row("gates, data", "ns", per_call, &gates[1], &gates[0]);
-    row("Jacobian, hard", "ns", per_call, &t[6], &t[6]);
-    row("Jacobian, data", "ns", per_call, &t[7], &t[6]);
+    row("voltages, data", "ns", per_call, &t[4], &t[3]);
+    row("Jacobian, hard", "ns", per_call, &t[5], &t[5]);
+    row("Jacobian, calls", "ns", per_call, &t[6], &t[5]);
+    row("Jacobian, columns", "ns", per_call, &t[7], &t[5]);
 }
 
 /// `search`: BinarySearch.m's halving search for the step threshold, as
@@ -201,7 +237,7 @@ fn search() {
             .map(|s| Settled::new(s[0], s[1] as usize, s[2])),
     };
     let tols = (tols[0], tols[1], tols[2]);
-    let (max_i, zoom) = (limits[0], limits[1]);
+    let limits = (limits[0], limits[1]);
     fn halve<R: Model>(
         it: &mut Integrator<R>,
         y0: &[f64],
@@ -215,27 +251,28 @@ fn search() {
             Err(_) => panic!("the search failed"),
         }
     }
-    let mut hard = Integrator::new(cell.hard(max_i)).unwrap();
-    let mut pow = Integrator::new(cell.data(&channels, max_i, true)).unwrap();
-    let mut mul = Integrator::new(cell.data(&channels, max_i, false)).unwrap();
+    let mut hard = Integrator::new(cell.hard(limits.0)).unwrap();
+    let mut calls = Integrator::new(cell.data(&channels, limits.0, false)).unwrap();
+    let mut columns = Integrator::new(cell.data(&channels, limits.0, true)).unwrap();
     let mut found = [0.0f64; 3];
-    let (f0, rest) = found.split_at_mut(1);
-    let (f1, f2) = rest.split_at_mut(1);
+    let [f0, f1, f2] = found.each_mut();
     let t = rounds(&mut [
-        &mut || f0[0] = halve(&mut hard, &y0, &edges, tols, &events, (max_i, zoom)),
-        &mut || f1[0] = halve(&mut pow, &y0, &edges, tols, &events, (max_i, zoom)),
-        &mut || f2[0] = halve(&mut mul, &y0, &edges, tols, &events, (max_i, zoom)),
+        &mut || *f0 = halve(&mut hard, &y0, &edges, tols, &events, limits),
+        &mut || *f1 = halve(&mut calls, &y0, &edges, tols, &events, limits),
+        &mut || *f2 = halve(&mut columns, &y0, &edges, tols, &events, limits),
     ]);
     head(&format!(
-        "search: the step threshold by halving from {max_i} pA to a step of {zoom} pA, \
+        "search: the step threshold by halving from {} pA to a step of {} pA, \
          ms per search ({} rounds)",
+        limits.0,
+        limits.1,
         t[0].len()
     ));
     row("hard", "ms", 1e3, &t[0], &t[0]);
-    row("data pow", "ms", 1e3, &t[1], &t[0]);
-    row("data mul", "ms", 1e3, &t[2], &t[0]);
+    row("data, calls", "ms", 1e3, &t[1], &t[0]);
+    row("data, columns", "ms", 1e3, &t[2], &t[0]);
     println!(
-        "found [pA]: hard {}, data pow {}, data mul {}; Python's search {}",
+        "found [pA]: hard {}, data calls {}, data columns {}; Python's search {}",
         found[0],
         found[1],
         found[2],

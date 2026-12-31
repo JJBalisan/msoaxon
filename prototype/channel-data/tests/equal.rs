@@ -54,8 +54,8 @@ fn the_equations_are_the_hand_written_ones_within_1e_12() {
     let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
     let hard = cell.hard(900.0);
     let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
-    for powf in [true, false] {
-        let data = cell.data(&channels, 900.0, powf);
+    for columns in [true, false] {
+        let data = cell.data(&channels, 900.0, columns);
         assert_eq!(data.nstates(), len);
         let (mut most, mut same) = (0.0f64, 0);
         let (mut a, mut b) = (vec![0.0; len], vec![0.0; len]);
@@ -69,7 +69,7 @@ fn the_equations_are_the_hand_written_ones_within_1e_12() {
             same += a.iter().zip(&b).filter(|(x, y)| x == y).count();
         }
         println!(
-            "powf {powf}: largest difference {most:e}; {same} of {} equal",
+            "columns {columns}: largest difference {most:e}; {same} of {} equal",
             2000 * len
         );
         assert!(most < 1e-12, "{most:e}");
@@ -79,7 +79,11 @@ fn the_equations_are_the_hand_written_ones_within_1e_12() {
 #[test]
 fn the_jacobian_is_the_hand_written_one() {
     let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
-    let (hard, data) = (cell.hard(900.0), cell.data(&channels, 900.0, false));
+    let hard = cell.hard(900.0);
+    let (calls, data) = (
+        cell.data(&channels, 900.0, false),
+        cell.data(&channels, 900.0, true),
+    );
     let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
     let pattern = Model::pattern(&hard).unwrap();
     assert_eq!(pattern, data.pattern().unwrap());
@@ -88,9 +92,11 @@ fn the_jacobian_is_the_hand_written_one() {
     let mut most = 0.0f64;
     for x in states(n, len).iter().take(500) {
         Model::jacobian(&hard, 7.0, x, &mut a);
-        data.jacobian(7.0, x, &mut b);
-        for (x, y) in a.iter().zip(&b) {
-            most = most.max((x - y).abs() / x.abs().max(y.abs()).max(1e-6));
+        for rhs in [&calls, &data] {
+            rhs.jacobian(7.0, x, &mut b);
+            for (x, y) in a.iter().zip(&b) {
+                most = most.max((x - y).abs() / x.abs().max(y.abs()).max(1e-6));
+            }
         }
     }
     println!("largest difference {most:e}");
@@ -187,12 +193,12 @@ fn the_search_finds_the_threshold_of_msoaxon() {
         .ok()
         .unwrap();
     assert_eq!(found, python);
-    for powf in [true, false] {
-        let mut data = Integrator::new(cell.data(&channels, limits.0, powf)).unwrap();
+    for columns in [true, false] {
+        let mut data = Integrator::new(cell.data(&channels, limits.0, columns)).unwrap();
         let found = data
             .halving(&y0, &edges, tols, &events, limits)
             .ok()
             .unwrap();
-        assert_eq!(found, python, "powf {powf}");
+        assert_eq!(found, python, "columns {columns}");
     }
 }
