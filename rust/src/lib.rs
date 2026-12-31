@@ -77,7 +77,7 @@ use std::time::{Duration, Instant};
 
 /// The number of this interface with Python; `_fast._INTERFACE` must equal it
 /// and says when to raise both.
-const INTERFACE: u32 = 1;
+const INTERFACE: u32 = 2;
 
 // Building a problem used to raise ValueError. Running it raises RuntimeError.
 pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);

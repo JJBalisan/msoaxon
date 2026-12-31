@@ -86,8 +86,10 @@ SCAN_END = 0.6
 def in_rust(search: str, *args: object, **kw: object) -> Any:
     """Runs a search of msoaxon_core (searches.rs) over a Python function.
 
-    An error of the function leaves it as it is, but for a SolverError, which
-    is for msoaxon's own code: that becomes a RuntimeError (_fast._plain).
+    An error of the function leaves it as it is, with the marks that it has: a
+    run that failed is claimed for its search where it called the solver, so
+    no owner is named here. Only a SolverError that the extension made, which
+    is for msoaxon's own code, becomes a RuntimeError (_fast._plain).
     """
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
