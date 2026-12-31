@@ -288,6 +288,7 @@ def integrate(
     n_volt: int | None = None,
     own: _bisect.Own | None = None,
     lead: tuple[Hashable, "_fast.Native", float] | None = None,
+    arm: tuple["_fast.Native", float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
@@ -325,10 +326,11 @@ def integrate(
             "trials": return Native.event_trials over this "Events" run
             (quiet given), solving nothing here.
         n_volt: The number of compartments, whose voltages are the first
-            states. Given, the check of the prefix looks at every one of
-            them, not only at the spike event's (#430, start_up_spike);
-            None: only at that.
-        lead: (key, rhs_without_stimulus, until) of an "Events" run,
+            states: the check of the prefix looks at every one of them
+            (start_up_spike). None: no check.
+        lead: (key, rhs_without_stimulus, until) of an "Events" run, or
+            of a run that shares no quiet prefix although it has one (a
+            Two's step and synaptic inputs, #476),
             the first two as in `quiet`: the check of decide="search"
             and "checked" reads the stretch from 0 to `until` [ms], and
             that alone, whatever this run lists. It is the time before
@@ -340,9 +342,15 @@ def integrate(
             Where it is not the quiet prefix it is solved here with no
             stimulus, for the check alone; the run itself is as without
             `lead`. `until` is never before the quiet prefix's end: the
-            caller makes it a breakpoint of the run (multi.mso_axon), so
+            caller makes it a breakpoint of the run (multi._cut_at_stretch), so
             the run's own spike event watches from there on. None: the
             check reads the quiet prefix.
+        arm: (rhs_without_stimulus, until) of a search's "Events" run,
+            as in `lead`: decide="search" and "checked" watch for a
+            spike from `until` on, where the input starts. Events of no
+            conductance may come earlier, and a drift that meets the
+            criterion there answers no input (#476). None: they watch
+            from the end of the quiet prefix.
         own: The search this run is a probe of, if that search ends at
             its own solver failure (_bisect.Own): handed on to each call
             of the solver here, where alone a failure is claimed for it
@@ -354,9 +362,8 @@ def integrate(
 
     Raises:
         _bisect.FiresWithoutInputError: With decide="search" or
-            "checked", if axon - soma reaches the criterion before the
-            input, at the spike event's compartment or, with n_volt, if
-            any compartment fires there (start_up_spike).
+            "checked", if a compartment spikes before the input
+            (start_up_spike).
         RuntimeError: If the solver fails on a segment.
     """
     if decide == "trials":  # each trial finds its own edges and prefix
@@ -382,14 +389,14 @@ def integrate(
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
     if decide in ("search", "checked"):
         first = cuts[0] if cuts else t_end
-        before, peak = prefix, early
+        before = prefix
         if lead is not None and not (prefix is not None and lead[2] == first):
             # the stretch to read is lead's and not this run's quiet
             # prefix, which ends at the first event listed: events of no
             # conductance came first, or (a search's probe at zero) the
             # protocol's stretch ends before what this run lists
             first = min(lead[2], t_end)
-            before, peak = None, -np.inf
+            before = None
             if first > 0:
                 before = lead[1].quiet_prefix(
                     lead[0],
@@ -400,15 +407,17 @@ def integrate(
                     max_step,
                     **mine,
                 )
-                peak = _prefix_peak(before, spike, t_end)
         none = lead is not None and lead[2] >= t_end
         _bisect.check_quiet_prefix(
-            peak,
-            spike.factor,
-            first,
-            start_up_spike(before, n_volt, spike.factor),
-            **({"no_input": True} if none else {}),
+            first, start_up_spike(before, n_volt), no_input=none
         )
+        if arm is not None:
+            tols = rtol, atol, max_step
+            part = _unwatched(arm[0], edges, y, arm[1], tols, spike, mine)
+            if part is not None:
+                edges = [arm[1], *(e for e in edges if e > arm[1])]
+                y = part[1][:, -1]
+                early = np.max([early, _prefix_peak(part, spike, t_end)])
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -435,6 +444,43 @@ def integrate(
         t = np.concatenate([prefix[0], t[1:]])
         sol_y = np.vstack([prefix[1].T, sol_y[1:]])
     return t, sol_y
+
+
+def _unwatched(
+    silent: "_fast.Native",
+    edges: list[float],
+    y: np.ndarray,
+    arm: float,
+    tols: tuple[float, float, float],
+    spike: SpikeStop,
+    mine: dict[str, Any],
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """A search's run from its first edge to `arm`, solved with no event.
+
+    None where the run needs no such part: `arm` is its first edge, or its
+    end (it has no input at all), or the spike event does not stop it
+    before `arm`: it is then left in one piece, with every bit as it was.
+
+    Args:
+        silent: The run's equations without its stimulus: the state at
+            `arm` is then the same at every amplitude of a search.
+        edges: The run's edges [ms], with `arm` among them.
+        y: The state at the first edge.
+        arm: See integrate().
+        tols: (rtol, atol, max_step).
+        spike: The run's spike event.
+        mine: {"own": own} for a probe that has one, else {}.
+
+    Returns:
+        (t, y), y shaped (n_states, len(t)), as a quiet prefix; or None.
+    """
+    if not edges[0] < arm < edges[-1]:
+        return None
+    before = [*(e for e in edges if e < arm), arm]
+    if not silent.run_segments(before, y, *tols, spike, **mine)[2]:
+        return None
+    t, x, _ = silent.run_segments(before, y, *tols, **mine)
+    return t, x.T
 
 
 def _crosses(
@@ -465,72 +511,63 @@ def _prefix_peak(
 
 @_checks.own
 class StartUp(NamedTuple):
-    """A compartment past the criterion before the input (start_up_spike)."""
+    """A compartment that spiked before the input (start_up_spike)."""
 
     compartment: int  # 1-indexed
-    t: float  # when it was highest by the rule [ms]
+    t: float  # when it was highest [ms]
     rise: float  # its voltage then, above its own at t = 0 [mV]
-    over_soma: float  # (compartment - soma) then, less the same at t = 0
+    upstroke: float  # its fastest rise [mV/ms]
 
 
 def start_up_spike(
-    prefix: tuple[np.ndarray, np.ndarray] | None,
-    n_volt: int | None,
-    criterion: float,
+    prefix: tuple[np.ndarray, np.ndarray] | None, n_volt: int | None
 ) -> StartUp | None:
-    """The rule for "a compartment crossed the criterion before the input".
+    """The rule for "the cell spiked before the input" (#476).
 
-    The start of a cell that is not at rest can fire far from the
-    compartment a search watches (#430). This is a test of voltages, not
-    of a spike: a compartment counts if, at one moment of the stretch
-    before the input, BOTH are above the criterion:
+    The start of a cell that is not at rest can fire, also far from the
+    compartment a search watches (#430). It did if one compartment, in
+    the stretch before the input, both
 
-    (a) how far it stands above the soma, less how far it stood above it
-        at t = 0;
-    (b) how far it has risen above its own voltage at t = 0.
+    - rises by at least _bisect.START_UP_RISE above its own voltage at
+      t = 0, and
+    - has an upstroke of at least _bisect.START_UP_UPSTROKE: the largest
+      forward difference over consecutive solver steps.
 
-    (a) is taken less its value at t = 0, so a cell at rest with its far
-    axon above its soma gives 0 there (a rebalanced Multi at -80 mV rests
-    11.8 mV higher there, and nothing moves). (a) alone would still refuse
-    a cell whose soma only falls while no compartment rises
-    (klt_to_leak="chord" from -60 mV): (b) is there for that one. (b)
-    alone would count a cell whose compartments all rise together (a
-    Multi from -80 mV: 14.1 mV of rise, 0.03 mV by (a)).
+    The two need not come at the same time. Every compartment counts, the
+    soma and the cell's node too, and the search's spike criterion does
+    not: a slow drift is no spike, however far it goes, and nor is a far
+    axon that rests above its soma.
 
-    Being a test of voltages, it errs both ways. A compartment that
-    drifts up by more than the criterion, and more than the soma does by
-    that much, counts though it makes no spike. And a spike is missed
-    where the soma rises with the axon, so that (a) stays under the
-    criterion.
-
-    This is the whole rule, as the owner decided (first review of #468);
-    a test for a real spike in its place is #476. To change the rule,
-    change this function.
+    This is the whole rule. To change it, change this function.
 
     Args:
         prefix: (t, y) of the stretch before the input, y shaped
             (n_states, len(t)), from t = 0; or None.
         n_volt: The number of compartments, whose voltages are the first
             states; None: no check.
-        criterion: The spike criterion [mV].
 
     Returns:
-        The compartment where the smaller of (a) and (b) is largest, with
-        both as they are at that moment, if that is above the criterion
-        (it has crossed the criterion by the rule); else None.
+        Of the compartments that spiked, the one that rose most; None if
+        none did. Fewer than two samples hold no rise, so no spike.
     """
     if prefix is None or n_volt is None:
         return None
     t, y = prefix
-    rise = y[:n_volt] - y[:n_volt, :1]  # (b), per compartment and time
-    over = rise - rise[0]  # (a): the soma is the first compartment
-    both = np.minimum(rise, over)
-    k, i = np.unravel_index(int(both.argmax()), both.shape)
-    if not both[k, i] > criterion:
+    if len(t) < 2:
         return None
-    return StartUp(
-        int(k) + 1, float(t[i]), float(rise[k, i]), float(over[k, i])
-    )
+    rise = y[:n_volt] - y[:n_volt, :1]
+    high = np.flatnonzero(rise.max(axis=1) >= _bisect.START_UP_RISE)
+    if not high.size:  # nearly every cell
+        return None
+    upstroke = (np.diff(y[high]) / np.diff(t)).max(axis=1)
+    fast = upstroke >= _bisect.START_UP_UPSTROKE
+    if not fast.any():
+        return None
+    high, upstroke = high[fast], upstroke[fast]
+    n = int(rise[high].max(axis=1).argmax())
+    k = int(high[n])
+    i = int(rise[k].argmax())
+    return StartUp(k + 1, float(t[i]), float(rise[k, i]), float(upstroke[n]))
 
 
 def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:

@@ -551,8 +551,16 @@ input.
 
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
-the axon stood the criterion above the soma and above its own start (#506). It
-can also come from an input at the soma: with a short AIS
+the axon stood the criterion above the soma and above its own start at one
+moment (#506). That must come from the input: the cell is run once more without
+it, and only what stands the criterion higher than in that run counts (#476). A
+spike that the input only moves to another time does not. To tell, the peaks of
+the two runs are matched by height, the highest with the highest and so on, and
+one of them must be the criterion above its match. So a drift, a spike or
+repeated firing that the axon has by itself also gives `inf`: with
+`Multi(v0=-60.0)`, `events=synaptic.PairSource(start=0.1)` and `ceiling=0.3` the
+answer is `inf`, although compartment 45 spikes. The error can
+also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the
 criterion by the input alone, with no spike. `inf` stays the answer where no

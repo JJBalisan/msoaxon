@@ -38,7 +38,8 @@ class NotAtRestWarning(UserWarning):
     Without rebalance_rest, multi.membrane(v0) makes only the leak reversal
     v0, and the leak is too small to hold the cell there: started at a v0
     other than -68 mV, it goes back to about -68 mV within a few ms, and
-    from a v0 of about -62 mV up that start fires a spike in the far axon.
+    with the default channels from a v0 of about -62 mV up that start fires
+    a spike in the far axon.
     With klt_to_leak the leak reversal is another one and the cell goes
     elsewhere; the text then names no voltage.
     The results are those of that start, as in msoAxon.m; a search refuses
@@ -708,8 +709,9 @@ def not_at_rest(v0: float, paste: str, klt_to_leak: bool = False) -> str:
         why = (
             "rebalance_rest only its leak reversal is v0, and the leak is too "
             "small to hold the cell there: it goes back toward about -68 mV, "
-            "where its gates start, within a few ms, and from a v0 of about "
-            "-62 mV up that start fires a spike in the far axon"
+            "where its gates start, within a few ms, and with the default "
+            "channels from a v0 of about -62 mV up that start fires a spike "
+            "in the far axon"
         )
     return (
         f"the 45-compartment cell starts at {v0:g} mV, but without {why}. "
