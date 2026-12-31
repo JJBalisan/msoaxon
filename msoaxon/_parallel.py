@@ -12,6 +12,7 @@ import secrets
 import signal
 import sys
 import threading
+import traceback
 import types
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
@@ -651,6 +652,27 @@ def _as_they_end(
     return done
 
 
+def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
+    """Whether it is Python's error for a fork server that died (#584).
+
+    Known by where it was raised, as a caller's error can have the same text:
+    in multiprocessing's sendfds(), while this pool started a worker.
+    """
+    frames = [f for f, _ in traceback.walk_tb(error.__traceback__)]
+    if not frames:
+        return False
+    last = frames[-1]
+    return (
+        last.f_code.co_name == "sendfds"
+        and last.f_globals.get("__name__") == "multiprocessing.reduction"
+        and any(
+            f.f_code is _Pool.submit.__code__
+            and f.f_locals.get("self") is pool  # no self: a cleared frame
+            for f in frames
+        )
+    )
+
+
 def _map(
     pool: futures.Executor,
     fn: Callable[[Any], Any],
@@ -685,9 +707,16 @@ def _map(
             done = list(pool.map(call, tasks, chunksize=chunksize))
         else:
             done = _as_they_end(pool, call, tasks, each)
-    except (BrokenProcessPool, ConnectionError, EOFError) as e:
+    except (RuntimeError, ConnectionError, EOFError) as e:
         # the last two: Python 3.14's forkserver loads the script itself, and
-        # when it dies of that, the pool cannot reach it to start a worker
+        # when it dies of that, the pool cannot reach it to start a worker.
+        # 3.13's does too, and on macOS the error is then a RuntimeError
+        if (
+            isinstance(e, RuntimeError)
+            and not isinstance(e, BrokenProcessPool)
+            and not _server_died(e, pool)
+        ):
+            raise  # any other one: the caller's or the task's own
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
