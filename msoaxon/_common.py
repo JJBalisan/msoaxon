@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _removed, _solve, constants as C, synaptic
+from msoaxon import _bisect, _checks, _removed, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -495,9 +495,7 @@ def input_error(
         None for any other error, which stays as it is.
     """
     text = str(error)
-    if isinstance(error, RuntimeError) and text.startswith(
-        "integration failed"
-    ):
+    if _bisect.solver_failed(error):
         if stim_type not in ("Synaptic", "SynapticPair"):
             size = f"amplitude {I!r}"
         elif type(syn) is synaptic.SynParams:
