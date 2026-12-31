@@ -234,6 +234,8 @@ READS = {
         ["morph.lateral", "morph.medial", "morph.n"],
     ),
     "coincidence.py::_first_event": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_silenced": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_peaks": (OTHER, ["np.diff"]),
     "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_as_floats": (
         OWN_SOURCE,

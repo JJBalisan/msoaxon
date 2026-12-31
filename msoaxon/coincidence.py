@@ -245,8 +245,12 @@ def _check_elsewhere(
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
     A compartment counts by what it does once the input has started
-    (_new_rise): a drift from a start away from rest that came before the
-    input is no spike (#476). One that is still under way then can count.
+    (_new_rise). If one does, the same cell is run once more without the
+    input, and only what the input adds to that run counts (_by_input): not
+    a drift from a start away from rest, before the input or still under
+    way when it starts, nor a spike that comes without it (#476). If the
+    solver fails on that run there is nothing to compare with, and what
+    _new_rise found stands.
 
     Left out, and inf is then the answer: a cell with no sodium current
     (_has_sodium), which cannot fire; the dendrites, which an input there
@@ -288,6 +292,20 @@ def _check_elsewhere(
             met[np.asarray(dendrite) - 1] = False
     if not met.any():
         return
+    if stim == "Events":
+        syn = _silenced(syn)
+    try:
+        alone, x = _dispatch._run(
+            cell, stim, start, stop, 0.0, T_END, input_node=input_node, syn=syn
+        )  # fmt: skip
+    except RuntimeError as e:
+        if not _bisect.solver_failed(e):
+            raise
+    else:
+        onset = t[during][0]
+        met &= _by_input(t, v, alone, x[:, : morph.n], onset, factor)
+        if not met.any():
+            return
     # rounded down: a rise just short of the criterion does not show as it
     own = math.floor(above_soma[during, node].max() * 100) / 100
     raise error(
@@ -316,6 +334,111 @@ def _new_rise(v: np.ndarray, during: np.ndarray, factor: float) -> np.ndarray:
     heights = np.stack([v - v[:, :1], v - v[0]])[:, during]
     met = (heights >= factor) & (heights - heights[:, :1] >= factor)
     return met.all(axis=0).any(axis=0)
+
+
+def _by_input(
+    t: np.ndarray,
+    v: np.ndarray,
+    alone: np.ndarray,
+    v_alone: np.ndarray,
+    onset: float,
+    factor: float,
+) -> np.ndarray:
+    """Which compartments rise because of the input (#476).
+
+    The run is compared with one of the same cell without the input, by a
+    compartment's height: above the soma or above its own start, whichever
+    is less. It counts if
+
+    - at one moment it stands `factor` or more on both, and `factor` or
+      more higher on both than without the input at that same time (read
+      between the solver's steps by a straight line), and
+    - that is no response that only came at another time (_new_peak).
+
+    Args:
+        t: The times of the run with the input [ms].
+        v: Its voltages (n_times, n_compartments) [mV].
+        alone: The times of the run without the input [ms].
+        v_alone: Its voltages [mV].
+        onset: When the input starts [ms].
+        factor: The spike criterion [mV].
+    """
+
+    def heights(v: np.ndarray) -> np.ndarray:
+        return np.stack([v - v[:, :1], v - v[0]])
+
+    during = t >= onset
+    same = np.column_stack([np.interp(t, alone, one) for one in v_alone.T])
+    high, base = heights(v)[:, during], heights(same)[:, during]
+    apart = ((high >= factor) & (high - base >= factor)).all(axis=0).any(axis=0)
+    # each on its own steps: a spike's top is not read between two
+    ours, theirs = heights(v).min(axis=0), heights(v_alone).min(axis=0)
+    for k in np.flatnonzero(apart):
+        one = alone, v_alone[:, [k]].T
+        spikes = _solve.start_up_spike(one, 1) is not None
+        apart[k] = _new_peak(ours[:, k], theirs[:, k], spikes, factor)
+    return apart
+
+
+def _new_peak(
+    ours: np.ndarray, theirs: np.ndarray, spikes: bool, factor: float
+) -> bool:
+    """Whether a height has a peak that the run without the input has not.
+
+    The peaks of the two runs are matched by rank, the highest with the
+    highest and so on, and not by time: a peak that the input only moves is
+    not its own. One is if it is `factor` or more above its match (above 0
+    where none is left). A spike without the input matches any one peak,
+    however high. Our peaks are those that stand out by `factor`, so that
+    ripples on one are not counted; theirs are all.
+
+    Args:
+        ours: The height at each step of the run with the input [mV].
+        theirs: The same without the input.
+        spikes: Whether the compartment spikes without the input
+            (_solve.start_up_spike).
+        factor: The spike criterion [mV].
+    """
+    mine = _peaks(ours, factor)
+    match = _peaks(theirs, 0.0)[: len(mine)]
+    match = np.pad(match, (0, len(mine) - len(match)))
+    own = mine - match >= factor
+    if spikes:
+        own &= match < _bisect.START_UP_RISE
+    return bool(own.any())
+
+
+def _peaks(height: np.ndarray, least: float) -> np.ndarray:
+    """The peaks of a height [mV] that stand out by `least`, highest first.
+
+    A peak stands out if the height rises to it and falls from it by that
+    much before it goes higher. A run may start or end in a peak.
+    """
+    low = min(0.0, height.min()) - 2 * least - 1
+    h = np.concatenate(
+        [[low], height[np.diff(height, prepend=low) != 0], [low]]
+    )
+    up = np.diff(h) > 0
+    turns = h[1:-1][up[:-1] != up[1:]]  # a top, a dip, ..., a top
+    found, top, dip = [], low, low
+    for turn in [*turns.tolist(), low]:
+        if top - dip >= least and top - turn >= least:
+            found.append(top)
+            top = dip = turn
+        elif turn > top:
+            top = turn
+        elif top - dip < least and turn < dip:
+            top = dip = turn
+    return np.sort(found)[::-1]
+
+
+def _silenced(syn: synaptic.SynParams) -> synaptic.SynParams:
+    """A run's settings with no conductance in any event.
+
+    Each event keeps its onset, so both runs have the same breakpoints.
+    """
+    silent = tuple(dataclasses.replace(e, g=0.0) for e in syn.events)
+    return dataclasses.replace(syn, events=silent)
 
 
 def _first_event(syn: synaptic.SynParams) -> float:
@@ -3374,9 +3497,9 @@ def coincident_threshold(
             compartment of a Multi's axon met the criterion: in one more
             run at the largest amplitude that ran, it stood the criterion
             above the soma and above its own start at one moment, and had
-            risen by as much on both since the input started (a drift from
-            before the input does not count, but one still under way when
-            the input starts can, #476). The message names the
+            risen by as much on both since the input started. What the cell
+            does in a run without the input too, a drift or a spike of its
+            own, does not count (#476). The message names the
             compartments. Give the cell one of them as
             its node, or a lower criterion. (A compartment close to the
             input can meet it by the input alone, with no spike.) Only

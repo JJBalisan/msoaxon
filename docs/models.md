@@ -544,17 +544,17 @@ input.
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
 the axon stood the criterion above the soma and above its own start at one
-moment, and had risen by as much on both since the input started (#506; a
-drift before the input does not count, #476). A drift that is still under way
-when the input starts can raise it with no spike: that takes a cell started off
-its rest and an input in about the first millisecond, or a criterion of a few
-tenths of a mV. It can also come from an input at the soma: with a short AIS
+moment, and had risen by as much on both since the input started (#506). That
+rise must come from the input: the cell is run once more without it, and a
+drift or a spike that comes in that run too, at the same time or another, does
+not count (#476). So `inf` can also be the answer for a cell that starts off its
+rest and whose axon spikes by itself after the input has started. The error can
+also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the
 criterion by the input alone, with no spike. `inf` stays the answer where no
-compartment met the criterion, and for a cell with no
-sodium current, which cannot fire. With `ceiling=math.inf` it comes with a
-`SearchLimitWarning`.
+compartment met the criterion, and for a cell with no sodium current, which
+cannot fire. With `ceiling=math.inf` it comes with a `SearchLimitWarning`.
 
 The other searches (`coincident_threshold_curve`, `lowest_threshold`,
 `coincidence_window`, `rheobase_current` and the resonance searches) return

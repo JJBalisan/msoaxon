@@ -363,6 +363,13 @@ def test_a_spike_that_the_input_only_moves_is_not_its_own(start, criterion):
         assert elsewhere(BY_ITSELF, events, criterion, g) == np.inf
 
 
+def test_a_moved_spike_is_silence_also_where_it_just_meets_the_criterion():
+    # compartments near the node reach 6 mV in only one of the two runs
+    events = synaptic.PairSource(start=0.1, node=45)
+    assert elsewhere(Multi(v0=-62.0), events, 6.0, 0.1) == np.inf
+    assert elsewhere(Multi(v0=-62.0), events, 10.0, 0.1) == np.inf
+
+
 @pytest.mark.parametrize("criterion", [6.0, 10.0])
 def test_a_further_spike_that_the_input_adds_is_seen(criterion):
     # one by itself, and one that the events at 10 ms fire
@@ -450,6 +457,32 @@ def test_the_two_runs_are_compared_at_equal_times():
         lambda t: 5 + hump(t, 4.0, 90.0) + hump(t, 12.0, 90.0) - 5 * (t == 0),
         lambda t: 5 + hump(t, 4.0, 90.0) - 5 * (t == 0),
         1.0,
+    )
+
+
+def test_the_peaks_of_a_height():
+    def peaks(height, least):
+        return coincidence._peaks(np.array(height, float), least).tolist()
+
+    ripple = [0, 5, 4, 9, 8, 20, 19, 19.5, 3, 3, 12, 12, 2, 6]
+    assert peaks(ripple, 0.0) == [20, 19.5, 12, 9, 6, 5]
+    assert peaks(ripple, 5.0) == [20, 12]
+    assert peaks(ripple, 4.0) == [20, 12, 6]
+    assert peaks([7, 3, 1], 2.0) == [7]  # it starts in one
+    assert peaks([-9, -3, -8], 5.0) == [-3]
+    assert peaks([0, 0], 1.0) == [0]
+
+
+def test_a_peak_is_the_inputs_own_if_it_beats_its_match():
+    own = coincidence._new_peak
+    one, two = np.array([0.0, 90, 0]), np.array([0.0, 90, 0, 80, 0])
+    slow = np.array([0.0, 35, 0])
+    assert own(two, one, True, 10.0)
+    assert not own(one, np.array([0.0, 75, 0]), True, 10.0)  # both spikes
+    assert own(one, slow, False, 10.0)  # a drift hides none
+    # just under the criterion without the input, and just over it with it
+    assert not own(
+        np.array([0.0, 10.1, 0]), np.array([0.0, 9.9, 0]), True, 10.0
     )
 
 
