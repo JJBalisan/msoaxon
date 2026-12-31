@@ -896,7 +896,8 @@ def _twice(
     """Raises Python's TypeError for the first of names among given."""
     for name in given:
         if name in names:
-            text = f"{fn}() got multiple values for {what} {name!r}"
+            said = _removed.shown(name)
+            text = f"{fn}() got multiple values for {what} {said}"
             # Preserve duplicate binding even for a subclass, but only
             # a plain key can identify a removed keyword.
             removed = _removed.cell_keyword(name) if type(name) is str else None

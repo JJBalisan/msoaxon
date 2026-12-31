@@ -809,7 +809,7 @@ def best_frequency(
             if k in ("v0", "node", "model_kw"):
                 raise TypeError(
                     "best_frequency() got multiple values for keyword "
-                    f"argument {k!r}"
+                    f"argument {_removed.shown(k)}"
                 )
     _checks.check_environment()  # before the arguments, as since #321
     _checks.only_plain("freqs", freqs)

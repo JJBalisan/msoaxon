@@ -188,6 +188,9 @@ def _unknown_keyword(
         raise better from None
 
 
+_HANDED_ON = frozenset({"I", "stim_type", "amp"})
+
+
 def refuse_handed_on(kw: dict[str, Any]) -> None:
     """Raises for a keyword of model_kw that no run of a search can take.
 
@@ -201,12 +204,7 @@ def refuse_handed_on(kw: dict[str, Any]) -> None:
         TypeError: Naming the keyword, as msoaxon.run does.
     """
     for name in kw:
-        if name in ("I", "stim_type", "amp"):
-            if type(name) is not str:
-                # it only equals the old name, so no hint is about it
-                raise TypeError(
-                    f"msoaxon.run() got an unexpected keyword argument {name!r}"
-                )
+        if _removed.matched(name, _HANDED_ON, "msoaxon.run() "):
             _unknown_keyword(
                 TypeError(
                     f"mso_axon() got an unexpected keyword argument {name!r}"
@@ -466,6 +464,10 @@ def _keyword(kw: dict[str, Any], wanted: str) -> Any:
     return None
 
 
+# the names of 1.x that _removed_keyword refuses
+_CELLS = frozenset(_removed.CELL_KEYWORDS) - {"mem", "mode"}
+
+
 def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
     """Raises for a keyword of 1.x that the cell holds now (#446).
 
@@ -479,20 +481,19 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
     if not isinstance(cell, models.Multi | models.Two):
         return  # _run says what a cell is
     for name in kw:
-        hint = _removed.cell_keyword(name)
-        if hint is None or name in ("mem", "mode"):
+        if not _removed.matched(name, _CELLS, "msoaxon.run() "):
             continue
-        refusal = f"msoaxon.run() got an unexpected keyword argument {name!r}"
-        if type(name) is not str:
-            # it only equals the old name, so the hint is not about it
-            raise TypeError(refusal)
+        hint = _removed.cell_keyword(name)
         two_cell = isinstance(cell, models.Two)
         model = two.two_cpt if two_cell else multi.mso_axon
         held = ("model_type", *(dict(cell.params or ()) if two_cell else ()))
         valid = _keywords.describe(
             name, _keywords.keywords(model, (*_NOT_KEYWORDS, *held))
         )
-        raise TypeError(f"{refusal}. {hint} {valid}")
+        raise TypeError(
+            f"msoaxon.run() got an unexpected keyword argument {name!r}. "
+            f"{hint} {valid}"
+        )
 
 
 _RUN_NAMES = ("start", "stop", "amp", "t_end", "input_node", "input_node2")
@@ -539,10 +540,11 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
             own["mem"] = "Multi(membrane={...})"
     for name in kw:
         if name in own:
+            said = _removed.shown(name)
             raise TypeError(
                 f"msoaxon.run() got multiple values for keyword argument "
-                f"{name!r}: {name} belongs to the cell. Set it there, as in "
-                f"{own[name]}, and leave it out of the call"
+                f"{said}: {said[1:-1]} belongs to the cell. Set it there, "
+                f"as in {own[name]}, and leave it out of the call"
             )
 
 

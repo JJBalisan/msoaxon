@@ -200,6 +200,41 @@ def _fate(instead: str) -> str:
     return _RENAMED if instead.startswith("use ") else _HELPER
 
 
+def shown(key: object) -> str:
+    """A refused key for a message: its letters, quoted.
+
+    By str itself: a key of a class of the caller's may print another name,
+    or raise, so none of its own __str__, __repr__ and __format__ runs.
+    """
+    if issubclass(type(key), str):
+        return str.__repr__(key)  # type: ignore[arg-type]
+    return "that is no text"
+
+
+def matched(key: object, names: frozenset[str], where: str = "") -> bool:
+    """Whether key is one of the old names, so that their advice is about it.
+
+    The one rule for a key that only equals an old name, as one of a class
+    derived from str can: it is refused as any unknown keyword is, before
+    a message is made from it, and without the advice (#544).
+
+    Args:
+        key: A keyword of the caller's.
+        names: The old names.
+        where: What refuses it, as in "msoaxon.run() ".
+
+    Raises:
+        TypeError: If key equals one of the names but is no plain str.
+    """
+    if key not in names:
+        return False
+    if type(key) is not str:
+        raise TypeError(
+            f"{where}got an unexpected keyword argument {shown(key)}"
+        )
+    return True
+
+
 def cell_keyword(name: str) -> str | None:
     """The sentence for a 1.x keyword that the cell holds now, or None."""
     instead = CELL_KEYWORDS.get(name)

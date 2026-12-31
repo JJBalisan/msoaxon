@@ -62,6 +62,9 @@ def check_environment() -> None:
         )
 
 
+_MODE = frozenset({"mode"})
+
+
 def refuse_mode(given: Any) -> None:
     """Refuses 1.x's mode= among given keywords, saying what became of it.
 
@@ -71,8 +74,12 @@ def refuse_mode(given: Any) -> None:
 
     Raises:
         TypeError: If "mode" is one of them, whatever its value (#321).
+            Without the advice for a key that only equals it (#544).
     """
     if isinstance(given, Mapping) and "mode" in given:
+        if not any(type(key) is str and key == "mode" for key in given):
+            for key in given:
+                _removed.matched(key, _MODE)
         raise TypeError(_removed.cell_keyword("mode"))
 
 
