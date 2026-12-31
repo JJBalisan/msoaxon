@@ -410,10 +410,6 @@ READS = {
     ),
     "multi.py::moves_klt": (BUNDLE, ["mem.settings"]),
     "multi.py::_warns.wrapper": (MADE, ["mem.y0_gates"]),
-    "multi.py::_last_node": (
-        BUNDLE,
-        ["morph.lateral", "morph.medial", "morph.n"],
-    ),
     "multi.py::_morphology": (BUNDLE, ["mem.morph"]),
     "multi.py::_membrane_for": (BUNDLE, ["mem.morph"]),
     "multi.py::membrane": (
@@ -446,6 +442,8 @@ READS = {
         OWN_SYN,
         [
             "morph.labels",
+            "morph.lateral",
+            "morph.medial",
             "morph.n",
             "morph.sa",
             "s.events",
