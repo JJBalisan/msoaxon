@@ -117,13 +117,13 @@ def test_cells_and_results_of_every_kind(tmp_path):
     assert not joined[0]["morph"].g_na.flags.writeable
     b = joined[0]["value"]["b"]
     assert b.flags.fnc and b.flags.writeable
-    # the cells work as before
-    fields = [f.name for f in dataclasses.fields(m.Multi)]
-    again = m.Multi(**{k: joined[1][k] for k in fields if k != "membrane"})
-    m.run(again, "Istep", 1.0, 2.0, 10.0, 3.0)
+    # a cell made of a row again gives the same result
+    again = m.Multi(morph=joined[0]["morph"])
+    got = measure.passive_response(again, n_grid=2001)
+    assert bits(got) == bits(measure.passive_response(cells[0], n_grid=2001))
 
 
-def test_a_result_of_the_package_as_a_value(tmp_path):
+def test_the_packages_results_are_known():
     kinds = _parts._classes()
     for module, name in [
         ("coincidence", "LowestThreshold"),
