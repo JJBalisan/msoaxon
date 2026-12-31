@@ -1,0 +1,40 @@
+# Installs a release from PyPI on clean machines. Not for main.
+name: install check
+on:
+  push:
+    branches: [check/rc1-install]
+permissions: {}
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-15-intel]
+        python: ["3.12"]
+        include:
+          - {os: ubuntu-24.04, python: "3.14"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Install from PyPI and compute two thresholds
+        env:
+          PY: ${{ matrix.python }}
+        run: |
+          python3 --version
+          cat > first.py <<'END'
+          import importlib.metadata as m, platform, sys
+          import msoaxon
+          from msoaxon import Multi, Two, coincidence
+          if __name__ == "__main__":
+              print(platform.platform(), platform.machine(), sys.version)
+              print(msoaxon.__file__, m.version("msoaxon"), m.version("msoaxon-core"))
+              a = coincidence.coincident_threshold(Multi(), 0.0)
+              b = coincidence.coincident_threshold(Two(), 0.0)
+              print("THRESHOLDS", a, b)
+              assert abs(a - 48.007840) < 1e-4 and abs(b - 47.757337) < 1e-4
+          END
+          p=$(ls -d "$RUNNER_TOOL_CACHE"/Python/"$PY".*/*/bin/python3 2>/dev/null | tail -1)
+          "${p:-python3}" -m venv v
+          v/bin/python -m pip install --no-cache-dir --only-binary msoaxon,msoaxon-core \
+            --index-url https://pypi.org/simple msoaxon==2.0.0rc1
+          v/bin/python first.py
