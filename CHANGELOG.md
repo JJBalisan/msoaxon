@@ -14,15 +14,15 @@ published number moves.
 
 - With NumPy 2.6 on Windows, an input with synaptic noise is made as fast as
   with earlier versions, and has the same last digits. In 2.0.0rc1 a new noise
-  input took up to 60 times longer there. The same holds with threadpoolctl
-  3.1.0, and while another thread of the program holds a thread limit of its
-  own (#604).
+  input took up to 60 times longer there. The repair also works with
+  threadpoolctl 3.1.0 and while another thread of the program holds its own
+  thread limit (#604).
 - On macOS with Python 3.13, a script that starts a pool without
   `if __name__ == "__main__":` gets the message that explains it, not Python's
   own error about its fork server (#584).
-- The documentation describes msoaxon as it is, without its history. The
-  [migration guide](docs/migration-2.0.md) is now a short one: the steps, a table
-  of old and new calls, and the main numbers that differ from 1.14.0 (#644).
+- The README and the main documentation describe the current API directly. The
+  shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
+  old and new calls, and the main numbers that differ from 1.14.0 (#644).
 
 ## 2.0.0rc1 (31 Dec 2026)
 

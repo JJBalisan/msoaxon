@@ -124,9 +124,10 @@ step = "step", 5, 8, 1500, 3, "active-full", 12, -68, 1
 t, x = multi.mso_axon(*step, morph=larger)
 ```
 
-The soma's peak, `x[:, 0].max()`, is -62.697998 mV. In 1.14.0, a larger
-`constants.SA[0]` with `morph=multi.with_axon()` gives -62.697996 mV. The first
-axial link is 0.08% different, so it is not the same model.
+The soma's peak, `x[:, 0].max()`, is -62.697998 mV. In 1.14.0, set
+`constants.SA = constants.SA.copy()`, then `constants.SA[0] *= 1.2`: the same
+step with `morph=multi.with_axon()` gives -62.697996 mV. The first axial link is
+0.08% different, so it is not the same model.
 
 ## Lines that run but mean something else
 
