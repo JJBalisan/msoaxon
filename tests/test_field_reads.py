@@ -402,6 +402,11 @@ READS = {
     ),
     "multi.py::_contents": (BUNDLE, ["bundle.labels"]),
     "multi.py::_check_channel_knobs": (BUNDLE, ["morph.lateral"]),
+    # msoaxon's copy, as compartments() read it once (#609)
+    "multi.py::_dendrite_places": (
+        BUNDLE,
+        ["morph.lateral", "morph.medial", "morph.n"],
+    ),
     "multi.py::Membrane.blocks": (IS_NONE, ["self.fits", "self.g_m"]),
     "multi.py::_evolving": (
         BUNDLE,
