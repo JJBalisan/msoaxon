@@ -360,7 +360,7 @@ def test_msoaxons_own_curves(deposit, load_script, name, protocol):
     assert 100 < len(times) < 2000  # the solver's points: a small table
     # the models as the tests of the export build them, apart from the script
     t, x = test_export_neuroml.own_run(name, p)
-    assert np.abs(times - t).max() < 5.1e-8  # 7 decimals [ms]
+    assert np.abs(times - t).max() < 5.1e-10  # 9 decimals [ms]
     assert len(curves) == len(saved)
     for k, curve in zip(saved, curves, strict=True):
         own = x[:, k - 1]

@@ -228,9 +228,10 @@ def curve_table(version: str, name: str, protocol: str) -> str:
     """Returns msoaxon's own curves of one run as a table.
 
     Tab-separated, one row for each point of the solver, which steps as
-    finely as the voltages change: the time [ms] with 7 decimals and one
-    voltage [mV] with 3 for each saved compartment. The first lines, with
-    "#", give the version and the units.
+    finely as the voltages change: the time [ms] with 9 decimals and one
+    voltage [mV] with 3 for each saved compartment. The solver's smallest
+    steps are about 5e-8 ms, so with 7 decimals two rows could get the same
+    time. The first lines, with "#", give the version and the units.
     """
     saved = exporter().recorded(exporter().VARIANTS[name])
     t, v = own_run(name, protocol)
@@ -241,7 +242,7 @@ def curve_table(version: str, name: str, protocol: str) -> str:
         "\t".join(["# t_ms", *(f"v{k}_mV" for k in saved)]),
     ]
     lines += [
-        "\t".join([f"{time:.7f}", *(f"{x:.3f}" for x in row)])
+        "\t".join([f"{time:.9f}", *(f"{x:.3f}" for x in row)])
         for time, row in zip(t, np.round(v, 3) + 0.0, strict=True)
     ]
     return "\n".join(lines) + "\n"
@@ -740,9 +741,11 @@ def build(
 
     Raises:
         FileExistsError: If either is there already.
-        ValueError: If a file would name another licence than LICENCE.
+        ValueError: If a file would name another licence than LICENCE, or
+            a text that the files need is not found.
     """
-    archive = folder.with_name(folder.name + ".zip")
+    folder = folder.resolve()  # "." has no name to add ".zip" to
+    archive = folder.parent / (folder.name + ".zip")
     if archive.exists():
         raise FileExistsError(archive)
     version = msoaxon.__version__
@@ -756,7 +759,9 @@ def build(
         ".gitattributes": "* -text\n",  # git keeps the bytes, and the sums
     }
     if differences := licence_differences(texts):
-        raise ValueError("; ".join(differences))
+        raise ValueError(
+            f"not one licence, {LICENCE}: " + "; ".join(differences)
+        )
     folder.mkdir(parents=True)
     for name, variant in ex.VARIANTS.items():
         ex.export(folder / name, variant)
@@ -865,7 +870,7 @@ def run(argv: list[str] | None = None) -> None:
     except FileExistsError as err:
         ap.error(f"{err.filename or err} is there already")
     except ValueError as err:
-        ap.error(f"not one licence, {LICENCE}: {err}")
+        ap.error(str(err))
     print(f"{len(names(folder))} files in {folder}, and {archive}")
     print(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}")
 
