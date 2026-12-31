@@ -18,7 +18,7 @@ pip install msoaxon==2.0.0rc1
 2.0.0rc1 is a trial version of 2.0.0: please try it and
 [tell us what breaks](https://github.com/JJBalisan/msoaxon/issues). Give the
 version exactly as shown, in a new virtual environment with Python 3.11 or
-newer. For results you publish, keep 1.14.0 until 2.0.0 is out. There are
+newer. For results you publish, wait for 2.0.0. There are
 wheels for CPython on Linux (glibc; x86_64 and aarch64), macOS (arm64 and
 x86_64) and Windows (x86_64), so this needs no compiler there.
 
@@ -69,9 +69,6 @@ The pages in [docs/](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/docs) h
 the [models](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/models.md), the [Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/rust.md),
 [validation](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/validation.md), calibration presets, the somatic spike, the
 coincidence window and benchmarks ([literature](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/literature.md)).
-Code written for msoaxon 1.x needs some changes for 2.0: the
-[migration guide](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/migration-2.0.md)
-lists each one.
 
 ## Installing and testing
 
@@ -87,8 +84,8 @@ wheel or source package of the same release:
 
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
 `import msoaxon` fails and says how to repair that. The whole integration is in
-Rust. The threshold searches of `scripts/benchmark_search.py` took 1.5 s with
-it in 1.x, against 46 s in the numpy and scipy code ([the Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/rust.md)
+Rust. The threshold searches of `scripts/benchmark_search.py` took 1.5 s in
+it, against 46 s in numpy and scipy code of the same models ([the Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/rust.md)
 has the table). The two agree closely, but not digit for digit: that page gives
 the limits, the measured differences and the exceptions under "The BDF
 integrator in Rust", and under "The Rust right-hand sides" how to install
@@ -114,7 +111,7 @@ the source package, not in the wheel:
 The comparison of the two models began in 2019 as MATLAB code; in 2026 it was
 ported to Python, the `msoaxon` package, which is now the reference. The MATLAB
 files, an earlier draft (`msoAxon.m~`) and the 2019 threshold graphs
-(`EPSGpair_Thresholds*.jpg`) are no longer on `main`: they stay unchanged at the
+(`EPSGpair_Thresholds*.jpg`) are not on `main`: they stay unchanged at the
 tag [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0), and each file
 named below links to it. [msoaxon against the MATLAB code](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/compare-matlab.md)
 compares the two on one machine: results, speed, accuracy and size.

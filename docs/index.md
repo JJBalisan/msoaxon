@@ -3,15 +3,12 @@
 ````{important}
 **These pages are for msoaxon 2.0.0rc1, a trial version of 2.0.0.** Please try
 it and [tell us what breaks](https://github.com/JJBalisan/msoaxon/issues). For
-results you publish, keep 1.14.0 until 2.0.0 is out. To install the trial
+results you publish, wait for 2.0.0. To install the trial
 version, in a new virtual environment with Python 3.11 or newer:
 
 ```bash
 pip install msoaxon==2.0.0rc1
 ```
-
-Code written for 1.x needs changes: the [migration guide](migration-2.0.md)
-lists each one.
 ````
 
 Simulate the axon of a neuron that compares the timing of sounds at the two
@@ -24,7 +21,7 @@ Which page answers your question?
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
-| know how the port is laid out, and the API of 2.0 | [The Python port](port.md) |
+| know how the port is laid out, and the rules of the API | [The Python port](port.md) |
 | know the models, every setting and their stimuli | [The models](models.md) |
 | know how the Rust engine runs them, and how close it is to the reference | [The Rust engine](rust.md) |
 | see how the port was checked, and where it differs from the MATLAB on purpose | [Validation](validation.md) |
@@ -32,7 +29,7 @@ Which page answers your question?
 | compare the results with experiments and other models | [Literature](literature.md), [Somatic spike and resonance](spike-and-resonance.md) |
 | drive the cell with lists of synaptic events, inhibition or deprivation | [Events](events.md) |
 | vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
-| move code from msoaxon 1.x to 2.0 | [Migration guide](migration-2.0.md) |
+| move a script of msoaxon 1.14.0 to 2.0 | [Migration guide](migration-2.0.md) |
 | see what changed between versions | [Changelog](changelog.md) |
 | cite msoaxon | [How to cite](https://github.com/JJBalisan/msoaxon#how-to-cite) |
 | report a problem or change the code | [Contributing](contributing.md) |
