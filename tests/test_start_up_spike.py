@@ -447,6 +447,11 @@ def test_the_two_runs_are_compared_at_equal_times():
     assert judge(lambda t: drift(t) + hump(t, 6.0, 80.0), drift)
     assert judge(lambda t: drift(t) + hump(t, 12.0, 15.0), drift)
     assert not judge(lambda t: drift(t) + hump(t, 12.0, 9.0), drift)
+    # an input that pushes a drift down for a moment makes two peaks of it,
+    # neither higher than the drift is at that time without the input
+    long = [lambda t: hump(t, 10.0, 25.0, 4.0)]
+    long.append(lambda t: long[0](t) - hump(t, 10.0, 20.0))
+    assert not judge(long[1], long[0])
     # a hump and a spike that only come earlier
     assert not judge(lambda t: hump(t, 4.0, 25.0), lambda t: hump(t, 6.0, 25.0))
     assert not judge(
