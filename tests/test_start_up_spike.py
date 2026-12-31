@@ -20,6 +20,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _dispatch,
     _solve,
     coincidence,
     multi,
@@ -50,6 +51,9 @@ SHORT = Multi(
 )
 # its node rests 11.82 mV above its soma
 RESTS_HIGH = Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})
+# its rest is not stable: with `kicked` its axon spikes at 2.49 ms, by 99 mV
+# and up to 97 mV above the soma
+TWO_FIRES = Two(v0=-56.0, params={"gNa2": 1000.0})
 PAIR = synaptic.PairSource()
 
 
@@ -263,6 +267,152 @@ def test_a_two_goes_by_the_rule_in_both_compartments(monkeypatch):
     ):
         coincidence.coincident_threshold(Two(v0=-67.5), 0.0)
     assert seen == [2, 2]
+
+
+# --- a Two, whatever its input ------------------------------------------------
+
+SPIKED = "compartment 2 has already spiked"
+# an event of no conductance at 0 ms, before the pair at 5 ms
+SILENT_FIRST = synaptic.PairSource(pre=((-5.0, 0.0),))
+
+
+def silent_first(delay, g):
+    """SILENT_FIRST's events from a source that is searched in Python."""
+    return SILENT_FIRST(delay, g)
+
+
+@pytest.fixture
+def kicked(monkeypatch):
+    """Starts a Two 0.1 mV below v0 in its axon.
+
+    TWO_FIRES by itself leaves its rest by rounding error, so when it spikes
+    could differ between computers.
+    """
+    real = two.initial_state
+
+    def moved(params):
+        x0 = np.array(real(params), dtype=float)
+        x0[1] -= 0.1
+        return x0
+
+    monkeypatch.setattr(two, "initial_state", moved)
+    _solve.clear_quiet_cache()  # not keyed by the start
+    yield
+    _solve.clear_quiet_cache()
+
+
+@pytest.mark.usefixtures("kicked")
+@pytest.mark.parametrize("name", SEARCHES)
+def test_every_search_refuses_a_two_that_spikes_before_its_input(name):
+    with pytest.raises(msoaxon.FiresWithoutInputError, match=SPIKED):
+        SEARCHES[name](TWO_FIRES)
+
+
+@pytest.mark.usefixtures("kicked")
+@pytest.mark.parametrize("criterion", [10.0, 100.0])
+@pytest.mark.parametrize("stim", ["step", "Synaptic", "SynapticPair", "EPSG"])
+def test_a_two_is_checked_for_a_stimulus_with_no_shared_stretch(
+    stim, criterion
+):
+    # a step and the synaptic inputs share no stretch (they are on at
+    # t = start), and were not checked: 4245 pA at 100 mV
+    def search(cell):
+        return _dispatch.search(
+            cell, stim, 5.0, 6.0 if stim == "SynapticPair" else 25.0, 1.0,
+            30.0, syn=synaptic.SynParams(t_end=30.0), factor=criterion,
+        )  # fmt: skip
+
+    with pytest.raises(msoaxon.FiresWithoutInputError, match=SPIKED):
+        search(TWO_FIRES)
+    assert search(Two()) is not None
+
+
+@pytest.mark.usefixtures("kicked")
+def test_a_two_pairs_second_epsg_first_is_checked_up_to_that():
+    # start and stop are the onsets of a pair: the input starts at 2 ms
+    # here, before the spike, or at 4 ms
+    kw = {"syn": synaptic.SynParams(t_end=30.0), "factor": 100.0}
+    late = (TWO_FIRES, "SynapticPair", 5.0, 4.0, 1.0, 30.0)
+    with pytest.raises(msoaxon.FiresWithoutInputError, match="at t = 4 ms"):
+        _dispatch.search(*late, **kw)
+    early = (TWO_FIRES, "SynapticPair", 5.0, 2.0, 1.0, 30.0)
+    assert _dispatch.search(*early, **kw) is not None
+
+
+@pytest.mark.usefixtures("kicked")
+@pytest.mark.parametrize("criterion", [10.0, 100.0])
+@pytest.mark.parametrize(
+    "source",
+    [SILENT_FIRST, silent_first],
+    ids=["PairSource", "callable"],
+)
+def test_an_event_that_opens_nothing_does_not_end_a_twos_stretch(
+    source, criterion
+):
+    for search in (
+        lambda c: coincidence.coincident_threshold(
+            c, events=source, criterion=criterion
+        ),
+        lambda c: somatic.rheobase_current(
+            c, events=source, criterion=criterion
+        ),
+    ):
+        with pytest.raises(
+            msoaxon.FiresWithoutInputError, match="at t = 5 ms, " + SPIKED
+        ):
+            search(TWO_FIRES)
+        if criterion == 10.0:
+            assert 0 < search(Two()) < np.inf
+
+
+@pytest.mark.usefixtures("kicked")
+def test_a_twos_moving_first_input_is_checked_at_each_amplitude():
+    def moves(delay, g):  # noqa: ARG001
+        # the guess's input comes before the spike, a smaller one's after it
+        return (
+            synaptic.Event(0.0, 1, 0.0),
+            synaptic.Event(2.0 if g >= 100 else 4.0, 1, g),
+        )
+
+    with pytest.raises(
+        msoaxon.FiresWithoutInputError, match="at t = 4 ms, " + SPIKED
+    ):
+        coincidence.coincident_threshold(
+            TWO_FIRES, events=moves, criterion=60.0, guess=4000.0
+        )
+
+
+@pytest.mark.usefixtures("kicked")
+def test_a_twos_probe_at_zero_is_checked_up_to_the_protocols_input():
+    # the input comes at 2 ms, before the cell spikes by itself, which is
+    # below the criterion: the probe at zero, where no event has a
+    # conductance, is not read to the end of the run
+    early = synaptic.PairSource(start=2.0, pre=((-1.0, 0.0),))
+
+    def in_python(delay, g):
+        return early(delay, g)
+
+    found = [
+        coincidence.coincident_threshold(
+            TWO_FIRES, events=source, criterion=100.0, ceiling=300.0
+        )
+        for source in (early, in_python)
+    ]
+    assert found[0] == pytest.approx(found[1], rel=1e-3)
+
+
+@pytest.mark.usefixtures("kicked")
+def test_a_twos_probe_at_zero_is_watched_from_the_protocols_input():
+    # at zero the source leaves its pair out, and lists an event at 4 ms
+    # alone: the cell spikes between the two
+    def leaves_out(delay, g):  # noqa: ARG001
+        late = synaptic.Event(4.0, 1, 1e-9)
+        return (synaptic.Event(2.0, 1, g), late) if g else (late,)
+
+    with pytest.raises(msoaxon.FiresWithoutInputError, match="no input"):
+        coincidence.coincident_threshold(
+            TWO_FIRES, events=leaves_out, criterion=10.0
+        )
 
 
 # --- the rule itself ----------------------------------------------------------
