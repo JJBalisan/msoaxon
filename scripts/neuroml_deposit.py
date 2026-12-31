@@ -35,6 +35,12 @@ CHECKSUMS = "SHA256SUMS"
 GAP = "TO FILL IN"
 OPTIONAL = ("affiliation", "orcid", "doi")  # what --without can leave out
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # the earliest a zip can hold
+# For NEURON's variable step: goes into <Simulation> of a LEMS file. The test in
+# NEURON uses this very text.
+CVODE = (
+    '<Meta for="neuron" method="cvode" abs_tolerance="1e-9" '
+    'rel_tolerance="1e-9"/>'
+)
 FAMILIES = {
     "two": "Two compartments: soma and axon node {node}",
     "multi": "45 compartments",
@@ -240,6 +246,12 @@ In a folder:
 With [jNeuroML](https://github.com/NeuroML/jNeuroML) and NEURON:
 
     jnml LEMS_step.xml -neuron -nogui -run
+
+The files ask for a fixed time step of {1000 * ex.TIME_STEP:g} us. For the close
+agreement with msoaxon that is given below, NEURON needs its variable step: add
+this line after the opening `<Simulation ...>` tag of the LEMS file.
+
+    {CVODE}
 
 A spike of the axon is read from its voltage minus the soma's, at least 10 mV,
 not from a fixed voltage.

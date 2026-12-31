@@ -442,9 +442,11 @@ by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
 of 1e-10 they are 0.011 and 0.009 mV. The same runs against
 version 2's solver (2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) are within
-0.0007 mV for `two_node3`, 0.006 mV for `multi` and 0.02 mV for every other
+0.0007 mV for `two_node3`, 0.007 mV for `multi` and 0.02 mV for every other
 variant, again except for the 45-compartment Kv7 variants' spikes: 0.106 and
-0.095 mV.
+0.095 mV. The files themselves ask for a fixed step of 0.5 µs, and NEURON then
+uses a first-order method: the axon's spike is up to 1.5 mV (`two_node3`) and
+11 mV (`multi`, node 45) off, everything else up to 0.17 mV.
 
 On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
 fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The

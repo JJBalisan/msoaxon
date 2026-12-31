@@ -103,6 +103,7 @@ def test_the_folder_is_complete(ready, load_script, tmp_path):
         f"`v{msoaxon.__version__}`",
         f"https://doi.org/{DOI}",
         "GPL-3.0",
+        ready.CVODE,
         "https://doi.org/10.1371/journal.pcbi.1006476",
         "https://doi.org/10.1523/JNEUROSCI.4038-13.2014",
     ):
@@ -261,12 +262,6 @@ def test_the_agreement_is_the_documentations(deposit):
         deposit.agreement(models.replace("| Protocol |", "| Run |"))
 
 
-CVODE = (
-    '<Meta for="neuron" method="cvode" abs_tolerance="1e-9" '
-    'rel_tolerance="1e-9"/>'
-)
-
-
 @pytest.mark.parametrize(
     ("name", "protocol"),
     [
@@ -275,8 +270,10 @@ CVODE = (
         for protocol in ("rest", "step", "pair_below", "pair_above")
     ],
 )
-def test_neuron_agrees_with_msoaxon(load_script, tmp_path, name, protocol):
-    """With NEURON's variable step, which the published files do not ask for."""
+def test_neuron_agrees_with_msoaxon(
+    deposit, load_script, tmp_path, name, protocol
+):
+    """With the line for NEURON's variable step that the README gives."""
     jar = os.environ.get("JNEUROML_JAR")
     if not jar:
         pytest.skip("needs NEURON, Java and JNEUROML_JAR")
@@ -287,7 +284,9 @@ def test_neuron_agrees_with_msoaxon(load_script, tmp_path, name, protocol):
     target = f'target="net_{protocol}">'
     text = lems.read_text("utf-8")
     assert text.count(target) == 1
-    lems.write_text(text.replace(target, target + CVODE), encoding="utf-8")
+    lems.write_text(
+        text.replace(target, target + deposit.CVODE), encoding="utf-8"
+    )
     r = subprocess.run(
         [shutil.which("java"), "-Djava.awt.headless=true", "-jar", jar]
         + [lems.name, "-neuron", "-nogui", "-run"],
