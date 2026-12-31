@@ -98,8 +98,12 @@ def pytest_collection_modifyitems(items):
     """Skips what cannot run.
 
     That is, the tests marked `repository` in an unpacked source package, and
-    those that need a forkserver context on Windows.
+    those that need a forkserver context on Windows. The slow ones are named
+    in pytest's --junitxml: test.yml counts them there (#534).
     """
+    for item in items:
+        if item.get_closest_marker("slow"):
+            item.user_properties.append(("slow", "yes"))
     if IN_SOURCE_PACKAGE:
         for item in items:
             if marker := item.get_closest_marker("repository"):
