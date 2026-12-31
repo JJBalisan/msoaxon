@@ -39,7 +39,9 @@ neuroml = [
   "ziglang>=0.14 ; sys_platform == 'win32'",
 ]
 
-# tests/test_cluster_sweep.py (#346), whose Dask tests are skipped without it
+# Optional, and never needed to use msoaxon: the Dask tests of
+# tests/test_cluster_sweep.py (#346) skip without it, and only nightly.yml's
+# `dask` job installs it
 dask = ["distributed>=2026.11.0"]
 
 # the website (docs/, #324): `uv sync --group docs`, then
