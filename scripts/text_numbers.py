@@ -334,7 +334,7 @@ def deprived_ais() -> Numbers:
 
 
 @quotes(
-    "exact and Rust give 199.05 and {us} µs for the 3% window, 167.38 and "
+    "scipy and Rust give 199.05 and {us} µs for the 3% window, 167.38 and "
     "{us} for `GOLDWYN_2019`'s ({us} at rtol 1e-10 with both searches at "
     "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
     "`GOLDWYN_2019`'s rheobase is 2069.6 "
@@ -435,7 +435,7 @@ def two_parameters() -> Numbers:
     "| 3 | −58 mV | {nS} nS (`rebalance_rest=True`) | {nS} nS |",
     "| 4 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
     "| 5 | −68 mV | {nS} nS (node 3's) | {nS} nS |",
-    "the digits shown except at node 4, {nS} nS against exact's 78.91",
+    "the digits shown except at node 4, {nS} nS against scipy's 78.91",
     "within {<=}% of the target here",
     "where {nS} nS reproduces the 45-compartment threshold at node 3",
     "its threshold is {nS} nS against the rebalanced 45-compartment model's "
