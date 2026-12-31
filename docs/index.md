@@ -32,6 +32,7 @@ Which page answers your question?
 | compare the results with experiments and other models | [Literature](literature.md), [Somatic spike and resonance](spike-and-resonance.md) |
 | drive the cell with lists of synaptic events, inhibition or deprivation | [Events](events.md) |
 | vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
+| run a very large batch on a cluster, with Slurm or Dask | [A batch on a cluster](cluster.md) |
 | move code from msoaxon 1.x to 2.0 | [Migration guide](migration-2.0.md) |
 | see what changed between versions | [Changelog](changelog.md) |
 | cite msoaxon | [How to cite](https://github.com/JJBalisan/msoaxon#how-to-cite) |
@@ -56,6 +57,7 @@ literature
 spike-and-resonance
 events
 geometry
+cluster
 api
 migration-2.0
 changelog

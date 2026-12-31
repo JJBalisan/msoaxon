@@ -1,0 +1,128 @@
+"""scripts/cluster_sweep.py and the job scripts of docs/cluster.md (#346).
+
+There is no Slurm here: the job scripts run in bash, with the variables that
+Slurm sets. The tests with Dask are skipped where it is not installed.
+"""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+from test_batch_parts import bits
+
+import msoaxon
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+BASH = pytest.mark.skipif(sys.platform == "win32", reason="a bash script")
+
+
+def draw(cell, *, seed):
+    if cell.node == 5:
+        raise ValueError("bad node")
+    return np.random.default_rng(seed).normal(size=3)
+
+
+def unseeded(cell):
+    return float(np.random.default_rng().random())
+
+
+def whole(script):
+    """The sweep of the script's default size as one plain batch."""
+    return msoaxon.batch(script.QUANTITY, script.cells(4), workers=1)
+
+
+def job(name, folder, **slurm):
+    """Runs a job script of the page in a folder as Slurm would, in bash.
+
+    srun is replaced by a function that starts the command once.
+    """
+    page = (REPO / "docs" / "cluster.md").read_text(encoding="utf-8")
+    text = re.search(rf"`{name}`:\n\n```bash\n(.*?)```", page, re.S)[1]
+    shutil.copy(REPO / "scripts" / "cluster_sweep.py", folder)
+    (folder / name).write_text(text, encoding="utf-8")
+    srun = 'srun() { [[ $1 == --cpus-per-task=* ]] && shift; "$@"; }\n'
+    (folder / "srun.sh").write_text(srun, encoding="utf-8")
+    path = f"{pathlib.Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
+    done = subprocess.run(
+        ["/bin/bash", name],
+        cwd=folder,
+        env={**os.environ, "PATH": path, "BASH_ENV": "srun.sh", **slurm},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_the_parts_are_the_batch(load_script, tmp_path, capsys):
+    script = load_script("cluster_sweep")
+    folder = ["--folder", str(tmp_path / "sweep"), "--workers", "1"]
+    for k in (2, 0):
+        script.main(["part", str(k), "3", *folder])
+    with pytest.raises(ValueError, match="1 of 3 parts .* 1. Call batch_part"):
+        script.main(["join", *folder])
+    capsys.readouterr()
+    script.main(["part", "1", "3", *folder])
+    said = capsys.readouterr().out
+    want = whole(script)
+    assert all(row["error"] is None for row in want)
+    assert bits(msoaxon.join_batch(tmp_path / "sweep")) == bits(want)
+    # a finished part that is started again computes nothing
+    sizes = {p: p.stat().st_size for p in (tmp_path / "sweep").iterdir()}
+    script.main(["part", "1", "3", *folder])
+    assert capsys.readouterr().out == said
+    after = {p: p.stat().st_size for p in (tmp_path / "sweep").iterdir()}
+    assert after == sizes
+
+
+@BASH
+@pytest.mark.repository("docs/")
+def test_the_job_array_is_the_batch(load_script, tmp_path):
+    for k in range(4):
+        job("parts.sh", tmp_path, SLURM_ARRAY_TASK_ID=str(k),
+            SLURM_CPUS_PER_TASK="1")  # fmt: skip
+    want = whole(load_script("cluster_sweep"))
+    assert bits(msoaxon.join_batch(tmp_path / "sweep")) == bits(want)
+
+
+@BASH
+@pytest.mark.repository("docs/")
+def test_the_dask_job_is_the_batch(load_script, tmp_path):
+    pytest.importorskip("distributed")
+    job("dask.sh", tmp_path, SLURM_JOB_ID="7", SLURM_CPUS_PER_TASK="2")
+    want = whole(load_script("cluster_sweep"))
+    assert bits(msoaxon.join_batch(tmp_path / "sweep-dask")) == bits(want)
+
+
+def test_dask_on_this_computer(load_script, tmp_path):
+    pytest.importorskip("distributed")
+    script = load_script("cluster_sweep")
+    folder = tmp_path / "sweep"
+    script.main(["dask", "--folder", str(folder), "--workers", "2"])
+    assert bits(msoaxon.join_batch(folder)) == bits(whole(script))
+
+
+def test_batch_on_a_dask_executor(load_script):
+    distributed = pytest.importorskip("distributed")
+    script = load_script("cluster_sweep")
+    cells = [msoaxon.Two(node=i % 4 + 2) for i in range(8)]
+    with distributed.Client(
+        n_workers=2, threads_per_worker=1, dashboard_address=":0"
+    ) as client:
+        pool = client.get_executor(pure=False)
+        rows = msoaxon.batch(script.QUANTITY, script.cells(4), executor=pool)
+        assert bits(rows) == bits(whole(script))
+        # seeds, and rows whose run raised
+        rows = msoaxon.batch(draw, cells, seed=3, executor=pool)
+        assert bits(rows) == bits(msoaxon.batch(draw, cells, seed=3, workers=1))
+        assert [row["error"] for row in rows].count(None) == 6
+        # equal cells are not one task, as they are without pure=False
+        rows = msoaxon.batch(unseeded, [msoaxon.Two()] * 4, executor=pool)
+        assert len({row["value"] for row in rows}) == 4
