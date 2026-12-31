@@ -167,14 +167,22 @@ _held: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
 )
 
 
-def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
+def _unknown_keyword(
+    error: TypeError, model: Callable[..., Any], given: str | None
+) -> None:
     """Raises error again with the valid keywords, if the model refused one.
 
     The list leaves out what the cell already sets (_held) and says
     msoaxon.run: the model's own function is not what the caller used.
     """
+    if given is None:
+        return
     better = _keywords.explain(
-        error, model, (*_NOT_KEYWORDS, *_held.get()), name="msoaxon.run"
+        error,
+        model,
+        (*_NOT_KEYWORDS, *_held.get()),
+        name="msoaxon.run",
+        given=given,
     )
     if better is not None:
         raise better from None
@@ -193,12 +201,13 @@ def refuse_handed_on(kw: dict[str, Any]) -> None:
         TypeError: Naming the keyword, as msoaxon.run does.
     """
     for name in kw:
-        if name in ("I", "stim_type", "amp"):
+        if type(name) is str and name in ("I", "stim_type", "amp"):
             _unknown_keyword(
                 TypeError(
                     f"mso_axon() got an unexpected keyword argument {name!r}"
                 ),
                 multi.mso_axon,
+                name,
             )
 
 
@@ -282,7 +291,8 @@ def _simulate(
                 **kw,
             )
         except TypeError as error:
-            _unknown_keyword(error, multi.mso_axon)
+            given = _checks.refused(kw, _checks.taken(multi.mso_axon))
+            _unknown_keyword(error, multi.mso_axon, given)
             raise
     if model != "two":
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
@@ -324,7 +334,8 @@ def _simulate(
             **kw,
         )
     except TypeError as error:
-        _unknown_keyword(error, two.two_cpt)
+        given = _checks.refused(kw, _checks.taken(two.two_cpt))
+        _unknown_keyword(error, two.two_cpt, given)
         raise
 
 
@@ -463,6 +474,8 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
     if not isinstance(cell, models.Multi | models.Two):
         return  # _run says what a cell is
     for name in kw:
+        if type(name) is not str:
+            continue
         hint = _removed.cell_keyword(name)
         if hint is None or name in ("mem", "mode"):
             continue

@@ -448,13 +448,17 @@ def _names_keywords(cls: type) -> None:
     itself only, one of a class of the caller's is made as in 1.x.
     """
     init = cls.__init__
+    names = _checks.taken(init)
 
     @functools.wraps(init)
     def named(self: Any, *args: Any, **kwargs: Any) -> None:
         try:
             init(self, *args, **kwargs)
         except TypeError as error:
-            better = _keywords.explain(error, init, skip=("self",))
+            given = _checks.refused(kwargs, names)
+            if given is None:
+                raise
+            better = _keywords.explain(error, init, skip=("self",), given=given)
             if better is None:
                 raise
             raise better from None
@@ -893,7 +897,9 @@ def _twice(
     for name in given:
         if name in names:
             text = f"{fn}() got multiple values for {what} {name!r}"
-            removed = _removed.cell_keyword(name)  # a 1.x call's keyword
+            # Preserve duplicate binding even for a subclass, but only
+            # a plain key can identify a removed keyword.
+            removed = _removed.cell_keyword(name) if type(name) is str else None
             raise TypeError(text if removed is None else f"{text}. {removed}")
 
 

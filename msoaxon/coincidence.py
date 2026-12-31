@@ -3064,7 +3064,7 @@ def _drive_refusal(
             f"{name}() got multiple values for keyword argument {twice[1]!r}"
         )
     found = _keywords.unexpected(error)
-    if found is None or found[0] != "fibre_events" or found[1] not in given:
+    if found is None or found[0] != "fibre_events":
         return None
     if code is not _BILATERAL_CODE:
         return None
@@ -3082,7 +3082,10 @@ def _drive_refusal(
         ),
     ]
     valid = [*own, *(k for k in handed if k not in {*own, *sets})]
-    removed = _removed.cell_keyword(found[1])  # a 1.x call's keyword
+    refused = _checks.refused(given, frozenset(valid))
+    if refused is None or refused != found[1]:
+        return None
+    removed = _removed.cell_keyword(refused)
     return TypeError(
         f"{name}() got an unexpected keyword argument {found[1]!r}. "
         f"{'' if removed is None else removed + ' '}"
