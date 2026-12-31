@@ -2265,8 +2265,10 @@ def _probability_trials(
         d = float(given) if two_sites else given
         for _ in range(n_trials):
             size = amp * rng.normal(1, amp_cv)
-            t1 = START + rng.normal(0, jitter)
-            t2 = START + d + rng.normal(0, jitter)
+            t1, t2 = START, START + d
+            if size != 0:  # EPSGs of 0 nS use no onset draw (_jittered)
+                t1 = START + rng.normal(0, jitter)
+                t2 = START + d + rng.normal(0, jitter)
             draws.append((size, t1, t2))
     sent = models._handed(model_kw or {}, executor)
     run = (node, v0, tuple(epsg_tau), site, sent, factor)
@@ -2302,11 +2304,14 @@ def _probability_events(
 
     `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
     criterion's reference follows the source, not the trials' jittered
-    events. An event of no conductance leaves that reference unchanged,
-    but the trials keep it: its onset is one more for the solver and its
-    jitter one more random draw, so a probability with noise can differ
-    (Two(), an axonal PairSource at 6.3 nS, 20 trials, seed 1: 0.45
-    without and 0.50 with a coincident IPSG of 0 nS).
+    events. An Event of no conductance leaves that reference unchanged
+    and uses no onset draw (_jittered), so the trials' other events are
+    the same with and without it (#477). The draw of the trial's amplitude
+    stays, one per trial. The trials keep the event, at its own onset,
+    where check_events judges it. If no other event starts then, it is
+    after 0 ms and the run reaches that onset, the solver restarts there
+    once more (_solve.breakpoints), which can decide a trial within
+    rounding of the criterion.
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
@@ -2360,6 +2365,12 @@ def _jittered(
 ) -> Any:
     """One event of a trial, with its onset drawn (_probability_events).
 
+    An Event itself of 0 nS (or -0.0) keeps its onset, whatever the jitter,
+    and uses no onset draw: the draws after it are those of a call without
+    it (#477). As any onset, one before 0 ms is moved there. The conductance
+    that counts is the trial's, after the source has used its amplitude. An
+    event of a class of the caller's always draws its onset, as before.
+
     An Event itself is read here, once, and checked as read: this is
     another reading than the one of the onsets' check, so its onset is
     held to be finite again.
@@ -2368,10 +2379,10 @@ def _jittered(
         t, node, g, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
         if t - t != 0.0:  # changed since the onsets were checked
             _checks.all_finite_1x("event onsets", [t])
-        width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
-        return synaptic.Event(
-            max(t + rng.normal(0, width), 0.0), node, g, tau, e_rev
-        )
+        if g != 0:
+            width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
+            t = t + rng.normal(0, width)
+        return synaptic.Event(max(t, 0.0), node, g, tau, e_rev)
     # of a class of the caller's: as in 1.x, statement for statement
     return dataclasses.replace(
         e,
@@ -4108,6 +4119,17 @@ def spike_probability(
     that delay (see coincidence_window()) and amplitude, with the same noise:
     every onset moves by N(0, jitter) ms, those of inhibitory events (a
     reversal below 0 mV) by N(0, inh_jitter) instead if that is given.
+    An event of 0 nS is no input: it keeps its onset, whatever the jitter,
+    and no onset is drawn for it, so the other events' noise is the same
+    with and without it (#477; an earlier msoaxon drew one, which moved
+    the draws after it). The draw of the trial's amplitude stays, one per
+    trial. What counts is the conductance in the trial: it can also be
+    exactly 0 because of that amplitude or of a source's own scaling. An
+    event of 0 nS is checked like any event, at its own onset: at 20 ms,
+    the end of the run, it is always refused, and just before it always
+    accepted, where the jitter decided before. All this is for a
+    synaptic.Event, and for the two EPSGs of a pair without events. An
+    event of a class of your own always draws its onset, as before.
     The delays are signed. An onset before 0 ms that the jitter gives, or a
     source of your own, is moved to 0 ms (see Raises).
 
@@ -4264,7 +4286,9 @@ def bilateral_spike_probability(
     events with gamma distributions, 320 us one of their half-widths,
     which is narrower). One seeded generator draws everything, so a seed
     reproduces the result whatever the worker count. A trial in which no fibre
-    releases runs without input (#301).
+    releases runs without input (#301). A fibre whose peak comes out at 0 nS
+    has used its draws, since its peak is one of them; each fibre uses the
+    same number whatever its peak, so this moves no other fibre's.
 
     Args:
         cell: The model: a models.Multi or models.Two.
