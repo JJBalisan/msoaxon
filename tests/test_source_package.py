@@ -4,6 +4,7 @@ The sdist job of wheels.yml compares the built package itself, but it does not
 run for every pull request: a new folder in scripts/ got through that way.
 """
 
+import json
 import pathlib
 import re
 import subprocess
@@ -60,29 +61,69 @@ def test_a_test_file_that_reads_what_is_left_out_is_marked():
 
 
 WORKFLOW = REPO / ".github" / "workflows" / "test.yml"
-STEP = "- name: Test the unpacked source package"
+# The step of the workflow, whole: any other text of it, a comment or a key
+# included, fails the test, since most edits can leave tests out without an
+# error. A deliberate change of the step means changing this text too.
+PACKAGE_STEP = """\
+      - name: Test the unpacked source package
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          uv run pytest -q -m repository
+          python=$(uv run python -c 'import sys; print(sys.executable)')
+          folder=$(mktemp -d)
+          uv build --sdist --out-dir "$folder"
+          cd "$folder"
+          tar -xzf msoaxon-*.tar.gz
+          cd msoaxon-*/
+          "$python" -m pytest -q tests
+        env:
+          MPLBACKEND: Agg
+"""
+STEP = PACKAGE_STEP.splitlines()[0].strip()
+
+
+def _block(text: str, head: str) -> str:
+    """The lines under the one that is `head`, as far as they are indented.
+
+    Without the lines that are only a comment, or empty.
+    """
+    lines = [
+        line
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert lines.count(head) == 1, head
+    start = lines.index(head) + 1
+    depth = len(head) - len(head.lstrip())
+    end = start
+    while end < len(lines) and lines[end].startswith(" " * (depth + 1)):
+        end += 1
+    return "\n".join(lines[start:end]) + "\n"
 
 
 def _check_package_run(text: str) -> None:
-    """Asserts that the workflow runs every test on a pull request."""
-    assert "  pull_request:" in text
-    assert '"os": "ubuntu-24.04-arm"' in text
+    """Asserts that the workflow runs every test on a pull request.
+
+    By its exact text: no YAML parser is among the tests' dependencies.
+    """
+    assert text.count(PACKAGE_STEP + "      - ") == 1
+    job = _block(_block(text, "jobs:"), "  pytest:")
+    assert STEP in job
+    keys = re.findall(r"""^    ["']?([\w-]+)["']?\s*:""", job, re.M)
+    assert "steps" in keys
+    assert not {"if", "continue-on-error"} & set(keys)
+    # the step's own condition is this row of the job's list
+    assert (
+        "        include: ${{ fromJSON(needs.changes.outputs.suite) }}\n" in job
+    )
+    rows = _block(_block(text, "jobs:"), "          SUITE: |")
+    assert "ubuntu-24.04-arm" in [row["os"] for row in json.loads(rows)]
+    # every pull request: no filter under the trigger
+    assert _block(_block(text, "on:"), "  pull_request:") == "\n"
     # options that every pytest call gets: none may leave tests out
     assert re.findall("PYTEST_ADDOPTS.*", text) == [
         "PYTEST_ADDOPTS: --durations=25"
-    ]
-    # Whole lines, to the end of the step: an option, a second line or a
-    # variable added to a call can leave tests out without an error.
-    step = text[text.index("- name: Test the unpacked source package") :]
-    lines = [line.strip() for line in step.split("\n      - ")[0].splitlines()]
-    assert "uv run pytest -q -m repository" in lines
-    build = lines.index('uv build --sdist --out-dir "$folder"')
-    unpack = lines.index("tar -xzf msoaxon-*.tar.gz", build)
-    enter = lines.index("cd msoaxon-*/", unpack)
-    assert lines[enter + 1 :] == [
-        '"$python" -m pytest -q tests',
-        "env:",
-        "MPLBACKEND: Agg",
     ]
 
 
@@ -106,7 +147,7 @@ def test_pull_requests_run_the_suite_in_the_source_package():
         ("  pytest:\n", "  pytest:\n    'continue-on-error': true\n"),
         (f"{STEP}\n", f"{STEP}\n        continue-on-error: true\n"),
         (f"      {STEP}\n", f"      # {STEP}\n"),
-        ("  pull_request:\n", "  # pull_request:\n"),
+        ("  pull_request:\n", "#  pull_request:\n"),
         ("  pull_request:\n", "  pull_request:\n    paths: [rust/**]\n"),
         ("          folder=", "          exit 0\n          folder="),
         ("          python=$(", "          python=true\n          : $("),
