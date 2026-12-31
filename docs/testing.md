@@ -39,27 +39,31 @@ a mistake in those. A new setting needs its term in the reference and a case in
 `cases.py`.
 
 **Golden traces.** `golden_traces.json` holds the soma and the axon voltage at
-eight times for each stimulus and model type. Both the package and the reference
-must agree with it.
+eight times for each model type and each stimulus but `"Events"`, which
+`test_events.py` tests. Both the package and the reference must agree with it.
 
 **Fixtures.** `parity_fixtures.json` holds the reference numbers of four checks.
 P1, the golden cases, is made again from the model in `tests/reference/`. P2 to
 P4, the searches and the published numbers, keep the results of msoaxon 1.x's
 exact mode, which solved the equations with scipy. That mode is gone, so they
-cannot be made again. Only the workflow `parity-fixtures.yml` writes the file,
-on one system: the last digits depend on the system and on numpy.
+cannot be made again. The committed file comes from the workflow
+`parity-fixtures.yml`, on one system, and never from your own computer: the last
+digits depend on the system and on numpy.
 
-**The rules twice.** Where Python and Rust have the same function, a test calls
-both with the same input. `test_segments.py` does it for the restart times, and
-`test_searches.py` for every amplitude that a search tries.
+**The rules twice.** Python and Rust both have the rules for the restart times
+and most of the searches. Tests call both with the same input.
+`test_segments.py` does it for the restart times. `test_searches.py` does it for
+the searches, and compares each amplitude that they try.
 
-**Whole runs.** `test_random_searches.py` draws cells and inputs. It checks each
-threshold with complete runs just below and just above it. A failure prints its
+**Whole runs.** `test_random_searches.py` draws cells and inputs. It checks the
+thresholds with complete runs just below and just above them; the text at its
+top names the few draws that it skips or counts apart. A failure prints its
 seed; set `MSOAXON_RANDOM_SEED` to that number to repeat it.
 
-**The pages.** `scripts/check_published.py` runs the scripts behind the tables
-in the docs and compares the numbers. `scripts/text_numbers.py` does it for
-numbers in sentences. Both read the pages that `scripts/manual.py` lists.
+**The pages.** `scripts/check_published.py` runs the scripts behind most tables
+in the docs and compares the numbers. `scripts/text_numbers.py` does it for many
+numbers in sentences. The top of `check_published.py` says what it leaves out.
+Both read the pages that `scripts/manual.py` lists.
 
 ## Tolerances
 
@@ -77,9 +81,9 @@ within them. A yes or no may not: if a trial near the threshold changes its
 answer, do not widen a tolerance. Report it, as
 [Contributing](contributing.md#numbers) says.
 
-A few comparisons run the solver at a tolerance of 1e-11. They look at a small
-difference between two runs, or at a search that ends on a grid, where the
-default of 1e-8 is too coarse.
+A few comparisons run the solver at a tolerance of 1e-10 or 1e-11. They look at
+a small difference between two runs, or at a search that ends on a grid, where
+the default of 1e-8 is too coarse.
 
 ## When a comparison fails
 
@@ -96,20 +100,24 @@ AVX-512 functions switched off. The top of `test_reference.py` has the command.
 ## Is the test itself any good?
 
 A new test must fail without the change. `scripts/planted_faults.py` asks the
-same of the whole suite: it puts one small fault at a time into a copy of the
-code and runs the tests. It takes hours, so it is run by hand. If you change a
-line that holds one of its faults, `test_planted_faults_script.py` fails until
-you correct `planted_faults.toml`.
+same of the suite: it puts one small fault at a time into a copy of the
+code and runs the normal tests. It takes hours, so it is run by hand. If you
+change a line that holds one of its faults, `test_planted_faults_script.py`
+fails until you correct `planted_faults.toml`.
 
 ## What GitHub runs
 
-- **Each pull request:** the lint job, the suite on Linux (Python 3.11 to 3.14)
-  and on Windows, and the slow tests on Linux. The Macs join in if the crate,
-  the locked packages or a few other files change. The tests must reach 95% of
-  the lines and branches, and no normal test may take more than 30 seconds.
-- **Each night:** all of that, and among others the published tables, more
-  random searches and the slowest numbers in the text. A red night opens an
-  issue.
+- **Each pull request:** the workflow `test.yml`: the lint job, the suite on
+  Linux (Python 3.11 to 3.14) and on Windows, and the slow tests on Linux. The
+  Macs join in if the crate, the locked packages or a few other files change.
+  The tests must reach 95% of the lines and branches together, and no normal
+  test may take more than 30 seconds. Some files start more: a change in `docs/`
+  or `msoaxon/` builds the website, and one in `rust/` the wheels.
+- **Each night:** all of `test.yml`, with the Macs, and among others the
+  published tables, more random searches and the slowest numbers in the text. A
+  red night opens an issue, or adds a comment to the one that is open.
 
-Tests marked `slow` run whole scripts. Tests marked `repository` need files that
-the source package leaves out, and skip there.
+Tests marked `slow` are the longer ones: they run whole scripts, or make
+expensive comparisons, such as the fixtures in `test_parity.py`. Tests marked
+`repository` need files that the source package leaves out, or the git history,
+and skip there.
