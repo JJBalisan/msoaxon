@@ -864,17 +864,13 @@ def _scan_on(
 ) -> Scan:
     """best_frequency of fn on cell, after the checks every scan makes.
 
-    names: (the scan's name, for errors; 1.x's name of the grid, "freqs" or
+    names: (the scan's name, for errors; the grid's name in kw, "freqs" or
     "rates"). options: (workers, executor, n_fine). kw: fn's own keywords.
 
-    1.x's scans called their old function as old(model, *grid,
-    model_kw=..., workers=..., executor=..., n_fine=..., v0=..., node=...,
-    **kw), with grid empty for freqs None. Its binding stays, before
-    anything else is looked at (#323): a kw that gives one of those is a
-    TypeError, and after MSOAXON_MODE and mode= (the old names' wrapper
-    looked at those first) so is one that gives model, or the grid when
-    freqs is given too. With freqs None the grid may come in kw (epsg's
-    rates=).
+    A kw that gives model_kw, workers, executor, n_fine, v0 or node is a
+    TypeError before anything else is looked at (#323), and after
+    MSOAXON_MODE so is one that gives model, or the grid when freqs is
+    given too. With freqs None the grid may come in kw (epsg's rates=).
     """
     name, grid = names
     on = models._enter(
@@ -1084,7 +1080,7 @@ def epsg_resonance_scan(
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for
             epsg_train_threshold_conductance(); with freqs None, also
-            rates, 1.x's name of the rates. With ceiling=inf, as
+            rates, another name of freqs. With ceiling=inf, as
             spike_resonance_scan(): inf and a warning, or the solver's
             RuntimeError where the run at the guess fails or something
             spikes next to a failed run.

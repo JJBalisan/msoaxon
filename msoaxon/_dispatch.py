@@ -345,8 +345,8 @@ def _run(
     """One run of cell, the one every function here makes.
 
     It takes input_node and syn from the cell's keywords where the call
-    leaves them out (_bind), refuses a mode 2.0.0 removed (MSOAXON_MODE
-    or mode=, #321), then runs _simulate with the cell's model, v0, node
+    leaves them out (_bind), refuses an MSOAXON_MODE other than
+    "native" (#321), then runs _simulate with the cell's model, v0, node
     and keywords.
 
     Args:
@@ -474,7 +474,7 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     """
     if type(cell) is not models.Multi and type(cell) is not models.Two:
         # _run says what a cell is; a cell of a class of the caller's is
-        # not read here, and Python's own refusal stays, as in 1.x
+        # not read here, and Python's own refusal stays
         return
     kind = "Two" if type(cell) is models.Two else "Multi"
     own = {

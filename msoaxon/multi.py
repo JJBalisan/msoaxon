@@ -689,8 +689,8 @@ def _own_array(name: str, value: Any) -> np.ndarray:
 
     Raises:
         TypeError: If an index array does not hold integers, or another one
-            does not hold float64: 1.x computed with float32 or integer
-            densities in their own type, and 2.0 would in double (#322).
+            does not hold float64: float32 or integer densities would
+            be computed with in double, not in their own type (#322).
     """
     a = _array_of(name, value)
     return _fixed(a, np.int64) if name in _INDICES else _fixed(a)

@@ -165,9 +165,9 @@ class Spike:
 class Fractions(NamedTuple):
     """The share of spikes starting in each group of compartments.
 
-    A named tuple, as msoaxon's other results are (a frozen dataclass in
-    1.x): it unpacks in the order below. With no spikes the count
-    is 0 and the four fractions are nan.
+    A named tuple, as msoaxon's other results are: it unpacks in the
+    order below. With no spikes the count is 0 and the four fractions are
+    nan.
 
     Attributes:
         n_spikes: The number of spikes counted.

@@ -480,9 +480,8 @@ class SpikeAmplitude(NamedTuple):
     """ap_amplitude's result [mV, ms], whether the step fired or not.
 
     A number that does not exist is nan, as in msoaxon's other results,
-    and never None. In 1.x the whole result was None for a step
-    that does not fire: `r is None` is never true now, and a tuple with
-    fields is always true, so ask `r.fired`.
+    and never None. The result of a step that does not fire is no None
+    either, and a tuple with fields is always true, so ask `r.fired`.
 
     ================  =============  ===================  ===============
     field             does not fire  fires, not distinct  fires, distinct

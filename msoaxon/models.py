@@ -865,33 +865,28 @@ def _enter(
     run: Mapping[str, Any] | None = None,
     uncalibrated: bool = False,
 ) -> _Resolved:
-    """Resolves a public function's cell, then refuses what 2.0.0 removed.
+    """Resolves a public function's cell and checks its further keywords.
 
-    These are the checks the old names' wrapper made, in its order, after
-    the cell was resolved: MSOAXON_MODE (_checks.check_environment), then
-    a mode= among the call's further keywords, `given` (#323).
-
-    A new name that took a ** handed the cell's parts on as the old
-    function's arguments, so a part among `given` was a TypeError: one
-    the new name passed by keyword (`early`) before these checks, at its
-    call, and one it passed by position (`late`) after them, as the old
-    function bound it. The first such keyword in given's order is named,
-    with fn, the new name, as the function.
+    A function that takes a ** hands the cell's parts on as arguments of
+    the function behind it, so a part among `given`, the call's further
+    keywords, is a TypeError: one it passes by keyword (`early`) before
+    MSOAXON_MODE is checked (_checks.check_environment), and one it
+    passes by position (`late`) after that. The first such keyword in
+    given's order is named, with fn as the function.
 
     `uncalibrated` is _resolve's: calibrated_gna2's alone.
 
-    `run` holds the run options the new name takes itself (max_step,
-    stop_on_spike): each one not None joins the cell's keywords, as the
-    old name's model_kw={"max_step": ...} did, and so every cache key its
-    runs make; None leaves the cell's as they are, so the function's own
+    `run` holds the run options the function takes itself (max_step,
+    stop_on_spike): each one not None joins the cell's keywords, and so
+    every cache key its runs make; None leaves the cell's as they are, so
+    the function's own
     default holds. One the cell's keywords already hold is refused first,
     as Python refuses a keyword given twice at the call (#323,
     briefs/run-options-323.md).
 
     Raises:
-        TypeError: As _resolve, for a mode= in given, for a keyword of
-            given in early or late, or for a run option the cell's
-            keywords already hold.
+        TypeError: As _resolve, for a keyword of given in early or
+            late, or for a run option the cell's keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell, uncalibrated=uncalibrated)

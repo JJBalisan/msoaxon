@@ -266,7 +266,7 @@ class Inhibition:
         """Refuses True or False as one of its numbers (#431).
 
         Of an Inhibition itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is Inhibition:
             _checks.plain_fields(self)
@@ -306,7 +306,7 @@ class Fixed:
 
         An Event itself is checked here as it is now (it may have been
         changed since it was made). An event of a class of the caller's
-        is used as in 1.x; Fixed.of() converts it.
+        is used unchecked; Fixed.of() converts it.
 
         Raises:
             ValueError: If amp is not finite.
@@ -360,7 +360,7 @@ class PairSource:
         """Refuses True or False as one of its numbers (#431).
 
         Of a PairSource itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is PairSource:
             _checks.plain_fields(self)
@@ -372,7 +372,7 @@ class PairSource:
         The pre-pulses and the time constants of a PairSource itself are
         checked again here, and its Inhibition if that is an Inhibition
         itself: a field may have changed since the source was made. An
-        object of a class of the caller's is used as in 1.x;
+        object of a class of the caller's is used unchecked;
         PairSource.of() converts it.
 
         Raises:

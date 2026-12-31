@@ -263,7 +263,7 @@ def halving_threshold(
         ValueError: If a cell fires with no input.
         RuntimeError: If the solver fails on a run; the message names the
             amplitude. Give a lower max_amp.
-        TypeError: If model_kw has 1.x's mode.
+        TypeError: If model_kw has a keyword that no run takes.
     """
     _checks.check_environment()  # before the arguments, as since #321
     # The keywords as one dict, made once: it is what is checked here and
