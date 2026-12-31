@@ -283,6 +283,19 @@ OWN = {
     "epsg_unitary": {"t": 0.5},
     "Fixed.__call__": {"self": synaptic.Fixed((Event(5.0),))},
     "PairSource.__call__": {"self": synaptic.PairSource()},
+    # a soma and one part of an axon, each value under its own name (#609)
+    "tree": {
+        "roles": ("soma", "axon"),
+        "parents": [1],
+        "g_ax": [2e-7],
+        "sa": [8750.0, 36.0],
+        "cap": [0.008, 0.008],
+        "g_na": [0.2, 4.0],
+        "g_kht": [0.1, 0.0],
+        "g_klt": [1.55, 1.55],
+        "g_h": [0.02, 0.02],
+        "g_lk": [0.0005, 0.0005],
+    },
 }
 # keywords that these take through **kw: no pool, whose runs would be real
 EXTRA = {
