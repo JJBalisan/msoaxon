@@ -4,10 +4,15 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
+import ctypes
 import dataclasses
 import functools
+import itertools
+import os
+import pathlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -1261,6 +1266,58 @@ def event_syn(
 _blas_lock = threading.RLock()
 
 
+@functools.cache
+def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
+    """The thread count of the OpenBLAS in NumPy's wheel: (get, set) pairs.
+
+    For _one_blas_thread. The library is looked for in the folders where a
+    wheel keeps it, and by "openblas" anywhere in its name: that has changed
+    twice in NumPy 2. Empty for another BLAS (conda, MKL, Accelerate).
+    """
+    home = os.path.dirname(np.__file__)
+    found = []
+    for folder in (f"{home}.libs", os.path.join(home, ".dylibs")):
+        for path in pathlib.Path(folder).glob("*openblas*"):
+            try:
+                # the one that NumPy has loaded, and no other
+                library = ctypes.CDLL(
+                    str(path),
+                    mode=getattr(os, "RTLD_NOLOAD", ctypes.DEFAULT_MODE),
+                )
+            except OSError:
+                continue
+            for prefix, suffix in itertools.product(
+                ("scipy_", ""), ("64_", "_64", "")
+            ):
+                name = f"{prefix}openblas_%s_num_threads{suffix}"
+                count = getattr(library, name % "get", None)
+                limit = getattr(library, name % "set", None)
+                if count is not None and limit is not None:
+                    found.append((count, limit))
+                    break
+    return tuple(found)
+
+
+@contextlib.contextmanager
+def _one_blas_thread() -> Iterator[None]:
+    """Gives BLAS one thread, and then the number it had.
+
+    threadpoolctl knows the libraries of every kind of NumPy, but by their
+    file names. It says nothing when it does not know one (NumPy 2.6.0 on
+    Windows, #604), nor when another thread holds a limit of its own. So
+    NumPy's library is asked, and limited here if it still has more threads.
+    """
+    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
+        more = [(n, limit) for get, limit in _wheel_blas() if (n := get()) > 1]
+        try:
+            for _, limit in more:
+                limit(1)
+            yield
+        finally:
+            for n, limit in more:
+                limit(n)
+
+
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
     given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
@@ -1348,7 +1405,7 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
+    with _one_blas_thread():
         rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
         g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
