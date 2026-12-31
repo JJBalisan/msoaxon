@@ -440,12 +440,20 @@ NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
 by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for the
 45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
-of 1e-10 they are 0.011 and 0.009 mV.
+of 1e-10 they are 0.011 and 0.009 mV. The same runs against
+version 2's solver (2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) are within
+0.0007 mV for `two_node3`, 0.006 mV for `multi` and 0.02 mV for every other
+variant, again except for the 45-compartment Kv7 variants' spikes: 0.106 and
+0.095 mV.
 
 On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
 fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
 EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
 container.
+
+`scripts/neuroml_deposit.py` builds the folder that is published: every variant,
+a README, the licence, the metadata for citing it and checksums. The steps are in
+`docs/design/neuroml-deposit.md`.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The

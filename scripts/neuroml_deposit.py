@@ -3,7 +3,7 @@
 Every variant of scripts/export_neuroml.py, with a README, the licence, the
 metadata that Zenodo and GitHub read, and a list of checksums; and the same
 files as one zip, since Zenodo takes at most 100 files in an upload.
-docs/neuroml-deposit.md has the steps of publishing.
+docs/design/neuroml-deposit.md has the steps of publishing.
 
     uv run scripts/neuroml_deposit.py --doi 10.5281/zenodo.1234567
 

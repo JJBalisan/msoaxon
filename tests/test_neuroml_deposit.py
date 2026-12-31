@@ -2,7 +2,7 @@
 
 The files of the models themselves are tested in test_export_neuroml.py. The
 run in NEURON at the end needs NEURON, Java and jNeuroML's jar, and is skipped
-unless JNEUROML_JAR names the jar; docs/neuroml-deposit.md says how.
+unless JNEUROML_JAR names the jar; docs/design/neuroml-deposit.md says how.
 """
 
 import hashlib

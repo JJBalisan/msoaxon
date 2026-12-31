@@ -9,6 +9,9 @@ same version as the package, bumped in the same release PR. Between releases
 
 ## Unreleased
 
+- `scripts/neuroml_deposit.py` builds the folder of NeuroML files that is to be
+  published, with a README, the licence, metadata and checksums (#86).
+
 ## 2.0.0rc1 (31 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
