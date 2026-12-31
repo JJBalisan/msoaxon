@@ -161,23 +161,55 @@ def test_a_part_that_is_none(tmp_path, k, n):
     assert not (tmp_path / "x").exists()
 
 
-BAD = unusual.OTHER_NUMBERS | {
-    name: lambda x, holder=holder: holder([x])
-    for name, holder in unusual.OTHER_HOLDERS.items()
+# the sweep of test_unusual_inputs.py gives arguments by keyword, and the first
+# five of batch_part have none: its values are tried here by position
+BAD = {
+    **unusual.OTHER_NUMBERS,
+    **{
+        name: lambda x, holder=holder: holder([x])
+        for name, holder in unusual.OTHER_HOLDERS.items()
+    },
+    # classes that call themselves plain, that say they equal a plain one,
+    # and whose methods must not run
+    **{f"pretends: {k}": v for k, v in unusual.PRETENDERS.items()},
+    **{
+        f"equals: {c.__name__}": lambda x, c=c: unusual.same_as(c)()
+        for c in unusual.LOOKED_FOR
+    },
+    **{f"tripwire: {k}": v for k, v in unusual.TRIPWIRES.items()},
 }
+
+
+def refusal(folder, arg, bad):
+    """The error of batch_part for one bad number, given before any file."""
+    given = {"k": 0, "n": 1, "seed": 0, "workers": 1, arg: bad}
+    k, n = given.pop("k"), given.pop("n")
+    with pytest.raises((TypeError, ValueError)) as e:
+        m.batch_part(value, [m.Two()], folder / "x", k, n, **given)
+    assert not (folder / "x").exists()
+    return e.value
 
 
 @pytest.mark.parametrize("arg", ["k", "n", "seed", "workers"])
 @pytest.mark.parametrize("kind", BAD)
 def test_a_number_that_is_not_plain(tmp_path, arg, kind):
-    """As every other public function's: test_unusual_inputs.py names them."""
-    given = {"k": 0, "n": 1, "seed": 0, "workers": 1}
-    given[arg] = BAD[kind](1)
-    k, n = given.pop("k"), given.pop("n")
-    with pytest.raises(_checks.NotPlainError) as e:
-        m.batch_part(value, [m.Two()], tmp_path / "x", k, n, **given)
-    assert f"({arg} of batch_part())" in str(e.value)
-    assert not (tmp_path / "x").exists()
+    del unusual.CALLED[:]
+    error = refusal(tmp_path, arg, BAD[kind](1))
+    assert unusual.CALLED == []
+    unusual.assert_not_taken(error, arg, "batch_part")
+    if arg == "seed":  # which can be a list of numbers
+        error = refusal(tmp_path, arg, [1, BAD[kind](1)])
+        assert unusual.CALLED == []
+        unusual.assert_not_taken(error, arg, "batch_part")
+
+
+@pytest.mark.parametrize("arg", ["k", "n", "seed", "workers"])
+@pytest.mark.parametrize("bad", [True, np.True_, np.nan, np.inf, -np.inf])
+def test_a_bool_and_what_is_not_finite(tmp_path, arg, bad):
+    error = refusal(tmp_path, arg, bad)
+    assert str(error).startswith(f"{arg} must be ")
+    if isinstance(bad, bool | np.bool_):
+        assert _checks.is_bool(error)
 
 
 @pytest.mark.parametrize("whole", [1.0, np.int64(1), np.array(1)])
