@@ -665,6 +665,7 @@ class Native:
         atol: float,
         max_step: float,
         events: object = None,
+        own: _bisect.Own | None = None,
     ) -> tuple[np.ndarray, np.ndarray, bool]:
         """_solve.integrate's loop over the segments, in one Rust call.
 
@@ -672,6 +673,7 @@ class Native:
         first from y and each later one from the last state of the one
         before, until edges[-1] or an event; see
         msoaxon_core.Integrator.run_segments. segment() is one of them.
+        `own`: the search this run is a probe of (_solver).
 
         Returns:
             (t, y, stopped): t from edges[0] (y included), each later
@@ -685,7 +687,7 @@ class Native:
                 problem, on the first), naming the segment; the message
                 keeps diffsol's.
         """
-        return self._run(edges, y, rtol, atol, max_step, events)
+        return self._run(edges, y, rtol, atol, max_step, events, own=own)
 
     def _run(
         self,

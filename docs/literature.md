@@ -314,7 +314,11 @@ A cell that rests with its far axon above its soma (one rebalanced at −80 mV,
 whose soma only falls (`klt_to_leak="chord"` from −60 mV). The stretch that is
 read ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
-is read to the end of the run. Each run of a search at an amplitude that is
+is read to the end of the run. The `node` is watched from the end of the
+stretch on: a drift that meets the criterion there before it is no answer to
+the input, also after an event of zero conductance. (Not so in the trials of
+`spike_probability`, and not in a list with no conductance at all: they are
+watched from the first event listed.) Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
 zero, which every search makes (#477), has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at

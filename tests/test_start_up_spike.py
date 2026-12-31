@@ -483,8 +483,8 @@ def test_a_rise_is_judged_by_the_other_run_and_not_from_the_onset(
 class OwnInit(synaptic.Event):
     """An event whose constructor is not Event's."""
 
-    def __init__(self, amp):
-        super().__init__(5.0, 4, amp)
+    def __init__(self, amp, t=5.0, node=4):
+        super().__init__(t, node, amp)
 
 
 Named = collections.namedtuple("Named", "t node g tau e_rev")
@@ -613,12 +613,45 @@ def test_a_spike_after_a_silent_event_is_still_refused(cell):
             coincidence.coincident_threshold(cell, events=silent)
 
 
-def test_a_search_is_the_same_to_the_bit_with_its_stop_armed_late(monkeypatch):
-    # only when it watches is changed: the steps are those of before
+def test_a_search_is_split_only_where_a_drift_meets_the_criterion(monkeypatch):
+    # the solver's last step before an onset knows the amplitude, by some
+    # 1e-8 of the answer: a search that needs no split keeps every bit
     silent = synaptic.PairSource(pre=((-3.0, 0.0),))
-    late = coincidence.coincident_threshold(Multi(), events=silent)
+    now = coincidence.coincident_threshold(Multi(), events=silent)
     monkeypatch.setattr(_solve, "_unwatched", lambda *a, **kw: None)
-    assert coincidence.coincident_threshold(Multi(), events=silent) == late
+    assert coincidence.coincident_threshold(Multi(), events=silent) == now
+
+
+def test_a_split_search_is_the_same_in_rust_and_in_python():
+    silent = synaptic.PairSource(pre=((-4.6, 0.0),))
+
+    def called(delay, g):
+        return silent(delay, g)
+
+    def search(events):
+        return coincidence.coincident_threshold(
+            HIGH_NODE, events=events, criterion=5.0
+        )
+
+    assert search(silent) == search(called)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda t, amp: OwnInit(amp, t, 1),
+        lambda t, amp: Named(t, 1, amp, synaptic.EPSG_TAU, 0.0),
+    ],
+    ids=["own __init__", "named tuple"],
+)
+def test_a_silent_event_of_the_callers_own_class(make):
+    def source(delay, amp):  # noqa: ARG001
+        return make(0.0, 0.0), make(5.0, amp), make(5.0, amp)
+
+    found = coincidence.coincident_threshold(
+        HIGH_NODE, events=source, criterion=5.0
+    )
+    assert found == pytest.approx(18.65, rel=2e-3)
 
 
 # --- a Two, whatever its input ------------------------------------------------

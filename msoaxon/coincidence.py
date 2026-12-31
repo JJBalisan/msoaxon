@@ -244,13 +244,13 @@ def _check_elsewhere(
     further down answers, can fire the axon without a spike at the node:
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
-    A compartment counts by what it does once the input has started
-    (_new_rise). If one does, the same cell is run once more without the
+    If one also stands `factor` above its own start, at one moment once the
+    input has started (_stands), the same cell is run once more without the
     input, and only what the input adds to that run counts (_by_input): not
     a drift from a start away from rest, before the input or still under
     way when it starts, nor a spike that comes without it (#476). If the
     solver fails on that run there is nothing to compare with, and what
-    _new_rise found stands.
+    _stands found is reported.
 
     Left out, and inf is then the answer: a cell with no sodium current
     (_has_sodium), which cannot fire; the dendrites, which an input there
@@ -285,7 +285,7 @@ def _check_elsewhere(
     node = _dispatch.axon_column(cell)
     # each onset is a time of the run
     during = t >= (_first_event(syn) if stim == "Events" else min(start, stop))
-    met = _new_rise(v, during, factor)
+    met = _stands(v, during, factor)
     met[[0, node]] = False
     for dendrite in (morph.lateral, morph.medial):
         if dendrite is not None:
@@ -317,23 +317,26 @@ def _check_elsewhere(
     )
 
 
-def _new_rise(v: np.ndarray, during: np.ndarray, factor: float) -> np.ndarray:
-    """Which compartments newly meet the criterion once the input has started.
+def _heights(v: np.ndarray) -> np.ndarray:
+    """Each voltage [mV] above the soma's, and above its own start."""
+    return np.stack([v - v[:, :1], v - v[0]])
 
-    A compartment has two heights: above the soma, and above its own start.
-    It counts if at one moment `during` the input both are `factor` or more
-    and both have risen by `factor` or more since the input started. A soma
-    that falls below an axon at rest is no spike, nor is an axon that rises
-    only with its soma, nor a drift from before the input (#476).
+
+def _stands(v: np.ndarray, during: np.ndarray, factor: float) -> np.ndarray:
+    """Which compartments stand high once the input has started.
+
+    `factor` or more above the soma and above their own start, at one
+    moment. A soma that falls below an axon at rest is no spike. Whether
+    the input raised them is for _by_input to say, and not for the height
+    they had when it started: a drift can stand high then and end before
+    the spike (#476).
 
     Args:
         v: The voltages (n_times, n_compartments) from t = 0 [mV].
         during: Which samples are at or after the input's start.
         factor: The spike criterion [mV].
     """
-    heights = np.stack([v - v[:, :1], v - v[0]])[:, during]
-    met = (heights >= factor) & (heights - heights[:, :1] >= factor)
-    return met.all(axis=0).any(axis=0)
+    return (_heights(v)[:, during] >= factor).all(axis=0).any(axis=0)
 
 
 def _by_input(
@@ -363,16 +366,12 @@ def _by_input(
         onset: When the input starts [ms].
         factor: The spike criterion [mV].
     """
-
-    def heights(v: np.ndarray) -> np.ndarray:
-        return np.stack([v - v[:, :1], v - v[0]])
-
     during = t >= onset
     same = np.column_stack([np.interp(t, alone, one) for one in v_alone.T])
-    high, base = heights(v)[:, during], heights(same)[:, during]
+    high, base = _heights(v)[:, during], _heights(same)[:, during]
     apart = ((high >= factor) & (high - base >= factor)).all(axis=0).any(axis=0)
     # each on its own steps: a spike's top is not read between two
-    ours, theirs = heights(v).min(axis=0), heights(v_alone).min(axis=0)
+    ours, theirs = _heights(v).min(axis=0), _heights(v_alone).min(axis=0)
     for k in np.flatnonzero(apart):
         one = alone, v_alone[:, [k]].T
         spikes = _solve.start_up_spike(one, 1) is not None
@@ -436,8 +435,17 @@ def _silenced(syn: synaptic.SynParams) -> synaptic.SynParams:
     """A run's settings with no conductance in any event.
 
     Each event keeps its onset, so both runs have the same breakpoints.
+    They are plain Events, whatever class the caller's are of: one with a
+    constructor of its own cannot be copied with another conductance.
     """
-    silent = tuple(dataclasses.replace(e, g=0.0) for e in syn.events)
+    read = synaptic.event_arrays(tuple(syn.events))
+    silent = tuple(
+        synaptic.Event(t, k + 1, 0.0, (rise, decay), e_rev)
+        for t, k, rise, decay, e_rev in zip(
+            *(read[c].tolist() for c in ("t", "k", "rise", "decay", "e_rev")),
+            strict=True,
+        )
+    )
     return dataclasses.replace(syn, events=silent)
 
 
@@ -3479,8 +3487,10 @@ def coincident_threshold(
         at delay 0 starts again from the amplitude its spike-height
         reference fired at. inf means that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
-        that ran no other compartment of the axon met it either, or that
-        the cell has no sodium current and cannot fire.
+        that ran the input made no other compartment of the axon meet it,
+        or that the cell has no sodium current and cannot fire. It does
+        not mean that the axon was silent: one that drifts or fires by
+        itself, once or again and again, also gives inf.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
@@ -3496,15 +3506,14 @@ def coincident_threshold(
         ValueError: If the search would return inf although another
             compartment of a Multi's axon met the criterion: in one more
             run at the largest amplitude that ran, it stood the criterion
-            above the soma and above its own start at one moment, and had
-            risen by as much on both since the input started. What the cell
-            does in a run without the input too, a drift or a spike of its
-            own, does not count (#476). The message names the
-            compartments. Give the cell one of them as
-            its node, or a lower criterion. (A compartment close to the
-            input can meet it by the input alone, with no spike.) Only
-            this function raises it: the curve, lowest_threshold(), the
-            windows and the other searches return inf.
+            above the soma and above its own start at one moment, and by
+            as much higher than in a run of the same cell without the
+            input. A drift or a spike of the cell's own does not count
+            (#476). The message names the compartments. Give the cell one of
+            them as its node, or a lower criterion. (A compartment close to the
+            input can meet it by the input alone, with no spike.) Only this
+            function raises it: the curve, lowest_threshold(), the windows and
+            the other searches return inf.
         RuntimeError: If the solver fails on a run: the message names the
             amplitude, and a ceiling below it is the way out. inf is
             never given for a range that could not be tested (#477).

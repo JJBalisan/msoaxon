@@ -3430,6 +3430,7 @@ def mso_axon(
         n_volt=morph.n,
         own=_own,
         lead=None if until is None else (key, quiet_rhs, until),
+        arm=None if until is None else (quiet_rhs, until),
     )
 
 

@@ -1713,7 +1713,7 @@ def two_cpt(
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
-    until = multi._first_input(stim, _decide, s, t_end, _until)
+    until = arm = multi._first_input(stim, _decide, s, t_end, _until)
     onsets, start = multi._cut_at_stretch(
         () if s.events is None else s.events["t"], start, until, t_end
     )
@@ -1755,6 +1755,7 @@ def two_cpt(
         n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
         own=_own,
         lead=None if until is None else (key, quiet_rhs, until),
+        arm=None if arm is None else (quiet_rhs, arm),
     )
 
 

@@ -288,6 +288,7 @@ def integrate(
     n_volt: int | None = None,
     own: _bisect.Own | None = None,
     lead: tuple[Hashable, "_fast.Native", float] | None = None,
+    arm: tuple["_fast.Native", float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | Decision | Search:
     """Integrates from 0 to t_end in pieces split at the breakpoints.
 
@@ -344,6 +345,12 @@ def integrate(
             caller makes it a breakpoint of the run (multi._cut_at_stretch), so
             the run's own spike event watches from there on. None: the
             check reads the quiet prefix.
+        arm: (rhs_without_stimulus, until) of a search's "Events" run,
+            as in `lead`: decide="search" and "checked" watch for a
+            spike from `until` on, where the input starts. Events of no
+            conductance may come earlier, and a drift that meets the
+            criterion there answers no input (#476). None: they watch
+            from the end of the quiet prefix.
         own: The search this run is a probe of, if that search ends at
             its own solver failure (_bisect.Own): handed on to each call
             of the solver here, where alone a failure is claimed for it
@@ -404,6 +411,13 @@ def integrate(
         _bisect.check_quiet_prefix(
             first, start_up_spike(before, n_volt), no_input=none
         )
+        if arm is not None:
+            tols = rtol, atol, max_step
+            part = _unwatched(arm[0], edges, y, arm[1], tols, spike, mine)
+            if part is not None:
+                edges = [arm[1], *(e for e in edges if e > arm[1])]
+                y = part[1][:, -1]
+                early = np.max([early, _prefix_peak(part, spike, t_end)])
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -428,6 +442,42 @@ def integrate(
         t = np.concatenate([prefix[0], t[1:]])
         sol_y = np.vstack([prefix[1].T, sol_y[1:]])
     return t, sol_y
+
+
+def _unwatched(
+    silent: "_fast.Native",
+    edges: list[float],
+    y: np.ndarray,
+    arm: float,
+    tols: tuple[float, float, float],
+    spike: SpikeStop,
+    mine: dict[str, Any],
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """A search's run from its first edge to `arm`, solved with no event.
+
+    None where the run needs no such part: `arm` is its first edge, or its
+    end (it has no input at all), or the criterion is not met before `arm`,
+    so that a stop there changes nothing and the run is left in one piece.
+
+    Args:
+        silent: The run's equations without its stimulus: the state at
+            `arm` is then the same at every amplitude of a search.
+        edges: The run's edges [ms], with `arm` among them.
+        y: The state at the first edge.
+        arm: See integrate().
+        tols: (rtol, atol, max_step).
+        spike: The run's spike event.
+        mine: {"own": own} for a probe that has one, else {}.
+
+    Returns:
+        (t, y), y shaped (n_states, len(t)), as a quiet prefix; or None.
+    """
+    if not edges[0] < arm < edges[-1]:
+        return None
+    before = [*(e for e in edges if e < arm), arm]
+    t, x, _ = silent.run_segments(before, y, *tols, **mine)
+    part = t, x.T
+    return part if _prefix_peak(part, spike, arm) >= spike.factor else None
 
 
 def _crosses(

@@ -816,7 +816,7 @@ class Stretch:
                 self.inert = tuple(
                     self._inert(e, i)
                     if type(e) is synaptic.Event
-                    else dataclasses.replace(e, g=0.0)
+                    else synaptic.Event(e.t, e.node, 0.0, e.tau, e.e_rev)
                     for i, e in enumerate(events)
                 )
                 self.until = own
