@@ -54,11 +54,3 @@ advisory = "GHSA-rr9w-vmjp-9cg9"
 reason = "No repaired version exists. Pillow comes with Matplotlib; msoaxon's wheel does not fix its version."
 look_again = 2027-01-31
 until_fixed = true
-
-[[ignore]]
-package = "tables"
-version = "3.11.1"
-advisory = "GHSA-3r7g-mq96-7hhc"
-reason = "No repaired version exists. It is locked for the optional NeuroML tests only; msoaxon's wheel does not require it."
-look_again = 2027-01-31
-until_fixed = true
