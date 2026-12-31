@@ -1,19 +1,14 @@
 # API reference
 
-The public API of msoaxon: the functions, cells and results that stay in 2.0.0,
-taken from the package's own exports and the docstrings. Old names that 2.0.0
-removes are not listed; the tables of old and new names are in
-[Moving from 1.x to 2.0](migration-2.0.md). The matplotlib examples of the other
-pages are not run when the site is built.
+The public API of msoaxon: the functions, cells and results, taken from the
+package's own exports and the docstrings. The matplotlib examples of the
+other pages are not run when the site is built.
 
 Versions follow [semantic versioning](https://semver.org/): a name on this
 page, and its arguments, stay until the next major version. That holds for the
 six [builders](#builders) too. The other functions of `msoaxon.multi`,
 `msoaxon.two` and `msoaxon.synaptic`, and the fields of the objects that the
 builders return, may change in any version.
-
-Each section below is one line, `public-api` and a module. A new module
-needs its line here; tests/test_docs.py fails when one is missing.
 
 ## msoaxon
 
@@ -189,3 +184,7 @@ for `events=`, and `Inhibition` its `inh`.
 
 ```{public-api} msoaxon.synaptic
 ```
+
+% For developers: each section above is one line, `public-api` and a module.
+% A new module needs its line here; tests/test_docs.py fails when one is
+% missing.

@@ -79,6 +79,39 @@ def test_script_env_passes_the_limits_and_nothing_else(monkeypatch):
     assert script_env.script_env() == {**bare, **limits}
 
 
+# Prints the folder, and whether it is there after each kind of forked child.
+FORKS = """
+import multiprocessing, os, sys
+import script_env
+folder = script_env.script_env()["MPLCONFIGDIR"]
+print(folder, flush=True)  # or a forked child prints it once more
+child = multiprocessing.get_context("fork").Process(target=int)
+child.start()
+child.join()
+print(os.path.isdir(folder), flush=True)
+pid = os.fork()
+if pid == 0:
+    sys.exit()  # runs what the parent registered with atexit
+os.waitpid(pid, 0)
+print(os.path.isdir(folder), flush=True)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork here")
+def test_only_the_process_that_made_the_folder_deletes_it():
+    r = subprocess.run(
+        [sys.executable, "-c", FORKS],
+        cwd=pathlib.Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    folder, *there = r.stdout.splitlines()
+    assert there == ["True", "True"]  # old: False, a child deleted it
+    assert not os.path.exists(folder)  # its maker has ended
+
+
 @pytest.mark.skipif(
     sys.version_info < (3, 13), reason="PYTHON_CPU_COUNT came with Python 3.13"
 )

@@ -12,9 +12,9 @@ goes in.
 ## Reporting a problem
 
 Send the version (the "Version" lines of
-`uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
-to 1.14.0, and the other lines show your folders), your system, the shortest code
-that shows the problem, its full output, and what you expected.
+`uv pip show msoaxon msoaxon-core`; the other lines show your folders), your
+system, the shortest code that shows the problem, its full output, and what
+you expected.
 
 ## Setting up
 
@@ -94,7 +94,9 @@ commit, with its version in a comment after it
 that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
 `dependencies.yml` runs the suite every Monday with the newest and with the
 oldest numpy, scipy and matplotlib that `pyproject.toml` allows, and with
-their newest pre-releases; a red run opens an issue. If you raise a lowest
+their newest pre-releases, and on Windows a part of it with the newest
+(the tests of NumPy's threads, worker processes, the import and the
+golden traces); a red run opens an issue. If you raise a lowest
 version, a run of the `oldest` job must have passed with it. `audit.yml`
 checks both locks every Monday for security advisories, and the Rust crates
 also for versions that their authors withdrew (`uv audit` does not report a

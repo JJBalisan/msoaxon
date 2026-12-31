@@ -4,10 +4,16 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
+import ctypes
 import dataclasses
 import functools
+import itertools
+import os
+import pathlib
+import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -724,31 +730,33 @@ bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: 
 
 
 def _check_event(
-    i: int, read: tuple[Any, ...], n_max: int | None, t_end: float
+    name: str, read: tuple[Any, ...], n_max: int | None, t_end: float
 ) -> None:
     """check_events for one Event itself, as _event_read returned it."""
     t, node, g, tau, e_rev = read
+    if isinstance(tau, list | tuple) and len(tau) != 2:
+        raise ValueError(f"{name}.tau needs (rise, decay), got {tau}")
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
-            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+            f"{name}.node must be 1..{n_max} (1-indexed), got {node}"
         )
     if not _checks.starts_in_run(t, t_end):
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
-        )
+        raise ValueError(f"{name}.t must be in [0, t_end={t_end}), got {t}")
     if not 0 < rise < decay:
-        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+        raise ValueError(f"{name}.tau needs 0 < rise < decay, got {tau}")
     if not np.isfinite(decay):
-        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+        raise ValueError(f"{name}.tau must be finite, got {tau}")
     if not (np.isfinite(g) and np.isfinite(e_rev)):
-        raise ValueError(
-            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
-        )
+        raise ValueError(f"{name} needs finite g and e_rev, got {g}, {e_rev}")
 
 
 def check_events(
-    events: tuple[Event, ...], n_max: int | None, t_end: float
+    events: tuple[Event, ...],
+    n_max: int | None,
+    t_end: float,
+    *,
+    name: str = "events",
 ) -> None:
     """Rejects an "Events" list the right-hand sides could not evaluate.
 
@@ -757,6 +765,7 @@ def check_events(
         n_max: The number of compartments an event may enter, or None
             to skip that check.
         t_end: End of the run [ms].
+        name: What a message calls the list.
 
     Raises:
         ValueError: If there is no event, a node is out of range, an
@@ -770,28 +779,28 @@ def check_events(
         if type(e) is Event:
             # an Event itself: read once, checked as plain, and judged
             # as read
-            read = _event_read(e, f"events[{i}]", "check_events")
-            _check_event(i, read, n_max, t_end)
+            read = _event_read(e, f"{name}[{i}]", "check_events")
+            _check_event(f"{name}[{i}]", read, n_max, t_end)
             continue
         # an event of a class of the caller's: as in 1.x
         rise, decay = e.tau
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
-                f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
+                f"{name}[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
         if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
-                f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
+                f"{name}[{i}].t must be in [0, t_end={t_end}), got {e.t}"
             )
         if not 0 < rise < decay:
             raise ValueError(
-                f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
+                f"{name}[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
         if not np.isfinite(decay):
-            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
+            raise ValueError(f"{name}[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
-                f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
+                f"{name}[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
             )
 
 
@@ -1110,10 +1119,12 @@ class SynParams:
             # for its epsg_tau, as in 1.x
             _epsg_tau_1x(self.epsg_tau)
 
-    def only_plain(self) -> None:
+    def only_plain(self, stim: str = "") -> None:
         """Raises TypeError for one of its numbers that is not plain (#431).
 
-        When it is made, and again before a run: a field can be set later.
+        When it is made, and again before a run of `stim`: a field can be
+        set later. Also for an epsg_tau that is no pair, and for a nested
+        diff where the run converts it.
         """
         if not (
             type(self.t_end) is float
@@ -1135,6 +1146,39 @@ class SynParams:
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
+            else:
+                _check_pair(
+                    self.epsg_tau, "syn.epsg_tau" if stim else "epsg_tau"
+                )
+        # a list in "SynapticPair" is named by the run's own check
+        nested = (np.ndarray, list, tuple)[: 3 if stim == "Synaptic" else 1]
+        if (
+            stim in ("Synaptic", "SynapticPair")
+            and isinstance(self.diff, nested)
+            and (not isinstance(self.diff, np.ndarray) or self.diff.ndim)
+        ):
+            text = f"syn.diff must be a number, got {_checks.shown(self.diff)}"
+            raise TypeError(text)
+
+
+def _check_pair(tau: Any, name: str) -> None:
+    """Raises for an epsg_tau of plain numbers that is not two of them.
+
+    A NotPlainError is a TypeError and a ValueError: which of them it was
+    depended on the stimulus.
+    """
+    held = isinstance(tau, list | tuple) or np.ndim(tau) > 0
+    pair = tuple(tau) if held else ()
+    if len(pair) != 2 or any(
+        isinstance(x, list | tuple) or np.ndim(x) > 0 for x in pair
+    ):
+        raise _checks.fault(
+            _checks.NotPlainError,
+            f"{name} must be two numbers (rise, decay), "
+            f"got {_checks.shown(tau)}",
+            name,
+            "SynParams",
+        )
 
 
 # a run uses only the fields of its stimulus (_checks._fields_of)
@@ -1261,6 +1305,80 @@ def event_syn(
 _blas_lock = threading.RLock()
 
 
+def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
+    """The library of this file if the process has it, or None.
+
+    It never loads one. On Windows it is the one of that name, wherever it
+    came from, as that is the one that NumPy was given.
+    """
+    if sys.platform == "win32":
+        find = ctypes.WinDLL("kernel32").GetModuleHandleW
+        find.argtypes, find.restype = [ctypes.c_wchar_p], ctypes.c_void_p
+        handle = find(path.name)
+        return ctypes.CDLL(str(path), handle=handle) if handle else None
+    try:
+        return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
+    except OSError:
+        return None
+
+
+@functools.cache
+def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
+    """The thread count of the OpenBLAS in NumPy's wheel: (get, set) pairs.
+
+    For _one_blas_thread. The library is looked for in the folders where a
+    wheel keeps it, and by "openblas" anywhere in its name, whose beginning
+    can change. Empty for another BLAS (conda, MKL, Accelerate).
+    """
+    if not getattr(np, "__file__", None):  # from a loader without files
+        return ()
+    home = os.path.dirname(np.__file__)
+    found = []
+    for folder in (f"{home}.libs", os.path.join(home, ".dylibs")):
+        for path in pathlib.Path(folder).glob("*openblas*"):
+            library = _loaded(path)
+            for prefix, suffix in itertools.product(
+                ("scipy_", ""), ("64_", "_64", "")
+            ):
+                name = f"{prefix}openblas_%s_num_threads{suffix}"
+                count = getattr(library, name % "get", None)
+                limit = getattr(library, name % "set", None)
+                if count is not None and limit is not None:
+                    count.argtypes, count.restype = [], ctypes.c_int
+                    limit.argtypes, limit.restype = [ctypes.c_int], None
+                    found.append((count, limit))
+                    break
+    return tuple(found)
+
+
+@contextlib.contextmanager
+def _one_blas_thread() -> Iterator[None]:
+    """Gives NumPy's BLAS one thread, and then the number it had.
+
+    In two ways, always both. threadpoolctl knows a library by its file name
+    and says nothing when it does not know one (NumPy 2.6.0 on Windows,
+    #604), nor when another thread holds a limit of its own. The library in
+    the folder of NumPy's wheel is asked itself, but need not be the one that
+    NumPy uses in an unusual installation.
+    A count that somebody else changed meanwhile is left as it is, unless
+    they set it to one: that looks like ours (#645).
+    """
+    with _blas_lock:
+        had = [(get, limit, get()) for get, limit in _wheel_blas()]
+        left = [1] * len(had)
+        try:
+            with threadpool_limits(limits=1, user_api="blas"):
+                try:
+                    for _, limit, _ in had:
+                        limit(1)
+                    yield
+                finally:  # before threadpoolctl puts back what it found
+                    left = [get() for get, _, _ in had]
+        finally:
+            for (_, limit, before), now in zip(had, left, strict=True):
+                limit(before if now == 1 else now)
+
+
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
     given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
@@ -1348,7 +1466,7 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
+    with _one_blas_thread():
         rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
         g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller

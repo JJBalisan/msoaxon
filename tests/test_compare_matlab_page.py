@@ -10,6 +10,7 @@ files; that script's change to the model is tested here too.
 import dataclasses
 import importlib
 import importlib.util
+import json
 import pathlib
 import re
 import sys
@@ -107,6 +108,44 @@ def residuals(monkeypatch):
     yield module
     for name in ("residuals", "compare_python", "report"):
         sys.modules.pop(name, None)
+
+
+def opening(page: str) -> list[str]:
+    """The title and the introduction, the page's first two paragraphs."""
+    return page.split("\n\n", 2)[:2]
+
+
+def test_the_run_s_page_opens_as_report_py_writes_it():
+    # the title and the introduction need no data
+    written = report.header({}, run_id())
+    assert opening(text("compare-matlab-run.md")) == opening(written)
+    assert opening(written)[1] == report.INTRO.strip()
+
+
+def test_the_page_of_what_remains_opens_as_residuals_py_writes_it(
+    residuals, monkeypatch, tmp_path
+):
+    # main() writes the page; its two tables, which take the run's files and
+    # new runs of the model, are left out
+    for name in ("matlab_results", "matlab_accuracy", "python_results"):
+        content = {"tight_tol": residuals.TIGHT}
+        (tmp_path / f"{name}.json").write_text(json.dumps(content))
+    for name in ("rest_and_inputs", "synaptic_runs"):
+        monkeypatch.setattr(residuals, name, lambda *_: "")
+    out = tmp_path / "page.md"
+    argv = ["residuals.py", str(tmp_path), str(out), run_id()]
+    monkeypatch.setattr(sys, "argv", argv)
+    residuals.main()
+    written = out.read_text(encoding="utf-8")
+    assert opening(text("compare-matlab-residuals.md")) == opening(written)
+    assert opening(written)[1] == residuals.INTRO.strip()
+
+
+@pytest.mark.parametrize("name", ["report", "residuals"])
+def test_an_introduction_states_no_result(residuals, name):
+    # it is the same for every run, so a number in it could become wrong
+    intro = (report if name == "report" else residuals).INTRO
+    assert not re.search(r"\d", intro)
 
 
 def test_twocptode_s_resting_kht_is_put_back_and_taken_out(residuals):

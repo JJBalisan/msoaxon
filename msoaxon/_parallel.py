@@ -140,6 +140,47 @@ def warning_filters() -> list[tuple[Any, ...]]:
     ]
 
 
+# s between two looks whether the owner's process id is still in use
+_LOOK = 1.0
+
+
+def _runs(pid: int) -> bool:
+    """Whether a process has this id. Not for Windows.
+
+    There os.kill(pid, 0) sends a Ctrl-C event instead of asking.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # it is there, and not ours to signal
+        return True
+    return True
+
+
+def _exit_with_parent() -> None:
+    """Ends this worker once its owner is gone, even during a long task.
+
+    On Windows join() waits for the owner's process itself. Elsewhere it
+    waits for the end of a pipe that the owner holds, and so does every
+    process forked from the owner: while one of those runs, the pipe says
+    nothing. So the owner's id is looked at too. A dead owner that its own
+    parent has not waited for still has its id, and an id can be used again:
+    then the worker lives until the pipe closes.
+    """
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+    if sys.platform == "win32":
+        parent.join()
+    else:
+        pid = parent.pid
+        while parent.is_alive() and (pid is None or _runs(pid)):
+            parent.join(_LOOK)
+    # No owner remains to drain the result queue during normal shutdown.
+    os._exit(1)
+
+
 def worker_init(
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
@@ -176,6 +217,7 @@ def worker_init(
             lineno,
         )
     if started is not None:
+        threading.Thread(target=_exit_with_parent, daemon=True).start()
         started.value = 1
 
 

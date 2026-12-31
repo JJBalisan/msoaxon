@@ -5,27 +5,45 @@ need no Python experience; if you know MATLAB, most of it will look familiar.
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/),
-[git](https://git-scm.com/downloads) and [Rust](https://rustup.rs). Then, in a
-terminal:
+You need Python 3.11 or newer. In a terminal, make a new virtual environment
+and install msoaxon into it:
+
+```bash
+python -m venv msoaxon-env
+source msoaxon-env/bin/activate    # Windows: msoaxon-env\Scripts\activate
+pip install msoaxon==2.0.0rc2
+```
+
+On some computers the first command is `python3`. Give the version exactly as
+shown: it is a trial version of 2.0.0. This needs no compiler. There are wheels
+for CPython on Linux (glibc; x86_64 and aarch64), macOS (arm64 and x86_64) and
+Windows (x86_64).
+
+The sections below explain the code step by step. Copy it into a file
+`first_spike.py` as you read, and run the file:
+
+```bash
+python first_spike.py
+```
+
+That takes a few seconds.
+
+**To change msoaxon itself, or to run the scripts of the repository,** you need
+[uv](https://docs.astral.sh/uv/getting-started/installation/),
+[git](https://git-scm.com/downloads) and [Rust](https://rustup.rs) instead:
 
 ```bash
 git clone https://github.com/JJBalisan/msoaxon
 cd msoaxon
 uv sync                        # fetches Python and all packages, compiles
-uv run docs/quickstart.py      # runs all the code on this page
+uv run docs/quickstart.py      # runs the code of this page
 ```
 
-On Windows, Rust also needs Microsoft's C++ build tools (several GB); its
-installer offers them. To install without Rust, use a release and its prebuilt
-wheel: [The Rust engine](rust.md), "Without cargo".
-
-The third line compiles for a few minutes, once. The last line takes a few
-seconds.
-
-The sections below explain that code step by step. To try your own changes, copy
-`docs/quickstart.py`, edit the copy and start it with `uv run`. In the file the
-code stands under `def main():`; the last section says why.
+The third line compiles for a few minutes, once. On Windows, Rust also needs
+Microsoft's C++ build tools (several GB); its installer offers them. The file
+`docs/quickstart.py` holds the code of this page up to "Your own cell". To try
+your own changes, copy it, edit the copy and start it with `uv run`. In the
+file the code stands under `def main():`; the last section says why.
 
 ## One spike
 
@@ -65,6 +83,17 @@ counts a spike when the axon rises 10 mV above the soma.
 columns of `x` from 0. So compartment 3 is `x[:, 2]`, where MATLAB has `x(:, 3)`.
 Each row of `x` belongs to one time in `t`.
 
+The compartments of a `Multi`:
+
+- 1: the soma
+- 2 and 3: the axon initial segment
+- 4: the first internode
+- 5: the first node of Ranvier
+- then internodes and nodes in turn, up to 45: the last node
+
+In a `Two`, the model with two compartments, the axon is `x[:, 1]`. There
+`x[:, 2]` is a gate, not a voltage.
+
 The plot goes to the file `first_spike.png`:
 
 ```python
@@ -79,7 +108,8 @@ plt.savefig("first_spike.png")
 ## Thresholds
 
 The rheobase is the smallest current step that fires the cell. `rheobase_current`
-finds it by trying many steps, each 100 ms long:
+finds it by trying many steps. Each step is 100 ms long, and this length is
+fixed:
 
 ```python
 print(f"rheobase: {somatic.rheobase_current(cell):.0f} pA")
@@ -87,6 +117,26 @@ print(f"rheobase: {somatic.rheobase_current(cell):.0f} pA")
 
 ```text
 rheobase: 3784 pA
+```
+
+For a shorter pulse, search yourself. This finds the threshold of a step of
+0.5 ms. It halves the range between a current that does not fire the cell and
+one that does, until the two are 1 pA apart:
+
+```python
+low, high = 0, 20000  # pA: low does not fire, high does
+while high - low > 1:
+    amp = (low + high) / 2
+    t, x = msoaxon.run(cell, "step", start=5, stop=5.5, amp=amp, t_end=20)
+    if (x[:, 2] - x[:, 0]).max() > 10:  # a spike
+        high = amp
+    else:
+        low = amp
+print(f"threshold of a 0.5 ms step: {high:.0f} pA")
+```
+
+```text
+threshold of a 0.5 ms step: 3975 pA
 ```
 
 MSO neurons compare when the inputs from the two ears arrive. Here two equal
@@ -136,15 +186,22 @@ Some functions use all the processor cores of your computer, such as
 `coincident_threshold_curve`, `spike_probability`, the resonance scans and
 `msoaxon.batch`. They start more Python processes, and each of those loads your
 script again. So a script that calls one must have this form, with all its code
-but the imports in `main`:
+but the imports in `main`. Put this one in a file of its own:
 
 ```python
-from msoaxon import Multi, coincidence
+import msoaxon
+from msoaxon import Multi, coincidence, multi, somatic
 
 
 def main():
     curve = coincidence.coincident_threshold_curve(Multi(), [0.0, 0.1, 0.2])
     print(curve.round(1))
+
+    lengths = [10, 20, 30]  # of the axon initial segment, in µm
+    cells = [Multi(morph=multi.with_axon(ais_length=n)) for n in lengths]
+    rows = msoaxon.batch(somatic.rheobase_current, cells)
+    for length, row in zip(lengths, rows):
+        print(f"initial segment {length} µm: rheobase {row['value']:.0f} pA")
 
 
 if __name__ == "__main__":
@@ -153,7 +210,15 @@ if __name__ == "__main__":
 
 ```text
 [48.  49.4 54.2]
+initial segment 10 µm: rheobase 5991 pA
+initial segment 20 µm: rheobase 3784 pA
+initial segment 30 µm: rheobase 2938 pA
 ```
+
+`msoaxon.batch` computes one quantity for many cells and gives one row per
+cell. A whole row is about 5,000 characters, as it holds all the settings of
+the cell, so print only the result, `row["value"]`. `ais_length` changes only
+the initial segment; `internode_length` sets the length of the internodes.
 
 Without the last two lines every new process would start the calculation anew.
 Python stops that with a long error, which ends in `BrokenProcessPool`.
@@ -161,7 +226,8 @@ Python stops that with a long error, which ends in `BrokenProcessPool`.
 ## Where to go next
 
 - `help(coincidence.coincident_threshold)` in Python explains a function; it works
-  for every function. `uv run python` starts Python.
+  for every function. `python` starts Python (`uv run python` in the
+  repository).
 - The [API reference](api.md) lists every function with its arguments and units.
   [Events](events.md) shows how to drive the cell with your own synaptic input.
 - [The models](models.md) describes the model and every setting, and

@@ -1,6 +1,7 @@
 """What a second review of batch parts found, each as a test (#346)."""
 
 import compileall
+import contextlib
 import functools
 import importlib
 import inspect
@@ -81,7 +82,8 @@ def test_an_edit_of_the_package_is_another_batch(copied):
     folder, run = copied
     assert run("0").returncode == 0
     # files of an editor and of the system, not of the package
-    (folder / "msoaxon" / ".#measure.py").symlink_to("nowhere")
+    with contextlib.suppress(OSError):  # Windows may refuse a link
+        (folder / "msoaxon" / ".#measure.py").symlink_to("nowhere")
     (folder / "msoaxon" / "._measure.py").write_text("x")
     (folder / "saved" / "0.json").rename(folder / "0.json")
     text = (folder / "0.json").read_bytes()

@@ -1,6 +1,7 @@
 """map_tasks and batch: their rules for workers, tasks and functions (#434),
 and the pools and limits that threads share (#433)."""
 
+import contextlib
 import functools
 import json
 import multiprocessing
@@ -12,6 +13,7 @@ import threading
 from concurrent import futures
 
 import numpy as np
+import own_group
 import pytest
 
 import msoaxon
@@ -646,6 +648,29 @@ def test_a_table_that_fails_gives_the_limit_and_the_lock_back(monkeypatch):
         pool.submit(synaptic._blas_lock.release).result()
 
 
+@pytest.mark.parametrize("error", [None, MemoryError])
+def test_the_wheels_library_is_limited_besides_threadpoolctls(
+    monkeypatch, error
+):
+    """The one in the wheel's folder need not be the one NumPy uses (#604)."""
+    limits, count, seen = Limits(), [4], []
+
+    def hook():
+        seen.append((count[0], [what for _, what in limits.log]))
+        if error:
+            raise error
+
+    pair = (lambda: count[0], lambda n: count.__setitem__(0, n))
+    monkeypatch.setattr(synaptic, "_wheel_blas", lambda: (pair,))
+    monkeypatch.setattr(synaptic, "threadpool_limits", limits.limit)
+    monkeypatch.setattr(synaptic, "np", Numpy(hook))
+    with pytest.raises(error) if error else contextlib.nullcontext():
+        synaptic._table.__wrapped__(2.0, 350.0, 1.0, 604001)
+    assert seen and all(state == (1, ["in"]) for state in seen)
+    assert count == [4]
+    assert [what for _, what in limits.log] == ["in", "out"]
+
+
 def test_a_table_inside_a_table_of_the_same_thread_does_not_wait():
     """A signal's handler, or a finalizer: the lock is the thread's."""
     with synaptic._blas_lock:
@@ -700,3 +725,94 @@ def test_the_real_forkserver_keeps_what_was_set_before():
         assert _parallel._preloaded() == ["json", *_parallel._PRELOAD]
     finally:
         forkserver._forkserver._preload_modules = before
+
+
+# A module of an application's: what a process had loaded when it was forked
+APP = """
+import os
+import sys
+
+at_fork = []
+os.register_at_fork(after_in_child=lambda: at_fork.extend(sys.modules))
+
+
+def report():
+    return os.getppid(), at_fork
+"""
+
+# {preload} is a line that a test puts in place of msoaxon's own list
+FORKSERVER_SCRIPT = """
+import json
+import multiprocessing
+import os
+
+import app_490
+from msoaxon import _parallel
+
+if __name__ == "__main__":
+    {preload}
+    multiprocessing.set_start_method("fork")
+    multiprocessing.set_forkserver_preload(["app_490"])
+    with _parallel.process_pool(1) as pool:
+        parent, loaded = pool.submit(app_490.report).result()
+    print(json.dumps([os.getpid(), parent, _parallel._preloaded(), loaded]))
+"""
+
+# What a worker would spend its start on otherwise. Written out here: the
+# list under test cannot say what is missing from it.
+OURS = {
+    "msoaxon.coincidence",
+    "msoaxon.measure",
+    "msoaxon.somatic",
+    "msoaxon.threshold",
+}
+SLOW_TO_IMPORT = {"msoaxon", "msoaxon_core", "numpy", "scipy", *OURS}
+
+
+def not_preloaded(tmp_path, preload="pass"):
+    """Runs the script; returns what its server lacked of the lists above.
+
+    Both what the server was told to import and what it had imported when it
+    forked the worker: it skips a module it cannot import, silently, and
+    coincidence imports measure, so either one alone would miss a fault.
+    """
+    (tmp_path / "app_490.py").write_text(APP)
+    script = tmp_path / "script.py"
+    script.write_text(FORKSERVER_SCRIPT.format(preload=preload))
+    # the server finds the application's module on its own path
+    paths = [str(tmp_path), os.environ.get("PYTHONPATH")]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths))}
+    done = own_group.run([sys.executable, str(script)], timeout=300, env=env)
+    assert done.returncode == 0, done.stderr[-2000:]
+    script_pid, parent, told, loaded = json.loads(done.stdout)
+    assert parent != script_pid  # forked by the server, not by the script
+    return ({"app_490"} | OURS) - set(told), (
+        {"app_490"} | SLOW_TO_IMPORT
+    ) - set(loaded)
+
+
+has_a_fork_server = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no forkserver start method"
+)
+
+
+@has_a_fork_server
+def test_a_worker_of_the_real_forkserver_starts_with_both_lists(tmp_path):
+    assert not_preloaded(tmp_path) == (set(), set())
+
+
+@has_a_fork_server
+@pytest.mark.parametrize(
+    ("preload", "missing"),
+    [
+        ("_parallel._PRELOAD.clear()", (OURS, SLOW_TO_IMPORT)),
+        (
+            "_parallel._PRELOAD.remove('msoaxon.measure')",
+            ({"msoaxon.measure"}, set()),
+        ),
+    ],
+    ids=["empty", "without measure"],
+)
+def test_a_shorter_preload_list_is_noticed(tmp_path, preload, missing):
+    """The test above would fail with it."""
+    assert not_preloaded(tmp_path, preload) == missing
