@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, NoReturn
 
-from msoaxon import _pages
+from msoaxon import _namespaces, _pages
 
 # where the old names and their new calls are listed
 GUIDE = f"the migration guide, {_pages.named('migration-2.0.md')}"
@@ -600,28 +600,6 @@ def kept(owner: object, state: dict[str, Any]) -> None:
     vars(owner).update({k: v for k, v in state.items() if k not in gone})
 
 
-# The dict of each msoaxon module that holds quantities, put here by the
-# module itself as it is imported (register). batch asks these, and nothing
-# else, whether a function is msoaxon's: it reads sys.modules at no time,
-# so nothing that another thread or a finalizer imports can disturb it.
-NAMESPACES: list[dict[str, Any]] = []
-
-
-def register(module: str) -> None:
-    """Notes the dict of `module` (msoaxon.x) in NAMESPACES, once.
-
-    Called by the module while it is imported, the only time sys.modules
-    is read (one lookup, no scan). A reload gives the same dict, and it is
-    not added twice: by identity, since == would compare the contents.
-    """
-    found = sys.modules.get(module)
-    if found is None:
-        return
-    namespace = vars(found)
-    if not any(held is namespace for held in NAMESPACES):
-        NAMESPACES.append(namespace)
-
-
 def hook(module: str) -> Callable[[str], NoReturn]:
     """Returns the __getattr__ of `module` (msoaxon.x), which calls attribute.
 
@@ -629,7 +607,7 @@ def hook(module: str) -> Callable[[str], NoReturn]:
     `from msoaxon.x import *` gives the names it gave before. It also
     registers the module's dict (register).
     """
-    register(module)
+    _namespaces.register(module)
 
     def getattr_hook(name: str) -> NoReturn:
         """Names what replaces a name 2.0.0 removed (msoaxon._removed)."""

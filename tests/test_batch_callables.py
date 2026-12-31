@@ -26,6 +26,7 @@ from msoaxon import (
     _batch,
     _checks,
     _dispatch,
+    _namespaces,
     _removed,
     _watch,
     coincidence as co,
@@ -985,7 +986,7 @@ def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
 
 # Sixth review of #513: the decision reads no dict that other code can
 # resize. msoaxon's modules give their own namespaces at import
-# (_removed.NAMESPACES), and sys.modules is not read at all.
+# (_namespaces.NAMESPACES), and sys.modules is not read at all.
 
 WINDOW_CALL = {"margin": 0.1, "threshold0": 48.0}
 
@@ -1089,7 +1090,7 @@ def test_the_decision_reads_only_what_msoaxon_registered():
     assert not hasattr(_batch, "_find")
     for fn in (_batch._hint, _batch._owned, _batch._held, _batch._names):
         assert "sys" not in fn.__code__.co_names, fn.__name__
-    held = _removed.NAMESPACES
+    held = _namespaces.NAMESPACES
     assert type(held) is list and len(held) >= 10
     assert all(type(namespace) is dict for namespace in held)
     names = {namespace["__name__"] for namespace in held}
@@ -1117,10 +1118,12 @@ def test_a_function_defined_in_one_module_and_held_by_another_is_found():
 
 
 def test_registering_a_module_twice_holds_it_once():
-    before = list(_removed.NAMESPACES)
-    _removed.register(spiking.__name__)  # as a reload of it would
-    assert len(_removed.NAMESPACES) == len(before)
-    assert all(a is b for a, b in zip(_removed.NAMESPACES, before, strict=True))
+    before = list(_namespaces.NAMESPACES)
+    _namespaces.register(spiking.__name__)  # as a reload of it would
+    assert len(_namespaces.NAMESPACES) == len(before)
+    assert all(
+        a is b for a, b in zip(_namespaces.NAMESPACES, before, strict=True)
+    )
 
 
 @pytest.mark.parametrize("kind", [types.ModuleType, _watch._Watched])

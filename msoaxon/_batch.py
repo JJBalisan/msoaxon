@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _parallel, _removed, models
+from msoaxon import _checks, _namespaces, _parallel, _removed, models
 
 
 def _row(
@@ -88,7 +88,7 @@ def _owned(
     - What is under must be an exact function, whose __name__ is an
       exact str (a function takes a subclass of str, and its hash would
       run).
-    - One of msoaxon's own module dicts (_removed.NAMESPACES, which each
+    - One of msoaxon's own module dicts (_namespaces.NAMESPACES, which each
       module fills as it is imported) must hold this very object under
       that name: _held. sys.modules is not read, and no dict that other
       code can resize is gone through, so neither a thread nor a
@@ -136,7 +136,7 @@ def _held(fn: types.FunctionType) -> bool:
     name = fn.__name__
     if type(name) is not str:
         return False
-    return any(held.get(name) is fn for held in _removed.NAMESPACES)
+    return any(held.get(name) is fn for held in _namespaces.NAMESPACES)
 
 
 def _hint(
