@@ -32,11 +32,10 @@ from msoaxon import (
 
 # axon - soma reaches 108.7 mV at 1 ms, the input is at 5 (#280)
 EARLY = Multi(v0=-63.0, node=10, model_type="active-sodium")
-# compartment 45 rises 2.0 mV before the input, 6.4 mV more than the soma:
-# fires by a criterion of 1.5 mV only. (It was Multi(v0=-55.0), 6.5 mV at its
-# node, whose far axon fires at the start: a search refuses that cell by any
-# criterion since #430.)
-BY_1_5_MV = Multi(v0=-63.0)
+# with no input its node drifts from 2.61 mV above the soma at 5 ms to 2.66 mV:
+# the run at zero fires by a criterion of 2.63 mV, and not by the default one.
+# (No criterion decides what a spike before the input is since #476.)
+BY_2_63_MV = Multi(v0=-63.0, node=45)
 NAMES = {
     "coincidence": coincidence,
     "somatic": somatic,
@@ -85,7 +84,7 @@ CALLS = {
     ),
     "threshold, criterion": (
         "coincident_threshold",
-        lambda: coincidence.coincident_threshold(BY_1_5_MV, criterion=1.5),
+        lambda: coincidence.coincident_threshold(BY_2_63_MV, criterion=2.63),
         False,
     ),
     "curve": (
@@ -257,11 +256,12 @@ def test_the_printed_call_runs_in_2_0_and_gives_the_same_error(name):
 
 
 def test_a_criterion_that_alone_makes_the_cell_fire_is_shown():
-    """Pasted without it, the call would find a threshold."""
+    """Pasted without it, the call finds a threshold."""
+    assert coincidence.coincident_threshold(BY_2_63_MV) < np.inf
     message = raised(
-        lambda: coincidence.coincident_threshold(BY_1_5_MV, criterion=1.5)
+        lambda: coincidence.coincident_threshold(BY_2_63_MV, criterion=2.63)
     )
-    assert "criterion=1.5" in head(message)
+    assert "criterion=2.63" in head(message)
     assert "criterion" not in head(
         raised(lambda: coincidence.coincident_threshold(EARLY))
     )
@@ -328,24 +328,26 @@ def test_a_relative_criterion_names_the_height_it_measures_first():
     assert raised(lambda: eval(shown, dict(NAMES))) == message  # noqa: S307
 
 
-# 2.0 mV before the input: 1% of the spike height is less
+# these fractions of the spike height, 132 mV and with input_node2=2 115 mV,
+# are 2.63 mV
+FRACTION, FRACTION_2 = 0.0199, 0.0228
 RELATIVE = {
     "threshold": lambda source: coincidence.coincident_threshold(
-        BY_1_5_MV,
+        BY_2_63_MV,
         events=source,
-        criterion=coincidence.Relative(0.01),
+        criterion=coincidence.Relative(FRACTION_2),
         input_node2=2,
     ),
     "curve": lambda source: coincidence.coincident_threshold_curve(
-        BY_1_5_MV,
+        BY_2_63_MV,
         [0.0],
         events=source,
-        criterion=coincidence.Relative(0.01),
+        criterion=coincidence.Relative(FRACTION_2),
         input_node2=2,
         workers=1,
     ),
     "lowest": lambda source: coincidence.lowest_threshold(
-        BY_1_5_MV, events=source, criterion=coincidence.Relative(0.01)
+        BY_2_63_MV, events=source, criterion=coincidence.Relative(FRACTION)
     ),
 }
 
@@ -355,7 +357,8 @@ def test_events_with_a_relative_criterion_replay_once_filled_in(name):
     """The criterion as a float would make the call refuse its sites."""
     message = raised(lambda: RELATIVE[name](synaptic.PairSource()))
     shown = call_with_a_part_to_replace(message)
-    assert "criterion=coincidence.Relative(0.01)" in shown
+    fraction = FRACTION if name == "lowest" else FRACTION_2
+    assert f"criterion=coincidence.Relative({fraction})" in shown
     assert ("input_node2=2" in shown) == (name != "lowest")
     assert shown.count("<") == 1
     filled = shown.replace("<a PairSource>", "synaptic.PairSource()")
@@ -401,7 +404,7 @@ def test_a_narrow_numpy_float_is_not_taken_for_the_default():
 def test_a_relative_fraction_of_numpy_is_shown_as_a_plain_number():
     message = raised(
         lambda: coincidence.coincident_threshold(
-            BY_1_5_MV, criterion=coincidence.Relative(np.float64(0.01))
+            BY_2_63_MV, criterion=coincidence.Relative(np.float64(FRACTION))
         )
     )
     shown = head(message)
@@ -411,15 +414,15 @@ def test_a_relative_fraction_of_numpy_is_shown_as_a_plain_number():
 
 def test_a_narrow_relative_fraction_is_said_to_be_no_code():
     """The note was decided before the criterion was put in (third review)."""
-    fraction = np.float32(0.01)
+    fraction = np.float32(FRACTION)
     message = raised(
         lambda: coincidence.coincident_threshold(
-            BY_1_5_MV, criterion=coincidence.Relative(fraction)
+            BY_2_63_MV, criterion=coincidence.Relative(fraction)
         )
     )
     shown = call_with_a_part_to_replace(message)
     assert shown.endswith("criterion=coincidence.Relative(<a float32>))")
-    filled = shown.replace("<a float32>", "np.float32(0.01)")
+    filled = shown.replace("<a float32>", f"np.float32({FRACTION})")
     assert raised(lambda: eval(filled, {**NAMES, "np": np})) == message  # noqa: S307
 
 
@@ -1080,7 +1083,7 @@ AWKWARD = [
     ),
     ('rel_tol=np.float32(1e-3)', 'FiresWithoutInputError', None),
     ('guess=np.array(100.0, dtype=np.float32)', 'FiresWithoutInputError', None),
-    ('criterion=np.float16(12.0)', 'FiresWithoutInputError', ('12 mV',)),
+    ('criterion=np.float16(12.0)', 'FiresWithoutInputError', None),
     ('rel_tol=Odd(1e-3)', 'NotPlainError', ...),
     ('guess=Odd(100.0)', 'NotPlainError', ...),
     ('criterion=Odd(12.0)', 'NotPlainError', ...),
@@ -1162,10 +1165,6 @@ def test_an_awkward_setting_is_refused_as_before(arguments, kind, text):
     got = outcome(arguments)
     warned = [] if kind == "NotPlainError" else ["NotAtRestWarning"]
     assert (got[0], got[2]) == (kind, warned)
-    if isinstance(text, tuple):
-        old = "(the criterion is 10 mV)"
-        assert old in plain[1]
-        text = plain[1].replace(old, f"(the criterion is {text[0]})")
     if text is not ...:
         assert got[1] == (plain[1] if text is None else text)
 
