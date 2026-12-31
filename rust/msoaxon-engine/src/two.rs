@@ -13,10 +13,9 @@
 //! gating kinetics are `core.rs`'s expressions on the same [`Gating`]
 //! constants; the parameters are `two.get_params`'s, resolved there, so the
 //! quirks `TwoCpt.m` settles in its parameters (the `'Active-sodium'`
-//! spelling, KLT inactivation `z` frozen at rest) come in as values. The
-//! one `TwoCptODE.m` keeps in its equations is kept here: every stimulus
-//! but "Events" is driven by the soma voltage V1, also when it enters the
-//! axon compartment.
+//! spelling, KLT inactivation `z` frozen at rest) come in as values.
+//! Unlike `TwoCptODE.m`, each conductance uses its own compartment's
+//! voltage, including when the input enters the axon (#583).
 //!
 //! The state is `two.py`'s: V1, V2, w1, h1, w2, m1, m2, h2, p, a1, a2, and,
 //! with the M-type K current on (gM1 or gM2 not 0, #85), u1, u2; with the
@@ -92,11 +91,11 @@ macro_rules! two_params {
                     .keys()
                     .find(|k| !NAMES.contains(&k.as_str()) && !UNREAD.contains(&k.as_str()))
                 {
-                    return Err(CoreError(format!("unknown two_cpt parameter {name:?}")));
+                    return Err(CoreError::Other(format!("unknown two_cpt parameter {name:?}")));
                 }
                 let get = |name: &str| {
                     map.get(name).copied().ok_or_else(|| {
-                        CoreError(format!("missing two_cpt parameter {name:?}"))
+                        CoreError::Other(format!("missing two_cpt parameter {name:?}"))
                     })
                 };
                 Ok(TwoParams {
@@ -265,7 +264,11 @@ impl Stim {
             | Stim::Epsg { amp, .. }
             | Stim::EpsgPair { amp, .. } => *amp = to,
             Stim::Events(e) => e.set_amp(to),
-            _ => return Err(CoreError("this stimulus has no amplitude to set".into())),
+            _ => {
+                return Err(CoreError::Other(
+                    "this stimulus has no amplitude to set".into(),
+                ))
+            }
         }
         Ok(())
     }
@@ -275,7 +278,7 @@ impl Stim {
     fn hold(&mut self, n: usize) -> Result<(), CoreError> {
         match self {
             Stim::Events(e) => e.hold(n),
-            _ => Err(CoreError("only Events can hold events".into())),
+            _ => Err(CoreError::Other("only Events can hold events".into())),
         }
     }
 
@@ -309,13 +312,13 @@ impl Stim {
     fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } => (*start, *td) = (to, stop - to),
-            _ => return Err(CoreError("this stimulus is not an EPSG pair".into())),
+            _ => return Err(CoreError::Other("this stimulus is not an EPSG pair".into())),
         }
         Ok(())
     }
 
-    /// `applied_current` at (t, V1), for every stimulus but "Events".
-    fn applied(&self, t: f64, v1: f64) -> f64 {
+    /// Non-event input current at time t and local voltage v.
+    fn applied(&self, t: f64, v: f64) -> f64 {
         match *self {
             Stim::None | Stim::Events(..) => 0.0,
             Stim::Step { start, stop, amp } => {
@@ -362,14 +365,17 @@ impl Stim {
                 ref table,
                 vsyn,
                 pair,
-            } => -on(start <= t && t <= stop) * self.synaptic_g(t, table, pair) * (v1 - vsyn),
+            } => {
+                let g = self.synaptic_g(t, table, pair);
+                -on(start <= t && t <= stop) * g * (v - vsyn)
+            }
             Stim::Epsg { start, amp, w } => {
                 let te = t - start;
-                amp * (0.0 - v1) * on(te >= 0.0) * w.unitary(te)
+                amp * (0.0 - v) * on(te >= 0.0) * w.unitary(te)
             }
             Stim::EpsgPair { start, td, amp, w } => {
                 let te = t - start;
-                amp * (0.0 - v1) * w.pair(te, td)
+                amp * (0.0 - v) * w.pair(te, td)
             }
         }
     }
@@ -390,7 +396,7 @@ impl Stim {
         }
     }
 
-    /// d `applied` / d V1, under the same on/off conditions.
+    /// d `applied` / d the input voltage, under the same on/off conditions.
     fn applied_slope(&self, t: f64) -> f64 {
         match *self {
             Stim::Synaptic {
@@ -553,7 +559,8 @@ impl TwoCptRhs {
             "Synaptic" | "SynapticPair" => {
                 let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let pair = if stim_type == "SynapticPair" {
-                    let d = diff.ok_or_else(|| CoreError("SynapticPair needs diff".to_string()))?;
+                    let d = diff
+                        .ok_or_else(|| CoreError::Other("SynapticPair needs diff".to_string()))?;
                     Some((d, t_end))
                 } else {
                     None
@@ -574,7 +581,7 @@ impl TwoCptRhs {
                 w,
             },
             "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, event_cpt)?),
-            other => return Err(CoreError(format!("unknown stim {other:?}"))),
+            other => return Err(CoreError::Other(format!("unknown stim {other:?}"))),
         };
         crate::core::check_stim_times(stim_type, start, stop)?;
         let soma_input = p.iapp_loc == 1.0;
@@ -639,7 +646,7 @@ impl TwoCptRhs {
     pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
         match &mut self.stim {
             Stim::Events(e) => e.set_table(table, event_cpt),
-            _ => Err(CoreError("this stimulus is not \"Events\"".into())),
+            _ => Err(CoreError::Other("this stimulus is not \"Events\"".into())),
         }
     }
 
@@ -688,11 +695,10 @@ impl TwoCptRhs {
             }
             return (np_sum(&i1), np_sum(&i2));
         }
-        let iapp = self.stim.applied(t, v1);
         if self.soma_input {
-            (iapp, 0.0)
+            (self.stim.applied(t, v1), 0.0)
         } else {
-            (0.0, iapp)
+            (0.0, self.stim.applied(t, v2))
         }
     }
 
@@ -804,9 +810,8 @@ impl TwoCptRhs {
         };
         let p2 = if self.kht2_on { x[13] } else { 0.0 };
 
-        // d Iapp_c / d V_v: every stimulus but "Events" is driven by V1,
-        // into the compartment it enters; an event by its own compartment
-        let mut d = [[0.0f64; 2]; 2];
+        // Each input contributes only to its own voltage derivative.
+        let mut d = [0.0f64; 2];
         if let Stim::Events(EventInputs {
             ref onset,
             ref k,
@@ -817,10 +822,10 @@ impl TwoCptRhs {
         {
             for e in 0..onset.len() {
                 let i = k[e];
-                d[i][i] -= scale_g[e] * w[e].unitary(t - onset[e]);
+                d[i] -= scale_g[e] * w[e].unitary(t - onset[e]);
             }
         } else {
-            d[if self.soma_input { 0 } else { 1 }][0] = self.stim.applied_slope(t);
+            d[usize::from(!self.soma_input)] = self.stim.applied_slope(t);
         }
 
         // the voltage rows: dV = (... - I) / cap, so each conductance and
@@ -839,8 +844,8 @@ impl TwoCptRhs {
             + p.g_h1 * a1_open
             + p.g_kht * open_p(c, kp)
             + p.g_m1 * u1;
-        j[0][0] = (d[0][0] - g1) / p.cap1;
-        j[0][1] = (p.g_c + d[0][1]) / p.cap1;
+        j[0][0] = (d[0] - g1) / p.cap1;
+        j[0][1] = p.g_c / p.cap1;
         j[0][2] = -(p.g_klt1 * 4.0 * w1_3 * z * e_k1) / p.cap1;
         j[0][3] = -(p.g_na1 * m1_3 * m1 * c.na_open_h * e_na1) / p.cap1;
         j[0][5] = -(p.g_na1 * 4.0 * m1_3 * nah1 * e_na1) / p.cap1;
@@ -853,8 +858,8 @@ impl TwoCptRhs {
             + p.g_h2 * a2_open
             + p.g_m2 * u2
             + p.g_kht2 * open_p(c, p2);
-        j[1][1] = (d[1][1] - g2) / p.cap2;
-        j[1][0] = (p.g_c + d[1][0]) / p.cap2;
+        j[1][1] = (d[1] - g2) / p.cap2;
+        j[1][0] = p.g_c / p.cap2;
         j[1][4] = -(p.g_klt2 * 4.0 * w2_3 * z * e_k2) / p.cap2;
         j[1][6] = -(p.g_na2 * 4.0 * m2_3 * nah2 * e_na2) / p.cap2;
         j[1][7] = -(p.g_na2 * m2_3 * m2 * c.na_open_h * e_na2) / p.cap2;
@@ -919,7 +924,7 @@ fn event_cpt(k: i64) -> Result<usize, CoreError> {
     match k {
         0 => Ok(0),
         1.. => Ok(1),
-        _ => Err(CoreError(format!("events k={k} is negative"))),
+        _ => Err(CoreError::Other(format!("events k={k} is negative"))),
     }
 }
 
@@ -928,9 +933,8 @@ fn event_cpt(k: i64) -> Result<usize, CoreError> {
 /// gates u1 and u2 when `m_on`, and the axon's KHT gate p2 too when
 /// `kht2_on` (which needs `m_on`: p2 comes after u1 and u2).
 ///
-/// Each voltage couples to both voltages (the coupling current; an input
-/// into the axon is driven by V1) and to its own compartment's gates; each
-/// gate to its own voltage and itself.
+/// The coupling current links both voltages. Each voltage also couples to
+/// its own compartment's gates, each gate to its own voltage and itself.
 pub fn jac_sparsity(m_on: bool, kht2_on: bool) -> (Vec<usize>, Vec<usize>) {
     pattern_of(m_on, kht2_on, &[])
 }
@@ -1295,16 +1299,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_axonal_input_is_driven_by_the_soma_voltage() {
-        // TwoCptODE.m: EPSG into the axon still has the soma's driving force
+    fn an_axonal_input_is_driven_by_the_axon_voltage() {
         let s = spec("EPSG", 5.0, 10.0, 100.0);
         let rhs = TwoCptRhs::new(params(2.0), gating(), &s).unwrap();
         let (v1, v2) = (-40.0, -20.0);
         let (i1, i2) = rhs.currents(5.2, v1, v2);
         assert_eq!(i1, 0.0);
         assert!(i2 > 0.0);
-        assert_eq!(rhs.currents(5.2, v1, v2 + 30.0), (0.0, i2));
-        assert_ne!(rhs.currents(5.2, v1 + 30.0, v2).1, i2);
+        assert_ne!(rhs.currents(5.2, v1, v2 + 30.0).1, i2);
+        assert_eq!(rhs.currents(5.2, v1 + 30.0, v2), (0.0, i2));
         // an event in the axon is driven by the axon's own voltage
         let ev = TwoStimSpec {
             events: Some(EventTable {
@@ -1345,9 +1348,12 @@ pub(crate) mod tests {
         let mut map: HashMap<String, f64> = HashMap::new();
         map.insert("gC".to_string(), 1.0);
         let e = TwoParams::from_map(&map).unwrap_err();
-        assert!(e.0.starts_with("missing two_cpt parameter"), "{e}");
+        assert!(
+            e.to_string().starts_with("missing two_cpt parameter"),
+            "{e}"
+        );
         map.insert("gc".to_string(), 1.0);
         let e = TwoParams::from_map(&map).unwrap_err();
-        assert_eq!(e.0, "unknown two_cpt parameter \"gc\"");
+        assert_eq!(e.to_string(), "unknown two_cpt parameter \"gc\"");
     }
 }

@@ -7,7 +7,7 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## 2.0.0rc2 (4 Jan 2027)
+## 2.0.0rc2 (1 Jan 2027)
 
 A second trial version of 2.0.0, with two repairs and shorter documentation. No
 published number moves.
@@ -23,6 +23,9 @@ published number moves.
 - The README and the main documentation describe the current API directly. The
   shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
   old and new calls, and the main numbers that differ from 1.14.0 (#644).
+- The quickstart begins with `pip`, and shows a threshold for a short pulse and
+  how to run many cells at once. The models page says when to use `Multi` and
+  when `Two`.
 
 ## 2.0.0rc1 (31 Dec 2026)
 
@@ -1924,7 +1927,7 @@ linux x86_64, the spline behind a native spike amplitude.
   when the quantity takes one, so rows do not depend on the workers and
   each reruns alone (`tests/test_batch.py`).
 - The new Python API's first names (plan row 15b; options and JJ's answers
-  in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
+  in [`docs/design/api-options.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/api-options.md)): the model objects `msoaxon.Multi` and
   `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
   node, model type, morphology and membrane (`Multi`) or `two.get_params`
   keywords (`Two`), and the solver tolerance; and, beside the old names,
@@ -2103,7 +2106,7 @@ linux x86_64, the spline behind a native spike amplitude.
 - `PYTHON.md`'s "Port contract", "Fast mode" and "Native mode" describe the
   crate as it stands, and its current-use text and examples call the new API's
   names (plan row 16, #233). The port's plan and its progress table are
-  `docs/design/rust-port.md` (#178, #225).
+  [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md) (#178, #225).
 
 - The crate is split (#28 port, PR 1, #180): `rust/msoaxon-core` holds the
   models and the integrator without pyo3, and `msoaxon-fast` is the PyO3
@@ -2820,7 +2823,7 @@ darwin-arm64, the golden traces, the 28 pinned thresholds and the benchmark's
   trait diffsol does not re-export).
 - CI: `Swatinem/rust-cache` in the fast and wheel jobs (second-run job times
   about halved), the `prototype/diffsol-real` crate built and tested on
-  ubuntu, `prototype/diffsol-probe` frozen as a snapshot, and the fast jobs
+  ubuntu, [`prototype/diffsol-probe`](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe) frozen as a snapshot, and the fast jobs
   run on Windows and linux-aarch64 too, so native mode has run on every wheel
   target (#106, #109, #113, #114). On linux-aarch64 Rust fuses the
   multiply-add in `interp` and numpy's build does not, one ulp apart; the
@@ -2859,7 +2862,7 @@ every mode, and the default mode stays `"fast"`.
   integrator in Rust" (#102).
 - `scripts/phase0_harness.py`: golden-margin, search-timing and step-count
   measurements per mode, the baseline the integrator is judged by (#101).
-- `prototype/diffsol-probe/` and `prototype/diffsol-real/`: the Phase 0 probe
+- [`prototype/diffsol-probe/`](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe) and `prototype/diffsol-real/`: the Phase 0 probe
   (a toy system with the model's sparsity and its REPORT.md) and the E1
   experiment crate (diffsol over the real right-hand side). Reference code,
   not shipped behaviour (#100, #104).

@@ -164,3 +164,7 @@ def test_every_release_heading_of_the_changelog_can_be_read():
     days = [datetime.datetime.strptime(d, "%d %b %Y").date() for _, d in dated]
     assert days == sorted(days, reverse=True)  # the newest first
     assert load().heading(text) == (found[0][0], days[0])
+
+
+def test_post_release_is_not_a_release_tag():
+    assert "is no tag" in fault("v2.0.0.post1", "2027-01-31")

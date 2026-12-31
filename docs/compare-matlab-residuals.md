@@ -1,5 +1,7 @@
 # What remains between the tight runs: run 51400476439
 
+This page looks at what still differs when both codes run at a tight tolerance and the two-compartment model has the `gKHT` of `TwoCpt.m`. The first table puts MATLAB's treatment of resting KHT back into msoaxon's two-compartment model. The second runs the synaptic noise input at tighter solver tolerances. For what the results mean, see [msoaxon against the original MATLAB code](compare-matlab.md#every-difference-and-its-cause).
+
 Written by `scripts/compare_matlab/residuals.py` from MATLAB's tight runs in the files of run 51400476439 of the `compare-matlab` workflow. msoaxon's runs on this page were made again for it, on another machine than the run's: msoaxon 2.0.0rc1, Python 3.13.18, numpy 2.5.3, Windows AMD64, on 2026-12-23. On another processor the last digits may change. A run is read between its points by splines, as on the run's page.
 
 ## The two-compartment model with TwoCpt.m's gKHT

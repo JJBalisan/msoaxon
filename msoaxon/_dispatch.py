@@ -1109,13 +1109,16 @@ def event_trials(
     t_end: float,
     *,
     factor: float,
+    place: int | None = None,
     **kw: Any,
 ) -> Callable[[Sequence[Sequence[synaptic.Event]]], list[tuple]] | None:
     """spikes() of "Events" runs at I = 1, one per event list, in one call.
 
     f(event_lists): each list's (spiked, t_last) in Rust
     (_fast.Native.event_trials), every list checked first. Under a
-    _run stand-in, None.
+    _run stand-in, None. `place`: the first list's place in the caller's
+    event_lists, for the name of a bad event; None: "events". (An event of
+    `first` itself is refused as one of "events", by the run made of it.)
     """
     cell, _ = _bind(
         cell, "event_trials", first=first, t_end=t_end, factor=factor
@@ -1141,8 +1144,9 @@ def event_trials(
     n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
-        for ev in event_lists:
-            synaptic.check_events(tuple(ev), n_max, t_end)
+        for i, ev in enumerate(event_lists):
+            name = "events" if place is None else f"event_lists[{place + i}]"
+            synaptic.check_events(tuple(ev), n_max, t_end, name=name)
         arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
         return run(
             STOP_WHEN_SETTLED,

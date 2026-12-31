@@ -41,8 +41,8 @@
 //! that must be copied, runs before them). Code that runs for a later
 //! argument and changes the array gets it read as it left it, or TypeError
 //! if it is no longer such an array. (2) The callbacks of the
-//! search hooks (`smallest_firing`, `crossing`, `smallest_crossing`,
-//! `lowest_crossing`): only floats and the search's own vectors are held,
+//! searches over a Python function (`smallest_firing`, `crossing`,
+//! `smallest_crossing`, `lowest_crossing`, `halving`): only floats and the search's own vectors are held,
 //! no lock and no array. (3) A signal's handler during a run
 //! (`interrupted`): the run holds its integrators' locks, its own copies of
 //! the state and edges, and at most a `bytes` key, which cannot change; the
@@ -75,10 +75,34 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-/// A model error as Python's `ValueError`, or `MemoryError` for what does
-/// not fit (a function, not `From`: both types live in other crates).
+/// The number of this interface with Python; `_fast._INTERFACE` must equal it
+/// and says when to raise both.
+const INTERFACE: u32 = 2;
+
+// Building a problem used to raise ValueError. Running it raises RuntimeError.
+pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
+pyo3::create_exception!(msoaxon_core, SolverError, PyRuntimeError);
+
+/// `err`, made here, with the attribute `name`. By it Python knows an error
+/// as the extension's: a signal's handler can raise any class with any text,
+/// and what it raised is handed on as it is (`segment_err`).
+fn noted<'py>(py: Python<'py>, err: PyErr, name: &str, value: impl IntoPyObject<'py>) -> PyErr {
+    match err.value(py).setattr(name, value) {
+        Ok(()) => err,
+        Err(other) => other,
+    }
+}
+
+/// The mark of a failure of the solver (`_bisect.marked`).
+fn from_solver(err: PyErr) -> PyErr {
+    Python::attach(|py| noted(py, err, "from_solver", true))
+}
+
 fn py_err(e: core::CoreError) -> PyErr {
-    spikes_err(e.0)
+    match e {
+        core::CoreError::Solver(message) => from_solver(SolverBuildError::new_err(message)),
+        core::CoreError::Other(message) => spikes_err(message),
+    }
 }
 
 /// ValueError("{name} must be {must}, got {v}"), `v` as Python writes it.
@@ -213,6 +237,21 @@ static READY: AtomicBool = AtomicBool::new(false);
 /// NumPy is imported here first, so that a NumPy that cannot be loaded is
 /// Python's own ImportError: the crate panics where it finds none.
 ///
+/// `get_array_module` comes before any array, so that Ctrl-C is a
+/// KeyboardInterrupt (#585). To find NumPy's C interface the crate runs
+/// Python code once (`numpy.lib.NumpyVersion`), where a signal's handler can
+/// raise. This function returns that error and leaves the crate as it was, so
+/// the next call tries again; the first array would panic on it. `msoaxon`
+/// makes one call with an array when it is imported (`_fast.py`), so there
+/// this happens in the import.
+///
+/// After it the crate only looks into modules that are loaded. Python code
+/// runs there in two cases. Where another program has put a Python function
+/// in the place of `builtins.__import__`, an error in it is still a panic. And
+/// Python may ask the module's spec for its file, for the text of the error
+/// that there is no table of borrows yet: the crate drops that error, and
+/// with it a Ctrl-C in that moment.
+///
 /// Threads: `READY` is set only after the crate's own once-locks are
 /// filled, and they stay filled. A thread that finds it unset does the
 /// work itself (it may wait there for another thread, without the GIL);
@@ -225,6 +264,7 @@ fn ready_to_borrow(py: Python<'_>) -> PyResult<()> {
         return Ok(());
     }
     py.import("numpy")?;
+    numpy::get_array_module(py)?;
     // the checks of `Arr::read` too, so each has run once
     let own = PyArray1::<f64>::zeros(py, 1, false).into_any();
     own.cast::<PyArray1<f64>>()?.try_readonly()?;
@@ -448,7 +488,7 @@ fn try_copy(x: &[f64]) -> Result<Vec<f64>, TryReserveError> {
 
 /// Python's `MemoryError` for an array of `n` floats, as numpy words it.
 fn no_memory(n: usize) -> PyErr {
-    PyMemoryError::new_err(integrate::no_memory(n).0)
+    PyMemoryError::new_err(integrate::no_memory(n).into_message())
 }
 
 /// How often a run asks Python for signals such as Ctrl-C (#349): asking
@@ -615,7 +655,7 @@ fn call<'py, R: integrate::Model>(
             Some(xs) => rhs.try_eval(t, xs, &mut out),
             None => rhs.try_eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
         }
-        .map_err(|e| e.0)?;
+        .map_err(core::CoreError::into_message)?;
         Ok(out)
     })?;
     Ok(PyArray1::from_vec(py, out.map_err(spikes_err)?))
@@ -1108,25 +1148,31 @@ fn quiet_cache_clear() -> PyResult<()> {
 /// signal stopped raises what the signal's handler raised, and one whose
 /// trajectory does not fit in memory a MemoryError.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
-    if e.0 == integrate::STOPPED {
-        if let Some(raised) = RAISED.take() {
-            return raised;
+    if let core::CoreError::Other(message) = e {
+        if message == integrate::STOPPED {
+            if let Some(raised) = RAISED.take() {
+                return raised;
+            }
         }
-    }
-    if e.0 == BUSY {
-        return Busy.into();
-    }
-    if e.0.starts_with(integrate::NO_MEMORY) {
-        return PyMemoryError::new_err(e.0);
-    }
-    if !e.0.starts_with("diffsol:") {
-        return py_err(e);
+        if message == BUSY {
+            return Busy.into();
+        }
+        if let Some(at) = message.strip_prefix(integrate::TOO_SHORT) {
+            // for _common.input_error, which names the caller's argument
+            return noted(
+                py,
+                PyValueError::new_err(message.clone()),
+                "too_short_at",
+                at,
+            );
+        }
+        return spikes_err(message);
     }
     let repr = |x: f64| PyFloat::new(py, x).repr().map(|r| r.to_string());
     match (repr(a), repr(b)) {
-        (Ok(a), Ok(b)) => {
-            PyRuntimeError::new_err(format!("integration failed on [{a}, {b}]: {}", e.0))
-        }
+        (Ok(a), Ok(b)) => from_solver(SolverError::new_err(format!(
+            "integration failed on [{a}, {b}]: {e}"
+        ))),
         (Err(err), _) | (_, Err(err)) => err,
     }
 }
@@ -1134,13 +1180,14 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
 /// The same for a search's run, with the run's amplitude as the exception's
 /// `amplitude` (`_dispatch.untested` names it, #477).
 fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
+    // not on what a signal's handler raised: that is the caller's object
+    let solver = matches!(e, core::CoreError::Solver(_));
     let err = segment_err(py, a, b, e);
-    if err.is_instance_of::<PyRuntimeError>(py) {
-        if let Err(other) = err.value(py).setattr("amplitude", at) {
-            return other;
-        }
+    if solver {
+        noted(py, err, "amplitude", at)
+    } else {
+        err
     }
-    err
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
@@ -1581,7 +1628,7 @@ impl Integrator {
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
             full.extend_from_slice(&v.to_le_bytes());
         }
-        let busy = |_| (0.0, b, core::CoreError(BUSY.into()));
+        let busy = |_| (0.0, b, core::CoreError::Other(BUSY.into()));
         let held = QUIET.lock(true).map_err(busy)?.get(&full);
         if let Some(run) = held {
             return Ok(run);
@@ -1980,7 +2027,7 @@ fn py_respond<'py>(
     }
 }
 
-/// `searches::smallest_firing` over a Python fires(x), for P7.
+/// `searches::smallest_firing` over a Python fires(x).
 #[pyfunction]
 fn smallest_firing(
     py: Python<'_>,
@@ -1996,7 +2043,7 @@ fn smallest_firing(
 /// The most points `crossing` takes to start from.
 const MAX_POINTS: usize = 1024;
 
-/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes), for P7.
+/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes).
 #[pyfunction]
 #[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Seq::default(), log=false))]
 #[allow(clippy::too_many_arguments)]
@@ -2037,9 +2084,11 @@ fn matlab_round(x: f64, digits: i32) -> PyResult<f64> {
     Ok(searches::matlab_round(x, digits))
 }
 
-/// `searches::smallest_crossing` over a Python respond(x), for P7.
+/// `searches::smallest_crossing` over a Python respond(x); without `below`
+/// it does not look below a guess that fires nowhere up to the ceiling.
 #[pyfunction]
-#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=1.25))]
+#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=searches::DESCENT, below=true))]
+#[allow(clippy::too_many_arguments)]
 fn smallest_crossing(
     py: Python<'_>,
     respond: &Bound<'_, PyAny>,
@@ -2048,12 +2097,21 @@ fn smallest_crossing(
     rel_tol: f64,
     level: f64,
     descent: f64,
+    below: bool,
 ) -> PyResult<f64> {
-    searches::smallest_crossing(py_respond(respond), guess, ceiling, rel_tol, level, descent)
+    let respond = py_respond(respond);
+    searches::search_crossing(respond, guess, ceiling, rel_tol, level, descent, below)
         .map_err(|e| search_err(py, e))
 }
 
-/// `searches::lowest_crossing` over a Python respond(x), for P7.
+/// `searches::halving` over a Python fires(x).
+#[pyfunction]
+fn halving(py: Python<'_>, fires: &Bound<'_, PyAny>, max_i: f64, zoom: f64) -> PyResult<f64> {
+    let fires = |x: f64| fires.call1((x,))?.is_truthy();
+    searches::halving(fires, max_i, zoom).map_err(|e| search_err(py, e))
+}
+
+/// `searches::lowest_crossing` over a Python respond(x).
 #[pyfunction]
 fn lowest_crossing(
     py: Python<'_>,
@@ -2098,6 +2156,9 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
+    m.add("INTERFACE", INTERFACE)?;
+    m.add("SolverBuildError", m.py().get_type::<SolverBuildError>())?;
+    m.add("SolverError", m.py().get_type::<SolverError>())?;
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
@@ -2113,6 +2174,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(lowest_crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(halving, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;

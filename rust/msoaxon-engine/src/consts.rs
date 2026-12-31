@@ -1,9 +1,10 @@
 //! The constants Python and the crate share (#28, PR 3), one place each.
 //!
 //! Each is the Python name and value it mirrors; `tests/test_fast.py` holds
-//! the two equal through the binding's `consts()`. The segment rules (PR 4),
-//! the whole-run driver and spike decision (PRs 5, 7) and the searches
-//! (PR 8) read them from here as they move into the crate.
+//! the two equal through the binding's `consts()`. `python_searches` is the
+//! tests' own copy of the searches (tests/python_searches.py, #343). The
+//! segment rules (PR 4), the whole-run driver and spike decision (PRs 5, 7)
+//! and the searches (PR 8) read them from here as they move into the crate.
 
 // `_common.START`, `T_END` and `FACTOR` are not here (#439): the crate
 // takes each run's onset, length and criterion from the call, so their
@@ -46,13 +47,13 @@ pub const SETTLED_BELOW: f64 = -50.0;
 /// above this fraction of the criterion.
 pub const SPIKE_TEST_FRACTION: f64 = 0.75;
 
-/// `_bisect.HEDGE`: after a prediction spikes, `crossing` probes this
+/// After a prediction spikes, `crossing` probes this
 /// fraction of the bracket back from it.
 pub const HEDGE: f64 = 0.25;
-/// `_bisect.PREDICT_MARGIN`: `crossing` keeps a prediction this fraction of
+/// `crossing` keeps a prediction this fraction of
 /// the tolerance inside the bracket.
 pub const PREDICT_MARGIN: f64 = 0.4;
-/// `_bisect.STALL_PROBES`: `crossing` bisects after this many probes in a
+/// `crossing` bisects after this many probes in a
 /// row land on one side without halving the bracket.
 pub const STALL_PROBES: usize = 3;
 
@@ -63,32 +64,32 @@ pub const MOST: f64 = 1e300;
 /// `_bisect.MIN_WIDTH`: the narrowest firing range `lowest_crossing` reports,
 /// over its lower edge (#305).
 pub const MIN_WIDTH: f64 = 1e-3;
-/// `_bisect.WIDTH_PROBES`: the points over that width which must spike.
+/// The points over that width which must spike.
 pub const WIDTH_PROBES: usize = 5;
-/// `_bisect.EDGE_TOL`: the bracket of a range's edge when its width is tested.
+/// The bracket of a range's edge when its width is tested.
 pub const EDGE_TOL: f64 = 1e-4;
-/// `_bisect.SCAN_STEP`: the scan's points are `exp(k * SCAN_STEP)`.
+/// The scan's points are `exp(k * SCAN_STEP)`.
 pub const SCAN_STEP: f64 = 8e-4;
-/// `_bisect.SCAN_COARSE`: fine steps in a coarse one.
+/// Fine steps in a coarse one.
 pub const SCAN_COARSE: i64 = 4;
-/// `_bisect.SCAN_STEPS`: fine steps scanned below the lowest range found.
+/// Fine steps scanned below the lowest range found.
 pub const SCAN_STEPS: i64 = 68;
-/// `_bisect.SCAN_NEAR`: fine steps below the lowest value that fires of which
+/// Fine steps below the lowest value that fires of which
 /// none is passed over (#557).
 pub const SCAN_NEAR: i64 = 4;
-/// `_bisect.SCAN_QUIET`: a step is passed over if the peak rises over it to
+/// A step is passed over if the peak rises over it to
 /// less than this fraction of the level.
 pub const SCAN_QUIET: f64 = 0.8;
-/// `_bisect.SCAN_END`: the scan ends at a peak below this fraction.
+/// The scan ends at a peak below this fraction.
 pub const SCAN_END: f64 = 0.6;
-/// `_bisect.PEAK_FLOOR`: `_predict` floors a peak here [mV] before its log.
+/// `predict` floors a peak here [mV] before its log.
 pub const PEAK_FLOOR: f64 = 1e-3;
-/// `_bisect.LOG_SLOPE`: `_predict`'s dh/dlog(x) with one point.
+/// `predict`'s dh/dlog(x) with one point.
 pub const LOG_SLOPE: f64 = 6.0;
-/// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
+/// `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
 pub const MIN_STEP_UP: f64 = 1.01;
-/// `_bisect.BELOW_STEPS`: where nothing spikes from its guess up to the
+/// Where nothing spikes from its guess up to the
 /// ceiling, `smallest_crossing` halves the guess at most this many times.
 pub const BELOW_STEPS: usize = 10;
 /// `_solve._QUIET_CACHE_SIZE`: the quiet-prefix cache keeps this many
@@ -130,24 +131,24 @@ pub const ALL: [(&str, f64); 28] = [
     ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),
     ("_solve.SETTLED_BELOW", SETTLED_BELOW),
     ("_solve.SPIKE_TEST_FRACTION", SPIKE_TEST_FRACTION),
-    ("_bisect.HEDGE", HEDGE),
-    ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
-    ("_bisect.STALL_PROBES", STALL_PROBES as f64),
+    ("python_searches.HEDGE", HEDGE),
+    ("python_searches.PREDICT_MARGIN", PREDICT_MARGIN),
+    ("python_searches.STALL_PROBES", STALL_PROBES as f64),
     ("_bisect.LEAST", LEAST),
     ("_bisect.MOST", MOST),
     ("_bisect.MIN_WIDTH", MIN_WIDTH),
-    ("_bisect.WIDTH_PROBES", WIDTH_PROBES as f64),
-    ("_bisect.EDGE_TOL", EDGE_TOL),
-    ("_bisect.SCAN_STEP", SCAN_STEP),
-    ("_bisect.SCAN_COARSE", SCAN_COARSE as f64),
-    ("_bisect.SCAN_STEPS", SCAN_STEPS as f64),
-    ("_bisect.SCAN_NEAR", SCAN_NEAR as f64),
-    ("_bisect.SCAN_QUIET", SCAN_QUIET),
-    ("_bisect.SCAN_END", SCAN_END),
-    ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
-    ("_bisect.LOG_SLOPE", LOG_SLOPE),
-    ("_bisect.MIN_STEP_UP", MIN_STEP_UP),
-    ("_bisect.BELOW_STEPS", BELOW_STEPS as f64),
+    ("python_searches.WIDTH_PROBES", WIDTH_PROBES as f64),
+    ("python_searches.EDGE_TOL", EDGE_TOL),
+    ("python_searches.SCAN_STEP", SCAN_STEP),
+    ("python_searches.SCAN_COARSE", SCAN_COARSE as f64),
+    ("python_searches.SCAN_STEPS", SCAN_STEPS as f64),
+    ("python_searches.SCAN_NEAR", SCAN_NEAR as f64),
+    ("python_searches.SCAN_QUIET", SCAN_QUIET),
+    ("python_searches.SCAN_END", SCAN_END),
+    ("python_searches.PEAK_FLOOR", PEAK_FLOOR),
+    ("python_searches.LOG_SLOPE", LOG_SLOPE),
+    ("python_searches.MIN_STEP_UP", MIN_STEP_UP),
+    ("python_searches.BELOW_STEPS", BELOW_STEPS as f64),
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),
     ("_solve._QUIET_CACHE_BYTES", QUIET_CACHE_BYTES as f64),
     ("initiation.REACH", REACH),

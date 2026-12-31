@@ -204,3 +204,15 @@ def test_a_release_candidate_does_not_publish_the_website():
     for sign in ("a", "b", "rc"):
         # the step that packs the site, and the job that publishes it
         assert text.count(f"!contains(github.ref_name, '{sign}')") == 2
+
+
+def test_docs_skip_development_tags_for_upload_and_deploy():
+    text = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8")
+    assert text.count("!contains(github.ref_name, '.dev')") == 2
+
+
+def test_docs_pin_uv_and_require_checksums():
+    build = steps("docs.yml", "build")
+    setup = build[place(build, "astral-sh/setup-uv@")]
+    assert 'version: "0.13.12"' in setup
+    assert "require-checksums: true" in setup

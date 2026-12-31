@@ -69,8 +69,9 @@ from msoaxon import (
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-# (relative, absolute) tolerance by kind: P3 in docs/design/rust-port.md; the
-# kinds without a row there must print the same
+# (relative, absolute) tolerance by kind; the kinds without a row in P3 must
+# print the same. P3 is in
+# https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 KINDS = {
     "nS": (2e-4, 0.0),  # P3c
     "pA": (2e-4, 0.0),  # P3a
@@ -339,8 +340,8 @@ def deprived_ais() -> Numbers:
     "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
     "`GOLDWYN_2019`'s rheobase is 2069.6 "
     "and {pA} pA",
-    "(`passive_response`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both "
-    "give {MOhm} at rtol 1e-10",
+    "(`passive_response`'s default −2 pA step) is {MOhm} MΩ and at rtol "
+    "1e-10 {MOhm}, so its first four digits are settled",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
     "1e-10, and on `passive_response`'s default grid {=}, {=} and {=}. The "
     "golden tolerance",

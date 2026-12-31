@@ -41,7 +41,7 @@ MIRRORED = {
     "contributing": "CONTRIBUTING.md",
 }
 
-exclude_patterns = ["_build", "design", "quickstart.py", "README.md"]
+exclude_patterns = ["_build", "quickstart.py", "README.md"]
 source_suffix = {".md": "markdown"}
 root_doc = "index"
 

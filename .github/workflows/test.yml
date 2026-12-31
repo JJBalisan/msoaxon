@@ -290,8 +290,37 @@ jobs:
             print(f"threshold(delay 0.1) {th}")
       # coverage on Linux's 3.14 only: its sys.monitoring makes it cheap, and
       # before it the suite takes far longer with coverage on (#230). The 95%
-      # gate is the coverage job's, on this data combined with pytest-slow's
-      - run: uv run pytest -q --junitxml=junit.xml ${{ matrix.pytest-args }} ${{ matrix.python == '3.14' && '--cov --cov-report=term' || '' }}
+      # gate is the coverage job's, on this data combined with pytest-slow's.
+      # Linux arm64 (in SUITE, above) runs all tests on every pull request,
+      # those that need the repository here and the rest in the unpacked
+      # source package: a test that imports or reads a file left out of it
+      # fails there (#534). Fewer tests than the floors means that a part of
+      # the suite was lost: 74177 ran on a Mac on 31 Dec 2026, 53 of them slow.
+      - name: Test the unpacked source package
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          uv run pytest -q -m repository
+          python=$(uv run python -c 'import sys; print(sys.executable)')
+          folder=$(mktemp -d)
+          uv build --sdist --out-dir "$folder"
+          cd "$folder"
+          tar -xzf msoaxon-*.tar.gz
+          cd msoaxon-*/
+          "$python" -m pytest -q --junitxml=junit.xml tests
+          "$python" - <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("junit.xml").iter("testcase")
+          ran = [c for c in cases if c.find("skipped") is None]
+          slow = sum(c.find(".//property[@name='slow']") is not None for c in ran)
+          print(f"{len(ran)} tests ran, {slow} of them slow")
+          sys.exit("too few" if len(ran) < 70000 or slow < 40 else 0)
+          EOF
+        env:
+          MPLBACKEND: Agg
+      - if: matrix.os != 'ubuntu-24.04-arm'
+        run: uv run pytest -q --junitxml=junit.xml ${{ matrix.pytest-args }} ${{ matrix.python == '3.14' && '--cov --cov-report=term' || '' }}
         env:
           MPLBACKEND: Agg
       # no test of the suite may take over 30 s (#230). One entry is enough
