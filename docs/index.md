@@ -20,7 +20,7 @@ Which page answers your question?
 | You want to | Read |
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
-| know NEURON: its terms and units in msoaxon, and one cell in both | [Coming from NEURON](coming-from-neuron.md) |
+| start from NEURON: its terms and units in msoaxon, and one cell in both | [Coming from NEURON](coming-from-neuron.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
 | know how the port is laid out, and the rules of the API | [The Python port](port.md) |
 | know the models, every setting and their stimuli | [The models](models.md) |

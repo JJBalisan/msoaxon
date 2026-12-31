@@ -24,7 +24,7 @@ The other way works: see [the export](#taking-the-models-into-neuron).
 | `ExpSyn` | none: an event needs a rise time above 0 and below its decay time |
 | `NetCon` | none. An `Event` holds its own time, place and peak. There is no source cell, threshold or delay |
 | `NetStim`, `VecStim` | A tuple of events in `msoaxon.SynParams(events=...)`; you make the times yourself. [Events](events.md) has the details |
-| `h.finitialize(v_init)` | `Multi(v0=...)` or `Two(v0=...)`, -68 mV by default |
+| `h.finitialize(v_init)` | `Multi(v0=...)` or `Two(v0=...)`, -68 mV by default. It is more than a start: a `Two` rests at its `v0`, and a `Multi` goes back to about -68 mV from another, with a warning |
 | `h.run()`, `h.continuerun(tstop)` | `msoaxon.run(..., t_end)`. One call is one whole run from t = 0. A run cannot be continued |
 | `Vector.record` | none needed: `run` returns the times `t` and the state `x`, with the voltage of every compartment in its first columns |
 | `APCount` | `somatic.step_fires`; the searches count spikes themselves, by another rule (see [Traps](#traps)) |
@@ -43,8 +43,8 @@ Both use ms, mV, µm and °C. The rest:
 | Synaptic conductance: `Exp2Syn.g` and the weight of its `NetCon`; `Event.g`, `amp` of an EPSG | µS | nS | × 1000 |
 | Channel density: `gnabar_hh`, `g_pas`; `soma_kht_density` in `membrane=` | S/cm² | nS/µm² | × 10 |
 | Specific capacitance: `cm`; `myelin_cap` of `multi.with_axon` | µF/cm² | µF/cm² | the same |
-| Whole capacitance of a compartment of `Two`: `cap1`, `cap2` of `two.get_params` | none (`cm` × area) | pF | µF/cm² × area in µm² × 0.01 |
-| Whole conductance of a compartment of `Two`: `gC`, `gNa2` | none (density × area) | nS | S/cm² × area in µm² × 10 |
+| Whole capacitance of a compartment of `Two`: the fields `cap1`, `cap2` that `two.get_params` returns | none (`cm` × area) | pF | µF/cm² × area in µm² × 0.01 |
+| Whole conductance of a compartment of `Two`: `gNa2`, `gKHT` | none (density × area) | nS | S/cm² × area in µm² × 10 |
 | Axial resistivity: `Ra`; 100 in `Multi` | Ω·cm | Ω·cm | the same |
 
 ## One example, both ways
@@ -124,12 +124,12 @@ dendritic variant as NeuroML 2 files, with LEMS files for rest, a current step
 and pairs of EPSGs. NEURON runs them through jNeuroML.
 [NeuroML export](models.md#neuroml-export-scriptsexport_neuromlpy) lists the
 variants and gives the agreement: NEURON 9.0.2 with CVODE was within 0.02 mV of
-the same runs of the package's equations, and within 0.10 mV in the spikes of
-the two Kv7 variants with 45 compartments.
+the models' numpy equations under scipy's BDF, and within 0.10 mV in the spikes
+of the two Kv7 variants with 45 compartments. Those runs were made by hand.
 
-Its limits, from that page: the script is in the repository, not in the wheel.
-It refuses channel shifts, temperatures, a rest that is not uniform and the
-whole-cell h and KHT presets. Those NEURON runs were made by hand.
+Limits: the script is in the repository and the source package, not in the
+wheel. It refuses channel shifts, temperatures, a rest that is not uniform and
+the whole-cell h and KHT presets.
 
 ## Traps
 
