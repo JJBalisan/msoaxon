@@ -6,11 +6,13 @@ import inspect
 import os
 import subprocess
 import sys
+from concurrent import futures
 
 import numpy as np
 import pytest
 
 import msoaxon as m
+from msoaxon import multi
 
 
 def part(folder, k, n, quantity, cells, **kw):
@@ -214,3 +216,23 @@ def test_nothing_is_added_to_a_folder_of_other_files(tmp_path):
     with pytest.raises(ValueError, match="unexpected file"):
         part(tmp_path, 0, 1, node, CELLS, workers=1)
     assert [p.name for p in tmp_path.iterdir()] == ["results.csv"]
+
+
+@pytest.mark.parametrize("where", ["workers", "executor"])
+def test_a_constant_that_cannot_be_sent_is_refused_first(
+    tmp_path, monkeypatch, where
+):
+    class Local(float):  # defined in a function, so pickle refuses it
+        pass
+
+    monkeypatch.setattr(multi, "V_NA", Local(74.0))
+    folder = tmp_path / "sweep"
+    with futures.ThreadPoolExecutor(2) as pool:
+        kw = {"workers": 2} if where == "workers" else {"executor": pool}
+        with pytest.raises(TypeError, match=r"multi\.V_NA was rebound"):
+            part(folder, 0, 1, node, CELLS, **kw)
+    assert not folder.exists()
+    # nothing is sent with one worker, or for the one row of a part
+    assert len(part(folder, 0, 1, node, CELLS, workers=1)) == len(CELLS)
+    other = tmp_path / "other"
+    assert len(part(other, 0, 6, node, CELLS, workers=2)) == 1
