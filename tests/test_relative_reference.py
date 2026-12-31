@@ -15,7 +15,16 @@ import itertools
 import numpy as np
 import pytest
 
-from msoaxon import Multi, Two, _dispatch, coincidence, models, multi, synaptic
+from msoaxon import (
+    Multi,
+    Two,
+    _dispatch,
+    coincidence,
+    models,
+    multi,
+    somatic,
+    synaptic,
+)
 
 EV, PS, INH = synaptic.Event, synaptic.PairSource, synaptic.Inhibition
 R = coincidence.Relative(0.5)
@@ -1063,3 +1072,53 @@ def test_an_explicit_axonal_site_with_events_on_a_two():
     assert th(T, 0.0, events=PS(), input_node=2, criterion=R) == pytest.approx(
         48.2554, abs=1e-4
     )
+
+
+# --- a NumPy number as the fraction (#343) ------------------------------------
+
+
+def by_function(delay, amp):
+    return (EV(5.0, 1, amp), EV(5.0 + delay, 1, amp))
+
+
+# searches in Rust alone, and those over a Python function
+FOUND = {
+    "threshold": lambda q: coincidence.coincident_threshold(
+        T, 0.1, criterion=q
+    ),
+    "threshold of a list": lambda q: coincidence.coincident_threshold(
+        T, events=(EV(5.0),) * 2, criterion=q
+    ),
+    # the first peaks are so low that peak / criterion underflows a float16
+    "threshold from a low guess": lambda q: coincidence.coincident_threshold(
+        T, events=(EV(5.0),) * 2, criterion=q, guess=1e-3
+    ),
+    "threshold, multi": lambda q: coincidence.coincident_threshold(
+        M, events=by_function, criterion=q
+    ),
+    "rheobase": lambda q: somatic.rheobase_current(T, criterion=q),
+    "rheobase of a source": lambda q: somatic.rheobase_current(
+        T, events=by_function, criterion=q
+    ),
+    "window": lambda q: coincidence.coincidence_window(T, 0.2, criterion=q),
+    "edges of a source": lambda q: coincidence.coincidence_window_edges(
+        T, 0.05, events=by_function, criterion=q
+    ),
+    "criterion": lambda q: coincidence.spike_criterion(T, q),
+}
+
+
+class Derived(coincidence.Relative):
+    """Of a caller's class: its fraction is read where 1.x read it."""
+
+
+@pytest.mark.parametrize("under", ["ignore", "raise"])
+@pytest.mark.parametrize("kind", [coincidence.Relative, Derived])
+@pytest.mark.parametrize("find", FOUND)
+def test_a_numpy_fraction_gives_the_plain_floats_result(find, kind, under):
+    """np.float16(0.5) * height rounded the criterion to 11 bits."""
+    plain = FOUND[find](kind(0.5))
+    for number in (np.float16, np.float32, np.float64):
+        with np.errstate(under=under):
+            got = FOUND[find](kind(number(0.5)))
+        assert repr(got) == repr(plain)  # to the bit, and of the same type

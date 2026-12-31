@@ -276,7 +276,7 @@ def rheobase_current(
     Returns:
         The rheobase [pA], or inf if none is found: the search steps up
         from `guess` to `ceiling`, then halves down from it
-        (_bisect.BELOW_STEPS times); with events, the scale of the list
+        (up to ten times); with events, the scale of the list
         (inf above `ceiling`).
 
     Raises:

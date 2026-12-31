@@ -33,6 +33,7 @@ import warnings
 
 import numpy as np
 import pytest
+import python_searches
 from reference import cases, solve
 
 from msoaxon import (
@@ -420,7 +421,7 @@ def met_at(cell, stimulus, criterion, compartments):
 # under MIN_WIDTH (0.1%) always is. The value that the search tests can lie up
 # to EDGE_TOL (0.01%, over itself) above the range's edge, and the points that
 # test the width start there: so one up to 0.110011% wide can tip either way.
-LEFT_OUT = (1 + _bisect.MIN_WIDTH) / (1 - _bisect.EDGE_TOL) - 1
+LEFT_OUT = (1 + _bisect.MIN_WIDTH) / (1 - python_searches.EDGE_TOL) - 1
 # the steps along a range, over the amplitude; a gap narrower than this is not
 # seen, and the range then measures wider, which is the strict side
 RANGE_STEP = 1e-5

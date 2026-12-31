@@ -14,6 +14,7 @@ import warnings
 import msoaxon_core
 import numpy as np
 import pytest
+import python_searches
 
 from msoaxon import (
     Multi,
@@ -215,7 +216,7 @@ def test_smallest_crossing_tries_a_silent_ceiling_once():
     # then halves from the guess, BELOW_STEPS times (deep review B3)
     fake = Fake(np.inf, peak=lambda x: 1.0)
     got = _bisect.smallest_crossing(fake.respond, 1500.0, 2000.0, 1e-4, LEVEL)
-    below = [1500.0 / 2**k for k in range(1, _bisect.BELOW_STEPS + 1)]
+    below = [1500.0 / 2**k for k in range(1, python_searches.BELOW_STEPS + 1)]
     assert got == np.inf and fake.calls == [1500.0, 0.0, 2000.0, *below]
 
 
@@ -554,7 +555,7 @@ def test_a_lower_range_just_wide_enough_is_found(shift):
     a = 82.3 * (1 + shift)
     fake = Ranges(83.4, wide(a, 1.12), (82.9, 83.1))
     assert _bisect.smallest_crossing(fake, 50.0, 2000.0, 1e-3, LEVEL) > 82.8
-    assert a <= lowest(fake) <= a * (1 + _bisect.EDGE_TOL)
+    assert a <= lowest(fake) <= a * (1 + python_searches.EDGE_TOL)
 
 
 @pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 7))
@@ -562,7 +563,7 @@ def test_a_lower_range_just_wide_enough_is_found(shift):
 def test_a_range_too_narrow_is_left_out(width, shift):
     a = 82.3 * (1 + shift)
     got = lowest(Ranges(83.4, wide(a, width), (82.9, 83.1)))
-    assert 82.9 <= got <= 82.9 * (1 + _bisect.EDGE_TOL)
+    assert 82.9 <= got <= 82.9 * (1 + python_searches.EDGE_TOL)
 
 
 def test_the_range_the_first_search_lands_in_is_tested_too():
@@ -573,7 +574,11 @@ def test_the_range_the_first_search_lands_in_is_tested_too():
     fake = Ranges(83.4, wide(82.9, 0.8))
     plain = _bisect.smallest_crossing(fake, 82.95, 2000.0, 1e-3, LEVEL)
     assert 82.9 <= plain < 83.0
-    assert 83.4 <= lowest(fake, guess=82.95) <= 83.4 * (1 + _bisect.EDGE_TOL)
+    assert (
+        83.4
+        <= lowest(fake, guess=82.95)
+        <= 83.4 * (1 + python_searches.EDGE_TOL)
+    )
 
 
 @pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 5))
@@ -602,7 +607,7 @@ def test_neither_tolerance_nor_guess_decides_a_clear_range(guess, rel_tol):
     """guess 82.31 and 82.95 lie in narrow ranges."""
     fake = Ranges(83.4, wide(82.3, 0.5), wide(82.6, 1.5), wide(82.9, 0.7))
     got = lowest(fake, rel_tol, guess)
-    assert 82.6 <= got <= 82.6 * (1 + min(rel_tol, _bisect.EDGE_TOL))
+    assert 82.6 <= got <= 82.6 * (1 + min(rel_tol, python_searches.EDGE_TOL))
 
 
 def test_a_range_below_a_lower_range_is_found():
@@ -650,9 +655,13 @@ def test_a_flat_peak_ends_the_scan_at_its_span():
         return x >= 83.4, 0.9 * LEVEL
 
     got = _bisect.lowest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL)
-    assert 83.4 <= got <= 83.4 * (1 + _bisect.EDGE_TOL)
+    assert 83.4 <= got <= 83.4 * (1 + python_searches.EDGE_TOL)
     scan = [x for x in runs if 77 < x < 83.3]
-    assert _bisect.SCAN_STEPS - 4 <= len(scan) <= _bisect.SCAN_STEPS + 4
+    assert (
+        python_searches.SCAN_STEPS - 4
+        <= len(scan)
+        <= python_searches.SCAN_STEPS + 4
+    )
     assert 0.94 * got < min(scan) < 0.95 * got
 
 
@@ -693,7 +702,7 @@ def test_a_known_firing_value_bounds_the_search_on_upwards(guess, python):
     """guess=100 gave inf: the step up from 99.42 went past the ceiling."""
     fake = Flat((99.38, 99.42), (99.95, 200.0))
     got = rust_or_skip(python)(fake, guess, 100.0, 1e-3, LEVEL)
-    assert 99.95 <= got <= 99.95 * (1 + _bisect.EDGE_TOL)
+    assert 99.95 <= got <= 99.95 * (1 + python_searches.EDGE_TOL)
 
 
 def test_a_wide_range_just_below_a_silent_ceiling_is_found():
@@ -775,7 +784,7 @@ def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     assert search.smallest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     # less the halvings below the guess, which lowest_crossing leaves to its
     # scan (deep review B3)
-    before = len(runs) - _bisect.BELOW_STEPS
+    before = len(runs) - python_searches.BELOW_STEPS
     runs.clear()
     assert search.lowest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     assert before < len(runs) <= before + extra
@@ -794,7 +803,7 @@ def test_the_scan_reaches_all_its_steps_below_the_edge(rust):
     """The first point can lie a step above the edge; it ended at 0.9501."""
     fake = Flat((0.948, 0.9495), (1.001, math.inf))
     got = module(rust).lowest_crossing(fake, 1.001, 2.0, 1e-3, LEVEL)
-    assert 0.948 <= got <= 0.948 * (1 + _bisect.EDGE_TOL)
+    assert 0.948 <= got <= 0.948 * (1 + python_searches.EDGE_TOL)
 
 
 def run_search(rust, search, fake, *args):
@@ -873,11 +882,14 @@ def test_searches_stay_in_their_range(search, guess, rust):
 def test_the_scan_starts_at_the_ceiling_itself(rust):
     """The grid's point there rounds to just below it: one run more."""
     fake, top = Fake(math.inf, peak=lambda x: 5.0), 2.2832503046091994
-    n = math.log(top) / _bisect.SCAN_STEP
-    assert math.exp(round(n) * _bisect.SCAN_STEP) < top
+    n = math.log(top) / python_searches.SCAN_STEP
+    assert math.exp(round(n) * python_searches.SCAN_STEP) < top
     module(rust).lowest_crossing(fake.respond, top, top, 1e-3, LEVEL)
     assert fake.calls.pop(1) == 0  # the run with no input (#477)
-    assert len(fake.calls) == 1 + _bisect.SCAN_STEPS + _bisect.SCAN_COARSE
+    assert (
+        len(fake.calls)
+        == 1 + python_searches.SCAN_STEPS + python_searches.SCAN_COARSE
+    )
 
 
 @pytest.mark.parametrize("rust", [False, True])
@@ -934,7 +946,7 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
                 continue
             if got < math.inf:
                 assert got <= ceiling and six_points_fire(fake, got), case
-                tol = min(rel_tol, _bisect.EDGE_TOL)
+                tol = min(rel_tol, python_searches.EDGE_TOL)
                 below = [x for x in fake.calls if x < got]
                 silent = max(x for x in below if not fake(x)[0])
                 assert got - silent <= tol * got * (1 + 1e-9), case
@@ -943,7 +955,7 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
             fires_on = ranges[-1][1] == math.inf and high <= ceiling
             reach = 0.95 * (high if fires_on else ceiling)
             edges = [
-                a * (1 + _bisect.EDGE_TOL)
+                a * (1 + python_searches.EDGE_TOL)
                 for a, b in ranges
                 if b > a * (1 + 1.11 * W)
             ]

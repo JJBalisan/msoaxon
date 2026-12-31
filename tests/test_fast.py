@@ -19,6 +19,7 @@ from concurrent import futures
 import against_reference
 import numpy as np
 import pytest
+import python_searches
 from against_reference import assert_same_run, multi_reference, two_reference
 from reference import gates, models
 
@@ -650,6 +651,7 @@ SHARED = {
     "_common": _common,
     "_solve": _solve,
     "_bisect": _bisect,
+    "python_searches": python_searches,
     "initiation": initiation,
     "synaptic": synaptic,
 }
@@ -664,7 +666,9 @@ def test_rust_consts_equal_python():
     }
     assert got == want
     assert len(got) == 28
-    assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
+    assert (
+        got["python_searches.BELOW_STEPS"] == python_searches.BELOW_STEPS
+    )  # #449
 
 
 @pytest.mark.repository("rust/")

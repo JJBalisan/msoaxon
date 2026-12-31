@@ -27,6 +27,7 @@ import warnings
 
 import numpy as np
 import pytest
+import python_searches
 
 import msoaxon
 from msoaxon import (
@@ -1125,7 +1126,7 @@ def test_unbounded_looks_below_the_guess_and_names_the_last_amplitude():
     assert len(tried) == len(set(tried))
     below = tried[tried.index(max(tried)) + 1 :]
     assert max(below) == 50.0 / 2
-    assert min(below) == 50.0 / 2**_bisect.BELOW_STEPS
+    assert min(below) == 50.0 / 2**python_searches.BELOW_STEPS
 
 
 def test_unbounded_goes_on_past_runs_that_fail_below_the_guess():
