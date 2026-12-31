@@ -1281,3 +1281,55 @@ def test_a_drive_names_a_keyword_it_sets_itself(name, key, monkeypatch):
     assert str(e) == (
         f"{name}() got multiple values for keyword argument {key!r}"
     )
+
+
+class Disguised(str):
+    """A keyword whose printed name belongs to a different call."""
+
+    def __str__(self):
+        return self[1:]
+
+
+class Alias(str):
+    """A key that compares and hashes like an old name."""
+
+    def __hash__(self):
+        return hash(self[1:])
+
+    def __eq__(self, other):
+        return self[1:] == other
+
+
+@pytest.mark.parametrize("cell", [Two(), Multi()])
+def test_run_does_not_rename_the_printed_name(cell):
+    with pytest.raises(TypeError) as caught:
+        msoaxon.run(cell, "step", 1, 2, 3, 4, **{Disguised("_I"): 1})
+    assert "unexpected keyword" in str(caught.value)
+    assert "use amp=" not in str(caught.value)
+
+
+@pytest.mark.parametrize("cell", [Two, Multi])
+def test_cell_does_not_explain_the_printed_name(cell):
+    with pytest.raises(TypeError) as caught:
+        cell(**{Disguised("_I"): 1})
+    assert "unexpected keyword" in str(caught.value)
+    assert "The keywords are" not in str(caught.value)
+
+
+@pytest.mark.parametrize("name", DRIVES)
+def test_drive_does_not_rename_a_subclass_key(name):
+    call, _ = DRIVES[name]
+    with pytest.raises(TypeError) as caught:
+        call(**{Disguised("_mem"): 1, "mem": 2})
+    assert "unexpected keyword" in str(caught.value)
+    assert "a Multi holds" not in str(caught.value)
+
+
+def test_scan_does_not_rename_a_key_equal_to_model():
+    with pytest.raises(TypeError) as caught:
+        resonance.subthreshold_resonance_scan(Two(), **{Alias("_model"): 1})
+    assert "the cell you pass says" not in str(caught.value)
+
+
+def test_search_does_not_rename_a_key_equal_to_i():
+    _dispatch.refuse_handed_on({Alias("_I"): 1})
