@@ -43,7 +43,7 @@ Over 2,000 random states (voltages from -120 to +60 mV, gates from 0 to 1):
 | | Largest difference from `MultiRhs` |
 |---|---|
 | Equations, of each block's largest value | 3.1e-16 (98.7% of the entries equal to the last bit with `pow`, 98.5% with multiplication) |
-| Jacobian, entry by entry | 2.7e-13 |
+| Jacobian, entry by entry | 2.6e-13 |
 | Halving search for the step threshold | none: 3960.5712890625 pA in every variant, as msoaxon's own search |
 
 The rest of the difference is the open fraction's float order: a sum of
@@ -67,7 +67,7 @@ median ratio to the hand-written equations and its quartiles.
 | of which the voltages (all three kinds of states) | 2.7 µs | +29% | +19% | -34% |
 | Jacobian, states of a run | 12.5 µs | +134% | +0% [-7, +7] | as columns |
 | Jacobian, random states | 13.0 µs | +125% | +27% [+20, +30] | as columns |
-| **Whole threshold search** | 194 ms | +14% [+11, +19] | **+6% [+1, +12]** | -4% [-8, +0] |
+| **Whole threshold search** (its Jacobian takes powers by multiplication in every data variant) | 194 ms | +14% [+11, +19] | **+6% [+1, +12]** | -4% [-8, +0] |
 
 562, 567, 192 and 42 rounds. The states of a run are the 1,363 accepted
 steps of one run of the hand-written cell just above its threshold: what a
@@ -77,8 +77,8 @@ of the columns design still summed compartment by compartment, gave +14%
 
 ## What it says
 
-**No-go against the limit as #614 writes it** ("equations cost at most 10%
-more"), for the comparison that is like for like:
+**No-go, as measured.** #614's limit is "equations cost at most 10% more",
+and like for like the better design is at it, not under it:
 
 - The better design, columns, costs 10% more on the states of a run and on
   the grid, with a quarter of the rounds above 17%, and 25% more on random
@@ -87,11 +87,12 @@ more"), for the comparison that is like for like:
 - A whole threshold search, what a user waits for, costs 6% more with
   columns [+1, +12].
 - Where the cost is: looking at what a gate computes is about 1 ns of 16 a
-  column at a time (5 ns call by call). The rest is the currents: the
+  column at a time (4 ns call by call). The rest is the currents: the
   voltages' part costs 19% more with the same two `pow` calls per
-  compartment as `core.rs`, because the open fractions are sums of products
-  walked through lists. Random states cost more than a run's because the
-  branches of the gates' functions are then not predictable.
+  compartment as `core.rs`. The causes were not measured: probably the open
+  fractions, sums of products walked through lists, and two more
+  allocations per call than `MultiRhs` makes. Why random states cost more
+  than a run's was not measured either.
 - With powers by multiplication the data version is 7% faster than today's
   equations and the search 4% faster. That is the gain of #589's change, not
   of this design, and `core.rs` would gain it too.
@@ -100,8 +101,7 @@ more"), for the comparison that is like for like:
 - There is no room for a general expression tree: it would add a look per
   operation, not per gate.
 
-So: the design is not ruled out, and it is not through. What would settle
-it is one of (a) the same measurement on a quiet computer, where the limit
+What would change the verdict, each the owner's to choose, is one of (a) the same measurement on a quiet computer, where the limit
 may hold or fail by a clear margin; (b) the limit set on the whole search,
 where 6% is under it; (c) #589's change in both, after which the question
 is whether data stays within 10% of a faster `core.rs`, which this trial
