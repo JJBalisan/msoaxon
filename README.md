@@ -12,10 +12,10 @@ both on the same stimuli (steps, ramps, sines, EPSGs and EPSG pairs) and compare
 their spiking thresholds.
 
 ```bash
-pip install msoaxon==2.0.0rc1
+pip install msoaxon==2.0.0rc2
 ```
 
-2.0.0rc1 is a trial version of 2.0.0: please try it and
+2.0.0rc2 is a trial version of 2.0.0: please try it and
 [tell us what breaks](https://github.com/JJBalisan/msoaxon/issues). Give the
 version exactly as shown, in a new virtual environment with Python 3.11 or
 newer. For results you publish, keep 1.14.0 until 2.0.0 is out. There are
@@ -63,14 +63,14 @@ print(f"{somatic.rheobase_current(long_ais):.0f} pA")
 2956 pA
 ```
 
-The [quickstart](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/quickstart.md) goes through a first spike, the thresholds
+The [quickstart](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/quickstart.md) goes through a first spike, the thresholds
 and a changed cell step by step; you need no Python experience.
-The pages in [docs/](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/docs) have the details:
-the [models](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/models.md), the [Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/rust.md),
-[validation](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/validation.md), calibration presets, the somatic spike, the
-coincidence window and benchmarks ([literature](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/literature.md)).
+The pages in [docs/](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc2/docs) have the details:
+the [models](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/models.md), the [Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/rust.md),
+[validation](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/validation.md), calibration presets, the somatic spike, the
+coincidence window and benchmarks ([literature](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/literature.md)).
 Code written for msoaxon 1.x needs some changes for 2.0: the
-[migration guide](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/migration-2.0.md)
+[migration guide](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/migration-2.0.md)
 lists each one.
 
 ## Installing and testing
@@ -88,7 +88,7 @@ wheel or source package of the same release:
 msoaxon needs its Rust extension, `msoaxon-core`, at its own version: without it
 `import msoaxon` fails and says how to repair that. The whole integration is in
 Rust. The threshold searches of `scripts/benchmark_search.py` took 1.5 s with
-it in 1.x, against 46 s in the numpy and scipy code ([the Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/rust.md)
+it in 1.x, against 46 s in the numpy and scipy code ([the Rust engine](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/rust.md)
 has the table). The two agree closely, but not digit for digit: that page gives
 the limits, the measured differences and the exceptions under "The BDF
 integrator in Rust", and under "The Rust right-hand sides" how to install
@@ -96,7 +96,7 @@ without cargo: check
 out a release's tag and install the prebuilt wheel of the same release.
 
 The scripts are in the
-[repository](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/scripts) and in
+[repository](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc2/scripts) and in
 the source package, not in the wheel:
 
 | Script | Produces |
@@ -116,7 +116,7 @@ ported to Python, the `msoaxon` package, which is now the reference. The MATLAB
 files, an earlier draft (`msoAxon.m~`) and the 2019 threshold graphs
 (`EPSGpair_Thresholds*.jpg`) are no longer on `main`: they stay unchanged at the
 tag [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0), and each file
-named below links to it. [msoaxon against the MATLAB code](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/compare-matlab.md)
+named below links to it. [msoaxon against the MATLAB code](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/compare-matlab.md)
 compares the two on one machine: results, speed, accuracy and size.
 
 | File | What it did | Python |
@@ -130,11 +130,11 @@ compares the two on one machine: results, speed, accuracy and size.
 | [`Spiking.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Spiking.m) | Spike counting | `msoaxon/spiking.py` |
 | [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | Binary search for the spiking current threshold | `msoaxon/threshold.py` |
 | [`Making_Threshold_graphs.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Making_Threshold_graphs.m) | Threshold graphs, via [`BinarySearch.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m) | `scripts/making_threshold_graphs.py` |
-| [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see [Validation](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/validation.md)) |
+| [`fitExp.m`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/fitExp.m) | Fits the inverse of the time constant | Not ported (see [Validation](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/docs/validation.md)) |
 
 ## How to cite
 
-[CITATION.cff](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/CITATION.cff) has
+[CITATION.cff](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc2/CITATION.cff) has
 the reference; on GitHub, "Cite this repository" gives it as BibTeX or text.
 Name the version you used (`msoaxon.__version__`) too.
 
