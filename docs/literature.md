@@ -97,32 +97,11 @@ set the resting state.
 targets (`Two.params`: 8.5 MΩ, 0.34 ms, no KHT), where 119 nS gives a pair
 threshold of 26.35 nS.
 
-The coupling `node` looks up (forward and backward constants, the area ratio,
-the KLT and h fractions and the axonal Na conductance) is a default, not a
-limit: keyword-only arguments of `two_cpt` and `two.get_params` replace any of
-it, each `None` keeping the lookup's value, so a call without them is not
-changed.
-
-| Argument | Meaning | Range |
-|---|---|---|
-| `gC` | coupling conductance [nS]; replaces what `r1` and the constants give, so `r1` stays at its default | > 0 |
-| `couple12`, `couple21` | forward (soma → axon) and backward coupling constants | (0, 1) |
-| `area_ratio` | axon to soma area ratio (sets the axon's time constant and capacitance) | > 0 |
-| `klt1`, `klt2`, `h1`, `h2`, `na1` | fraction of the compartment's resting conductance that is KLT, h and (soma) Na; a compartment's fractions sum to at most 1, less the soma's KHT share (0.46% at the default `gKHT`) | [0, 1] |
-| `gNa2` | axonal Na conductance [nS] | ≥ 0 |
-| `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
-| `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
-| `gh` | fixed maximal h conductance [nS] of both compartments together, in place of the one `h1` and `h2` give (passing both is an error), split between them as that is; default `None`. Its resting current is subtracted and the leak keeps its value, so rest stays at v0 and the resting conductance does not stay at the calibrated total | ≥ 0 |
-| `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see "Somatic spike" | finite |
-| `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
-
-They are validated before any run. The coupling plane of Goldwyn et al. 2019 is
-a sweep of `couple12` and `couple21`; searches take them in the cell's
-`params` (`coincident_threshold(Two(params={"couple12": 0.5}), 0.1)`). Jing et al.
-2025 ([doi](https://doi.org/10.1007/s10827-025-00902-9)) connect their soma and
-AIS by an axial conductance g_ax of 56.4 nS, which multiplies the voltage
-difference as `gC` does here. On node 3's constants that is
-`two_cpt(..., 3, "active-full", ..., gC=56.4)`.
+The coupling that `node` looks up is a default, not a limit: keyword arguments
+of `two_cpt` replace any of it
+([Settings of the two-compartment model](models.md#settings-of-the-two-compartment-model)).
+The coupling plane of Goldwyn et al. 2019 is a sweep of two of them, `couple12`
+and `couple21`.
 
 `uv run scripts/coupling_plane.py` runs that sweep;
 `figures/coupling_plane/` gets the figure and a JSON, and `--quick` is a smoke

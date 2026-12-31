@@ -39,7 +39,8 @@ Which page answers your question?
 | see what changed between versions | [Changelog](changelog.md) |
 | cite msoaxon | [How to cite](https://github.com/JJBalisan/msoaxon#how-to-cite) |
 | report a problem or change the code | [Contributing](contributing.md) |
-| know how the code is built, and how it is tested | [Architecture](architecture.md), [Testing](testing.md) |
+| know how the code is built, how it checks its inputs, and how it is tested | [Architecture](architecture.md), [How inputs are checked](input-checks.md), [Testing](testing.md) |
+| release a version, or publish the website | [Releasing](releasing.md) |
 
 The source is on [GitHub](https://github.com/JJBalisan/msoaxon). The pages are
 built from `docs/` and the docstrings of the package.
@@ -69,5 +70,7 @@ migration-2.0
 changelog
 contributing
 architecture
+input-checks
 testing
+releasing
 ```

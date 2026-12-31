@@ -23,6 +23,8 @@ PAGES = (
     "events",
     "geometry",
     "provenance",
+    "input-checks",
+    "releasing",
 )
 
 

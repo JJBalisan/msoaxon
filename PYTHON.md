@@ -7,7 +7,8 @@ the 1.x releases ([v1.14.0](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/PY
 
 ## The new API
 
-In [docs/port.md](docs/port.md#the-new-api).
+In [docs/port.md](docs/port.md#the-new-api). The details of how inputs are
+checked are in [docs/input-checks.md](docs/input-checks.md#how-inputs-are-checked).
 
 ## Agreement contract
 
@@ -27,7 +28,8 @@ In [docs/models.md](docs/models.md#model-descriptions).
 
 ## The Rust right-hand sides
 
-In [docs/rust.md](docs/rust.md#the-rust-right-hand-sides).
+In [docs/rust.md](docs/rust.md#the-rust-right-hand-sides). How a release and
+the website are published is in [docs/releasing.md](docs/releasing.md#releasing).
 
 - <a id="the-bdf-integrator-in-rust"></a>[The BDF integrator in Rust](docs/rust.md#the-bdf-integrator-in-rust)
 

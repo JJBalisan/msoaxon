@@ -20,6 +20,8 @@ stays at `internode_length / 0.66`, 100 / 0.66 at the default length; False
 leaves it free). At the defaults it
 returns arrays bit-identical to `LUMPED`'s, so nothing published moves.
 
+### Choices built into the axon
+
 Choices to know: channel densities are per µm², so a longer node holds more
 channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
 (scaled with `diameter / 0.66`), so its frustum area is not exact for any
@@ -30,14 +32,22 @@ measured one; `hillock_klt=False` takes its KLT out (at those densities a
 is given with and without it); at `ais_start=0` there is no hillock and it changes
 nothing. KLT conducts at rest, so pair it with `membrane(...,
 rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
-from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
+from 46.32 to 46.24 nS.
+
+### Compartment numbers with a hillock
+
+The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
 `ais_start=0` and the proximal AIS beyond it. Reading there instead of at node 4
 changes the threshold by 2.8% and the spike height by 49% at `ais_start=4` (11%
 and 58% as `ais_start` goes to 0), so they warn: compare `node=4` there, and go by
 `Morphology.labels` across a sweep. `spiking()` and the plots still read the
-45-compartment layout, so they are not valid on a hillock chain. Longer axons
+45-compartment layout, so they are not valid on a hillock chain.
+
+### Where a spike starts: choose `lead` for the axon
+
+Longer axons
 also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
 default 0.35-0.4 ms conduction. `lead` must cover the conduction time from the
 start site to the reference node: raise it with the conduction time, as the
@@ -59,6 +69,8 @@ starts in the AIS. There, read the run with a nearer reference node (below):
 reference 15 with `lead=1.0` gives 25 of 25 starts to the AIS in the first
 case, reference 17 with `lead=1.5` gives 41 of 41 in the second.
 
+### The warning for a short `lead`
+
 `initiation_fractions` issues `msoaxon.ShortLeadWarning`, once a call, when it
 finds a look-back that is too short or cut off. Its text says which. The
 warning is a heuristic. It caught these two faults in many of the reads that
@@ -66,6 +78,8 @@ were tested and missed them in others (listed below), so **a read without
 the warning is not proof that the sites are right**. Compare with a longer look-back (`lead=math.inf`, or twice the lead).
 Unchanged fractions do not establish that the sites are right. Where the
 sites matter, compare with a nearer reference even if the fractions agree.
+
+### Reading a run with a nearer reference
 
 A nearer reference is read with the public functions in three steps.
 `initiation_fractions` has no `reference` argument. Make its run yourself:
@@ -83,6 +97,8 @@ another reading, not the truth either, and its `lead` matters as much: with
 and 25 of 25 at 1.0, and reference 9 gives 25 of 25 at 0.6 and 3 of 25 at
 1.5. Several references that agree are the strongest check these functions
 give; they are still not proof.
+
+### What the warning missed
 
 How the warning works: each spike that is not named in the AIS is read again
 with the widest window, and the warning is given if the spike then turns out

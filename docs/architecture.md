@@ -56,7 +56,7 @@ Compartments are numbered from 1, columns from 0.
 | a constant both languages use | `constants.py`, `_solve.py`, `consts.rs` |
 | does the cell fire? | `_solve.spike_decision`, `_dispatch.spikes` |
 | a threshold | `coincidence.py`, `somatic.py` or `resonance.py`, then `_bisect.py` |
-| a refused argument | `_checks.py`, `_common.py` |
+| a refused argument | `_checks.py`, `_common.py`; [How inputs are checked](input-checks.md) |
 | many cells or many runs | `_batch.py`, `_parallel.py` |
 
 [The Python port](port.md) says which module came from which MATLAB file, and
