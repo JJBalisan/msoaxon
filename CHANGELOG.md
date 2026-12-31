@@ -7,7 +7,7 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## 2.0.0rc2 (4 Jan 2027)
+## 2.0.0rc2 (1 Jan 2027)
 
 A second trial version of 2.0.0, with two repairs and shorter documentation. No
 published number moves.
@@ -23,6 +23,9 @@ published number moves.
 - The README and the main documentation describe the current API directly. The
   shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
   old and new calls, and the main numbers that differ from 1.14.0 (#644).
+- The quickstart begins with `pip`, and shows a threshold for a short pulse and
+  how to run many cells at once. The models page says when to use `Multi` and
+  when `Two`.
 
 ## 2.0.0rc1 (31 Dec 2026)
 
