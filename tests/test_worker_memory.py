@@ -7,6 +7,7 @@ does, in its last digits, so a pool that may run a caller's function keeps
 the threads it has, unless the caller asks for one.
 """
 
+import ctypes
 import dataclasses
 import functools
 import json
@@ -15,6 +16,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import types
 from concurrent import futures
 
 import numpy as np
@@ -58,11 +60,32 @@ def counts():
     First as the library of NumPy's wheel says itself: threadpoolctl does
     not know that of NumPy 2.6.0 on Windows (#604).
     """
-    return [get() for get, _ in synaptic._wheel_blas()] + [
+    found = [get() for get, _ in synaptic._wheel_blas()] + [
         info["num_threads"]
         for info in threadpoolctl.threadpool_info()
         if info["user_api"] == "blas"
     ]
+    model = accelerate_model()
+    return found if model is None else [*found, model]
+
+
+ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+
+
+def accelerate_model():
+    """Accelerate's threading in this thread: 1 is one thread, 0 its choice.
+
+    None where it cannot be asked: Accelerate is not loaded here, or is
+    older than macOS 15. threadpoolctl does not know it.
+    """
+    if sys.platform != "darwin":
+        return None
+    try:
+        library = ctypes.CDLL(ACCELERATE, mode=os.RTLD_NOLOAD)
+    except OSError:
+        return None
+    asked = getattr(library, "BLASGetThreading", None)
+    return asked and asked()
 
 
 def seen(_=None):
@@ -87,6 +110,8 @@ def plain(fn, tasks):
 def is_limited(found):
     """Whether seen() is that of a worker with one BLAS thread."""
     variables, threads = found
+    if not threads:
+        pytest.skip("no BLAS here whose thread count can be read")
     return variables.get("OPENBLAS_NUM_THREADS") == "1" and set(threads) <= {1}
 
 
@@ -261,8 +286,43 @@ def limited_late(_=None):
 def test_a_worker_that_has_blas_loaded_is_limited_in_every_library():
     """A forkserver's worker; the count is asked of NumPy's library itself."""
     before, after = plain(limited_late, [0])[0]
+    if not after:
+        pytest.skip("no BLAS here whose thread count can be read")
     assert len(after) == len(before)
     assert set(after) <= {1}
+
+
+def accelerate_late(_=None):
+    """Accelerate's threading before and after such a start."""
+    before = accelerate_model()
+    _parallel.worker_init(False, one_blas_thread=True)
+    return before, accelerate_model()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Accelerate is macOS's")
+def test_accelerate_is_limited_in_a_worker_that_has_it_loaded():
+    """It reads VECLIB_MAXIMUM_THREADS when it loads, and not again."""
+    before, after = plain(accelerate_late, [0])[0]
+    if before is None:
+        pytest.skip("Accelerate is not loaded, or is older than macOS 15")
+    assert (before, after) == (0, 1)
+
+
+def stand_in_late(_=None):
+    """What a worker's start asks of an Accelerate that is loaded."""
+    asked, real = [], synaptic._loaded
+    library = types.SimpleNamespace(BLASSetThreading=asked.append)
+    synaptic._loaded = lambda path: (
+        library if path.name == "Accelerate" else real(path)
+    )
+    _parallel.worker_init(False, one_blas_thread=True)
+    _parallel.worker_init(False)
+    return asked
+
+
+def test_a_workers_start_asks_accelerate_for_one_thread():
+    """With a stand-in, on every system; 1 is its single-threaded model."""
+    assert plain(stand_in_late, [0]) == [[1]]
 
 
 # --- which work is msoaxon's own -------------------------------------------
@@ -411,6 +471,17 @@ CALLERS = {
 @pytest.mark.parametrize("name", CALLERS)
 def test_what_may_run_a_callers_code_keeps_the_default(name, asked):
     assert asked(CALLERS[name]) is False
+
+
+def test_a_callers_wrapper_under_msoaxons_name_keeps_the_default(
+    asked, monkeypatch
+):
+    """functools.wraps gives it the module and the name of msoaxon's."""
+    monkeypatch.setattr(somatic, "rheobase_current", my_wrapper)
+    cells = [Two(), Two()]
+    assert not asked(
+        lambda: msoaxon.batch(somatic.rheobase_current, cells, workers=2)
+    )
 
 
 def test_what_cannot_be_sent_is_left_to_the_pool(asked):
