@@ -20,6 +20,10 @@ use std::collections::HashMap;
 const MAX_EXP: f64 = 650.0;
 /// The most gates a cell of the trial has (the Jacobian's work space).
 const MAX_GATES: usize = 8;
+/// The most compartments a cell of the trial has.
+const MAX_N: usize = 64;
+/// The most powers of gates its open fractions have between them.
+const MAX_POWERS: usize = 16;
 
 /// One of the five functions of a channel file, of d = V - mid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -288,6 +292,9 @@ pub struct Channel {
     pub g: Vec<f64>,
     pub e: f64,
     pub terms: Vec<(f64, Vec<(usize, i32)>)>,
+    /// `terms` with each factor as its place in the cell's list of powers
+    /// (`DataRhs::powers`): a power that two terms share is computed once.
+    places: Vec<(f64, Vec<usize>)>,
 }
 
 /// The numbers of `data/cell.txt`: arrays by name, and the gating constants.
@@ -359,10 +366,28 @@ impl Cell {
     /// The same cell with the channels of `channels` (data/channels.txt).
     /// With `columns`, a gate is evaluated for every compartment at once
     /// (its kind is looked at once per block); else call by call (once per
-    /// compartment). Both give the same numbers.
-    pub fn data(&self, channels: &str, amp: f64, columns: bool) -> DataRhs {
-        let (gates, channels) = read_channels(channels, self);
+    /// compartment). Both give the same numbers. With `powf`, a power of a
+    /// gate is libm's `pow`, as `MultiRhs`'s `m.powf(4.0)`: the like-for-like
+    /// comparison. Else it is repeated multiplication, which moves last
+    /// digits and which the hand-written equations could have too (#589).
+    pub fn data(&self, channels: &str, amp: f64, columns: bool, powf: bool) -> DataRhs {
+        let (gates, mut channels) = read_channels(channels, self);
+        let mut powers: Vec<(usize, i32)> = Vec::new();
+        for channel in &mut channels {
+            for (weight, factors) in &channel.terms {
+                let places = factors.iter().map(|factor| {
+                    powers.iter().position(|p| p == factor).unwrap_or_else(|| {
+                        powers.push(*factor);
+                        powers.len() - 1
+                    })
+                });
+                let places = places.collect();
+                channel.places.push((*weight, places));
+            }
+        }
+        assert!(powers.len() <= MAX_POWERS);
         let n = self.array("cap").len();
+        assert!(n <= MAX_N);
         let (parent, child) = (self.indices("parent"), self.indices("child"));
         let ng = gates.len();
         assert!(ng <= MAX_GATES);
@@ -405,6 +430,8 @@ impl Cell {
             child,
             step: (step[0], step[1], amp),
             columns,
+            powf,
+            powers,
         }
     }
 }
@@ -427,6 +454,7 @@ pub fn read_channels(text: &str, cell: &Cell) -> (Vec<Gate>, Vec<Channel>) {
                 g: cell.array(words[2]),
                 e: number(words[3]),
                 terms: Vec::new(),
+                places: Vec::new(),
             }),
             Some("open") => {
                 let powers = words[2..]
@@ -537,6 +565,10 @@ pub struct DataRhs {
     /// Whether the gates are evaluated a column (a gate of every
     /// compartment) at a time, or call by call.
     columns: bool,
+    /// Whether a power of a gate is libm's `pow`, as `MultiRhs`'s.
+    powf: bool,
+    /// Every power of a gate that an open fraction has: (block, power).
+    powers: Vec<(usize, i32)>,
     pattern: (Vec<usize>, Vec<usize>),
     /// Where the Jacobian's entries are in its pattern: (V_i, V_i); per edge
     /// (p, p), (p, c), (c, c), (c, p); and per gate g and compartment i, at
@@ -790,20 +822,67 @@ impl Model for DataRhs {
         let v = &x[..n];
         // as MultiRhs::eval_v, which asks for its work space on every call
         let (mut total, mut axial) = (vec![0.0f64; n], vec![0.0f64; n]);
-        for i in 0..n {
-            let mut sum = 0.0;
-            for channel in &self.channels {
-                let mut open = 0.0;
-                for (weight, powers) in &channel.terms {
-                    let mut term = *weight;
-                    for &(g, p) in powers {
-                        term *= power(x[(1 + g) * n + i], p);
-                    }
-                    open += term;
+        if self.columns {
+            // a power of every compartment, then a channel of every
+            // compartment: the sums are in the order of the loop below
+            let mut powers = vec![0.0f64; self.powers.len() * n];
+            for (column, &(g, p)) in powers.chunks_mut(n).zip(&self.powers) {
+                let gate = &x[(1 + g) * n..(2 + g) * n];
+                for (value, &gate) in column.iter_mut().zip(gate) {
+                    *value = match p {
+                        1 => gate,
+                        _ if self.powf => gate.powf(p as f64),
+                        _ => power(gate, p),
+                    };
                 }
-                sum += channel.g[i] * open * (v[i] - channel.e);
             }
-            total[i] = sum + self.g_lk[i] * (v[i] - self.vlk[i]);
+            let mut open = vec![0.0f64; n];
+            for channel in &self.channels {
+                open.fill(0.0);
+                for (weight, places) in &channel.places {
+                    let mut term = [*weight; MAX_N];
+                    for &place in places {
+                        let column = &powers[place * n..(place + 1) * n];
+                        for (t, p) in term.iter_mut().zip(column) {
+                            *t *= p;
+                        }
+                    }
+                    for (o, t) in open.iter_mut().zip(&term) {
+                        *o += t;
+                    }
+                }
+                for i in 0..n {
+                    total[i] += channel.g[i] * open[i] * (v[i] - channel.e);
+                }
+            }
+            for i in 0..n {
+                total[i] += self.g_lk[i] * (v[i] - self.vlk[i]);
+            }
+        } else {
+            let mut powers = [0.0f64; MAX_POWERS];
+            for i in 0..n {
+                for (value, &(g, p)) in powers.iter_mut().zip(&self.powers) {
+                    let gate = x[(1 + g) * n + i];
+                    *value = match p {
+                        1 => gate,
+                        _ if self.powf => gate.powf(p as f64),
+                        _ => power(gate, p),
+                    };
+                }
+                let mut sum = 0.0;
+                for channel in &self.channels {
+                    let mut open = 0.0;
+                    for (weight, places) in &channel.places {
+                        let mut term = *weight;
+                        for &place in places {
+                            term *= powers[place];
+                        }
+                        open += term;
+                    }
+                    sum += channel.g[i] * open * (v[i] - channel.e);
+                }
+                total[i] = sum + self.g_lk[i] * (v[i] - self.vlk[i]);
+            }
         }
         let (start, stop, amp) = self.step;
         if start < t && t <= stop {

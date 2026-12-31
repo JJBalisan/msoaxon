@@ -54,8 +54,8 @@ fn the_equations_are_the_hand_written_ones_within_1e_12() {
     let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
     let hard = cell.hard(900.0);
     let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
-    for columns in [true, false] {
-        let data = cell.data(&channels, 900.0, columns);
+    for (columns, powf) in [(false, true), (true, true), (true, false)] {
+        let data = cell.data(&channels, 900.0, columns, powf);
         assert_eq!(data.nstates(), len);
         let (mut most, mut same) = (0.0f64, 0);
         let (mut a, mut b) = (vec![0.0; len], vec![0.0; len]);
@@ -69,7 +69,7 @@ fn the_equations_are_the_hand_written_ones_within_1e_12() {
             same += a.iter().zip(&b).filter(|(x, y)| x == y).count();
         }
         println!(
-            "columns {columns}: largest difference {most:e}; {same} of {} equal",
+            "columns {columns}, pow {powf}: largest difference {most:e}; {same} of {} equal",
             2000 * len
         );
         assert!(most < 1e-12, "{most:e}");
@@ -81,8 +81,8 @@ fn the_jacobian_is_the_hand_written_one() {
     let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
     let hard = cell.hard(900.0);
     let (calls, data) = (
-        cell.data(&channels, 900.0, false),
-        cell.data(&channels, 900.0, true),
+        cell.data(&channels, 900.0, false, true),
+        cell.data(&channels, 900.0, true, false),
     );
     let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
     let pattern = Model::pattern(&hard).unwrap();
@@ -193,12 +193,13 @@ fn the_search_finds_the_threshold_of_msoaxon() {
         .ok()
         .unwrap();
     assert_eq!(found, python);
-    for columns in [true, false] {
-        let mut data = Integrator::new(cell.data(&channels, limits.0, columns)).unwrap();
+    for (columns, powf) in [(false, true), (true, true), (true, false)] {
+        let rhs = cell.data(&channels, limits.0, columns, powf);
+        let mut data = Integrator::new(rhs).unwrap();
         let found = data
             .halving(&y0, &edges, tols, &events, limits)
             .ok()
             .unwrap();
-        assert_eq!(found, python, "columns {columns}");
+        assert_eq!(found, python, "columns {columns}, pow {powf}");
     }
 }
