@@ -9,6 +9,7 @@ import io
 import multiprocessing
 import operator
 import os
+import pathlib
 import pickle
 import pkgutil
 import secrets
@@ -130,6 +131,10 @@ def _with_ours(already: Sequence[str]) -> list[str]:
     return [*already, *(name for name in _PRELOAD if name not in already)]
 
 
+_ACCELERATE = pathlib.PurePosixPath(
+    "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+)
+
 # What sets the thread count of the BLAS that NumPy or SciPy loads: OpenBLAS,
 # MKL, BLIS and Apple's Accelerate.
 _BLAS_LIMITS = {
@@ -220,10 +225,15 @@ class _OwnPickler(pickle.Pickler):
         elif kind is sparse.csc_array or kind is functools.partial:
             return NotImplemented  # what it holds is asked about next
         else:
-            named = isinstance(obj, type) or kind is types.FunctionType
             # pickle itself refuses a function or class that only says it is
-            # msoaxon's: it looks the name up there
-            if _checks.internal((obj if named else kind).__module__):
+            # msoaxon's: it looks the name up there. A function is known by
+            # the module it was written in: a wrapper can be put under a
+            # name of msoaxon's
+            if kind is types.FunctionType:
+                home = obj.__globals__.get("__name__", "")
+            else:
+                home = (obj if isinstance(obj, type) else kind).__module__
+            if _checks.internal(home):
                 return NotImplemented
         raise pickle.PicklingError
 
@@ -332,6 +342,11 @@ def worker_init(
         threadpool_limits(limits=1, user_api="blas")
         for _, limit in synaptic._wheel_blas():
             limit(1)
+        # Accelerate reads its variable only when it loads. Its own setting
+        # (macOS 15 or newer) is for this thread, which runs the tasks
+        single = getattr(synaptic._loaded(_ACCELERATE), "BLASSetThreading", 0)
+        if single:
+            single(1)  # BLAS_THREADING_SINGLE_THREADED
 
     os.environ.pop(_checks.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled

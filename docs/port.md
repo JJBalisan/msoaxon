@@ -259,7 +259,9 @@ if __name__ == "__main__":
 `map_tasks(..., one_blas_thread=True)` does it for the pool that the call makes.
 The last digits of `np.dot`, `@` or `np.linalg` in your function may then
 change, and differ from `workers=1`, which runs in your own process. Programs
-that such a worker starts have the setting too. If you have set
+that such a worker starts have the setting too. A worker forked from a server
+that has NumPy loaded is limited after its start; with Apple's Accelerate that
+needs macOS 15, and holds for the thread that runs the tasks. If you have set
 `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` or another variable for BLAS threads
 before the pool is made, msoaxon changes nothing.
 
