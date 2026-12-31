@@ -42,10 +42,12 @@ a mistake in those. A new setting needs its term in the reference and a case in
 eight times for each stimulus and model type. Both the package and the reference
 must agree with it.
 
-**Fixtures.** `parity_fixtures.json` holds search results and other numbers from
-msoaxon 1.x, which solved the equations with scipy. That code is gone, so most
-of them cannot be made again. Only the workflow `parity-fixtures.yml` writes the
-file, on one system: the last digits depend on the system and on numpy.
+**Fixtures.** `parity_fixtures.json` holds the reference numbers of four checks.
+P1, the golden cases, is made again from the model in `tests/reference/`. P2 to
+P4, the searches and the published numbers, keep the results of msoaxon 1.x's
+exact mode, which solved the equations with scipy. That mode is gone, so they
+cannot be made again. Only the workflow `parity-fixtures.yml` writes the file,
+on one system: the last digits depend on the system and on numpy.
 
 **The rules twice.** Where Python and Rust have the same function, a test calls
 both with the same input. `test_segments.py` does it for the restart times, and
