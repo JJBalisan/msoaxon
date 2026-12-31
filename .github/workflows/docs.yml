@@ -10,7 +10,7 @@ name: docs
 # no a, b, rc or .dev in its name) or by hand on main, AND only when
 # the repository variable PUBLISH_DOCS is 'true' (Settings > Secrets and
 # variables > Actions > Variables). Nothing is published until then; the steps
-# the maintainer takes first are in docs/rust.md ("The website").
+# the maintainer takes first are in docs/releasing.md ("The website").
 on:
   pull_request:
     paths:

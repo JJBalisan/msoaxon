@@ -3625,7 +3625,7 @@ def coincidence_window(
     For one site or mirror-image sites it measures the same thing as
     threshold_curve_width(delays, coincident_threshold_curve(...), margin), but
     needs one threshold search and one delay search (about 20 runs in all at the
-    default tolerances, PYTHON.md) instead of a threshold search per
+    default tolerances) instead of a threshold search per
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) times the threshold

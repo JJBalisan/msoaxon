@@ -141,7 +141,7 @@ MULTI_MODEL_TYPES = tuple(
     name for name in MODEL_TYPES if name != "Active-sodium"
 )
 # those in which a Two has axonal Na: not 'active-sodium', as TwoCpt.m spells
-# its own 'Active-sodium' (PYTHON.md, "Quirks kept on purpose")
+# its own 'Active-sodium' (docs/validation.md, "Quirks kept on purpose")
 TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 
 # The analysis defaults (coincidence, threshold and somatic import them under
@@ -149,7 +149,7 @@ TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 # and the spike criterion, a compartment's rise above the soma [mV] (somatic
 # keeps its own longer run). The rise is node minus soma at the same instant,
 # so at a rebalanced rest other than -68 mV it includes the compartments'
-# resting offset (PYTHON.md, "Spike criterion"; #135).
+# resting offset (docs/spike-criterion.md, "Spike criterion"; #135).
 START = 5.0
 T_END = 20.0
 FACTOR = 10.0

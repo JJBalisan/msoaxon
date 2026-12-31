@@ -271,7 +271,8 @@ def only_plain(
     class's name otherwise. A class is known by being the class, not
     by being equal to it.
 
-    The known limits (docs/port.md lists them; issue for 2.1). This gate
+    The known limits (docs/input-checks.md lists them; issue for 2.1). This
+    gate
     is for where a number is expected: an argument that is something
     else (a cell, a morphology, a model type or another option) is
     refused by its own check, which may show it with repr() and compare
@@ -1075,7 +1076,8 @@ def callers_own(value: Any) -> bool:
     when it is given in the wrong role (an Event as the inh); and an
     object whose class is itself one of _NO_OBJECT, the kinds of
     Python's and NumPy's own whose objects can hold no attribute
-    (docs/port.md has the list): a number of any kind, text and bytes, a
+    (docs/input-checks.md has the list): a number of any kind, text and
+    bytes, a
     list, a tuple, a dict, a set, a deque, an array, a range, a built-in
     function or built-in method ([].append), a bare object() and a
     generator. A bound method of a Python-defined function is none of
@@ -1365,7 +1367,7 @@ def input_class(cls: type) -> type:
 
     An object of it, the class itself, is then read wherever it is an
     argument (held). An object of a class derived from it is not: it is
-    used as in 1.x (docs/port.md).
+    used unchecked (docs/input-checks.md).
     """
     HELD.add(cls)
     _HELD_IDS.add(id(cls))
@@ -1607,7 +1609,7 @@ def of(cls: type, obj: Any) -> Any:  # noqa: D417  (cls is no argument)
     name, and checked as the constructor checks it. What is made has
     msoaxon's own class, also where this is called on a derived class, so
     a call reads and checks it as such. An object that is not converted
-    is used as before (docs/port.md).
+    is used as it is (docs/input-checks.md).
 
     Events and an Inhibition inside are converted too, the events into a
     tuple, and a list or an array is copied. Only the fields are taken: a

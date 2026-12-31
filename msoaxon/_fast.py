@@ -6,8 +6,8 @@ integrates them with a Rust BDF (diffsol), so no Python is in the time loop
 (Native). msoaxon requires it at its own version: without it `import msoaxon`
 fails and says how to repair that (_import_ext).
 
-Up to 1.x this was one of three modes (PYTHON.md, "Modes of 1.x"); 2.0.0 removed
-the other two (#321), and _checks.refuse_mode refuses a mode asked for.
+It is the only mode (#321): _checks.check_environment refuses an
+MSOAXON_MODE that asks for another.
 
 MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.m
 (the other MATLAB files: the same address with their name)

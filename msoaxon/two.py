@@ -55,7 +55,7 @@ _namespaces.register(__name__)
 # model: the preset keeps TwoCpt.m's channels otherwise (somatic Na, h,
 # gNa2 119 nS, E_K -90 and E_Na 69 mV, against their axon-only Na, no h,
 # E_K -106 and E_Na 55 mV), so its results are TwoCpt.m at Goldwyn's passive
-# targets, not Goldwyn's model's (PYTHON.md, "Lineage"; #162).
+# targets, not Goldwyn's model's (docs/literature.md, "Lineage"; #162).
 GOLDWYN_2019 = {"r1": 8.5, "tau_est": 0.34, "v0": -58.0, "gKHT": 0.0}
 
 # Soma input resistance of TwoCpt.m [MOhm]: the default of r1 below.
@@ -493,8 +493,8 @@ def _channels(
         h1 = h2 = 0.0
 
     # 'Active-sodium' (capital A) is how TwoCpt.m spells it, so 'active-sodium'
-    # gets no Na in this model. Kept as-is; see PYTHON.md, "Quirks kept on
-    # purpose".
+    # gets no Na in this model. Kept as-is; see docs/validation.md,
+    # "Quirks kept on purpose".
     if model_type in _common.TWO_NA_MODEL_TYPES:
         na1 = C.NA_FRAC[0] if na1 is None else na1
         if gNa2 is None:

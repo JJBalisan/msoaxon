@@ -94,7 +94,8 @@ RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # reference's steepest rise to 0.1 ms after it. The AIS leads the last node by
 # 0.35-0.4 ms in the 45-compartment chain; much beyond that an EPSP's own peak
 # in the AIS starts to pass for the upstroke (the share of spikes that start
-# at node 1 or 2 is flat for LEAD 0.4-0.6, then falls: see PYTHON.md).
+# at node 1 or 2 is flat for LEAD 0.4-0.6, then falls; docs/geometry.md,
+# "Where a spike starts", says how to choose it for another axon).
 REACH = 1.5
 LEAD = 0.6
 # The detector's own numbers (consts.rs), for the reader:
