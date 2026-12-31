@@ -86,6 +86,8 @@ Code that isn't a port of a MATLAB file:
 
 ### What a cell is
 
+[Choose a cell](cells.md) explains how to set up a `Multi` or `Two`.
+
 A model is one object, `msoaxon.Multi(v0, node, model_type, morph, membrane,
 tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
 Both are frozen and hashable, and equal when their settings are; two
@@ -95,19 +97,14 @@ later does not change the cell, and what a cell cannot keep unchanged (a dict,
 a set) is a `ValueError`. A search or a spike test on a `Multi` needs a
 `node` from 2 up: a spike is compartment `node` rising above the soma, and
 compartment 1 is the soma.
-Their defaults are -68 mV, node 3, `"active-full"` and a tolerance of 1e-8.
-`Multi.membrane` holds the keywords of
-`multi.membrane`, which is built at the object's `v0`; `Two.params` holds
-`two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
-solver's rtol = atol for that call.
+The first call below gives the rheobase of the default `Two`. The second gives
+the peak input resistance of a `Multi` at a tighter tolerance. `tol` sets the
+solver's tolerance for that cell.
 
 ```python
 from msoaxon import Multi, Two, measure, somatic
 
 somatic.rheobase_current(Two())  # 3851 pA
-somatic.rheobase_current(
-    Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
-)
 measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7638 MΩ
 ```
 

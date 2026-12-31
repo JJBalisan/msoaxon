@@ -2,6 +2,8 @@
 
 ## Event-list input
 
+[Choose an input](inputs.md) has a first run of this kind, with an IPSG and
+two EPSGs.
 `stim="Events"` drives either model with any number of synaptic
 conductance events, each an `msoaxon.Event(t, node, g, tau, e_rev)`: an
 EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
@@ -81,24 +83,23 @@ events that start earlier.
 
 ### Events from the searches and the protocols (#78)
 
-`coincidence.coincident_threshold`, `coincident_threshold_curve`,
-`coincidence_window`, `spike_probability` and `somatic.step_fires`,
-`step_response` and `rheobase_current` take `events=`, and then drive the
-cell with the `"Events"` stimulus instead of a pair or a step. `events` is
-either
+See [Search for a threshold](inputs.md#search-for-a-threshold) for the
+choice between a tuple and a source. With `events=` the stimulus becomes
+`"Events"`.
 
-- a tuple of `Event`s, whose peaks the search scales. The searched amplitude
-  plays the role of `amp`: it is a multiplier, not a conductance, and `amp=1` uses
-  the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
-  two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
-  `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
-  reject a delay other than 0 for it; or
-- an *event source*, a callable `(delay, amp) -> tuple[Event, ...]`, which can
-  hold some events fixed (a pre-pulse, an IPSG) and scale only the rest.
-  The callable gives `amp` its unit: with peaks of `amp` it is nS per event,
-  with peaks of `50 * amp` a multiplier of 50 nS.
-  `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
-  its delay, a second compartment and fixed-peak pre-pulses.
+- An event source works with `coincident_threshold`,
+  `coincident_threshold_curve`, `coincidence_window`, `spike_probability` and
+  the somatic protocols `step_fires`, `step_response` and `rheobase_current`.
+- A fixed tuple has no delay to vary. `coincidence_window` always varies the
+  delay, so it raises a `ValueError` for a tuple. `coincident_threshold`,
+  `coincident_threshold_curve` and `spike_probability` take a tuple only when
+  every requested delay is zero. The somatic protocols have no delay and take
+  a tuple as it is.
+
+Two events of 1 nS at 5 ms give 47.757 for `Two()`, and two of 50 nS give
+0.95512, which is 47.756 nS each. A custom source with peaks of `50 * amp`
+also gives a threshold in multiples of 50 nS. Use `PairSource.pre` for fixed
+pre-pulses and `node2` for a second compartment.
 
 The search runs a source with `amp = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and

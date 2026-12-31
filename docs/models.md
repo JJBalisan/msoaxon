@@ -510,11 +510,8 @@ is as before. This is `input_scaling="area"`, the default of `msoaxon.run` and
 with no warning about the site: all of `amp` [pA] for a `step`, `ramp`, `ramp2`
 or `sine`, and for `Synaptic` and `SynapticPair` the whole conductance of the
 table, the total that the soma gets at `input_node=1` (not one per area). At
-the soma it changes no bit, and the EPSGs and `Events` are whole either way:
-
-```python
-msoaxon.run(Multi(), "step", 5, 6, 50.0, 10, input_node=3, input_scaling="none")
-```
+the soma it changes no bit, and the EPSGs and `Events` are whole either way.
+See [the step example](inputs.md#choose-where-the-input-enters).
 
 `"none"` is for a `Multi` only. In the two-compartment model an `input_node`
 other than 1 gives the axon compartment the whole current. No analysis function

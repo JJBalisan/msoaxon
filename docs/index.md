@@ -20,6 +20,8 @@ Which page answers your question?
 | You want to | Read |
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
+| choose a model, set its shape, channels or rest | [Choose a cell](cells.md) |
+| apply a current or search with synaptic inputs | [Choose an input](inputs.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
 | know how the port is laid out, and the rules of the API | [The Python port](port.md) |
 | choose between the two models | [The models](models.md) |
@@ -44,6 +46,8 @@ built from `docs/` and the docstrings of the package.
 :caption: Pages
 
 quickstart
+cells
+inputs
 port
 models
 rust
