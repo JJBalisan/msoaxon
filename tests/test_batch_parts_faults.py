@@ -207,3 +207,10 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="no space"):
         part(tmp_path / "sweep", 0, 1, node, CELLS, workers=1)
     assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_nothing_is_added_to_a_folder_of_other_files(tmp_path):
+    (tmp_path / "results.csv").touch()
+    with pytest.raises(ValueError, match="unexpected file"):
+        part(tmp_path, 0, 1, node, CELLS, workers=1)
+    assert [p.name for p in tmp_path.iterdir()] == ["results.csv"]

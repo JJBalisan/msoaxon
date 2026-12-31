@@ -570,9 +570,10 @@ def batch_part(
     says, shapes = _described(quantity, cells, k, n, seed, kw)
     part = _Part(folder, _json(says), says)
     part.shapes = {shapes[i]: cells[i].morph for i in shapes}
+    # before the manifest: nothing is added to a folder of other files
+    names = _names(folder).get(k, []) if folder.exists() else []
     part.publish()
     rows: list[Any] = [None] * len(cells)
-    names = _names(folder).get(k, [])
     part.load(_journals(names), rows, [None] * len(cells))
     mine = [i for i in range(len(cells)) if _part_of(i, n) == k]
     tasks = []
