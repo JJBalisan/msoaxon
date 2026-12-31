@@ -28,6 +28,7 @@ from msoaxon import (
     Multi,
     Two,
     _bisect,
+    _checks,
     _dispatch,
     _keywords,
     _pages,
@@ -1363,3 +1364,66 @@ def test_search_refuses_a_key_equal_to_a_run_name_at_once(name):
     assert str(caught.value) == (
         f"msoaxon.run() got an unexpected keyword argument {key!r}"
     )
+
+
+class Mute(Alias):
+    """An Alias that no message may ask for its text."""
+
+    __hash__ = Alias.__hash__
+
+    def __str__(self):
+        raise RuntimeError("called str")
+
+    def __repr__(self):
+        raise RuntimeError("called repr")
+
+    def __format__(self, spec):
+        raise RuntimeError("called format")
+
+
+TAKES_KEYS = {
+    "run of a Two": lambda kw: msoaxon.run(Two(), "step", 1, 2, 3, 4, **kw),
+    "run of a Multi": lambda kw: msoaxon.run(Multi(), "step", 1, 2, 3, 4, **kw),
+    "search": lambda kw: threshold.halving_threshold(
+        "step", 1, 3, 10.0, 15000.0, workers=1, model_kw=kw
+    ),
+    "subthreshold scan": lambda kw: resonance.subthreshold_resonance_scan(
+        Two(), **kw
+    ),
+    "spike scan": lambda kw: resonance.spike_resonance_scan(Two(), **kw),
+    **{
+        name: lambda kw, call=call: call(**kw)
+        for name, (call, _) in DRIVES.items()
+    },
+}
+
+
+@pytest.mark.parametrize("kind", [Alias, Mute])
+@pytest.mark.parametrize("where", TAKES_KEYS)
+def test_a_key_equal_to_mode_is_refused_without_its_advice(where, kind):
+    with pytest.raises(TypeError) as caught:
+        TAKES_KEYS[where]({kind("_mode"): 1})
+    assert "unexpected keyword argument '_mode'" in str(caught.value)
+    assert "removed" not in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["model", "node", "model_kw", "v0"])
+@pytest.mark.parametrize("where", [w for w in TAKES_KEYS if w != "search"])
+def test_no_message_asks_a_key_equal_to_an_old_name_for_its_text(where, name):
+    with pytest.raises(TypeError) as caught:
+        TAKES_KEYS[where]({Mute(f"_{name}"): 1})
+    assert f"argument '_{name}'" in str(caught.value)
+    assert "removed" not in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["I", "stim_type", "amp"])
+def test_a_search_does_not_ask_a_key_for_its_text(name):
+    with pytest.raises(TypeError, match=f"argument '_{name}'$"):
+        TAKES_KEYS["search"]({Mute(f"_{name}"): 1})
+
+
+def test_a_plain_mode_beside_a_key_equal_to_it_keeps_its_advice():
+    # two keys: equal, but with hashes that differ
+    key = type("Other", (Alias,), {"__hash__": lambda _: 1})("_mode")
+    with pytest.raises(TypeError, match="^mode= was removed"):
+        _checks.refuse_mode({key: 1, "mode": 1})
