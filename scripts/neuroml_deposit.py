@@ -49,8 +49,9 @@ environment of their own:
     export JNEUROML_JAR="$(find "$PWD/nrn" -name 'jNeuroML-*.jar')"
     .venv/bin/python -m pytest -n 2 -rs tests/test_neuroml_deposit.py -k neuron
 
-With `OSBModelValidation==0.4.3` in the same environment, `omv all` in the
-built folder runs the folder's own checks (its README says what they are).
+With `OSBModelValidation==0.4.3` in the same environment, `omv all` in a copy
+of the built folder runs the folder's own checks (its README says what they
+are). A copy, since the runs leave their files behind: 32 runs, all pass.
 """
 
 import argparse
