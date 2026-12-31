@@ -1,6 +1,7 @@
-//! The threshold searches (#28, PR 8), generic over the response: each is
-//! `msoaxon/_bisect.py`'s function of the same name, probing the same x
-//! sequence (P7: `tests/test_searches.py` runs both on the same responses).
+//! The threshold searches (#28, PR 8), generic over the response: a run in
+//! Rust, or a Python function through the binding, which is how
+//! `msoaxon/_bisect.py`'s functions of the same names run them (#343).
+//! Those say what each search does and what it can miss.
 //!
 //! A response is a closure that may fail with the caller's error `E` (a
 //! Python exception through the binding, a solver error from the crate);
@@ -251,7 +252,7 @@ pub fn smallest_crossing<E>(
 /// [`smallest_crossing`] with `below` as `_bisect.smallest_crossing`'s:
 /// [`lowest_crossing`] does not look below the guess, it scans down itself.
 #[allow(clippy::too_many_arguments)]
-fn search_crossing<E>(
+pub fn search_crossing<E>(
     mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
     guess: f64,
     ceiling: f64,

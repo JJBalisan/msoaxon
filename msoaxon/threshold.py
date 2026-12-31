@@ -13,6 +13,7 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
+    _fast,
     _keywords,
     _parallel,
     _removed,
@@ -113,31 +114,24 @@ def _search(
 
     But for one more run, with no input, after the first: no value it tests
     or returns depends on it (_bisect, #477). Returns the last tested value.
+    The loop is searches.rs's `halving`, as for a search whose runs are in
+    Rust (_dispatch.search); here each run is a call of spiked_at.
 
     Raises:
         ValueError: If zoom is not > 0.
         FiresWithoutInputError: If the run with no input spikes.
     """
     _bisect.check_positive("zoom", zoom)
-    location, previous, distance, first = max_I, 0.0, max_I, 0.0
-    while distance > zoom and location <= max_I:
-        stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
-        I = location
+
+    def fires(I: float) -> bool:
         # BinarySearch.m counts spikes in the full trace (count_spikes). The run
         # now stops at the first spike, so an early end is that count being
         # nonzero: any sampled crossing is a sign change the terminal event
         # catches
-        spiked = spiked_at(stim_type, START, stop, I, syn, factor)
-        if previous == 0:  # the first run
-            _bisect._check_quiet(
-                spiked_at(stim_type, START, stop, 0.0, syn, factor)
-            )
-        tested = location
-        first = location
-        distance = abs((location - previous) / 2)
-        location = location - distance if spiked else location + distance
-        previous = tested
-    return first
+        stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
+        return spiked_at(stim_type, START, stop, I, syn, factor)
+
+    return _fast._ext.halving(fires, max_I, zoom)
 
 
 def _point(

@@ -5,7 +5,7 @@
 # MSOAXON_MUTANT takes to turn the fault on in an extension built with the
 # switches below. [[fault.ID.edit]] (Python faults) replaces `old`, which must
 # be in `file` exactly once, with `new`. P: Python only (22). R: Rust only
-# (23). B: the same wrong idea in both (B14, B24, B25, B26, B30); B27, B28 and
+# (23). B: the same wrong idea in both (B24, B25, B26); B14, B27, B28, B30 and
 # B31 keep their names but are Rust only now, since Python's half of each was
 # deleted with the code it was in. C00: no fault, the control.
 #
@@ -20,13 +20,8 @@
 text = "control: no fault"
 
 [fault.B14]
-text = "amplitude searches stop at 10x rel_tol, both languages"
+text = "amplitude searches stop at 10x rel_tol (Rust only: Python's half is deleted code)"
 switch = 14
-
-[[fault.B14.edit]]
-file = "msoaxon/_bisect.py"
-old = 'respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True'
-new = 'respond, lo, hi, lambda _, y: 10 * rel_tol * y, level, pts, log=True'
 
 [fault.B24]
 text = "a run that stops on 'settled' above 0.45 of the criterion counts as a spike, both"
@@ -69,21 +64,8 @@ text = "an upstroke counts from 5% of the steepest, not 50% (Rust only: Python's
 switch = 28
 
 [fault.B30]
-text = "a search climbs by 4x, not 2x, both"
+text = "a search climbs by 4x, not 2x (Rust only: Python's half is deleted code)"
 switch = 30
-
-[[fault.B30.edit]]
-file = "msoaxon/_bisect.py"
-old = '''
-_predict(pts, level, math.log, _exp) or 2 * lo,
-                    MIN_STEP_UP * lo,
-                ),
-                2 * lo,'''
-new = '''
-_predict(pts, level, math.log, _exp) or 4 * lo,
-                    MIN_STEP_UP * lo,
-                ),
-                4 * lo,'''
 
 [fault.B31]
 text = "the -50 mV cutoff of the settled stop gone (Rust only: Python's half is deleted code)"

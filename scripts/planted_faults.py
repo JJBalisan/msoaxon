@@ -43,8 +43,8 @@ The whole procedure:
 3. `planted_faults.py run DIR --python ENV/python --first --cargo`.
 
 Without the switches and that build, `run --no-rust` plants the Python
-faults and the Python half of the faults in both languages (B14, B24,
-B25, B26, B30), with the ordinary extension.
+faults and the Python half of the faults in both languages (B24, B25,
+B26), with the ordinary extension.
 
 What counts: "caught" needs a test that failed, in pytest's output or in
 cargo's. A run that ends in another way is "error", and so is a fault
