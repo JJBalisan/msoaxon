@@ -9,13 +9,13 @@ handler raise at its third call: no time limit, so a slow machine passes too.
 import _thread
 import contextlib
 import signal
-import subprocess
 import sys
 import textwrap
 import threading
 import time
 
 import numpy as np
+import own_group
 import pytest
 
 import msoaxon
@@ -201,9 +201,10 @@ SETUP = """
 
 def in_its_own_process(code):
     code = textwrap.dedent(SETUP) + textwrap.dedent(code)
-    subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", code], check=True, timeout=300
+    done = own_group.run(
+        [sys.executable, "-W", "ignore", "-c", code], timeout=300
     )
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():

@@ -12,6 +12,7 @@ import threading
 from concurrent import futures
 
 import numpy as np
+import own_group
 import pytest
 
 import msoaxon
@@ -715,6 +716,7 @@ def report():
     return os.getppid(), at_fork
 """
 
+# {preload} is a line that a test puts in place of msoaxon's own list
 FORKSERVER_SCRIPT = """
 import json
 import multiprocessing
@@ -724,34 +726,69 @@ import app_490
 from msoaxon import _parallel
 
 if __name__ == "__main__":
+    {preload}
     multiprocessing.set_start_method("fork")
     multiprocessing.set_forkserver_preload(["app_490"])
     with _parallel.process_pool(1) as pool:
         parent, loaded = pool.submit(app_490.report).result()
-    print(json.dumps([os.getpid(), parent, loaded]))
+    print(json.dumps([os.getpid(), parent, _parallel._preloaded(), loaded]))
 """
 
+# What a worker would spend its start on otherwise. Written out here: the
+# list under test cannot say what is missing from it.
+OURS = {
+    "msoaxon.coincidence",
+    "msoaxon.measure",
+    "msoaxon.somatic",
+    "msoaxon.threshold",
+}
+SLOW_TO_IMPORT = {"msoaxon", "msoaxon_core", "numpy", "scipy", *OURS}
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Windows has no forkserver start method"
-)
-def test_a_worker_of_the_real_forkserver_starts_with_both_lists(tmp_path):
-    """The server had loaded them (it skips one it cannot import, silently)."""
+
+def not_preloaded(tmp_path, preload="pass"):
+    """Runs the script; returns what its server lacked of the lists above.
+
+    Both what the server was told to import and what it had imported when it
+    forked the worker: it skips a module it cannot import, silently, and
+    coincidence imports measure, so either one alone would miss a fault.
+    """
     (tmp_path / "app_490.py").write_text(APP)
     script = tmp_path / "script.py"
-    script.write_text(FORKSERVER_SCRIPT)
+    script.write_text(FORKSERVER_SCRIPT.format(preload=preload))
     # the server finds the application's module on its own path
     paths = [str(tmp_path), os.environ.get("PYTHONPATH")]
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths))}
-    done = subprocess.run(
-        [sys.executable, str(script)],
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-        env=env,
-    )
+    done = own_group.run([sys.executable, str(script)], timeout=300, env=env)
     assert done.returncode == 0, done.stderr[-2000:]
-    script_pid, parent, loaded = json.loads(done.stdout)
+    script_pid, parent, told, loaded = json.loads(done.stdout)
     assert parent != script_pid  # forked by the server, not by the script
-    assert {"app_490", *_parallel._PRELOAD} <= set(loaded)
+    return ({"app_490"} | OURS) - set(told), (
+        {"app_490"} | SLOW_TO_IMPORT
+    ) - set(loaded)
+
+
+has_a_fork_server = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no forkserver start method"
+)
+
+
+@has_a_fork_server
+def test_a_worker_of_the_real_forkserver_starts_with_both_lists(tmp_path):
+    assert not_preloaded(tmp_path) == (set(), set())
+
+
+@has_a_fork_server
+@pytest.mark.parametrize(
+    ("preload", "missing"),
+    [
+        ("_parallel._PRELOAD.clear()", (OURS, SLOW_TO_IMPORT)),
+        (
+            "_parallel._PRELOAD.remove('msoaxon.measure')",
+            ({"msoaxon.measure"}, set()),
+        ),
+    ],
+    ids=["empty", "without measure"],
+)
+def test_a_shorter_preload_list_is_noticed(tmp_path, preload, missing):
+    """The test above would fail with it."""
+    assert not_preloaded(tmp_path, preload) == missing
