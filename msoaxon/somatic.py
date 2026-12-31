@@ -29,7 +29,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
-    _removed,
+    _namespaces,
     _solve,
     coincidence,
     models,
@@ -139,7 +139,6 @@ def step_fires(
         ValueError: If amp is not finite.
     """
     cell = models._enter(cell, fn="step_fires", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
         cell,
@@ -223,7 +222,6 @@ def step_response(
         ValueError: If amp is not finite.
     """
     cell = models._enter(cell, fn="step_response", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     return Response(*_response(cell, amp, criterion, events, False))
 
 
@@ -292,7 +290,6 @@ def rheobase_current(
     cell = models._enter(
         cell, fn="rheobase_current", run={"max_step": max_step}
     )
-    _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
@@ -601,7 +598,6 @@ def ap_amplitude(
     # no stop_on_spike: the runs set their own stops, and one below the peak
     # would cut the sampled run short and give a wrong amplitude
     cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     _checks.check_finite(amp=amp)
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
@@ -696,4 +692,4 @@ def ap_amplitude(
     return done(result)
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

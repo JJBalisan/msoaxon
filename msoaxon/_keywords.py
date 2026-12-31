@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
-from msoaxon import _checks, _removed
+from msoaxon import _checks
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -122,11 +122,9 @@ def explain(
 
     Returns:
         A TypeError that says what the error said and which keywords fn
-        takes: closest first, or, if 2.0.0 removed or renamed the refused
-        one (_removed.keyword), after what replaces it and in fn's order.
-        None if error is not a refusal of a keyword by fn's own call (a
-        call of something else of the same name from a body or a callback,
-        see _binding), which then stays as it was.
+        takes, closest first. None if error is not a refusal of a keyword
+        by fn's own call (a call of something else of the same name from a
+        body or a callback, see _binding), which then stays as it was.
     """
     text = str(error)
     if " The keywords are: " in text:
@@ -141,17 +139,10 @@ def explain(
     if not _binding(error, fn):
         return None
     given = found["name"]
-    valid = keywords(fn, skip)
-    removed = _removed.keyword(fn, given)
-    if removed is None:
-        said = describe(given, valid)
-    else:
-        # what to give is known: a guess beside it, or a list with the
-        # guess first, would contradict it
-        said = f"{removed} The keywords are: {', '.join(valid)}."
     where = name or found["fn"].removesuffix(".__init__")
     return TypeError(
-        f"{where}() got an unexpected keyword argument {given!r}. {said}"
+        f"{where}() got an unexpected keyword argument {given!r}. "
+        f"{describe(given, keywords(fn, skip))}"
     )
 
 
@@ -202,22 +193,13 @@ def checked(fn: F) -> F:
     It also refuses True or False for a number of fn, before fn runs
     (_checks.plain_arguments, #431). Which arguments are numbers is read here,
     once.
-
-    A call in the order of 1.14.0 is told the new order
-    (_removed.old_order).
     """
     numbers = _checks.numeric_arguments(fn)
     names = _checks.taken(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        try:
-            _checks.plain_arguments(numbers, args, kwargs)
-        except _checks.NotPlainError:
-            turned = _removed.old_order(fn, args, kwargs)
-            if turned is None:
-                raise
-            raise _checks.NotPlainError(turned) from None
+        _checks.plain_arguments(numbers, args, kwargs)
         args, kwargs = _checks.doubles(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
@@ -226,11 +208,6 @@ def checked(fn: F) -> F:
             better = None
             if given is not None:
                 better = explain(error, fn, given=given)
-            else:
-                # with the cell by name: Python's "multiple values". The
-                # error's own text is not asked (it may be a caller's)
-                turned = _removed.old_order(fn, args, kwargs)
-                better = None if turned is None else TypeError(turned)
             if better is None:
                 _checks.name_caller(error, numbers)
                 raise

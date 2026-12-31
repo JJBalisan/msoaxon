@@ -18,7 +18,7 @@ from msoaxon import (
     _checks,
     _common,
     _keywords,
-    _removed,
+    _namespaces,
     _solve,
     models,
     multi,
@@ -183,17 +183,17 @@ def _unknown_keyword(error: TypeError, model: Callable[..., Any]) -> None:
 def refuse_handed_on(kw: dict[str, Any]) -> None:
     """Raises for a keyword of model_kw that no run of a search can take.
 
-    Before any run, and with no point to run: I and stim_type, which 2.0.0
-    renamed (the error gives the new name), and amp, which the search
-    sets itself. amp is refused whatever its value, with the text of any
-    keyword a run does not take: it was one until the amplitude of
-    _simulate, which model_kw reaches, was called amp.
+    Before any run, and with no point to run: amp, which the search sets
+    itself, and I, stim_type and mode, which were keywords before
+    msoaxon 2.0 and would otherwise pass where nothing runs. Each is
+    refused whatever its value, with the text of any keyword a run does
+    not take.
 
     Raises:
         TypeError: Naming the keyword, as msoaxon.run does.
     """
     for name in kw:
-        if name in ("I", "stim_type", "amp"):
+        if name in ("I", "stim_type", "amp", "mode"):
             _unknown_keyword(
                 TypeError(
                     f"mso_axon() got an unexpected keyword argument {name!r}"
@@ -400,9 +400,7 @@ def _run(
     cell = models._resolve(cell, kw["mem"] if own else None, seen, taken)
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
-    _checks.refuse_mode(kw)
     model, v0, node, model_kw = cell
-    _checks.refuse_mode(model_kw)
     if model == "multi":
         # the cell's own, which _resolve has read if it was asked here,
         # and a morph= of the run's: the copies go on to the model
@@ -450,34 +448,6 @@ def _keyword(kw: dict[str, Any], wanted: str) -> Any:
     return None
 
 
-def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
-    """Raises for a keyword of 1.x that the cell holds now (#446).
-
-    As the functions that take a cell do (_removed.cell_keyword): model_kw,
-    model, v0 and node. Not mem, which a run of a Multi takes, and not mode,
-    which _checks.refuse_mode names.
-
-    Raises:
-        TypeError: Naming what replaces the keyword, and those run takes.
-    """
-    if not isinstance(cell, models.Multi | models.Two):
-        return  # _run says what a cell is
-    for name in kw:
-        hint = _removed.cell_keyword(name)
-        if hint is None or name in ("mem", "mode"):
-            continue
-        two_cell = isinstance(cell, models.Two)
-        model = two.two_cpt if two_cell else multi.mso_axon
-        held = ("model_type", *(dict(cell.params or ()) if two_cell else ()))
-        valid = _keywords.describe(
-            name, _keywords.keywords(model, (*_NOT_KEYWORDS, *held))
-        )
-        raise TypeError(
-            f"msoaxon.run() got an unexpected keyword argument {name!r}. "
-            f"{hint} {valid}"
-        )
-
-
 _RUN_NAMES = ("start", "stop", "amp", "t_end", "input_node", "input_node2")
 # run's numbers; it takes further keywords, which it hands to the model
 _RUN_NUMBERS = _checks.Numbers(
@@ -495,9 +465,9 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     """Raises for a keyword of a run that the cell sets itself (#431).
 
     Python's own refusal named a private function and gave no way out:
-    "_simulate() got multiple values for keyword argument 'tol'". tol and
-    model_type are always the cell's; a morph, a membrane and a Two's params
-    are when the cell has them.
+    "_simulate() got multiple values for keyword argument 'tol'". tol,
+    model_type, v0 and node are always the cell's; a morph, a membrane and
+    a Two's params are when the cell has them.
 
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
@@ -509,7 +479,7 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     kind = "Two" if type(cell) is models.Two else "Multi"
     own = {
         name: f"{kind}({name}={models._code(kw[name])})"
-        for name in ("tol", "model_type")
+        for name in ("tol", "model_type", "v0", "node")
         if name in kw
     }
     if kind == "Two":
@@ -620,10 +590,13 @@ def run(
         cell, seen, _keyword(kw, "mem"), _keyword(kw, "morph")
     )
     if kw:
-        _removed_keyword(cell, kw)
         _cells_own(cell, kw)
-        if "_until" in kw:  # a search's own (Stretch), through response()
-            raise TypeError("run() got an unexpected keyword argument '_until'")
+        for name in ("_until", "model"):
+            # a search's own (Stretch), through response(), and _simulate's
+            if name in kw:
+                raise TypeError(
+                    f"run() got an unexpected keyword argument {name!r}"
+                )
     # here, and not only in the model: that calls itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,
@@ -1441,4 +1414,4 @@ def named(
     return f"{function}({config}){note}: {error}"
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

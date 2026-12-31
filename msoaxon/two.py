@@ -38,7 +38,7 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
-    _removed,
+    _namespaces,
     _solve,
     _watch,
     constants as C,
@@ -46,7 +46,7 @@ from msoaxon import (
     synaptic,
 )
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -1210,7 +1210,6 @@ def get_params(
 
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
 # can be checked against the table above.
-@_checks.renamed
 def applied_current(  # noqa: PLR0911
     t: float, V1: float, stim: str, s: _common.Stimulus
 ) -> float:
@@ -1412,7 +1411,7 @@ def warn_rest(
     _warn_if_unstable(P, node, v0)
 
 
-@_checks.no_mode
+@_checks.model
 def two_cpt(
     stim: str,
     start: float,
@@ -1707,7 +1706,7 @@ def two_cpt(
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
     _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(x0))
-    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
+    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past _checks.model
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
     cuts = _solve.breakpoints(

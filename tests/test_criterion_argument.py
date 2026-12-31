@@ -13,7 +13,6 @@ import pytest
 
 from msoaxon import coincidence, spiking, threshold
 
-GUIDE = "docs/migration-2.0.md"
 X = np.array([[0.0, 2.0], [0.0, 0.0], [0.0, 3.0]])
 SOMA, AXON = [0.0, 0.0, 0.0, 0.0], [0.0, 11.0, -1.0, 12.0]
 # function -> the position of the criterion among its arguments

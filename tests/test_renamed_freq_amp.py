@@ -2,18 +2,16 @@
 
 2.0.0 renames the argument `f` of resonance.impedance_times, soma_impedance
 and sine_threshold_current to `freq`, and `amplitude` of
-coincidence.spike_probability to `amp`. The old keyword is a TypeError that
-gives the new one. A call that gives the argument by position is as it was:
+coincidence.spike_probability to `amp`. The old keyword is a TypeError, as
+any unknown one. A call that gives the argument by position is as it was:
 the numbers below are those of the commit before the rename.
 """
 
 import dataclasses
-import enum
 import functools
 import inspect
 import pathlib
 import re
-from concurrent import futures
 
 import numpy as np
 import pytest
@@ -140,13 +138,6 @@ def test_a_scan_still_sets_the_frequency_itself():
         resonance.subthreshold_resonance_scan(Two(), f=3.0, workers=1)
 
 
-class Pool(futures.Executor):
-    """A pool of one's own that must get no work."""
-
-    def map(self, *args, **kw):
-        raise AssertionError("the pool got work")
-
-
 def test_batch_takes_the_new_keyword():
     rows = msoaxon.batch(
         resonance.soma_impedance, [Two(), Multi()], workers=1, freq=350.0
@@ -194,15 +185,6 @@ class Mine:
 
     def __call__(self, cell):
         return 0
-
-
-def wrapped(fn, times):
-    for _ in range(times):
-        fn = functools.partial(fn)
-    return fn
-
-
-BATCHED = [row for row in RENAMED if row[0] is not resonance.impedance_times]
 
 
 @pytest.mark.parametrize(
@@ -272,81 +254,3 @@ def test_batch_rows_by_the_new_keyword_are_the_same_at_two_workers():
     )
     assert one == two
     assert [row["error"] for row in one] == [None, None]
-
-
-# --- a keyword that equals an old name but is not a plain str ---------------
-# Only a plain str is taken for the old name. Any other key, a NumPy string
-# or an enum's member or a class of the caller's, gets what it got before
-# the rename, when "f" was the function's own argument: that text.
-
-
-class Header(enum.StrEnum):
-    F = "f"
-
-
-class Odd(str):
-    __hash__ = str.__hash__
-
-    def __eq__(self, other):
-        return str.__eq__(self, other)
-
-    def __repr__(self):
-        return "<odd>"
-
-    def __format__(self, spec):
-        return "<formatted>"
-
-
-class Raising(str):
-    def lower(self):
-        raise RuntimeError("lower called")
-
-
-NOT_PLAIN = [np.str_("f"), Header.F, Odd("f"), Raising("f")]
-NOT_PLAIN_IDS = ["numpy", "enum", "odd", "raising"]
-SCANS = {
-    resonance.subthreshold_resonance_scan: resonance.soma_impedance,
-    resonance.spike_resonance_scan: resonance.sine_threshold_current,
-}
-
-
-# --- nothing of the caller's runs to decide on a hint or to build one -------
-# A key that is not a plain str is compared only as it was before the
-# rename: with "model", "cell" and "f", in that order, and never with
-# "freq" by this package's own code.
-
-
-class Column(str):
-    __hash__ = str.__hash__
-
-    def __eq__(self, other):
-        if other == "freq":
-            raise RuntimeError("compared to freq")
-        return str.__eq__(self, other)
-
-
-class Recording(str):
-    seen: list = []
-
-    def __eq__(self, other):
-        Recording.seen.append(("eq", str(other)))
-        return str.__eq__(self, other)
-
-    def __hash__(self):
-        Recording.seen.append(("hash",))
-        return str.__hash__(self)
-
-    def __repr__(self):
-        Recording.seen.append(("repr",))
-        return str.__repr__(self)
-
-
-class Separate(str):
-    """A key that is no plain str's equal but has the hash of one."""
-
-    log: list = []
-    __hash__ = str.__hash__
-
-    def __eq__(self, other):
-        Separate.log.append(other)
-        return type(other) is Separate and str.__eq__(self, other)

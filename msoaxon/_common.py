@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _removed, _solve, constants as C, synaptic
+from msoaxon import _bisect, _checks, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -395,8 +395,7 @@ def check_stimulus(
             _checks.check_finite(amp=I)
         except ValueError as error:
             raise _checks.fault(ValueError, str(error), "amp", where) from None
-    # (the fields of a syn of a class of the caller's: as in 1.x)
-    read = getattr if own else synaptic._field_1x
+    read = getattr if own else synaptic._field
     (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": read(syn, name) for name in fields}
     )
@@ -1197,7 +1196,7 @@ def short_input_is_error() -> bool:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Stimulus(metaclass=_removed.Fields):
+class Stimulus:
     """The stimulus settings of one run (what TwoCpt.m stored on P).
 
     eq=False keeps identity equality and hashing, so the ndarray fields
@@ -1249,19 +1248,9 @@ class Stimulus(metaclass=_removed.Fields):
     inv_peak: float | None = None
     slope: float | None = None
     t_top: float | None = None
-    # by name only: t_end_local was the 14th until 2.0.0, and an old call
-    # by position must not give its value to two_pi_f (_removed.POSITIONAL)
-    _: dataclasses.KW_ONLY
+    _: dataclasses.KW_ONLY  # the two below are given by name
     two_pi_f: float | None = None
     events: dict[str, np.ndarray] | None = None
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what became of a removed field (msoaxon._removed)."""
-        _removed.field(self, name)
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Loads a pickle or copy, without a field that was removed."""
-        _removed.kept(self, state)
 
 
 def stimulus(

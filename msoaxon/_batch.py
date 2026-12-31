@@ -6,7 +6,6 @@ one task per cell through _parallel.map_tasks.
 """
 
 import dataclasses
-import functools
 import inspect
 import types
 from collections.abc import Callable, Iterable, Sequence
@@ -15,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _namespaces, _parallel, _removed, models
+from msoaxon import _checks, _namespaces, _parallel, models
 
 
 def _row(
@@ -48,139 +47,17 @@ def _row(
     return {**row, **fields, "error": None}
 
 
-# How many partials _owned looks under. functools.partial itself folds a
-# partial of a partial into one, so more than one level needs partials with
-# attributes of their own or __setstate__; a ring of them has no end.
-DEPTH = 16
-
-
-def _names(keywords: object, into: list[str]) -> bool:
-    """Adds the keys of keywords to into; False unless all is exact.
-
-    Exact: a dict and nothing else, each key a str and nothing else. A key
-    of another type (a subclass of str too) is neither hashed, compared
-    nor printed: it may answer any of the three as it likes.
-    """
-    if type(keywords) is not dict:
-        return False
-    for key in keywords:
-        if type(key) is not str:
-            return False
-        into.append(key)
-    return True
-
-
-def _owned(
-    quantity: object, kw: object
-) -> tuple[types.FunctionType, list[str]] | None:
-    """The function of msoaxon under quantity and the keywords given, or None.
-
-    It runs nothing of the caller's, so it can neither raise nor go on
-    for ever for what the caller defines: every step works on an object
-    only once its exact type (`type(x) is ...`, never isinstance) says
-    what the step does, and anything else means None. The pull request
-    of #438's group A lists each step with the types of its operands.
-
-    - The keywords of the call and of each partial: _names.
-    - Only an exact functools.partial is looked under (its func and
-      keywords are C slots there; a subclass may call something else), and
-      at most DEPTH of them.
-    - What is under must be an exact function, whose __name__ is an
-      exact str (a function takes a subclass of str, and its hash would
-      run).
-    - One of msoaxon's own module dicts (_namespaces.NAMESPACES, which each
-      module fills as it is imported) must hold this very object under
-      that name: _held. sys.modules is not read, and no dict that other
-      code can resize is gone through, so neither a thread nor a
-      finalizer that imports something can make the answer fail.
-      __module__ is not read: functools.wraps copies the module and the
-      name, and both can be set by hand; neither makes that object.
-      __wrapped__ is not followed. msoaxon's decorated functions are the
-      wrapper that their module holds (its __globals__ are those of the
-      module of the decorator, so the globals are not what is asked), and
-      a name given twice (msoaxon.run, msoaxon._dispatch.run) is one
-      object.
-
-    Trusted, since only tampering with msoaxon itself reaches it: what
-    msoaxon's own module dicts hold. A function put into one under its
-    own name counts as msoaxon's, and a key put into one that is a
-    subclass of str with the hash of a name would be asked for == by the
-    lookup. Every quantity of msoaxon's is a function so held
-    (tests/test_batch_callables.py holds it).
-
-    Returns:
-        The function and every keyword given, the call's first and then
-        each partial's from the outside in, or None.
-    """
-    names: list[str] = []
-    if not _names(kw, names):
-        return None
-    for _ in range(DEPTH):
-        if type(quantity) is not functools.partial:
-            break
-        if not _names(quantity.keywords, names):
-            return None
-        quantity = quantity.func
-    if type(quantity) is not types.FunctionType:
-        return None  # also a partial still, past DEPTH or in a ring
-    return (quantity, names) if _held(quantity) else None
-
-
 def _held(fn: types.FunctionType) -> bool:
     """Whether a module dict of msoaxon's holds fn itself by its name.
 
-    The last step of _owned, by the same rule. Each lookup is one get of
-    an exact str in an exact dict of msoaxon's own; the list only grows,
-    and only while a module of msoaxon's is imported.
+    Each lookup is one get of an exact str in an exact dict of msoaxon's
+    own (_namespaces.NAMESPACES); the list only grows, and only while a
+    module of msoaxon's is imported.
     """
     name = fn.__name__
     if type(name) is not str:
         return False
     return any(held.get(name) is fn for held in _namespaces.NAMESPACES)
-
-
-def _hint(
-    quantity: object, kw: dict[str, Any], bound: bool = False
-) -> TypeError | None:
-    """The error for a keyword that 2.0.0 removed or renamed, or None.
-
-    As the quantity itself would say it: no call of it gets that far. Only
-    for one of msoaxon's own functions, given as it is or under partials
-    (functools.partial, nested too), whose own keywords count as given
-    (_owned). For anything else the caller gets the error of batch's own
-    binding, untouched. The text is msoaxon's own (_removed's tables) but
-    for the function's name and the keyword, each an exact str.
-
-    Args:
-        quantity: batch's.
-        kw: The keywords batch hands on.
-        bound: Whether Python bound the call: a function with a **kw takes
-            any name, and refuses one of its own table (_removed.KEYWORDS)
-            only when it runs, which was in each row (#550).
-    """
-    try:
-        found = _owned(quantity, kw)
-        if found is None:
-            return None
-        fn, names = found
-        taken = inspect.signature(fn).parameters
-        if bound:
-            own = _removed.KEYWORDS.get(_removed._where(fn), {})
-            names = [name for name in names if name in own]
-        for name in names:
-            said = None if name in taken else _removed.keyword(fn, name)
-            if said is not None:
-                return TypeError(
-                    f"{fn.__name__}() got an unexpected keyword argument "
-                    f"{name!r}. {said}"
-                )
-    except Exception:  # noqa: BLE001
-        # Deliberate: the hint is an aid, and must never take the place of
-        # the real error. _owned makes this unreachable for what the caller
-        # defines (it is tested without this guard); only Exception, since
-        # nothing here may be what stops a BaseException.
-        return None
-    return None
 
 
 def checked(
@@ -201,26 +78,13 @@ def checked(
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
-    if _checks.internal(getattr(quantity, "__module__", None) or ""):
-        # a quantity of the caller's own may have a `mode` of its own
-        _checks.refuse_mode(kw)
     seed = _checks.check_seed("seed", seed, where, generator=False)
     _checks.only_plain("workers", workers, where, whole=True, single=True)
     if isinstance(workers, float | np.floating):
         _checks.finite(where, workers=workers)  # as map_tasks
-    try:
-        # ValueError: a partial that holds a keyword its function lacks
-        sig = inspect.signature(quantity)
-        seeded = "seed" in sig.parameters
-        sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
-    except (TypeError, ValueError):
-        hint = _hint(quantity, kw)
-        if hint is None:
-            raise  # Python's own refusal, as for any quantity not msoaxon's
-        raise hint from None
-    refused = _hint(quantity, kw, bound=True)
-    if refused is not None:
-        raise refused
+    sig = inspect.signature(quantity)
+    seeded = "seed" in sig.parameters
+    sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
     return cells, seed, seeded
 
 
@@ -271,8 +135,7 @@ def batch(
 
     Raises:
         TypeError: If a cell is neither a Multi nor a Two, or quantity does
-            not take the cell and kw, or refuses one of kw by name
-            (stop_on_spike of resonance.subthreshold_resonance_scan).
+            not take the cell and kw.
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     cells, seed, seeded = checked("batch", quantity, cells, seed, workers, kw)

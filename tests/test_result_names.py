@@ -16,18 +16,9 @@ import pytest
 import msoaxon
 from msoaxon import Two, coincidence as co
 
-GUIDE = "docs/migration-2.0.md"
 WINDOW = co.Window(0.2, 48.0)
 EDGES = co.WindowEdges(-0.1, 0.3, 0.05, 30.0)
 PRE = co.PrepulseThresholds(48.0, np.array([50.0, 49.0]))
-# class, old field -> new field
-RENAMED = [
-    (WINDOW, "th0", "threshold"),
-    (EDGES, "th0", "threshold"),
-    (EDGES, "best", "delay"),
-    (PRE, "th0", "baseline"),
-]
-IDS = ["Window.th0", "WindowEdges.th0", "WindowEdges.best", "Prepulse.th0"]
 
 
 def test_the_fields_have_the_new_names_in_the_old_order():
@@ -80,16 +71,6 @@ def test_asdict_and_replace_use_the_new_names():
     assert EDGES._replace(delay=0.0, threshold=1.0) == (-0.1, 0.3, 0.0, 1.0)
     assert PRE._replace(baseline=1.0).baseline == 1.0
     assert co.Window(width=0.2, threshold=48.0) == WINDOW
-
-
-def renamed(caught, old, new):
-    """Whether an error says that `old` is `new` now, and names the guide."""
-    text = str(caught.value)
-    return (
-        f"got an unexpected keyword argument {old!r}. " in text
-        and f"{old}= was renamed in msoaxon 2.0; use {new}= (see " in text
-        and GUIDE in text
-    )
 
 
 @pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])

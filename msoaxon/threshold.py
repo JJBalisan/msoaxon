@@ -14,8 +14,8 @@ from msoaxon import (
     _common,
     _dispatch,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     models,
     multi,
     spiking,
@@ -270,7 +270,6 @@ def halving_threshold(
     # what reaches every run (a mapping that can be read once is read
     # once, and pairs in a list are keywords too)
     kw = dict(model_kw or {})
-    _checks.refuse_mode(kw)
     _dispatch.refuse_handed_on(kw)
     # what both models are handed, before any run and with no point too
     _checks.handed_on(
@@ -324,4 +323,4 @@ def halving_threshold(
     return results[:n_points], results[n_points:]
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

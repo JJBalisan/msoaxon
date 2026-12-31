@@ -52,8 +52,8 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     models,
     synaptic,
 )
@@ -674,69 +674,29 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
     epsg_train_threshold_conductance,
 )
 
-# the name each one's frequency had before 2.0.0 (#438, #550)
-_OLD_FREQUENCY = {
-    soma_impedance: ("f",),
-    sine_threshold_current: ("f",),
-    epsg_train_threshold_conductance: ("rate",),
-}
 # their own first two arguments, which a kw must not give again
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
-# the same two under the names they had before 2.0.0: all that a key which
-# is not a plain str is compared with, as it was before the rename
-_FIRST_BEFORE = {
-    fn: (first[0], *_OLD_FREQUENCY[fn]) for fn, first in _FIRST.items()
-}
-
-
-def _old_frequency(fn: Callable[..., Any], k: str) -> TypeError:
-    """The refusal of k, a plain str: the old name of fn's frequency.
-
-    The message is made from the table's own name. A key that is not a
-    plain str never comes here (best_frequency): it has the text it had
-    when the name was fn's own argument.
-    """
-    olds = _OLD_FREQUENCY[fn]
-    old = olds[olds.index(k)]
-    valid = _keywords.describe(old, _keywords.keywords(fn))
-    return TypeError(
-        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{_removed.keyword(fn, old)} {valid}"
-    )
 
 
 def _check_scan_keys(fn: Callable[..., Any], kw: dict[str, Any]) -> None:
     """Refuse keywords that duplicate arguments supplied by the scan."""
-    # fn's own first two arguments (1.x's model and f or rate, now
-    # cell and freq): refused before any pool gets work
+    # fn's own first two arguments, cell and freq: refused before any pool
+    # gets work
     for k in kw:
-        # the type first: nothing of a caller's own key (its __eq__,
-        # __hash__, __repr__) runs for the new name or for a hint. It
-        # is asked what it was asked before the rename, no more
-        names = _FIRST[fn] if type(k) is str else _FIRST_BEFORE[fn]
         if (
             fn is epsg_train_threshold_conductance
             and type(k) is str
-            and k in ("rate", "freq")
+            and k == "freq"
         ):
-            reason = (
-                "rate was renamed to freq"
-                if k == "rate"
-                else "got multiple values for argument 'freq'"
-            )
             raise TypeError(
-                f"{fn.__name__}() {reason}. "
+                f"{fn.__name__}() got multiple values for argument 'freq'. "
                 "best_frequency supplies freq for each run. Please "
-                f"leave {k} out of kw and pass the frequencies as freqs=."
+                "leave freq out of kw and pass the frequencies as freqs=."
             )
-        if k in ("model", *names):
+        if k in ("model", *_FIRST[fn]):
             raise TypeError(
                 f"{fn.__name__}() got multiple values for argument {k!r}"
             )
-        # the name 2.0.0 took from fn's frequency (#438): refused here
-        # too, as it was under its old name
-        if type(k) is str and k in _OLD_FREQUENCY[fn]:
-            raise _old_frequency(fn, k)
 
 
 @_keywords.checked
@@ -818,7 +778,6 @@ def best_frequency(
     _checks.check_increasing("freqs", freqs)
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
-        _checks.refuse_mode(kw)  # as each of its runs would
         _checks.handed_on("kw", kw, "best_frequency", fn)
         _check_scan_keys(fn, kw)
         if fn is soma_impedance and "cycles" in kw:
@@ -959,33 +918,13 @@ def _scan_refusal(
     None for any other error, which stays as it was.
     """
     found = _keywords.refused_by(error, fn)
-    if found is None:
-        return None
-    # The old name of fn's frequency (#438) is looked for among the keys
-    # that are plain strs, found by their type alone, and never in the
-    # caller's dict: a lookup there asks any key of the same hash whether
-    # it is that name. Any other refusal is looked up as it always was.
-    old = found in _OLD_FREQUENCY.get(fn, ())
-    if old:
-        if found not in [k for k in kw if type(k) is str]:
-            return None
-    elif found not in kw:
+    if found is None or found not in kw:
         return None
     own = _keywords.keywords(globals()[name])
     # not fn's cell and frequency, which the scan sets
     skip = {*own, "freq"}
     handed = [k for k in _keywords.keywords(fn) if k not in skip]
     valid = _keywords.describe(found, [*own, *handed])
-    removed = _removed.keyword(globals()[name], found)
-    if removed is not None:
-        valid = f"{removed} {valid}"
-    if old:
-        # 2.0.0 named fn's frequency anew (#438): no scan ever took it
-        new = _FIRST[fn][1]
-        valid = (
-            f"{name}() gives each run its {new} itself, and takes the "
-            f"frequencies to scan as freqs=. {valid}"
-        )
     return TypeError(
         f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
@@ -1171,4 +1110,4 @@ def epsg_resonance_scan(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

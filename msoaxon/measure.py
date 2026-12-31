@@ -14,7 +14,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
-    _removed,
+    _namespaces,
     models,
     synaptic,
 )
@@ -212,7 +212,6 @@ def passive_response(
         fn="passive_response",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
     try:  # a float of any kind, or a 0-d array of one
@@ -441,7 +440,6 @@ def train_resistance(
         fn="train_resistance",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(cell.kw)
     _checks.check_finite(freq=freq, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("freq", freq)
@@ -500,4 +498,4 @@ def train_resistance(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

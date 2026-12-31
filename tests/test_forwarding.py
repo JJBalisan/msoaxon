@@ -724,7 +724,7 @@ def test_run_hands_every_field_of_the_cell_to_the_model(cell, monkeypatch):
 
 
 def test_refusals():
-    with pytest.raises(TypeError, match="native is the only mode"):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="native")
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())

@@ -2,9 +2,7 @@
 
 threshold.sweep_setting, threshold.sweep_x and two.applied_current called
 it `stim_type`, and four refusals said "stimType", MATLAB's name. A call by
-position is unchanged; the old keyword raises an error that gives the new
-one, however it is given; any other keyword a helper lacks gets Python's
-own text.
+position is unchanged; a keyword a helper lacks gets Python's own text.
 """
 
 import functools
@@ -33,13 +31,6 @@ def by_name(name, stim="stim"):
     names = list(inspect.signature(fn).parameters)
     names[at] = stim
     return fn, dict(zip(names, args, strict=True))
-
-
-def hint(name):
-    return (
-        f"{name}() got an unexpected keyword argument 'stim_type'. "
-        "stim_type= was renamed in msoaxon 2.0; use stim= (see "
-    )
 
 
 @EACH

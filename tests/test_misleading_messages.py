@@ -217,7 +217,7 @@ def test_the_guide_says_so_too():
     assert "so it is not the same model" in guide
 
 
-# --- msoaxon.run names what replaces a 1.x keyword ---------------------------
+# --- msoaxon.run and a Multi's mem -------------------------------------------
 
 RUN = ("step", 1.0, 2.0, 100.0, 3.0)
 

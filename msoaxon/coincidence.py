@@ -56,8 +56,8 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     _solve,
     _watch,
     measure,
@@ -1751,7 +1751,6 @@ def _window(
     return twice_edge(site), th0
 
 
-@_removed.renamed_fields
 @_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
@@ -1767,10 +1766,6 @@ class WindowEdges(NamedTuple):
     hi: float
     delay: float
     threshold: float
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
     @property
     def width(self) -> float:
@@ -3159,10 +3154,8 @@ def _drive_refusal(
         ),
     ]
     valid = [*own, *(k for k in handed if k not in {*own, *sets})]
-    removed = _removed.cell_keyword(found[1])  # a 1.x call's keyword
     return TypeError(
         f"{name}() got an unexpected keyword argument {found[1]!r}. "
-        f"{'' if removed is None else removed + ' '}"
         f"{_keywords.describe(found[1], valid)}"
     )
 
@@ -3571,7 +3564,6 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
-@_removed.renamed_fields
 @_checks.own
 class Window(NamedTuple):
     """coincidence_window's result.
@@ -3589,10 +3581,6 @@ class Window(NamedTuple):
 
     width: float
     threshold: float
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -4573,7 +4561,6 @@ def itd_tuning(
         raise better from None
 
 
-@_removed.renamed_fields
 @_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result.
@@ -4588,10 +4575,6 @@ class PrepulseThresholds(NamedTuple):
 
     baseline: float
     thresholds: np.ndarray
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -4668,4 +4651,4 @@ def prepulse_coincident_thresholds(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

@@ -25,7 +25,6 @@ from msoaxon import (
     _checks,
     _common,
     _keywords,
-    _removed,
     _watch,
     constants,
     multi,
@@ -903,7 +902,6 @@ def _enter(
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
-    _checks.refuse_mode(given)
     _twice(fn, given, late, "argument")
     return resolved
 
@@ -914,9 +912,7 @@ def _twice(
     """Raises Python's TypeError for the first of names among given."""
     for name in given:
         if name in names:
-            text = f"{fn}() got multiple values for {what} {name!r}"
-            removed = _removed.cell_keyword(name)  # a 1.x call's keyword
-            raise TypeError(text if removed is None else f"{text}. {removed}")
+            raise TypeError(f"{fn}() got multiple values for {what} {name!r}")
 
 
 def _constant_name(value: object) -> str | None:

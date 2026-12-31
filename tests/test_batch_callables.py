@@ -1,10 +1,9 @@
 """batch() and best_frequency() with a quantity that is no plain function.
 
-Second review of #513: batch's hint for a keyword that 2.0.0 renamed or
-removed asked the quantity for its name, which a functools.partial and an
-object with __call__ do not have, and gave msoaxon's hint for a function
-of the caller's own. The hint is for msoaxon's own functions, under any
-partials; every other refusal is Python's own, as before the hint.
+A functools.partial, an object with __call__, a method: batch binds the
+call itself, and every refusal of a keyword is Python's own, for msoaxon's
+functions and the caller's alike. batch_part asks which functions are
+msoaxon's (_batch._held); that is tested here too.
 """
 
 import asyncio
@@ -22,10 +21,8 @@ import msoaxon
 from msoaxon import (
     Two,
     _batch,
-    _checks,
     _dispatch,
     _namespaces,
-    _removed,
     _watch,
     coincidence as co,
     multi,
@@ -33,8 +30,6 @@ from msoaxon import (
     somatic,
     spiking,
 )
-
-GUIDE = "docs/migration-2.0.md"
 
 
 def metric(cell, scale=1.0):
@@ -74,15 +69,6 @@ def pythons(quantity, **kw):
     with pytest.raises(TypeError) as caught:
         inspect.signature(quantity).bind(None, **kw)
     return str(caught.value)
-
-
-def renamed(caught, where):
-    said = str(caught.value)
-    start = f"{where} got an unexpected keyword argument 'threshold0'. "
-    assert said.startswith(start), said
-    assert "threshold0= was renamed in msoaxon 2.0; use threshold= " in said
-    assert GUIDE in said
-    return True
 
 
 def test_a_partial_with_any_other_wrong_keyword_is_refused_as_before():
@@ -151,13 +137,6 @@ def test_best_frequency_refuses_a_keyword_of_theirs_as_python_does(kind):
 def hinted():
     """(function, old keyword) for each of msoaxon's that batch refuses."""
     found = {}
-    tables = [_removed.KEYWORDS, _removed.RENAMED_KEYWORDS]
-    for where in sorted({key for table in tables for key in table}):
-        module, name = where.rsplit(".", 1)
-        fn = getattr(importlib.import_module(f"msoaxon.{module}"), name)
-        for table in tables:
-            for old in table.get(where, {}):
-                found[f"{where} {old}"] = (fn, old)
     for info in pkgutil.iter_modules(msoaxon.__path__):
         if info.name.startswith("_"):
             continue
@@ -285,10 +264,7 @@ def test_a_name_that_msoaxon_gives_twice_is_one_function():
     # module and the one at the top of the package are the same object
     assert msoaxon.run is _dispatch.run
     assert msoaxon.run.__module__ == "msoaxon._dispatch"
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(msoaxon.run, [Two()], workers=1, node=1)
-    assert str(caught.value).startswith("run() got an unexpected keyword ")
-    assert "node= was removed in msoaxon 2.0" in str(caught.value)
+    assert _batch._held(msoaxon.run)
 
 
 # Fourth review of #513: deciding on a hint runs nothing of the caller's
@@ -299,8 +275,6 @@ def test_a_name_that_msoaxon_gives_twice_is_one_function():
 def mains(quantity, **kw):
     """(type, text) of what main's batch raises: its lines, in its order."""
     try:
-        if _checks.internal(getattr(quantity, "__module__", None) or ""):
-            _checks.refuse_mode(kw)
         sig = inspect.signature(quantity)
         seeded = "seed" in sig.parameters
         sig.bind(None, **kw, **({"seed": 0} if seeded else {}))
@@ -513,13 +487,7 @@ def test_batch_raises_what_main_raises_for_what_the_caller_defines(
 ):
     quantity = ODD[kind]()
     expected = mains(quantity, **kw)
-    if flattened(quantity) and ("node" in kw or "mode" in kw):
-        got = batchs(quantity, workers, **kw)
-        assert got[0] is TypeError and f"{[*kw][0]}= was removed in" in got[1]
-        return
     assert batchs(quantity, workers, **kw) == expected
-    if kw and expected is not None:
-        assert "node= was removed" not in expected[1]
 
 
 @pytest.mark.parametrize(
@@ -542,7 +510,6 @@ def test_what_sys_modules_holds_does_not_matter(module, kw, monkeypatch):
     monkeypatch.setitem(sys.modules, "msoaxon.somatic", module)
     assert batchs(RHEOBASE, **kw) == before
     assert before[0] is TypeError
-    assert ("node= was removed in msoaxon" in before[1]) is ("node" in kw)
 
 
 def test_a_module_that_no_longer_holds_the_function_gives_no_hint(monkeypatch):
@@ -761,16 +728,6 @@ def test_batch_raises_what_main_raises_for_each_odd_operand(kind, workers):
 # After the merge of #516 (I -> amp, stim_type -> stim, max_I -> max_amp):
 # its old keywords get their hints through batch as well
 
-NEXT = {
-    "multi.mso_axon I": "amp",
-    "multi.mso_axon stim_type": "stim",
-    "two.two_cpt I": "amp",
-    "two.two_cpt stim_type": "stim",
-    "threshold.halving_threshold stim_type": "stim",
-    "threshold.halving_threshold max_I": "max_amp",
-    "threshold.halving_threshold factor": "criterion",
-}
-
 
 @pytest.mark.parametrize("old", ["I", "stim_type", "max_I"])
 def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
@@ -784,38 +741,10 @@ def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
 # resize. msoaxon's modules give their own namespaces at import
 # (_namespaces.NAMESPACES), and sys.modules is not read at all.
 
-WINDOW_CALL = {"margin": 0.1, "threshold0": 48.0}
-
-
-def window_hint():
-    got = raised(
-        lambda: msoaxon.batch(
-            co.coincidence_window, [Two()], workers=1, **WINDOW_CALL
-        )
-    )
-    return got[0] is TypeError and "; use threshold= (see " in got[1]
-
-
-def in_the_decision():
-    """Whether a frame of batch's hint decision is running in this thread."""
-    frame = sys._getframe(1)
-    while frame is not None:
-        if frame.f_globals is vars(_batch) and frame.f_code.co_name in (
-            "_hint",
-            "_owned",
-            "_held",
-            "_find",
-            "_names",
-        ):
-            return True
-        frame = frame.f_back
-    return False
-
 
 def test_the_decision_reads_only_what_msoaxon_registered():
     assert not hasattr(_batch, "_find")
-    for fn in (_batch._hint, _batch._owned, _batch._held, _batch._names):
-        assert "sys" not in fn.__code__.co_names, fn.__name__
+    assert "sys" not in _batch._held.__code__.co_names
     held = _namespaces.NAMESPACES
     assert type(held) is list and len(held) >= 10
     assert all(type(namespace) is dict for namespace in held)
@@ -839,8 +768,6 @@ def test_a_function_defined_in_one_module_and_held_by_another_is_found():
     fn = msoaxon.mso_axon
     assert fn.__globals__ is not vars(multi)
     assert vars(multi)["mso_axon"] is fn and _batch._held(fn)
-    got = raised(lambda: msoaxon.batch(fn, [Two()], workers=1, I=1))
-    assert got[0] is TypeError and "I= was renamed in msoaxon 2.0" in got[1]
 
 
 def test_registering_a_module_twice_holds_it_once():

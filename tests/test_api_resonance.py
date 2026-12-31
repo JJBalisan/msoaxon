@@ -159,9 +159,9 @@ def test_the_scans_refuse_a_mode():
         R.spike_resonance_scan,
         R.epsg_resonance_scan,
     ):
-        with pytest.raises(TypeError, match="^mode= was removed in"):
-            scan(Two(), freqs=(3.0, 1.0), mode="exact")
-    with pytest.raises(TypeError, match="^mode= was removed in"):
+        with pytest.raises(TypeError, match="keyword argument 'mode'"):
+            scan(Two(), freqs=(1.0, 3.0), workers=1, mode="exact")
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         R.best_frequency(
             R.soma_impedance,
             Two(),
@@ -170,7 +170,7 @@ def test_the_scans_refuse_a_mode():
             kw={"mode": "fast"},
             workers=1,
         )
-    with pytest.raises(TypeError, match="^mode= was removed in"):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         threshold.halving_threshold(
             "step", 0, 3, 30.0, 15000.0, model_kw={"mode": "exact"}
         )

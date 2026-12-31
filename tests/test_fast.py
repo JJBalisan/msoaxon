@@ -33,7 +33,6 @@ from msoaxon import (
     _dispatch,
     _fast,
     _parallel,
-    _removed,
     _solve,
     coincidence,
     constants,
@@ -781,12 +780,8 @@ TAKES_MODE = {
 
 @pytest.mark.parametrize("mode", ["exact", "fast", "native", None])
 @pytest.mark.parametrize("name", TAKES_MODE)
-def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
-    message = (
-        "mode= was removed in msoaxon 2.0; leave it out: native is the only "
-        f"mode (see {_removed.GUIDE})."
-    )
-    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+def test_a_mode_argument_is_an_error(name, mode):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         TAKES_MODE[name](mode=mode)
 
 
@@ -883,14 +878,6 @@ def test_a_default_run_and_its_quiet_prefix_are_native(
     run = multi.mso_axon if model == "multi" else two.two_cpt
     run(stim, 5, 5.1, 1.0, 3, "active-full", 8, -68.0, 1, syn)
     assert built == [stim, "none"]
-
-
-def test_the_drift_warning_says_that_it_is_gone():
-    # 1.x told users to add a filter that names it
-    with pytest.raises(AttributeError, match="Remove the warnings filter"):
-        msoaxon.DriftWarning  # noqa: B018
-    with pytest.raises(AttributeError, match="has no attribute 'nothing'"):
-        msoaxon.nothing  # noqa: B018
 
 
 @pytest.mark.parametrize("stim", ["ramp", "ramp2"])

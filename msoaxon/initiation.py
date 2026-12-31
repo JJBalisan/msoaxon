@@ -72,7 +72,7 @@ from msoaxon import (
     _common,
     _fast,
     _keywords,
-    _removed,
+    _namespaces,
     _warn,
     models,
     multi,
@@ -788,7 +788,6 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(kw)
     if model != "multi":
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
     lead = _lead(lead)  # before the run
@@ -825,4 +824,4 @@ def initiation_fractions(
     return site_fractions(spikes, morph)
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
