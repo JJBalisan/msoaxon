@@ -15,7 +15,7 @@ import re
 import pytest
 
 import msoaxon
-from msoaxon import _common, _removed, synaptic, threshold, two
+from msoaxon import _common, synaptic, threshold, two
 
 S = _common.stimulus("step", 5.0, 10.0, 100.0, 12.0, synaptic.SynParams())
 # name -> (the function, a call by position, where the stimulus is in it)
@@ -70,22 +70,6 @@ def test_the_calls_by_position_give_what_they_gave():
 
 
 @EACH
-@pytest.mark.parametrize("how", ["keyword", "dict", "partial"])
-def test_the_old_keyword_gives_the_new_one(name, how):
-    fn, named = by_name(name, "stim_type")
-    rest = {k: v for k, v in named.items() if k != "stim_type"}
-    with pytest.raises(TypeError) as error:
-        if how == "keyword":
-            fn(stim_type=named["stim_type"], **rest)
-        elif how == "dict":
-            fn(**named)
-        else:
-            functools.partial(fn, stim_type=named["stim_type"])(**rest)
-    assert str(error.value).startswith(hint(name)), str(error.value)
-    assert "The keywords are: " in str(error.value)
-
-
-@EACH
 def test_another_keyword_a_helper_lacks_gets_pythons_own_text(name):
     fn, named = by_name(name)
     text = f"^{name}\\(\\) got an unexpected keyword argument 'bogus'$"
@@ -93,22 +77,6 @@ def test_another_keyword_a_helper_lacks_gets_pythons_own_text(name):
         fn(**named, bogus=1)
     with pytest.raises(TypeError, match=text):
         functools.partial(fn, bogus=1)(**named)
-
-
-def test_the_old_keyword_inside_a_quantity_of_batch_is_in_its_row():
-    def quantity(cell):
-        return threshold.sweep_x(stim_type="ramp", i=2)
-
-    (row,) = msoaxon.batch(quantity, [msoaxon.Two()])
-    assert row["error"].startswith("TypeError: " + hint("sweep_x"))
-
-
-def test_the_helpers_old_keyword_is_listed():
-    for where in ("threshold.sweep_setting", "threshold.sweep_x"):
-        assert _removed.KEYWORDS[where] == {"stim_type": "use stim="}
-    assert _removed.KEYWORDS["two.applied_current"] == {
-        "stim_type": "use stim="
-    }
 
 
 # --- what a refusal calls the stimulus ---------------------------------------

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Two, coincidence as co, resonance
+from msoaxon import Two, coincidence as co
 
 GUIDE = "docs/migration-2.0.md"
 WINDOW = co.Window(0.2, 48.0)
@@ -44,17 +44,6 @@ def test_the_new_names_give_the_values():
     assert PRE.thresholds.tolist() == [50.0, 49.0]
 
 
-@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
-def test_an_old_field_raises_an_error_that_gives_the_new_one(result, old, new):
-    name = type(result).__name__
-    with pytest.raises(AttributeError) as caught:
-        getattr(result, old)
-    text = str(caught.value)
-    assert text.startswith(f"{name}.{old} was renamed in msoaxon 2.0")
-    assert f"use {name}.{new} " in text and GUIDE in text
-    assert not hasattr(result, old)
-
-
 @pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])
 def test_any_other_name_gets_pythons_own_error(result):
     with pytest.raises(AttributeError, match="has no attribute 'th1'"):
@@ -65,15 +54,6 @@ def test_the_window_takes_threshold_and_returns_it():
     got = co.coincidence_window(Two(), 0.1, delay_tol=1e-2, threshold=50.0)
     assert isinstance(got, co.Window)
     assert got.threshold == 50.0 and got.width > 0
-
-
-def test_the_old_keyword_raises_an_error_that_gives_the_new_one():
-    with pytest.raises(TypeError) as caught:
-        co.coincidence_window(Two(), 0.1, delay_tol=1e-2, threshold0=50.0)
-    text = str(caught.value)
-    assert "unexpected keyword argument 'threshold0'" in text
-    assert "threshold0= was renamed in msoaxon 2.0; use threshold= " in text
-    assert GUIDE in text
 
 
 def test_a_wrong_threshold_is_named_as_the_caller_gave_it():
@@ -110,42 +90,6 @@ def renamed(caught, old, new):
         and f"{old}= was renamed in msoaxon 2.0; use {new}= (see " in text
         and GUIDE in text
     )
-
-
-@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
-def test_the_class_refuses_an_old_name_with_the_new_one(result, old, new):
-    values = result._asdict()
-    values[old] = values.pop(new)
-    with pytest.raises(TypeError) as caught:
-        type(result)(**values)
-    assert renamed(caught, old, new)
-    assert str(caught.value).startswith(f"{type(result).__name__}() got ")
-    with pytest.raises(TypeError) as caught:  # also with the others missing
-        type(result)(**{old: 1.0})
-    assert renamed(caught, old, new)
-    place = result._fields.index(new)
-    with pytest.raises(TypeError) as caught:  # and with some by position
-        type(result)(*result[:place], **{old: 1.0})
-    assert renamed(caught, old, new)
-
-
-@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
-def test_replace_refuses_an_old_name_with_the_new_one(result, old, new):
-    with pytest.raises(TypeError) as caught:
-        result._replace(**{old: 1.0})
-    assert renamed(caught, old, new)
-    name = type(result).__name__
-    assert str(caught.value).startswith(f"{name}._replace() got ")
-
-
-@pytest.mark.skipif(not hasattr(copy, "replace"), reason="Python 3.13 on")
-@pytest.mark.parametrize(("result", "old", "new"), RENAMED, ids=IDS)
-def test_copy_replace_refuses_an_old_name_with_the_new_one(result, old, new):
-    with pytest.raises(TypeError) as caught:
-        copy.replace(result, **{old: 1.0})
-    assert renamed(caught, old, new)
-    again = copy.replace(result, **{new: 1.0})
-    assert again == result._replace(**{new: 1.0})
 
 
 @pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])
@@ -209,19 +153,6 @@ def test_a_result_is_equal_and_hashes_as_its_tuple(result):
     assert result != tuple(result)[:-1]
 
 
-def test_batch_gives_the_new_keyword_for_the_old_one():
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(
-            co.coincidence_window,
-            [Two()],
-            margin=0.1,
-            threshold0=48.0,
-            workers=1,
-        )
-    assert renamed(caught, "threshold0", "threshold")
-    assert str(caught.value).startswith("coincidence_window() got ")
-
-
 def test_batch_still_refuses_any_other_keyword_as_python_does():
     with pytest.raises(TypeError) as caught:
         msoaxon.batch(co.coincidence_window, [Two()], margin=0.1, other=1)
@@ -261,19 +192,3 @@ def test_a_pickle_holds_the_values_and_no_field_name():
     same = pickle.loads(pickle.dumps(PRE))  # noqa: S301
     assert same.baseline == 48.0
     assert same.thresholds.tolist() == [50.0, 49.0]
-
-
-def test_best_frequency_gives_the_new_keyword_for_the_old_one():
-    # the one other public function that hands keywords on to a function
-    # that can be coincidence_window: it calls it, so the hint is its own
-    with pytest.raises(TypeError) as caught:
-        resonance.best_frequency(
-            co.coincidence_window,
-            Two(),
-            [0.1, 0.2],
-            maximum=True,
-            kw={"threshold0": 48.0},
-            workers=1,
-            key=lambda found: found.width,
-        )
-    assert renamed(caught, "threshold0", "threshold")

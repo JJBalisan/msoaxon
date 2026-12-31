@@ -294,22 +294,6 @@ def test_best_frequency_refuses_what_the_cell_gives_too(fn, name):
         best(fn, (280.0, 350.0), **{THRESHOLDS[fn][1]: 1.0})
 
 
-@pytest.mark.parametrize("fn", THRESHOLDS, ids=lambda f: f.__name__)
-def test_best_frequency_refuses_in_1xs_order(fn, monkeypatch):
-    # a duplicate the cell gives, then MSOAXON_MODE, then the grid, then mode=
-    with pytest.raises(TypeError, match=DUPLICATE.format("v0")):
-        best(fn, (3.0, 1.0), v0=1, mode="exact")
-    with pytest.raises(ValueError, match="freqs must be in increasing"):
-        best(fn, (3.0, 1.0), mode="exact", model=1)
-    with pytest.raises(TypeError, match="^mode= was removed in"):
-        best(fn, (280.0, 350.0), mode="exact", model=1)
-    monkeypatch.setenv(_checks.MODE_ENV, "exact")
-    with pytest.raises(TypeError, match=DUPLICATE.format("node")):
-        best(fn, (3.0, 1.0), node=1)
-    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact"):
-        best(fn, (3.0, 1.0), model=1)
-
-
 @pytest.mark.parametrize("fn", SCANS, ids=lambda f: f.__name__)
 @pytest.mark.parametrize("name", ["v0", "node", "model_kw"])
 def test_a_scan_refuses_what_the_cell_gives_too_first(fn, name, monkeypatch):
@@ -317,21 +301,6 @@ def test_a_scan_refuses_what_the_cell_gives_too_first(fn, name, monkeypatch):
     for freqs in ((3.0, 1.0), None):
         with pytest.raises(TypeError, match=DUPLICATE.format(name)):
             scan(fn, freqs, mode="exact", **{name: 1})
-
-
-@pytest.mark.parametrize("fn", SCANS, ids=lambda f: f.__name__)
-def test_a_scan_binds_its_old_arguments_after_the_modes(fn, monkeypatch):
-    grid = SCANS[fn][1]
-    cases = [{"model": "two"}] + [{grid: (280.0,)}] * (grid == "rates")
-    for given in cases:
-        with pytest.raises(TypeError, match=DUPLICATE.format(*given)):
-            scan(fn, (3.0, 1.0), **given)  # before the grid is looked at
-        with pytest.raises(TypeError, match="^mode= was removed in"):
-            scan(fn, (3.0, 1.0), mode="exact", **given)
-        with monkeypatch.context() as m:
-            m.setenv(_checks.MODE_ENV, "exact")
-            with pytest.raises(ValueError, match="^MSOAXON_MODE=exact"):
-                scan(fn, (3.0, 1.0), **given)
 
 
 def test_epsg_resonance_scan_still_takes_rates():

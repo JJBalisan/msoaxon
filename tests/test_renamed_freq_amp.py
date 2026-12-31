@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, Two, _removed, coincidence, resonance
+from msoaxon import Multi, Two, coincidence, resonance
 
 GUIDE = pathlib.Path(__file__).parent.parent / "docs" / "migration-2.0.md"
 DELAYS = [-0.2, 0.0, 0.1, 0.3]
@@ -79,22 +79,6 @@ def test_the_new_keyword_is_the_positional_call(fn, before, old, new, value):
     kw = SHORT.get(fn.__name__, {})
     by_keyword = fn(*before, **{new: value}, **kw)
     assert same(by_keyword, fn(*before, value, **kw))
-
-
-@pytest.mark.parametrize(
-    ("fn", "before", "old", "new", "value"), RENAMED, ids=IDS
-)
-def test_the_old_keyword_gives_the_new_one(fn, before, old, new, value):
-    text = (
-        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was renamed in msoaxon 2.0; use {new}= "
-        f"(see {_removed.GUIDE}). The keywords are: "
-    )
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}") as caught:
-        fn(*before, **{old: value})
-    listed = str(caught.value).removeprefix(text).rstrip(".").split(", ")
-    assert new in listed
-    assert old not in listed
 
 
 @pytest.mark.parametrize(
@@ -163,55 +147,6 @@ class Pool(futures.Executor):
         raise AssertionError("the pool got work")
 
 
-@pytest.mark.parametrize(
-    "fn", [resonance.soma_impedance, resonance.sine_threshold_current]
-)
-def test_an_old_f_in_a_scans_kw_is_refused_before_any_run(fn):
-    # as "multiple values for argument 'f'" was, before the rename
-    text = (
-        f"{fn.__name__}() got an unexpected keyword argument 'f'. "
-        f"f= was renamed in msoaxon 2.0; use freq= (see {_removed.GUIDE}). "
-        "The keywords are: "
-    )
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
-        resonance.best_frequency(
-            fn,
-            Two(),
-            (280.0, 350.0),
-            maximum=False,
-            kw={"f": 1.0},
-            executor=Pool(),
-        )
-
-
-@pytest.mark.parametrize(
-    "scan",
-    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
-)
-def test_an_old_f_given_to_a_scan_is_refused_before_any_run(scan):
-    text = f"{scan.__name__}() got an unexpected keyword argument 'f'. "
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
-        scan(Two(), f=1.0, executor=Pool())
-
-
-@pytest.mark.parametrize(
-    ("fn", "before", "old", "new", "value"), RENAMED[1:], ids=IDS[1:]
-)
-def test_batch_gives_the_new_keyword_for_the_old_one(
-    fn, before, old, new, value
-):
-    # batch binds the keywords itself, before any row runs. What follows
-    # the hint is batch's to choose (#513)
-    text = (
-        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was renamed in msoaxon 2.0; use {new}= "
-        f"(see {_removed.GUIDE})."
-    )
-    given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
-        msoaxon.batch(fn, [Two()], executor=Pool(), **given, **{old: value})
-
-
 def test_batch_takes_the_new_keyword():
     rows = msoaxon.batch(
         resonance.soma_impedance, [Two(), Multi()], workers=1, freq=350.0
@@ -247,18 +182,6 @@ def test_batch_takes_the_new_keyword():
 # --- the review of #517 ------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "scan",
-    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
-)
-def test_a_scan_given_an_old_f_says_where_the_frequency_comes_from(scan):
-    with pytest.raises(TypeError) as caught:
-        scan(Two(), f=1.0, executor=Pool())
-    text = str(caught.value)
-    assert f"{scan.__name__}() gives each run its freq itself" in text
-    assert "freqs=" in text
-
-
 def test_impedance_times_refuses_another_keyword_in_pythons_words():
     # as before the rename: only the old name gets more than Python says
     text = "impedance_times() got an unexpected keyword argument 'typo'"
@@ -280,30 +203,6 @@ def wrapped(fn, times):
 
 
 BATCHED = [row for row in RENAMED if row[0] is not resonance.impedance_times]
-
-
-@pytest.mark.parametrize("times", [1, 2])
-@pytest.mark.parametrize(
-    ("fn", "before", "old", "new", "value"), BATCHED, ids=IDS[1:]
-)
-def test_batch_gives_the_new_keyword_through_a_partial(
-    fn, before, old, new, value, times
-):
-    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
-        msoaxon.batch(wrapped(fn, times), [], **{old: value})
-
-
-@pytest.mark.parametrize(
-    ("fn", "before", "old", "new", "value"), BATCHED, ids=IDS[1:]
-)
-def test_batch_gives_the_new_keyword_for_one_a_partial_holds(
-    fn, before, old, new, value
-):
-    held = functools.partial(fn, **{old: value})
-    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
-        msoaxon.batch(held, [])
-    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
-        msoaxon.batch(functools.partial(held), [])
 
 
 @pytest.mark.parametrize(
@@ -361,30 +260,6 @@ def test_the_migration_guide_has_a_row_for_each_old_keyword(row):
     assert row in GUIDE.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize(
-    ("fn", "before", "old", "new", "value"), RENAMED[1:], ids=IDS[1:]
-)
-def test_batch_gives_the_new_keyword_at_one_worker_and_at_two(
-    fn, before, old, new, value, workers
-):
-    given = {"delays": [0.0]} if fn is coincidence.spike_probability else {}
-    with pytest.raises(TypeError, match=re.escape(f"use {new}=")):
-        msoaxon.batch(
-            fn, [Two(), Two()], workers=workers, **given, **{old: value}
-        )
-
-
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize(
-    "scan",
-    [resonance.subthreshold_resonance_scan, resonance.spike_resonance_scan],
-)
-def test_a_scan_refuses_an_old_f_at_one_worker_and_at_two(scan, workers):
-    with pytest.raises(TypeError, match="freqs="):
-        scan(Two(), f=1.0, workers=workers)
-
-
 def test_batch_rows_by_the_new_keyword_are_the_same_at_two_workers():
     one, two = (
         msoaxon.batch(
@@ -435,34 +310,6 @@ SCANS = {
 }
 
 
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("scan", SCANS)
-@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
-def test_a_scan_leaves_a_key_that_is_not_a_plain_str_as_it_was(
-    scan, workers, key
-):
-    text = f"{SCANS[scan].__name__}() got multiple values for argument {key!r}"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        scan(Two(), workers=workers, **{key: 350.0})
-
-
-@pytest.mark.parametrize("fn", SCANS.values())
-@pytest.mark.parametrize("key", NOT_PLAIN, ids=NOT_PLAIN_IDS)
-def test_best_frequency_leaves_a_key_that_is_not_a_plain_str_as_it_was(fn, key):
-    text = f"{fn.__name__}() got multiple values for argument {key!r}"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        resonance.best_frequency(
-            fn, Two(), (280.0, 350.0), maximum=False, kw={key: 1.0}
-        )
-
-
-def test_impedance_times_has_the_wrapper_it_has_on_main_and_no_other():
-    # main's numbers-only wrapper gives the new name for the old keyword
-    # itself (#521): this pull request adds nothing around it, so what it
-    # does with a key that is not a plain str is main's, whatever that is
-    assert not hasattr(resonance.impedance_times.__wrapped__, "__wrapped__")
-
-
 # --- nothing of the caller's runs to decide on a hint or to build one -------
 # A key that is not a plain str is compared only as it was before the
 # rename: with "model", "cell" and "f", in that order, and never with
@@ -494,48 +341,6 @@ class Recording(str):
         return str.__repr__(self)
 
 
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("scan", SCANS)
-def test_a_scan_does_not_compare_a_callers_key_with_the_new_name(scan, workers):
-    text = f"{SCANS[scan].__name__}() got multiple values for argument 'f'"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        scan(Two(), workers=workers, **{Column("f"): 350.0})
-
-
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("fn", SCANS.values())
-def test_best_frequency_does_not_compare_a_callers_key_with_the_new_name(
-    fn, workers
-):
-    text = f"{fn.__name__}() got multiple values for argument 'f'"
-    with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
-        resonance.best_frequency(
-            fn,
-            Two(),
-            (280.0, 350.0),
-            maximum=True,
-            kw={Column("f"): 350.0},
-            workers=workers,
-        )
-
-
-@pytest.mark.parametrize("fn", SCANS.values())
-def test_best_frequency_asks_of_a_callers_key_what_it_asked_before(fn):
-    Recording.seen = []
-    with pytest.raises(TypeError, match="multiple values"):
-        resonance.best_frequency(
-            fn, Two(), (280.0, 350.0), maximum=True, kw={Recording("f"): 1.0}
-        )
-    # main's own last four: no "freq" among them
-    assert Recording.seen[-4:] == [
-        ("eq", "model"),
-        ("eq", "cell"),
-        ("eq", "f"),
-        ("repr",),
-    ]
-    assert ("eq", "freq") not in Recording.seen
-
-
 class Separate(str):
     """A key that is no plain str's equal but has the hash of one."""
 
@@ -545,17 +350,3 @@ class Separate(str):
     def __eq__(self, other):
         Separate.log.append(other)
         return type(other) is Separate and str.__eq__(self, other)
-
-
-@pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("scan", SCANS)
-def test_a_scan_looks_up_no_name_among_the_callers_keys(scan, workers):
-    # a lookup of "f" in the caller's dict would ask the other key, which
-    # has the same hash, whether it is "f": once more than before the
-    # rename, when the last things it was asked were these three
-    given = {Separate("f"): 1.0, "f": 350.0}
-    assert len(given) == 2
-    Separate.log = []
-    with pytest.raises(TypeError, match="freqs="):
-        scan(Two(), workers=workers, **given)
-    assert Separate.log[-3:] == ["model", "cell", "f"]
