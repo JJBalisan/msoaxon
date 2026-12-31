@@ -19,12 +19,13 @@ that has the details. The compartment numbers are in the drawing of
 - **Internode.** The piece of axon before each node of Ranvier: compartments
   4, 6, ... 44 of the default cell. It has no Na channels.
   [Axon geometry](geometry.md)
-- **EPSG and IPSG.** An excitatory and an inhibitory synaptic conductance,
-  with the peak in nS. An EPSG reverses at 0 mV, an IPSG at -80 mV by default.
+- **EPSG and IPSG.** Excitatory and inhibitory postsynaptic conductance: a
+  synaptic input, with its peak in nS. An EPSG reverses at 0 mV,
+  an IPSG at -80 mV by default.
   [Events](events.md)
 - **KLT, KHT, h current.** Three ion currents. KLT is the low-threshold K
-  current: its gate opens around -57 mV. The gate of KHT, a second K current,
-  opens around -23 mV. The h current opens when the voltage falls.
+  current: its gate opens around -57 mV. KHT is the high-threshold K current:
+  its gate opens around -23 mV. The h current opens when the voltage falls.
   [The models](models.md#shared-channels-and-gates)
 - **Rest and `v0`.** `v0` is the voltage (mV) at which every compartment
   starts, -68 by default. A `Two` rests at `v0`. A `Multi` rests near -68 mV
@@ -46,7 +47,8 @@ that has the details. The compartment numbers are in the drawing of
   function gives the width in ms, the tables in µs. [Literature](literature.md)
 - **`dt_inh`.** The start of the IPSG after the first EPSG of a pair, in ms.
   A negative value means that the inhibition comes first. [Events](events.md)
-- **ITD.** The difference in the time at which a sound reaches the two ears.
+- **ITD.** Interaural time difference: the difference in the time at which a
+  sound reaches the two ears.
   In `itd_tuning`: the time (ms) by which the inputs of the second side follow
   those of the first. [Events](events.md)
 - **`"chord"` and `"slope"`.** The two values of `klt_to_leak`, which replaces
