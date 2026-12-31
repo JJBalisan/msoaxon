@@ -2084,7 +2084,6 @@ def with_axon(
 # axon or a dendrite. "readout" is where a cell can be read: its node,
 # Multi(node=...), is one of these.
 ROLES = ("soma", "readout", "axon", "dendrite")
-_PART_ROLES = ("soma", "axon", "dendrite")
 
 
 def _dendrite_places(morph: "Morphology") -> tuple[int, np.ndarray]:
@@ -2217,50 +2216,42 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
 
     Each part after the soma hangs on one part. So the parts form a tree
     exactly when every part leads to the soma: one that does not is in a
-    loop, or hangs on one.
+    loop, or hangs on one. `parents` are plain whole numbers (tree()'s
+    wrapper).
 
     Raises:
-        TypeError: For a parent that is no whole number.
-        ValueError: For another count than n - 1, an orphan part (no
-            parent, or one that the cell does not have) and a loop.
+        ValueError: For another count than n - 1, a number that is not
+            whole, an orphan part (its parent is no part of the cell) and
+            a loop.
     """
-    parents = list(parents)
-    if len(parents) != n - 1:
+    given = np.asarray(parents)
+    if given.shape != (n - 1,):
         raise _checks.fault(
             ValueError,
             "parents must have one number for each part after the soma, "
-            f"{n - 1}, got {len(parents)}",
+            f"{n - 1}, got shape {given.shape}",
             "parents",
             "tree",
         )
-    for part, parent in enumerate(parents, start=2):
-        if parent is None:
+    whole = np.isfinite(given) & (given == np.trunc(given))
+    for parent in given[~whole]:
+        raise _checks.fault(
+            ValueError,
+            f"parents must be whole numbers, got {float(parent)!r}",
+            "parents",
+            "tree",
+        )
+    up = [0, 0, *(int(parent) for parent in given)]  # up[part]
+    for part in range(2, n + 1):
+        if not 1 <= up[part] <= n:
             raise _checks.fault(
                 ValueError,
-                f"part {part} has no parent (an orphan): only the soma, "
-                "part 1, has none",
+                f"parents must name parts of the cell, 1..{n}: part {part} "
+                f"hangs on part {up[part]}, which the cell does not have "
+                "(an orphan)",
                 "parents",
                 "tree",
             )
-        if type(parent) is not int and not _checks.is_numpy_integer(
-            type(parent)
-        ):
-            raise _checks.fault(
-                TypeError,
-                "parents must hold whole numbers, got "
-                f"{_checks.shown(parent)} for part {part}",
-                "parents",
-                "tree",
-            )
-        if not 1 <= parent <= n:
-            raise _checks.fault(
-                ValueError,
-                f"part {part} hangs on part {parent}, which the cell does "
-                f"not have (an orphan): its parts are 1..{n}",
-                "parents",
-                "tree",
-            )
-    up = [0, 0, *(int(parent) for parent in parents)]  # up[part]
     leads = {1}  # the parts known to lead to the soma
     for start in range(2, n + 1):
         path, part = [], start
@@ -2271,8 +2262,8 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
             loop = [*path[path.index(part) :], part]
             raise _checks.fault(
                 ValueError,
-                f"parts {' -> '.join(map(str, loop))} hang on each other "
-                "(a loop): every part must lead to the soma, part 1",
+                "parents must lead every part to the soma, part 1: parts "
+                f"{' -> '.join(map(str, loop))} hang on each other (a loop)",
                 "parents",
                 "tree",
             )
@@ -2283,11 +2274,12 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
 def _per_part(name: str, value: Any, count: int) -> np.ndarray:
     """Returns one of tree()'s arrays in double, one number for each part.
 
+    `value` is plain numbers (tree()'s wrapper).
+
     Raises:
-        TypeError: For what is no plain numbers (_checks.only_plain).
-        ValueError: For another count.
+        ValueError: For another count, and for a number that is not
+            finite.
     """
-    _checks.only_plain(name, value, "tree")
     a = np.asarray(value, dtype=float)
     if a.shape != (count,):
         what = "edge" if name == "g_ax" else "part"
@@ -2298,9 +2290,17 @@ def _per_part(name: str, value: Any, count: int) -> np.ndarray:
             name,
             "tree",
         )
+    for bad in a[~np.isfinite(a)]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be finite, got {float(bad)!r}",
+            name,
+            "tree",
+        )
     return a
 
 
+@_checks.numbers_first
 def tree(
     *,
     roles: Sequence[str],
@@ -2334,7 +2334,7 @@ def tree(
             one), "axon" or "dendrite". See compartments(). Where a cell
             is read is not a role of a part: it is the cell's node.
         parents: For each part after the soma, the number of the part it
-            hangs on (1-indexed): n - 1 numbers for n parts.
+            hangs on (1-indexed): n - 1 whole numbers for n parts.
         g_ax: The axial conductance between each of those parts and its
             parent [S], in the same order.
         sa: Membrane area of each part [um^2].
@@ -2356,16 +2356,16 @@ def tree(
         hand, it equals that one to the last bit.
 
     Raises:
-        TypeError: For a parent that is no whole number, and for values
-            that are not plain numbers.
+        TypeError: For values that are not plain numbers.
         ValueError: For roles that do not start with the one soma or
-            hold another word, an orphan part, a loop, and a count of
-            values that is not that of the parts.
+            hold another word, a parent that is no whole number, an
+            orphan part, a loop, a count of values that is not that of
+            the parts, and a value that is not finite.
     """
     roles = tuple(roles)
     n = len(roles)
     for i, role in enumerate(roles):
-        if role not in _PART_ROLES:
+        if role not in ("soma", "axon", "dendrite"):
             hint = ""
             if role == "readout":
                 hint = ": where a cell is read is its node, Multi(node=...)"

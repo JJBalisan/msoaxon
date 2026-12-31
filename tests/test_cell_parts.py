@@ -265,47 +265,49 @@ def test_a_loop_is_refused():
     assert refusal(
         lambda: multi.tree(**parts_of(FIVE, parents=[1, 4, 3, 4]))
     ) == (
-        "parts 3 -> 4 -> 3 hang on each other (a loop): every part must "
-        "lead to the soma, part 1 (parents of tree())"
+        "parents must lead every part to the soma, part 1: parts 3 -> 4 -> "
+        "3 hang on each other (a loop) (parents of tree())"
     )
 
 
 def test_a_part_that_hangs_on_itself_is_a_loop():
     text = refusal(lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, 4, 2])))
-    assert text.startswith("parts 4 -> 4 hang on each other (a loop)")
+    assert "parts 4 -> 4 hang on each other (a loop)" in text
 
 
 def test_a_part_that_hangs_on_a_loop_names_the_loop():
     text = refusal(lambda: multi.tree(**parts_of(FIVE, parents=[5, 2, 3, 4])))
-    assert text.startswith("parts 2 -> 5 -> 4 -> 3 -> 2 hang on each other")
-
-
-def test_an_orphan_part_is_refused():
-    assert refusal(
-        lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, None, 4]))
-    ) == (
-        "part 4 has no parent (an orphan): only the soma, part 1, has "
-        "none (parents of tree())"
-    )
+    assert "parts 2 -> 5 -> 4 -> 3 -> 2 hang on each other" in text
 
 
 @pytest.mark.parametrize("parent", [0, 6, -1])
-def test_a_parent_that_the_cell_does_not_have_is_refused(parent):
+def test_an_orphan_part_is_refused(parent):
     assert refusal(
         lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4]))
     ) == (
-        f"part 4 hangs on part {parent}, which the cell does not have (an "
-        "orphan): its parts are 1..5 (parents of tree())"
+        "parents must name parts of the cell, 1..5: part 4 hangs on part "
+        f"{parent}, which the cell does not have (an orphan) "
+        "(parents of tree())"
     )
 
 
-@pytest.mark.parametrize("parent", [2.0, True, "2", [2]])
+@pytest.mark.parametrize("parent", [None, True, "2"])
+def test_a_parent_is_a_plain_number(parent):
+    with pytest.raises(TypeError, match="^parents must "):
+        multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4]))
+
+
+@pytest.mark.parametrize("parent", [2.5, float("nan"), float("inf")])
 def test_a_parent_is_a_whole_number(parent):
-    text = refusal(
-        lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4])),
-        TypeError,
+    assert (
+        refusal(lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4])))
+        == f"parents must be whole numbers, got {parent!r} (parents of tree())"
     )
-    assert text.startswith("parents must hold whole numbers")
+
+
+def test_a_whole_parent_of_any_plain_kind_is_taken():
+    parents = [1, np.int32(2), 3.0, np.float64(4.0)]
+    assert multi.tree(**parts_of(FIVE, parents=parents)) == FIVE
 
 
 def test_the_first_part_is_the_one_soma():
@@ -344,5 +346,16 @@ def test_each_part_has_one_value(name):
 
 
 def test_a_value_that_is_no_plain_number_is_refused():
-    with pytest.raises(TypeError, match="sa"):
+    with pytest.raises(TypeError, match="^sa must be a number, got '1'"):
         multi.tree(**parts_of(FIVE, sa=["1", "2", "3", "4", "5"]))
+
+
+@pytest.mark.parametrize("name", [*FIELDS, "g_ax"])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_value_that_is_not_finite_is_refused(name, bad):
+    values = np.array(parts_of(FIVE)[name])
+    values[1] = bad
+    assert (
+        refusal(lambda: multi.tree(**parts_of(FIVE, **{name: values})))
+        == f"{name} must be finite, got {bad!r} ({name} of tree())"
+    )
