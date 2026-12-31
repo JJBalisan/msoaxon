@@ -2012,7 +2012,9 @@ def _trial_spikes(
     model_kw = model_kw or {}
     stim, input_node, input_node2 = site
     lists = [tuple(ev) for ev in event_lists]
-    if source is None and isinstance(criterion, Relative):
+    own = source is None  # the caller's lists: a bad event is named in them
+    if own and isinstance(criterion, Relative):
+        _check_lists(lists, model_kw)
         source = synaptic.Fixed(tuple(e for ev in lists for e in ev))
     factor = _resolve_criterion(
         criterion,
@@ -2026,21 +2028,43 @@ def _trial_spikes(
     )
     sent = models._handed(model_kw, executor)
     tasks = [
-        (model, lists[i : i + 16], node, v0, sent, factor)
+        (model, lists[i : i + 16], node, v0, sent, factor, i if own else None)
         for i in range(0, len(lists), 16)
     ]
     hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
     return np.array([hit for chunk in hits for hit in chunk], bool)
 
 
+def _check_lists(lists: list[tuple], model_kw: dict[str, Any]) -> None:
+    """Checks spiking_trials' lists before a Relative criterion reads them.
+
+    An empty one is left to its trial's own check.
+    """
+    morph = model_kw.get("morph")
+    if morph is None:
+        morph = getattr(model_kw.get("mem"), "morph", None)
+    n_max = models._last_node(morph)
+    for i, events in enumerate(lists):
+        if events:
+            synaptic.check_events(
+                events, n_max, T_END, name=f"event_lists[{i}]"
+            )
+
+
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
-    """spiking_trials' trials of one task: one Rust call."""
-    model, lists, node, v0, model_kw, factor = args
+    """spiking_trials' trials of one task: one Rust call.
+
+    The last argument is the place of the first list among the caller's,
+    or None. With it a silent event stands in for that list where the run
+    is made, so that every list is checked in order and by its place.
+    """
+    model, lists, node, v0, model_kw, factor, place = args
     cell = models._Resolved(model, v0, node, model_kw)
-    run = _dispatch.event_trials(cell, lists[0], T_END, factor=factor)
+    first = lists[0] if place is None else (synaptic.Event(START, 1, 0.0),)
+    run = _dispatch.event_trials(cell, first, T_END, factor=factor, place=place)
     if run is not None:
         return [spiked for spiked, _ in run(lists)]
-    return [_event_trial((model, ev, *args[2:])) for ev in lists]
+    return [_event_trial((model, ev, *args[2:6])) for ev in lists]
 
 
 def _event_trial(args: tuple[Any, ...]) -> bool:
@@ -4211,9 +4235,10 @@ def spiking_trials(
 
     Raises:
         ValueError: If an event list is empty or an event is out of
-            range (see synaptic.check_events). Each list is checked just
-            before it runs (with its group of 16), after
-            a Relative criterion's own runs, not all beforehand.
+            range (see synaptic.check_events). The message names the
+            first one by its place, as event_lists[1][0]. Each list is
+            checked just before it runs (with its group of 16); with a
+            Relative criterion all are checked before its own runs.
     """
     return _trial_spikes(
         models._enter(cell, fn="spiking_trials", run={"max_step": max_step}),

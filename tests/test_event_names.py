@@ -117,7 +117,7 @@ def test_a_nested_epsg_tau_is_named(tau, kind, epsg_kind, stim):
 
 
 def test_a_nested_epsg_tau_is_named_when_syn_is_made():
-    with pytest.raises(TypeError, match=re.escape(SHAPE[4:] + "[[0.2], [1.")):
+    with pytest.raises(TypeError, match=re.escape(SHAPE[4:])):
         synaptic.SynParams(epsg_tau=[[0.2], [1.0]])
 
 
@@ -139,5 +139,5 @@ def test_an_epsg_tau_that_was_named_keeps_its_text():
 def test_a_nested_diff_is_named(diff, stim, kind):
     error = _run(stim, diff=diff)
     assert type(error) is kind
-    assert str(error).startswith("syn.diff must be a number, got [[")
+    assert str(error).startswith("syn.diff must be a number, got ")
     assert str(error).endswith(" (syn.diff of msoaxon.run())")

@@ -4,10 +4,11 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
 import dataclasses
 import functools
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -724,31 +725,31 @@ bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: 
 
 
 def _check_event(
-    i: int, read: tuple[Any, ...], n_max: int | None, t_end: float
+    name: str, read: tuple[Any, ...], n_max: int | None, t_end: float
 ) -> None:
     """check_events for one Event itself, as _event_read returned it."""
     t, node, g, tau, e_rev = read
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
-            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+            f"{name}.node must be 1..{n_max} (1-indexed), got {node}"
         )
     if not _checks.starts_in_run(t, t_end):
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
-        )
+        raise ValueError(f"{name}.t must be in [0, t_end={t_end}), got {t}")
     if not 0 < rise < decay:
-        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+        raise ValueError(f"{name}.tau needs 0 < rise < decay, got {tau}")
     if not np.isfinite(decay):
-        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+        raise ValueError(f"{name}.tau must be finite, got {tau}")
     if not (np.isfinite(g) and np.isfinite(e_rev)):
-        raise ValueError(
-            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
-        )
+        raise ValueError(f"{name} needs finite g and e_rev, got {g}, {e_rev}")
 
 
 def check_events(
-    events: tuple[Event, ...], n_max: int | None, t_end: float
+    events: tuple[Event, ...],
+    n_max: int | None,
+    t_end: float,
+    *,
+    name: str = "events",
 ) -> None:
     """Rejects an "Events" list the right-hand sides could not evaluate.
 
@@ -757,6 +758,7 @@ def check_events(
         n_max: The number of compartments an event may enter, or None
             to skip that check.
         t_end: End of the run [ms].
+        name: What a message calls the list.
 
     Raises:
         ValueError: If there is no event, a node is out of range, an
@@ -770,32 +772,34 @@ def check_events(
         if type(e) is Event:
             # an Event itself: read once, checked as plain, and judged
             # as read
-            read = _event_read(e, f"events[{i}]", "check_events")
-            _check_event(i, read, n_max, t_end)
+            read = _event_read(e, f"{name}[{i}]", "check_events")
+            _check_event(f"{name}[{i}]", read, n_max, t_end)
             continue
         # an event of a class of the caller's: as in 1.x
         rise, decay = e.tau
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
-                f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
+                f"{name}[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
         if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
-                f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
+                f"{name}[{i}].t must be in [0, t_end={t_end}), got {e.t}"
             )
         if not 0 < rise < decay:
             raise ValueError(
-                f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
+                f"{name}[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
         if not np.isfinite(decay):
-            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
+            raise ValueError(f"{name}[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
-                f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
+                f"{name}[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
             )
 
 
-def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
+def event_arrays(
+    events: tuple[Event, ...], *, name: str = "events"
+) -> dict[str, np.ndarray]:
     """Lays the events out as read-only arrays for the right-hand sides.
 
     Of an Event itself it refuses a number that is not plain (an event
@@ -805,6 +809,7 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
 
     Args:
         events: The SynParams.events tuple (see check_events).
+        name: What a message calls the list.
 
     Returns:
         dict with t, k (0-based compartment), g, rise, decay, inv_peak
@@ -819,7 +824,7 @@ def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     # an event of a class of the caller's, which is read below as in
     # 1.x, column by column, where and as often as it was there
     own = [
-        _event_read(e, f"events[{i}]", "event_arrays")
+        _event_read(e, f"{name}[{i}]", "event_arrays")
         if type(e) is Event
         else None
         for i, e in enumerate(events)
@@ -1191,8 +1196,47 @@ def _epsg_tau_1x(epsg_tau: Any) -> None:
         raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
 
 
+def _plain_tau(value: Any, where: str) -> None:
+    """only_plain for an epsg_tau, or one of its two numbers."""
+    try:
+        _checks.only_plain("epsg_tau", value, where)
+    except (TypeError, ValueError) as error:
+        _checks.settle(error)  # SynParams's, not the run's that was given it
+        raise
+
+
+@contextlib.contextmanager
+def _pair_named(tau: Any, name: str, where: str = "") -> Iterator[None]:
+    """Names a nested tau where Python's or NumPy's own error would not.
+
+    For a tau that only_plain has passed: no code of the caller's can run
+    in what is done with it. The error's class stays.
+    """
+    try:
+        yield
+    except (TypeError, ValueError) as error:
+        if isinstance(tau, np.ndarray):
+            nested = tau.ndim > 1
+        else:
+            nested = isinstance(tau, list | tuple) and any(
+                isinstance(item, list | tuple | np.ndarray) for item in tau
+            )
+        if not nested:
+            raise
+        raise _checks.fault(
+            TypeError if isinstance(error, TypeError) else ValueError,
+            f"{name} must be two numbers (rise, decay), "
+            f"got {_checks.shown(tau)}",
+            name,
+            where,
+        ) from None
+
+
 def check_epsg_tau(
-    epsg_tau: tuple[float, float], where: str = "check_epsg_tau"
+    epsg_tau: tuple[float, float],
+    where: str = "check_epsg_tau",
+    *,
+    name: str = "epsg_tau",
 ) -> None:
     """Rejects EPSG time constants that give NaN conductances.
 
@@ -1202,6 +1246,7 @@ def check_epsg_tau(
     Args:
         epsg_tau: The (rise, decay) time constants [ms].
         where: Whose they are, for the message about a bool.
+        name: What the message about a nested one calls them.
 
     Raises:
         ValueError: If either time constant is not > 0 or not finite, or
@@ -1210,16 +1255,15 @@ def check_epsg_tau(
     """
     if epsg_tau is EPSG_TAU:
         return
-    try:
-        _checks.only_plain("epsg_tau", epsg_tau, where)
+    _plain_tau(epsg_tau, where)
+    with _pair_named(epsg_tau, name, where):
         rise, decay = epsg_tau
-        if type(rise) is not float or type(decay) is not float:
-            _checks.only_plain("epsg_tau", rise, where)
-            _checks.only_plain("epsg_tau", decay, where)
-    except (TypeError, ValueError) as error:
-        _checks.settle(error)  # SynParams's, not the run's that was given it
-        raise
-    if not (rise > 0 and decay > 0 and rise != decay):
+    if type(rise) is not float or type(decay) is not float:
+        _plain_tau(rise, where)
+        _plain_tau(decay, where)
+    with _pair_named(epsg_tau, name, where):
+        differ = bool(rise > 0 and decay > 0 and rise != decay)
+    if not differ:
         raise ValueError(
             "epsg_tau needs two different positive time constants, "
             f"got {epsg_tau!r}"
