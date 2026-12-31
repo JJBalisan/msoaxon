@@ -556,7 +556,9 @@ def batch_part(
 
     Raises:
         TypeError: As batch does, and for a quantity, a cell, a keyword or a
-            result that cannot be saved.
+            result that cannot be saved. All but the last, and a constant of
+            msoaxon that was rebound to what no worker can be sent, are
+            refused before the folder is touched.
         ValueError: As batch does, for k and n that are no part, and for a
             folder that holds another batch or a damaged file.
     """
@@ -570,17 +572,19 @@ def batch_part(
     )
     if seeded and seed is None:
         raise ValueError("batch_part needs a seed: None differs in each part")
-    _parallel._whole(workers)
+    count = _parallel._whole(workers)
     _checks.check_environment()
     if not isinstance(executor, futures.Executor | None):
         raise TypeError(f"executor must be an Executor, got {executor!r}")
+    mine = [i for i in range(len(cells)) if _part_of(i, n) == k]
+    if executor is not None or (count != 1 and len(mine) > 1):
+        _parallel._sendable()  # refuses a rebound constant that cannot be sent
     part, shapes = _described(folder, quantity, cells, k, n, seed, kw)
     # before the manifest: nothing is added to a folder of other files
     names = _names(folder).get(k, []) if folder.exists() else []
     part.publish()
     rows: list[Any] = [None] * len(cells)
     part.load(_journals(names), rows, [None] * len(cells))
-    mine = [i for i in range(len(cells)) if _part_of(i, n) == k]
     tasks = []
     for i in mine:
         if rows[i] is None:
