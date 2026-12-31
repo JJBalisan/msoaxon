@@ -38,7 +38,7 @@ import numbers
 import operator
 import sys
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -2043,6 +2043,300 @@ def with_axon(
         if ais_start <= 0
         else _tree_jac_sparsity(n, parent, child),
         labels=labels,
+    )
+
+
+# The roles of a cell's compartments (#609). Each compartment is the soma,
+# axon or a dendrite. "readout" is where a cell can be read: its node,
+# Multi(node=...), is one of these.
+ROLES = ("soma", "readout", "axon", "dendrite")
+_PART_ROLES = ("soma", "axon", "dendrite")
+
+
+def _dendrite_places(morph: "Morphology") -> tuple[int, np.ndarray]:
+    """Returns a cell's number of compartments and where its dendrites are.
+
+    The places are 0-based and sorted: those that `lateral` and `medial`
+    name, each once. A number that is no compartment of the cell after
+    the soma is not counted, as in _last_node.
+    """
+    n, lateral, medial = int(morph.n), morph.lateral, morph.medial
+    held = [np.ravel(d) for d in (lateral, medial) if d is not None]
+    if not held:
+        return n, np.arange(0)
+    places = np.unique(np.concatenate(held)) - 1
+    return n, places[(places >= 1) & (places < n)]
+
+
+def compartments(morph: Morphology | None, role: str) -> np.ndarray:
+    """Returns the numbers of the compartments of a cell that have a role.
+
+    The roles (ROLES) say what a compartment is, whatever its number:
+
+    - "soma": compartment 1, where a run puts its input by default.
+    - "dendrite": the compartments that `lateral` and `medial` name.
+    - "axon": every other compartment. A hillock is part of it.
+    - "readout": where the cell can be read, the range of Multi(node=...):
+      the soma and the compartments up to the first dendrite.
+
+    Each compartment is the soma, axon or a dendrite. The labels of a
+    Morphology are finer names ("AIS", "node") and are not used here.
+
+    Args:
+        morph: The cell's morphology; None is LUMPED.
+        role: One of ROLES.
+
+    Returns:
+        The 1-indexed numbers, in rising order, in a new array; an empty
+        one if the cell has no such compartment.
+
+    Raises:
+        TypeError: If morph is not a Morphology itself. One of a class of
+            your own is not read: a run takes the default chain's layout
+            for it, as msoaxon 1.x did.
+        ValueError: For a role that is not one of ROLES.
+    """
+    if role not in ROLES:
+        raise _checks.fault(
+            ValueError,
+            f"role must be one of {', '.join(map(repr, ROLES))}, got {role!r}",
+            "role",
+            "compartments",
+        )
+    own = _read_once(_given("morph", morph) or LUMPED)
+    if type(own) is not Morphology:
+        raise _checks.fault(
+            TypeError,
+            "morph must be a Morphology itself, got "
+            f"{_checks.shown(own)}: one of a class of your own has no "
+            "roles",
+            "morph",
+            "compartments",
+        )
+    if role == "soma":
+        return np.array([1])
+    n, places = _dendrite_places(own)
+    if role == "dendrite":
+        return places + 1
+    if role == "axon":
+        return np.setdiff1d(np.arange(1, n), places) + 1
+    # up to the first dendrite: _last_node's rule (#606)
+    return np.arange(1, (places[0] if places.size else n) + 1)
+
+
+def _tree_parents(parents: Any, n: int) -> np.ndarray:
+    """Returns tree()'s parents 0-based, checked: they form one tree.
+
+    Each part after the soma hangs on one part. So the parts form a tree
+    exactly when every part leads to the soma: one that does not is in a
+    loop, or hangs on one.
+
+    Raises:
+        TypeError: For a parent that is no whole number.
+        ValueError: For another count than n - 1, an orphan part (no
+            parent, or one that the cell does not have) and a loop.
+    """
+    parents = list(parents)
+    if len(parents) != n - 1:
+        raise _checks.fault(
+            ValueError,
+            "parents must have one number for each part after the soma, "
+            f"{n - 1}, got {len(parents)}",
+            "parents",
+            "tree",
+        )
+    for part, parent in enumerate(parents, start=2):
+        if parent is None:
+            raise _checks.fault(
+                ValueError,
+                f"part {part} has no parent (an orphan): only the soma, "
+                "part 1, has none",
+                "parents",
+                "tree",
+            )
+        if type(parent) is not int and not _checks.is_numpy_integer(
+            type(parent)
+        ):
+            raise _checks.fault(
+                TypeError,
+                "parents must hold whole numbers, got "
+                f"{_checks.shown(parent)} for part {part}",
+                "parents",
+                "tree",
+            )
+        if not 1 <= parent <= n:
+            raise _checks.fault(
+                ValueError,
+                f"part {part} hangs on part {parent}, which the cell does "
+                f"not have (an orphan): its parts are 1..{n}",
+                "parents",
+                "tree",
+            )
+    up = [0, 0, *(int(parent) for parent in parents)]  # up[part]
+    leads = {1}  # the parts known to lead to the soma
+    for start in range(2, n + 1):
+        path, part = [], start
+        while part not in leads and part not in path:
+            path.append(part)
+            part = up[part]
+        if part not in leads:  # back at a part of this path
+            loop = [*path[path.index(part) :], part]
+            raise _checks.fault(
+                ValueError,
+                f"parts {' -> '.join(map(str, loop))} hang on each other "
+                "(a loop): every part must lead to the soma, part 1",
+                "parents",
+                "tree",
+            )
+        leads.update(path)
+    return np.array(up[2:], dtype=np.int64) - 1
+
+
+def _per_part(name: str, value: Any, count: int) -> np.ndarray:
+    """Returns one of tree()'s arrays in double, one number for each part.
+
+    Raises:
+        TypeError: For what is no plain numbers (_checks.only_plain).
+        ValueError: For another count.
+    """
+    _checks.only_plain(name, value, "tree")
+    a = np.asarray(value, dtype=float)
+    if a.shape != (count,):
+        what = "edge" if name == "g_ax" else "part"
+        raise _checks.fault(
+            ValueError,
+            f"{name} must have one number for each {what}, {count}, got "
+            f"shape {a.shape}",
+            name,
+            "tree",
+        )
+    return a
+
+
+def tree(
+    *,
+    roles: Sequence[str],
+    parents: Sequence[int],
+    g_ax: np.ndarray | Sequence[float],
+    sa: np.ndarray | Sequence[float],
+    cap: np.ndarray | Sequence[float],
+    g_na: np.ndarray | Sequence[float],
+    g_kht: np.ndarray | Sequence[float],
+    g_klt: np.ndarray | Sequence[float],
+    g_h: np.ndarray | Sequence[float],
+    g_lk: np.ndarray | Sequence[float],
+    labels: Sequence[str] | None = None,
+    key: str | tuple[Any, ...] = "tree",
+) -> Morphology:
+    """Builds a Morphology from parts that name their parents (#609).
+
+    A part is one compartment. The parts are numbered from 1 in the order
+    given, and that is the number of each compartment: part 1 is the
+    soma. Every other part hangs on one part, its parent, and the parts
+    must form a tree: a part without a parent in the cell (an orphan) and
+    parts that hang on each other (a loop) are refused. A part may come
+    before its parent.
+
+    The values are those of a Morphology, in its units. Nothing is
+    computed from a geometry here: give the area of each part and the
+    conductance of each edge.
+
+    Args:
+        roles: What each part is: "soma" (the first part, and only that
+            one), "axon" or "dendrite". See compartments(). Where a cell
+            is read is not a role of a part: it is the cell's node.
+        parents: For each part after the soma, the number of the part it
+            hangs on (1-indexed): n - 1 numbers for n parts.
+        g_ax: The axial conductance between each of those parts and its
+            parent [S], in the same order.
+        sa: Membrane area of each part [um^2].
+        cap: Capacitance of each part [ms nS/um^2].
+        g_na: Na density of each part [nS/um^2].
+        g_kht: KHT density of each part [nS/um^2].
+        g_klt: KLT density of each part [nS/um^2].
+        g_h: h density of each part [nS/um^2].
+        g_lk: Leak density of each part [nS/um^2].
+        labels: A name for each part; None: its role. membrane() and
+            the initiation module go by the labels "AIS" and "node". A
+            dendrite labelled "medial dendrite" is listed in `medial`,
+            every other dendrite in `lateral`: runs treat the two alike.
+        key: A label that says how the cell was built. Nothing compares
+            it.
+
+    Returns:
+        The Morphology. Built of the values of one that was built by
+        hand, it equals that one to the last bit.
+
+    Raises:
+        TypeError: For a parent that is no whole number, and for values
+            that are not plain numbers.
+        ValueError: For roles that do not start with the one soma or
+            hold another word, an orphan part, a loop, and a count of
+            values that is not that of the parts.
+    """
+    roles = tuple(roles)
+    n = len(roles)
+    for i, role in enumerate(roles):
+        if role not in _PART_ROLES:
+            hint = ""
+            if role == "readout":
+                hint = ": where a cell is read is its node, Multi(node=...)"
+            raise _checks.fault(
+                ValueError,
+                f'roles[{i}] must be "soma", "axon" or "dendrite", got '
+                f"{role!r}{hint}",
+                "roles",
+                "tree",
+            )
+    if roles[:1] != ("soma",) or "soma" in roles[1:]:
+        raise _checks.fault(
+            ValueError,
+            'roles must start with the one "soma": part 1 is the soma, and '
+            f"no other part is, got {list(roles[:3])!r}",
+            "roles",
+            "tree",
+        )
+    parent, child = _tree_parents(parents, n), np.arange(1, n)
+    densities = {
+        name: _per_part(name, value, n)
+        for name, value in (
+            ("sa", sa),
+            ("cap", cap),
+            ("g_na", g_na),
+            ("g_kht", g_kht),
+            ("g_klt", g_klt),
+            ("g_h", g_h),
+            ("g_lk", g_lk),
+        )
+    }
+    g_ax = _per_part("g_ax", g_ax, n - 1)
+    labels = roles if labels is None else tuple(labels)
+    if len(labels) != n:
+        raise _checks.fault(
+            ValueError,
+            f"labels must have one name for each part, {n}, got {len(labels)}",
+            "labels",
+            "tree",
+        )
+    numbers = np.arange(1, n + 1)
+    dendrite = np.array([role == "dendrite" for role in roles])
+    medial = dendrite & np.array(
+        [label == "medial dendrite" for label in labels]
+    )
+    sides = (numbers[dendrite & ~medial], numbers[medial])
+    lateral, medial = (side if side.size else None for side in sides)
+    return Morphology(
+        key=key,
+        n=n,
+        **densities,
+        parent=parent,
+        child=child,
+        g_ax=g_ax,
+        chain=bool(np.array_equal(parent, child - 1)),
+        jac=_tree_jac_sparsity(n, parent, child),
+        labels=labels,
+        lateral=lateral,
+        medial=medial,
     )
 
 

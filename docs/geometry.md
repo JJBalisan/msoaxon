@@ -650,3 +650,56 @@ What the higher resistivity does:
   17 mV.
 
 So 200 Ω·cm doesn't reconcile the two variants. 100 stays the default.
+
+## Parts of a cell and a tree of your own
+
+A cell's compartments have numbers, counted from 1, and roles. The roles
+say what a compartment is, whatever its number:
+
+- `"soma"`: compartment 1.
+- `"dendrite"`: the compartments that the morphology's `lateral` and
+  `medial` name.
+- `"axon"`: every other compartment. A hillock is part of the axon.
+- `"readout"`: where the cell can be read, the range of `Multi(node=...)`.
+  These are the soma and the compartments up to the first dendrite.
+
+`multi.compartments(morph, role)` returns the numbers:
+
+```python
+from msoaxon import multi
+
+morph = multi.with_dendrites(n_seg=3)
+print(multi.compartments(morph, "dendrite"))  # [46 47 48 49 50 51]
+print(multi.compartments(morph, "readout")[-1])  # 45
+```
+
+`multi.tree(...)` builds a `Morphology` from parts. A part is one
+compartment. The parts are numbered in the order given. Part 1 is the soma,
+and every other part names the part it hangs on:
+
+```python
+cell = multi.tree(
+    roles=["soma", "axon", "axon", "dendrite"],
+    parents=[1, 2, 1],  # of parts 2, 3 and 4
+    g_ax=[2.4e-7, 1.1e-7, 3.0e-7],  # each part to its parent [S]
+    sa=[8750.0, 34.0, 20.7, 800.0],  # [um^2]
+    cap=[0.008, 0.008, 0.008, 0.008],  # [ms nS/um^2]
+    g_na=[0.2, 4.0, 4.0, 0.0],  # [nS/um^2], as the other densities
+    g_kht=[0.1, 0.0, 0.0, 0.0],
+    g_klt=[1.55, 1.55, 1.55, 1.55],
+    g_h=[0.02, 0.02, 0.02, 0.02],
+    g_lk=[0.0005, 0.0005, 0.0005, 0.0005],
+    labels=["soma", "AIS", "AIS", "lateral dendrite"],
+)
+```
+
+The values are those of a `Morphology`, in its units. `tree` computes
+nothing from lengths or diameters. It checks that the parts form a tree.
+A part without a parent in the cell (an orphan) is refused. Parts that hang
+on each other (a loop) are refused too. Built from the values of a
+`Morphology` that was made by hand, the result equals that one to the last
+bit.
+
+The numbers above are examples, not a published cell. `multi.tree` and
+`multi.compartments` are new in 2.2.0 and are not yet among the names that
+stay until the next major version.

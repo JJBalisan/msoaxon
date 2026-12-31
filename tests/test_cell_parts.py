@@ -1,0 +1,348 @@
+"""The roles of a cell's compartments, and a tree built in public (#609).
+
+Code found the parts of a cell by the default chain's numbers. A cell now
+says which compartments are its soma, its axon and its dendrites, and
+where it can be read; multi.tree() builds a Morphology from parts that
+name their parents, and checks that they form a tree.
+"""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import Multi, constants as C, multi
+
+pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
+STEP = ("step", 1.0, 2.0, 4000.0, 3.0)
+FIELDS = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
+
+
+def by_hand(idx):
+    """An unbranched cell of the default chain's compartments `idx`."""
+    idx = np.asarray(idx)
+    n = len(idx)
+    parent, child = np.arange(n - 1), np.arange(1, n)
+    l_cm, xa_cm = C.L_CM[idx], C.XA_CM[idx]
+    return multi.Morphology(
+        key=("chain", n),
+        n=n,
+        **{name: getattr(multi.LUMPED, name)[idx] for name in FIELDS},
+        parent=parent,
+        child=child,
+        g_ax=(2 / multi.R_AXIAL)
+        / (l_cm[:-1] / xa_cm[:-1] + l_cm[1:] / xa_cm[1:]),
+        chain=True,
+        jac=multi._tree_jac_sparsity(n, parent, child),
+        labels=tuple(multi.LUMPED.labels[i] for i in idx),
+    )
+
+
+FIVE = by_hand(np.arange(5))
+
+
+def parts_of(morph, **changes):
+    """multi.tree()'s arguments for the cell that `morph` is."""
+    n = morph.n
+    dendrites = set()
+    for numbers in (morph.lateral, morph.medial):
+        dendrites.update([] if numbers is None else numbers.tolist())
+    roles = ["soma"] + [
+        "dendrite" if number in dendrites else "axon"
+        for number in range(2, n + 1)
+    ]
+    assert np.array_equal(morph.child, np.arange(1, n))
+    given = {
+        "roles": roles,
+        "parents": (morph.parent + 1).tolist(),
+        "g_ax": morph.g_ax,
+        "labels": morph.labels,
+        **{name: getattr(morph, name) for name in FIELDS},
+    }
+    return given | changes
+
+
+def raw(morph):
+    """Every array of a Morphology, as bytes."""
+    values = [getattr(morph, f.name) for f in dataclasses.fields(morph)]
+    arrays = [v for v in values if isinstance(v, np.ndarray)]
+    jac = morph.jac
+    return [a.tobytes() for a in (*arrays, jac.indices, jac.indptr, jac.data)]
+
+
+def refusal(call, kind=ValueError):
+    with pytest.raises(kind) as caught:
+        call()
+    return str(caught.value)
+
+
+# --- the roles ---------------------------------------------------------------
+
+
+def test_the_default_cell_is_a_soma_and_an_axon():
+    assert multi.ROLES == ("soma", "readout", "axon", "dendrite")
+    for morph in (None, multi.LUMPED, multi.with_axon()):
+        assert multi.compartments(morph, "soma").tolist() == [1]
+        assert np.array_equal(
+            multi.compartments(morph, "axon"), np.arange(2, 46)
+        )
+        assert multi.compartments(morph, "dendrite").size == 0
+        assert np.array_equal(
+            multi.compartments(morph, "readout"), np.arange(1, 46)
+        )
+
+
+def test_a_hillock_is_part_of_the_axon():
+    morph = multi.with_axon(ais_start=4.0)
+    assert np.array_equal(multi.compartments(morph, "axon"), np.arange(2, 47))
+    assert np.array_equal(
+        multi.compartments(morph, "readout"), np.arange(1, 47)
+    )
+
+
+def test_dendrites_are_the_cell_s_own_lateral_and_medial():
+    morph = multi.with_dendrites(n_seg=3)
+    assert np.array_equal(multi.compartments(morph, "axon"), np.arange(2, 46))
+    assert np.array_equal(
+        multi.compartments(morph, "dendrite"), np.arange(46, 52)
+    )
+    assert np.array_equal(
+        multi.compartments(morph, "readout"), np.arange(1, 46)
+    )
+
+
+def test_a_dendrite_can_have_any_number():
+    morph = dataclasses.replace(FIVE, lateral=np.array([4]))
+    assert multi.compartments(morph, "dendrite").tolist() == [4]
+    assert multi.compartments(morph, "axon").tolist() == [2, 3, 5]
+    # a cell is read up to its first dendrite, the rule of #606
+    assert multi.compartments(morph, "readout").tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    "morph",
+    [
+        multi.LUMPED,
+        multi.with_axon(ais_start=4.0),
+        multi.with_dendrites(),
+        dataclasses.replace(FIVE, lateral=np.array([4]), medial=np.array([2])),
+    ],
+)
+def test_each_compartment_has_one_role_and_the_readout_is_the_node_range(
+    morph,
+):
+    shared = np.concatenate(
+        [
+            multi.compartments(morph, role)
+            for role in ("soma", "axon", "dendrite")
+        ]
+    )
+    assert sorted(shared.tolist()) == list(range(1, morph.n + 1))
+    last = multi._last_node(morph.n, morph.lateral, morph.medial)
+    assert np.array_equal(
+        multi.compartments(morph, "readout"), np.arange(1, last + 1)
+    )
+
+
+def test_the_numbers_are_the_caller_s_to_change():
+    numbers = multi.compartments(multi.with_dendrites(), "dendrite")
+    numbers[0] = 0
+    again = multi.compartments(multi.with_dendrites(), "dendrite")
+    assert again[0] == 46
+
+
+def test_an_unknown_role_is_refused():
+    assert refusal(lambda: multi.compartments(multi.LUMPED, "node")) == (
+        "role must be one of 'soma', 'readout', 'axon', 'dendrite', "
+        "got 'node' (role of compartments())"
+    )
+
+
+def test_what_is_no_morphology_has_no_roles():
+    class Own(multi.Morphology):
+        """A Morphology of a class of the caller's."""
+
+    fields = dataclasses.fields(FIVE)
+    own = Own(**{f.name: getattr(FIVE, f.name) for f in fields})
+    text = refusal(lambda: multi.compartments(own, "axon"), TypeError)
+    assert text.startswith("morph must be a Morphology itself")
+    with pytest.raises(TypeError, match="morph must be a Morphology"):
+        multi.compartments(45, "axon")
+
+
+# --- the builder -------------------------------------------------------------
+
+
+def test_five_parts_from_the_builder_are_the_cell_built_by_hand():
+    built = multi.tree(**parts_of(FIVE))
+    assert built == FIVE
+    assert hash(built) == hash(FIVE)
+    assert raw(built) == raw(FIVE)
+    assert (built.n, built.chain, built.labels) == (5, True, FIVE.labels)
+    assert built.lateral is None
+    assert built.medial is None
+
+
+def test_a_run_of_the_built_cell_has_the_bits_of_the_one_built_by_hand():
+    built = multi.tree(**parts_of(FIVE))
+    t_hand, x_hand = msoaxon.run(Multi(node=3, morph=FIVE), *STEP)
+    t_built, x_built = msoaxon.run(Multi(node=3, morph=built), *STEP)
+    assert x_hand[:, 2].max() > -30.0  # the axon rose by 40 mV
+    assert t_built.tobytes() == t_hand.tobytes()
+    assert x_built.tobytes() == x_hand.tobytes()
+
+
+@pytest.mark.parametrize(
+    "morph",
+    [
+        multi.LUMPED,
+        multi.with_axon(ais_start=4.0, internode_length=150.0),
+        multi.with_dendrites(),
+        multi.with_dendrites(n_seg=1, dendrite_ra=200.0),
+    ],
+)
+def test_the_builder_makes_the_cells_that_msoaxon_builds(morph):
+    built = multi.tree(**parts_of(morph))
+    assert built == morph
+    assert raw(built) == raw(morph)
+    assert built.chain is morph.chain
+    for name in ("lateral", "medial"):
+        mine, theirs = getattr(built, name), getattr(morph, name)
+        assert (mine is None) == (theirs is None)
+        assert mine is None or np.array_equal(mine, theirs)
+
+
+def test_labels_default_to_the_roles_and_the_key_is_kept():
+    given = parts_of(FIVE, key=("mine", 5))
+    del given["labels"]
+    built = multi.tree(**given)
+    assert built.labels == ("soma", "axon", "axon", "axon", "axon")
+    assert built.key == ("mine", 5)
+    assert multi.tree(**parts_of(FIVE)).key == "tree"
+
+
+def test_a_dendrite_goes_by_its_role_and_to_the_side_its_label_names():
+    built = multi.tree(
+        **parts_of(
+            FIVE,
+            roles=["soma", "axon", "dendrite", "axon", "dendrite"],
+            parents=[1, 1, 2, 1],
+            labels=["soma", "AIS", "medial dendrite", "node", "tuft"],
+        )
+    )
+    assert built.chain is False
+    assert built.lateral.tolist() == [5]
+    assert built.medial.tolist() == [3]
+    assert multi.compartments(built, "dendrite").tolist() == [3, 5]
+    assert multi.compartments(built, "axon").tolist() == [2, 4]
+    assert built.parent.tolist() == [0, 0, 1, 0]
+    assert built.child.tolist() == [1, 2, 3, 4]
+
+
+def test_a_part_can_come_before_its_parent():
+    # the chain 1-2-3-4-5 with its third and fourth compartments swapped
+    order = np.array([0, 1, 3, 2, 4])
+    swapped = multi.tree(
+        roles=["soma"] + ["axon"] * 4,
+        parents=[1, 4, 2, 3],
+        g_ax=FIVE.g_ax[[0, 2, 1, 3]],
+        labels=[FIVE.labels[i] for i in order],
+        **{name: getattr(FIVE, name)[order] for name in FIELDS},
+    )
+    assert swapped.chain is False
+    t, x = msoaxon.run(Multi(node=3, morph=FIVE), *STEP)
+    t2, x2 = msoaxon.run(Multi(node=4, morph=swapped), *STEP)
+    assert x[:, 2].max() > -30.0
+    volts = np.array([np.interp(t, t2, x2[:, k]) for k in np.argsort(order)])
+    assert np.abs(volts.T - x[:, :5]).max() < 1e-3  # [mV], of a 100 mV spike
+
+
+# --- what is no tree ---------------------------------------------------------
+
+
+def test_a_loop_is_refused():
+    assert refusal(
+        lambda: multi.tree(**parts_of(FIVE, parents=[1, 4, 3, 4]))
+    ) == (
+        "parts 3 -> 4 -> 3 hang on each other (a loop): every part must "
+        "lead to the soma, part 1 (parents of tree())"
+    )
+
+
+def test_a_part_that_hangs_on_itself_is_a_loop():
+    text = refusal(lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, 4, 2])))
+    assert text.startswith("parts 4 -> 4 hang on each other (a loop)")
+
+
+def test_a_part_that_hangs_on_a_loop_names_the_loop():
+    text = refusal(lambda: multi.tree(**parts_of(FIVE, parents=[5, 2, 3, 4])))
+    assert text.startswith("parts 2 -> 5 -> 4 -> 3 -> 2 hang on each other")
+
+
+def test_an_orphan_part_is_refused():
+    assert refusal(
+        lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, None, 4]))
+    ) == (
+        "part 4 has no parent (an orphan): only the soma, part 1, has "
+        "none (parents of tree())"
+    )
+
+
+@pytest.mark.parametrize("parent", [0, 6, -1])
+def test_a_parent_that_the_cell_does_not_have_is_refused(parent):
+    assert refusal(
+        lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4]))
+    ) == (
+        f"part 4 hangs on part {parent}, which the cell does not have (an "
+        "orphan): its parts are 1..5 (parents of tree())"
+    )
+
+
+@pytest.mark.parametrize("parent", [2.0, True, "2", [2]])
+def test_a_parent_is_a_whole_number(parent):
+    text = refusal(
+        lambda: multi.tree(**parts_of(FIVE, parents=[1, 2, parent, 4])),
+        TypeError,
+    )
+    assert text.startswith("parents must hold whole numbers")
+
+
+def test_the_first_part_is_the_one_soma():
+    for roles in (
+        ["axon", "soma", "axon", "axon", "axon"],
+        ["soma", "soma", "axon", "axon", "axon"],
+        [],
+    ):
+        text = refusal(
+            lambda roles=roles: multi.tree(**parts_of(FIVE, roles=roles))
+        )
+        assert text.startswith('roles must start with the one "soma"')
+
+
+def test_the_readout_is_no_role_of_a_part():
+    roles = ["soma", "readout", "axon", "axon", "axon"]
+    assert refusal(lambda: multi.tree(**parts_of(FIVE, roles=roles))) == (
+        'roles[1] must be "soma", "axon" or "dendrite", got \'readout\': '
+        "where a cell is read is its node, Multi(node=...) (roles of tree())"
+    )
+    roles[1] = "node"
+    text = refusal(lambda: multi.tree(**parts_of(FIVE, roles=roles)))
+    assert text == (
+        'roles[1] must be "soma", "axon" or "dendrite", got \'node\' '
+        "(roles of tree())"
+    )
+
+
+@pytest.mark.parametrize("name", [*FIELDS, "g_ax", "parents", "labels"])
+def test_each_part_has_one_value(name):
+    values = parts_of(FIVE)[name]
+    text = refusal(lambda: multi.tree(**parts_of(FIVE, **{name: values[:-1]})))
+    count = 4 if name in ("g_ax", "parents") else 5
+    assert f"{name} must have " in text
+    assert f", {count}, got " in text
+
+
+def test_a_value_that_is_no_plain_number_is_refused():
+    with pytest.raises(TypeError, match="sa"):
+        multi.tree(**parts_of(FIVE, sa=["1", "2", "3", "4", "5"]))
