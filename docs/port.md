@@ -89,7 +89,9 @@ Both are frozen and hashable, and equal when their settings are; two
 morphologies are equal when their contents are, whatever their `key` (#322).
 A list or array among `membrane` or `params` is kept as a tuple, so editing it
 later does not change the cell, and what a cell cannot keep unchanged (a dict,
-a set) is a `ValueError`.
+a set) is a `ValueError`. A search or a spike test on a `Multi` needs a
+`node` from 2 up: a spike is compartment `node` rising above the soma, and
+compartment 1 is the soma.
 Their defaults are -68 mV, node 3, `"active-full"` and a tolerance of 1e-8.
 `Multi.membrane` holds the keywords of
 `multi.membrane`, which is built at the object's `v0`; `Two.params` holds
@@ -133,9 +135,9 @@ the model's `(t, x)`. The functions that take a cell, by module:
   `ThresholdResonance`). `impedance_times` and `epsg_train_events` take no
   cell.
 
-`threshold.halving_threshold` (`BinarySearch.m`) takes MATLAB's arguments in
-MATLAB's places, with a `model_kw` dict of model keywords: it runs both
-models, so it takes no cell.
+`threshold.halving_threshold(stim, n_points, node, criterion, max_amp)`
+(`BinarySearch.m`) runs both models, so it takes no cell: model keywords go
+in its `model_kw` dict.
 
 A result with several values is a NamedTuple: read it by field, unpack it, or
 take `r._asdict()`. After the cell and the one or two arguments that every
@@ -457,10 +459,11 @@ differs: it ends with the function that you called, `... (events[0] of
 step_fires())`. Its class is the same.
 
 Of the 817 calls, 300 receive a named refusal for the `syn` (102), the `inh`
-(80 and, with both `dt_inh` and `inh`, 22 more) or the `criterion` (96). No
-call in which it is the cell or one of the events is refused, and none with
-a Python-defined function, a `functools.partial`, a module, a class or a
-list iterator as the `syn` or the `inh`; as the `criterion` each of these is
+(80 and, with both `dt_inh` and `inh`, 22 more) or the `criterion` (96).
+Every call in which it is the cell or one of the events has the same outcome
+without the checks and with them, and so has every call with a
+Python-defined function, a `functools.partial`, a module, a class or a list
+iterator as the `syn` or the `inh`; as the `criterion` each of these is
 refused by the rule for plain arguments above, with a `NotPlainError`.
 
 For a run the record also holds where the trace spikes, exactly.

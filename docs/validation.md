@@ -247,8 +247,8 @@ a sweep shows it once. The results stay as above.
   ```
 
   The table is the Rust integrator's (targets and
-  calibration both). The numpy equations under scipy's BDF, as msoaxon
-  1.14.0 ran them, gave the same values to the digits shown
+  calibration both). The numpy equations under scipy's BDF, which the
+  package held during the port, gave the same values to the digits shown
   except at node 4, 78.93 nS against scipy's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the
   search within one integrator, not the agreement between them.

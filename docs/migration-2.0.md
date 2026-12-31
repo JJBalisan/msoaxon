@@ -1,8 +1,8 @@
 # Moving from msoaxon 1.x to 2.0
 
-## The main steps
+For scripts and results of msoaxon 1.14.0.
 
-For scripts and results of msoaxon 1.14.0:
+## The main steps
 
 1. Install `msoaxon-core` (see "Installing").
 2. Remove `mode=`, `MSOAXON_MODE=exact` or `fast`, `--mode` and any filter
@@ -11,8 +11,9 @@ For scripts and results of msoaxon 1.14.0:
    `"multi"` or `"two"`, `v0`, `node`, `mem=` and `model_kw`.
 4. Use the new names of the table below. An old name raises an error that
    gives the new one and this page.
-5. Read results by field: `r.width`, not `r[0]` or `r["width"]`. A result
-   still unpacks, and `r._asdict()` gives the old dict.
+5. Where a function returned a dict, read the result by field:
+   `r.amplitude`, not `r["amplitude"]`; `r._asdict()` gives the dict. A
+   result that was a tuple still unpacks and indexes.
 6. Look for the lines that fail without an error ("Lines that run but mean
    something else").
 
@@ -22,8 +23,7 @@ Installing msoaxon from PyPI installs `msoaxon-core` too. msoaxon needs it
 at its own version: without it `import msoaxon` fails and says how to repair
 that. Remove the old package first: `uv pip uninstall msoaxon-fast`. Never run
 `pip install msoaxon-fast`: this project has not put that name on PyPI and
-never will, so whatever is there is somebody else's code. 2.0 needs at least
-numpy 2.0.0, scipy 1.13.0, matplotlib 3.9.0 and threadpoolctl 3.1.0.
+never will, so whatever is there is somebody else's code.
 [The Rust engine](rust.md#the-rust-right-hand-sides) says how to install
 from a checkout, with and without cargo.
 
@@ -110,8 +110,6 @@ the same model.
 - `Multi(morph=mem.morph)` and `multi.mso_axon(..., morph=mem.morph)` run the
   plain cell, without the membrane's settings. Write `Multi(morph=cell,
   membrane={...})` and `multi.mso_axon(..., mem=mem)`.
-- `multi.membrane(-68.0, morph=a.morph, ...)` loses the settings of `a`. Give
-  all settings in one call.
 - `morph.jac * other` multiplies entry by entry: `jac` is a
   `scipy.sparse.csc_array`. Write `morph.jac @ other`.
 - `r is None` and `r.amplitude is None` are never true for `ap_amplitude`.

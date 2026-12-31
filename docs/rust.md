@@ -49,7 +49,7 @@ began as a port of one function, the 45-compartment model's equations in
 numpy, which spent nearly all of its time in numpy's per-call overhead on
 45-element arrays. It first ran under scipy's BDF solver. This section says
 how the port was made. "The scipy runs" below are runs of the numpy
-equations under scipy's BDF, as msoaxon 1.14.0 made them.
+equations under scipy's BDF, which the package held during the port.
 
 msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
@@ -214,9 +214,9 @@ reproduced:
 `x ** 2` is libm `pow` (numpy's arrays use `x * x`; they differ in the last bit
 now and then), and `i[soma].sum()` is numpy's pairwise sum.
 
-**Speed** of that first step, both under scipy's BDF, measured with msoaxon
-1.14.0 (Apple M1 Max, Python 3.12, best of 3; the machine was busy, so read
-the ratios rather than the seconds):
+**Speed** of that first step, both under scipy's BDF (Apple M1 Max, Python
+3.12, best of 3; the machine was busy, so read the ratios rather than the
+seconds):
 
 | | numpy equations | Rust equations | Speed-up |
 |---|---|---|---|
@@ -369,7 +369,8 @@ have an analytic Jacobian on a fixed pattern (`two::jac_sparsity`; both
 voltages couple, since an input into the axon is driven by the soma voltage)
 and the Newton matrix goes to faer's sparse LU, the tree solver's shape being
 the 45-compartment model's. `TwoCpt.m` integrates at
-`RTOL = ATOL = 1e-6`, where Rust's and the scipy runs differed by about the golden
+`RTOL = ATOL = 1e-6`, where Rust's and the scipy runs differed by about the
+golden
 tolerance (rtol 1e-4 / atol 5e-3 mV) at one point on an upstroke, and which runs
 crossed it depended on the platform: a synaptic input was at 0.99 of it on
 darwin-arm64 and 1.09 on Linux x86-64. At 1e-8, as for the 45-compartment model,
@@ -419,8 +420,8 @@ set when the pool is made, so `warnings.simplefilter("ignore",
 msoaxon.UnstableRestWarning)` before it silences them too.
 
 Speed of the 20 searches of `scripts/benchmark_search.py` (one pass at rel_tol
-1e-4, the reference not recomputed; measured with msoaxon 1.14.0, which held
-all three; Apple M1 Max, Python 3.13, with other work
+1e-4, the reference not recomputed; measured while the package held all
+three; Apple M1 Max, Python 3.13, with other work
 running at a load average of 20 to 46, so compare within the table):
 
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
@@ -467,11 +468,12 @@ approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in
 `tests/reference`, which gives the golden traces (`tests/test_golden.py`); P2 to
-P4 were made by the numpy and scipy code of msoaxon 1.14.0 and stay as they
-are.
+P4 were made by the numpy and scipy code that the package held during the
+port, and stay as they are (the fixtures' `provenance` names the commits).
 `tests/test_parity.py` checks the crate against them (`uv run pytest
 tests/test_parity.py -n 0 -rxXs`). Two checks tighten
-the solver to rtol = atol 1e-11, where the crate and that code agree (JJ, 7 Dec 2026): P2
+the solver to rtol = atol 1e-11, where the crate and that code agree (JJ,
+7 Dec 2026): P2
 for the two-compartment model only (the 45-compartment one stays at 1e-8),
 and P3f for the 45-compartment passive step (`Multi(tol=1e-11)`). P3g's
 reference is `scripts/publish_tables.py`'s own run.

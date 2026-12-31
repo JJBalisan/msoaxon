@@ -410,8 +410,8 @@ rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
 checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
-difference from the numpy equations under scipy's BDF, as msoaxon 1.14.0
-ran them, over all variants and recorded compartments [mV]:
+difference from the numpy equations under scipy's BDF, which the package
+held during the port, over all variants and recorded compartments [mV]:
 
 | Protocol | 1 µs | 0.5 µs |
 |---|---|---|
