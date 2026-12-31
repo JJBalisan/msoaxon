@@ -4,8 +4,10 @@
 
 This makes P1 again, whose reference is the model in tests/reference with
 scipy's solver (#321), and keeps the rest of --out. P2 to P4 are searches of
-the package in msoaxon 1.x's exact mode (docs/design/rust-port.md, section 3),
-so nothing can make them again: they stay as committed. tests/test_golden.py
+the package in msoaxon 1.x's exact mode, so nothing can make them again: they
+stay as committed. Section 3 of
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
+says what each check is. tests/test_golden.py
 holds the reference to the committed P1, which the workflow made with numpy and
 OpenBLAS held to settings that give the same bits on any x86-64 runner.
 The fixtures are generated only by the "parity fixtures"

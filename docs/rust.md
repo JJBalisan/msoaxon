@@ -107,7 +107,7 @@ cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
 `sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
 and runs msoaxon's tests from its unpacked package on 3.14.
 msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
-read) and `scripts/`, not the prototypes or the workflows. Tests marked `repository` need such files, or the
+read) and `scripts/`, not the crate or the workflows. Tests marked `repository` need such files, or the
 git history, and skip there. Two of the scripts, `text_numbers.py` and
 `check_published.py`, compare results with the pages of `docs/`, which it does
 not hold either: they need a checkout and say so. The same job builds msoaxon's own wheel from its
@@ -443,8 +443,8 @@ search decision that the settled stop changes.
 ## Port contract
 
 [Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
-a Rust crate (plan: `docs/design/rust-port.md`; decisions:
-`docs/design/rust-port-decisions.md`). The crate is the primary interface
+a Rust crate (plan: [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md); decisions:
+[`docs/design/rust-port-decisions.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port-decisions.md)). The crate is the primary interface
 and Python is a front end over it (A2); the numpy and scipy code was the
 port's reference until the crate replaced it (A3, D3a, N1a, #321).
 
@@ -470,7 +470,7 @@ only reads finished runs (row 13, dropped); and the event-source searches
 Python callable (row 10b, skipped).
 
 **Parity.** The crate is held to the reference by the checks
-P1-P9 (`docs/design/rust-port.md`, section 3), with the tolerances JJ
+P1-P9 ([`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md), section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in

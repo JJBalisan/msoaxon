@@ -2,8 +2,10 @@
 
 The rates of change, the rests with their leaks, and the eigenvalues have to
 be identical (JJ, 17 Dec 2026); a trace, a threshold and a spike's time have
-the approved tolerances of docs/design/rust-port.md. msoaxon 1.x held the
-reference to its mode="exact" to the last bit, before 2.0.0 removed that mode.
+the approved tolerances of
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md.
+msoaxon 1.x held the reference to its mode="exact" to the last bit, before
+2.0.0 removed that mode.
 
 On Linux x86_64 numpy's AVX-512 functions round differently from the C
 library that the crate uses. There the "identical" tests need them off, for

@@ -1,4 +1,7 @@
-"""Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
+"""Parity harness skeleton for the #28 Rust port.
+
+The plan, its checks and its decisions:
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 
 Compares the port with a golden trace at that trace's tolerance (decision A4).
 The port is the crate driving a whole run, reached through the PyO3 binding
@@ -32,7 +35,7 @@ from msoaxon import Multi, _fast, multi, run, two
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
 PARITY = HERE.parent / "scripts" / "parity.py"
-# D8 (docs/design/rust-port.md, section 3), approved 30 Nov 2026: per check,
+# D8 (section 3 of the plan above), approved 30 Nov 2026: per check,
 # assert_allclose's rtol and atol in the check's own unit. P1 also needs
 # t_last equal exactly; P4 is exact. P3g's reference is publish_tables.py's
 # native run, not these fixtures.

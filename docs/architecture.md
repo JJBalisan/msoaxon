@@ -85,9 +85,9 @@ method for stiff equations, at one fixed version. It is pure Rust, so there is
 no C or Fortran library to build. What `integrate.rs` adds to it:
 
 - The Jacobian has few entries, at known places. The code hands over that
-  pattern and fills it from formulas. In the trial that chose diffsol, a model
-  of 315 states took 28 times less time per step with a sparse matrix than with
-  a full one.
+  pattern and fills it from formulas. In the
+  [trial that chose diffsol][trial], a model of 315 states took 28 times less
+  time per step with a sparse matrix than with a full one.
 - diffsol has no largest step. `integrate.rs` limits the growth of the step,
   and sets a stop time where that is not enough.
 - The step that finds an event ends after it. The state at the event is
@@ -145,3 +145,5 @@ if they give no spike.
   fork of a process with threads can hang. Where the system's default is to
   fork, msoaxon uses `forkserver`: a separate server process, without other
   threads, forks the workers (`pool_context` in `_parallel.py`).
+
+[trial]: https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe
