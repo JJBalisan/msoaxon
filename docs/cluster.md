@@ -130,8 +130,8 @@ if __name__ == "__main__":
   default): it sets the BLAS variables to one thread, and a quantity that has
   `workers` of its own, such as `spike_probability`, then runs inside its
   worker. With `--no-nanny` or `processes=False` each would start a pool of all
-  CPUs. Do not pass `workers` above 1 to the quantity: under a nanny it is an
-  error.
+  CPUs. Do not give the quantity `workers` above 1 (with `functools.partial`):
+  under a nanny every row then has an `error`.
 - **Errors**: a row whose run raised has its `error`, as always. If a worker
   process dies, Dask tries its rows on others. After the fourth death the call
   raises `KilledWorker`, mostly within 10 s, once after 30 s. Once a later
