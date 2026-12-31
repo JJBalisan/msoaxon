@@ -83,9 +83,8 @@ no C or Fortran library to build. What `integrate.rs` adds to it:
 
 - The Jacobian has few entries, at known places. The code hands over that
   pattern and fills it from formulas. In the
-  [trial that chose diffsol](https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe), a model
-  of 315 states took 28 times less time per step with a sparse matrix than with
-  a full one.
+  [trial that chose diffsol][trial], a model of 315 states took 28 times less
+  time per step with a sparse matrix than with a full one.
 - diffsol has no largest step. `integrate.rs` limits the growth of the step,
   and sets a stop time where that is not enough.
 - The step that finds an event ends after it. The state at the event is
@@ -121,3 +120,5 @@ the cell does not fire with no input
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
   the quantity takes one. Pools never fork, because a fork of a process with
   threads can hang.
+
+[trial]: https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe
