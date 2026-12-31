@@ -42,6 +42,11 @@ if TYPE_CHECKING:  # multi and two import this module
 
 RELEASES = "https://github.com/JJBalisan/msoaxon/releases"
 
+# What this package expects of msoaxon_core, as a number: a version covers
+# many states of the source. Raise it here and in rust/src/lib.rs (INTERFACE)
+# when the two must change together, or a build from before is used unnoticed
+_INTERFACE = 1
+
 
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
@@ -63,8 +68,8 @@ def _import_ext(
     Raises:
         ImportError: It is missing, does not load (a wheel built for another
             Python or architecture, a missing symbol), has another version
-            or is an older build of this one, without a name that is used
-            here; the message says which, and the command that repairs it.
+            or is another build of this one (_INTERFACE); the message says
+            which, and the command that repairs it.
     """
     try:
         ext = import_module("msoaxon_core")
@@ -81,15 +86,12 @@ def _import_ext(
     theirs = getattr(ext, "__version__", None)
     installed = _installed("msoaxon-core", version)
     if theirs == ours and installed in (ours, None):
-        # a version covers many states of the source between two releases
-        names = ("SolverBuildError", "SolverError")
-        lacks = [name for name in names if not hasattr(ext, name)]
-        if not lacks:
+        if getattr(ext, "INTERFACE", None) == _INTERFACE:
             return ext
         raise _import_error(
             f"cannot use the msoaxon-core {theirs} that is loaded: it was "
-            "built from older source of the same version (it has no "
-            f"{' and no '.join(lacks)}). Restart Python after the repair"
+            "built from other source of the same version. Restart Python "
+            "after the repair"
         )
     if installed != ours:
         raise _import_error(

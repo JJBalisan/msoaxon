@@ -75,6 +75,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
+/// The number of this interface with Python; `_fast._INTERFACE` must equal it
+/// and says when to raise both.
+const INTERFACE: u32 = 1;
+
 // Building a problem used to raise ValueError. Running it raises RuntimeError.
 pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
 pyo3::create_exception!(msoaxon_core, SolverError, PyRuntimeError);
@@ -2125,6 +2129,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
+    m.add("INTERFACE", INTERFACE)?;
     m.add("SolverBuildError", m.py().get_type::<SolverBuildError>())?;
     m.add("SolverError", m.py().get_type::<SolverError>())?;
     m.add_class::<MultiRhs>()?;
