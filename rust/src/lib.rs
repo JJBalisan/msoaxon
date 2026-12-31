@@ -79,9 +79,24 @@ use std::time::{Duration, Instant};
 pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
 pyo3::create_exception!(msoaxon_core, SolverError, PyRuntimeError);
 
+/// `err`, made here, with the attribute `name`. By it Python knows an error
+/// as the extension's: a signal's handler can raise any class with any text,
+/// and what it raised is handed on as it is (`segment_err`).
+fn noted<'py>(py: Python<'py>, err: PyErr, name: &str, value: impl IntoPyObject<'py>) -> PyErr {
+    match err.value(py).setattr(name, value) {
+        Ok(()) => err,
+        Err(other) => other,
+    }
+}
+
+/// The mark of a failure of the solver (`_bisect.marked`).
+fn from_solver(err: PyErr) -> PyErr {
+    Python::attach(|py| noted(py, err, "from_solver", true))
+}
+
 fn py_err(e: core::CoreError) -> PyErr {
     match e {
-        core::CoreError::Solver(message) => SolverBuildError::new_err(message),
+        core::CoreError::Solver(message) => from_solver(SolverBuildError::new_err(message)),
         core::CoreError::Other(message) => spikes_err(message),
     }
 }
@@ -1122,11 +1137,22 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
         if message == BUSY {
             return Busy.into();
         }
+        if let Some(at) = message.strip_prefix(integrate::TOO_SHORT) {
+            // for _common.input_error, which names the caller's argument
+            return noted(
+                py,
+                PyValueError::new_err(message.clone()),
+                "too_short_at",
+                at,
+            );
+        }
         return spikes_err(message);
     }
     let repr = |x: f64| PyFloat::new(py, x).repr().map(|r| r.to_string());
     match (repr(a), repr(b)) {
-        (Ok(a), Ok(b)) => SolverError::new_err(format!("integration failed on [{a}, {b}]: {e}")),
+        (Ok(a), Ok(b)) => from_solver(SolverError::new_err(format!(
+            "integration failed on [{a}, {b}]: {e}"
+        ))),
         (Err(err), _) | (_, Err(err)) => err,
     }
 }
@@ -1134,14 +1160,14 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
 /// The same for a search's run, with the run's amplitude as the exception's
 /// `amplitude` (`_dispatch.untested` names it, #477).
 fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
-    let err = segment_err(py, a, b, e);
     // not on what a signal's handler raised: that is the caller's object
-    if err.value(py).is_exact_instance_of::<SolverError>() {
-        if let Err(other) = err.value(py).setattr("amplitude", at) {
-            return other;
-        }
+    let solver = matches!(e, core::CoreError::Solver(_));
+    let err = segment_err(py, a, b, e);
+    if solver {
+        noted(py, err, "amplitude", at)
+    } else {
+        err
     }
-    err
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).

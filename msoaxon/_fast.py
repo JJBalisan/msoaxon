@@ -17,6 +17,7 @@ import dataclasses
 import functools
 import importlib
 import importlib.metadata
+import inspect
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
@@ -156,23 +157,22 @@ def _solver(
     own: _bisect.Own | None = None,
     **kw: object,
 ) -> _Got:
-    """Calls into the Rust solver, and marks a failure of it as its own.
+    """Calls into the Rust solver, and claims a failure of it for `own`.
 
-    Claim only the extension's SolverError for this search. A caller's
-    RuntimeError can have the same message. Argument conversions happen
+    Own.claim takes only what the extension marked as the solver's: a
+    signal's handler can raise any class here. Argument conversions happen
     before this call, so failures there do not belong to this search.
     """
     try:
         return call(*args, **kw)
     except _ext.SolverError as e:
-        e.from_solver = True
         if own is not None:
             own.claim(e)
         raise
 
 
 def _plain(call: Callable[..., _Got], /, *args: object, **kw: object) -> _Got:
-    """Calls `call`, its SolverError raised as a plain RuntimeError.
+    """Calls `call`, a failure of the solver raised as a plain RuntimeError.
 
     For the calls whose error reaches the user as it is: trials and
     searches. The others go through _common.integrate, which makes a
@@ -182,6 +182,8 @@ def _plain(call: Callable[..., _Got], /, *args: object, **kw: object) -> _Got:
     try:
         return call(*args, **kw)
     except _ext.SolverError as e:
+        if not _bisect.raised_by_solver(e):
+            raise  # a signal handler's
         plain = RuntimeError(*e.args)
         # the solver's mark, its search, the amplitude and any notes
         vars(plain).update(vars(e))
@@ -756,6 +758,8 @@ class Native:
             try:
                 self._integrator = self._rhs.integrator()
             except _ext.SolverBuildError as e:
+                if _bisect.marked(e, _ext.SolverBuildError) is not True:
+                    raise  # a signal handler's
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
                 failed = _ext.SolverError(
                     f"integration failed on [{a}, {b}]: {e}"
@@ -765,6 +769,15 @@ class Native:
                     own.claim(failed)
                 raise failed from e
         return self._integrator
+
+
+@functools.lru_cache(maxsize=4)
+def _can_scan(integrator: type) -> bool:
+    """Whether the extension's searches take `scan` (#305).
+
+    Asked before the call: a TypeError of the call may be a caller's.
+    """
+    return "scan" in inspect.signature(integrator.smallest_crossing).parameters
 
 
 class NativeSearch:
@@ -816,6 +829,12 @@ class NativeSearch:
             RuntimeError: With scan, if the installed extension was built
                 before it had one (#305); other searches still run.
         """
+        if scan and not _can_scan(type(self._it)):
+            raise RuntimeError(
+                "the installed msoaxon-core extension is older than this "
+                "msoaxon and cannot search a train's threshold; rebuild it "
+                "(uv sync --reinstall-package msoaxon-core)"
+            )
         kw = {"scan": True} if scan else {"descent": float(descent)}
         # converted once, before the call: what Rust gets is what is kept
         guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
@@ -853,14 +872,6 @@ class NativeSearch:
             ):
                 own.quiet = True
             raise
-        except TypeError as e:
-            if not scan or "scan" not in str(e):
-                raise
-            raise RuntimeError(
-                "the installed msoaxon-core extension is older than this "
-                "msoaxon and cannot search a train's threshold; rebuild it "
-                "(uv sync --reinstall-package msoaxon-core)"
-            ) from e
 
     def hold(self, n: int) -> 'NativeSearch':
         """Keeps the run's first n events at their peaks; returns self.
