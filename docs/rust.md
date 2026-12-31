@@ -127,8 +127,9 @@ there, `pip install msoaxon` takes the wheel from the index and needs
 neither cargo nor a download by hand; `[tool.uv.sources]` stays for development only
 (it makes uv build `rust/` instead of using the index).
 
-`preflight` uploads the crate under the name `msoaxon-core` only
-(`CRATE_PACKAGE` in `wheels.yml` is the name). It also fails,
+`preflight` checks that the crate's name is `msoaxon-core` (`CRATE_PACKAGE`
+in `wheels.yml` is the name), and `pypi-core` publishes it. `preflight` also
+fails,
 before any approval is asked for, unless msoaxon demands
 `msoaxon-core==X.Y.Z`, with the version of the release and no condition.
 
