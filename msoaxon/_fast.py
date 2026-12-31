@@ -161,6 +161,24 @@ def _solver(
         raise
 
 
+def _plain(call: Callable[..., _Got], /, *args: object, **kw: object) -> _Got:
+    """Calls `call`, its SolverError raised as a plain RuntimeError.
+
+    For the calls whose error reaches the user as it is: trials and
+    searches. The others go through _common.integrate, which makes a
+    RuntimeError of its own. A traceback and a failed row of batch() show
+    the class, and SolverError is for msoaxon's own code (#343).
+    """
+    try:
+        return call(*args, **kw)
+    except _ext.SolverError as e:
+        plain = RuntimeError(*e.args)
+        # the solver's mark, its search, the amplitude and any notes
+        vars(plain).update(vars(e))
+    # out here, so that SolverError does not become its __context__
+    raise plain
+
+
 Rhs = Callable[[float, np.ndarray], np.ndarray]
 
 
@@ -607,6 +625,7 @@ class Native:
             as _solve does (msoaxon_core.Integrator.event_trials).
         """
         return functools.partial(
+            _plain,
             self._integrator_for([0.0, t_end]).event_trials,
             quiet[1]._integrator_for([0.0, t_end]),
             _prefix_key(quiet[0], quiet[1]._gating),
@@ -796,7 +815,8 @@ class NativeSearch:
             if own.quiet:  # the run with no input is known (#477)
                 kw["quiet"] = True
         try:
-            found = _solver(
+            found = _plain(
+                _solver,
                 self._it.smallest_crossing,
                 self._y,
                 self._edges,
@@ -852,7 +872,8 @@ class NativeSearch:
         Returns:
             The last amplitude tested.
         """
-        return _solver(
+        return _plain(
+            _solver,
             self._it.halving,
             self._y,
             self._edges,
@@ -883,7 +904,8 @@ class NativeSearch:
             (x_no, x_yes) bracket of _bisect.crossing from (max_delay, 0)
             to delay_tol, the max_delay run's peak its first point.
         """
-        return _solver(
+        return _plain(
+            _solver,
             self._it.delay_crossing,
             self._y,
             (self._edges[0], self._edges[-1]),
@@ -916,7 +938,8 @@ class NativeSearch:
         if self.quiet is None:
             raise ValueError("pair_trials needs a run with a quiet prefix")
         quiet, y0 = self.quiet
-        return _solver(
+        return _plain(
+            _solver,
             self._it.pair_trials,
             y0,
             self._edges[-1],
