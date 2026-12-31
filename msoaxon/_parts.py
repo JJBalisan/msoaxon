@@ -85,11 +85,11 @@ def _classes() -> dict[str, type]:
 
 
 def _files() -> str:
-    """A digest of msoaxon's own files and of its compiled part."""
+    """A digest of msoaxon's modules, data files and compiled part."""
     digest = hashlib.sha256()
     for module in (__file__, _fast._ext.__file__):
         folder = pathlib.Path(os.path.dirname(module))
-        for path in sorted(folder.rglob("[!.]*.*")):  # no hidden file
+        for path in sorted([*folder.glob("[!.]*"), *folder.glob("data/[!.]*")]):
             if path.suffix in (".py", ".json", ".so", ".pyd"):
                 digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
@@ -100,10 +100,12 @@ _IMPORTED = _files()
 
 @functools.cache
 def _package() -> str:
-    """The digest of the files that this process runs msoaxon from.
+    """The digest of msoaxon's files, as this process first read them.
 
     A module that is only imported now can be of changed files: an error.
     """
+    if not __file__.endswith(".py"):
+        raise ValueError("a batch part needs msoaxon's source files (.py)")
     _classes()  # imports the rest
     if _files() != _IMPORTED:
         raise ValueError(
@@ -426,9 +428,9 @@ class _Part:
                     or _part_of(i, self.says["count"]) != self.says["part"]
                 ):
                     raise _damaged(path)
-                payload, seal = f.read(length), f.read(_SEAL)
-                if len(seal) < _SEAL:
-                    return
+                payload = f.read(length)
+                if len(payload) < length or len(seal := f.read(_SEAL)) < _SEAL:
+                    return  # at once: a file that is copied can still grow
                 if _seal(self.secret, head + payload) != seal:
                     raise _damaged(path)
                 yield i, seal, payload
@@ -611,8 +613,10 @@ def batch_part(
     is a saved part with other cells, seed, keywords, files of msoaxon or
     minor version of Python, or if quantity itself was edited; it and its
     arguments are compared again before and after every row. Not seen: a
-    change of the functions it calls, of globals (msoaxon's constants too),
-    of files it reads and of numerical libraries. Use a new folder after one.
+    change of functions it calls, globals (msoaxon's constants too), files it
+    reads and numerical libraries. Use a new folder after one. Do not edit or
+    reload msoaxon during a sweep: its files are compared as each process
+    first read them. After an edit, start Python again.
 
     Args:
         quantity: As for batch, but a function at the top level of a module
@@ -635,9 +639,8 @@ def batch_part(
             result that cannot be saved. All but the last are refused before
             the folder is touched.
         ValueError: As batch does, for k and n that are no part, for a
-            folder of another batch or with a damaged file. For a row, which
-            is not saved then, whose run changed its arguments or failed
-            because a filter makes a warning an error.
+            folder of another batch or with a damaged file, and for a row (not
+            saved) whose run changed its arguments or made a warning an error.
     """
     k = _checks.whole("k", k, "batch_part")
     n = _checks.whole("n", n, "batch_part")
@@ -700,8 +703,7 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
         ValueError: If a part is missing or not finished (the error names
             it), the parts are not of one batch, a file is damaged or does
             not belong there, or two runs saved different good results of a
-            row. A good one replaces a failed one; of two failed ones one is
-            kept.
+            row. (A good one replaces a failed one; of two failed, one is kept.)
         FileNotFoundError: If there is no such folder.
     """
     folder = pathlib.Path(folder)
@@ -721,15 +723,13 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
         _same(expected, part.says, folder / f"{k}.json")
     rows: dict[int, tuple] = {}
     every = range(first["rows"])
-    if len(parts) == n:
-        for k, part in parts.items():
-            part.load(journals[k], rows)
-        left = sorted({_part_of(i, n) for i in every if i not in rows})
-    else:
-        some = range(min(n, len(parts) + 10))  # n can be very large
-        left = [k for k in some if k not in parts]
+    for k, part in parts.items():
+        part.load(journals[k], rows)
+    begun = {_part_of(i, n) for i in every if i not in rows} & parts.keys()
+    some = range(min(n, len(parts) + 10))  # n can be very large
+    left = sorted(begun.union(k for k in some if k not in parts))
     if left:
-        lacking = max(len(left), n - len(parts))
+        lacking = n - len(parts) + len(begun)
         more = ", ..." if lacking > 10 else ""
         raise ValueError(
             f"{lacking} of {n} parts of {folder} missing or not finished: "

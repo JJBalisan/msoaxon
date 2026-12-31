@@ -73,7 +73,15 @@ and so is the order of a dict. **Not seen** are the functions that it calls,
 globals (msoaxon's constants too), files that it reads, and numerical libraries.
 After such a change use a new folder. As with `batch`, settings of the calling
 process (`numpy.seterr`, NumPy's global random state) reach the rows that run in
-it, and not those in a pool; the only row left of a part runs in the process.
+it, and not those in a pool; the only row left of a part runs in the process,
+unless an executor was supplied.
+
+**Do not edit or reload msoaxon while a sweep is under way**; after editing it,
+start Python again. The check compares the package's files as they were on disk
+when each process first read them. It does not see `importlib.reload`, and it
+reads the source files, not the loaded bytecode: a stale `.pyc` file, which
+Python can use after two edits of the same size within a second, is not seen
+either. An installation without the `.py` files is refused.
 
 **The function** must be at the top level of a module, or a `functools.partial`
 of one. A bound method, an object with `__call__`, a lambda and a nested
@@ -82,12 +90,14 @@ So is a decorated function if the decorator returns another one around it
 (`functools.wraps`, `functools.lru_cache`); one that returns the function
 itself, such as one that only registers it, is taken.
 
-The function, its arguments and msoaxon's files are compared again before and
-after every row, in the process that runs it. So a pool that still holds older
-code is an error, and so is a run that changes a default, an attribute or an
-argument in place (`x *= 2`), which the next row would get. That row is not
-saved. Nor is one that failed with a warning, which a warning filter made an
-error: another part may not have the filter, so the part stops. Remove it.
+The function and its arguments are compared again before and after every row, in
+the process that runs it, with the files of msoaxon as that process first read
+them. So a pool that still holds an older version of the function, or that was
+started before msoaxon was edited, is an error, and so is a run that changes a
+default, an attribute or an argument in place (`x *= 2`), which the next row
+would get. That row is not saved. Nor is one that failed with a warning, which a
+warning filter made an error: another part may not have the filter, so the part
+stops. Remove it.
 
 **Arguments** can be what results can be (below), and functions. A
 `functools.partial` can have no attributes of its own. An array must be
