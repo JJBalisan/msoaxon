@@ -5,6 +5,7 @@ with its own repr(). _checks.quoted shows it now: the repr() of a plain value,
 as before, and only the class of anything else.
 """
 
+import collections
 import enum
 import fractions
 
@@ -18,6 +19,7 @@ from msoaxon import (
     _checks,
     coincidence,
     initiation,
+    measure,
     models,
     multi,
     plotting,
@@ -314,3 +316,270 @@ def test_what_equals_an_option_name_is_still_taken(name):
         two.two_cpt(*args(model_type=name)), want, strict=True
     ):
         np.testing.assert_array_equal(got, exact)
+
+
+class Trap(str):
+    """Text of the caller's for a print option: NumPy asks its length."""
+
+    def _raises(self, *args):
+        raise AssertionError("the caller's print option ran")
+
+    __len__ = __str__ = __repr__ = __format__ = __add__ = __radd__ = _raises
+
+
+def _trapped(*args, **kw):
+    raise AssertionError("the caller's print option ran")
+
+
+TRAPS = {
+    "nanstr": {"nanstr": Trap("nan")},
+    "infstr": {"infstr": Trap("inf")},
+    "formatter": {"formatter": {"all": _trapped}},
+    "override_repr": {"override_repr": _trapped},
+}
+NAN = np.array([np.nan])
+NAN_0D = np.array(np.nan)
+TRAIN = np.array([np.nan, np.inf])
+T = np.linspace(0.0, 10.0, 5)
+
+# where an array of the caller's is shown in an error
+ARRAYS = {
+    "morph": lambda: Multi(morph=TRAIN),
+    "morph in a list": lambda: Multi(morph=[TRAIN]),
+    "morph of a dtype": lambda: Multi(morph=np.array([1j * np.nan])),
+    "a cell": lambda: models._kind(TRAIN),
+    "a bool array": lambda: Two(v0=np.array([True])),
+    "nodes": lambda: synaptic.bilateral_events(0, 1, nodes=NAN),
+    "v0": lambda: Two(v0=NAN_0D),
+    "tol": lambda: Two(tol=NAN),
+    "t_end": lambda: msoaxon.run(Two(), "step", 5.0, 10.0, 100.0, NAN),
+    "start": lambda: msoaxon.run(Two(), "ramp", NAN, 10.0, 100.0, 12.0),
+    "gM1": lambda: params(gM1=NAN),
+    "a scale of membrane": lambda: multi.membrane(-68.0, soma_klt_scale=NAN_0D),
+    "internode_scale": lambda: multi.with_axon(internode_scale=NAN),
+    "epsg_tau": lambda: synaptic.SynParams(epsg_tau=TRAIN),
+    "ih_axon_curve": lambda: params(ih_axon_curve=TRAIN),
+    "delay": lambda: coincidence.coincident_threshold(Two(), delay=NAN_0D),
+    "rel_tol": lambda: coincidence.coincident_threshold(Two(), rel_tol=NAN),
+    "p": lambda: measure.tuning_summary(T, np.full(5, -1.0)),
+    "a changed epsg_tau": lambda: run(
+        Two(), syn=_changed(synaptic.SynParams(), epsg_tau=(TRAIN, 1.0))
+    ),
+}
+
+
+def _changed(value, **fields):
+    """An input object whose fields were set after it was made."""
+    for name, field in fields.items():
+        object.__setattr__(value, name, field)
+    return value
+
+
+def _refusal(call):
+    with pytest.raises((TypeError, ValueError)) as error:
+        call()
+    return type(error.value), str(error.value)
+
+
+@pytest.mark.parametrize("option", TRAPS)
+@pytest.mark.parametrize("where", ARRAYS)
+def test_the_callers_print_options_do_not_apply(where, option):
+    if option not in np.get_printoptions():
+        pytest.skip(f"this NumPy has no {option}")
+    want = _refusal(ARRAYS[where])
+    with np.printoptions(**TRAPS[option]):
+        assert _refusal(ARRAYS[where]) == want
+
+
+ODD = {
+    "edgeitems": 1,
+    "floatmode": "fixed",
+    "formatter": {"all": _trapped},
+    "infstr": "INF",
+    "legacy": "1.25",
+    "linewidth": 20,
+    "nanstr": "NAN",
+    "override_repr": _trapped,
+    "precision": 2,
+    "sign": "+",
+    "suppress": True,
+    "threshold": 4,
+}
+
+
+def test_every_print_option_is_numpys_own_and_the_callers_come_back():
+    default = np.get_printoptions()
+    odd = {k: v for k, v in ODD.items() if k in default}
+    assert set(odd) == set(default)  # an option NumPy adds is missed here
+
+    def fails(_):
+        raise ZeroDivisionError
+
+    with np.printoptions(**odd):
+        before = np.get_printoptions()
+        assert _checks._printed(0, lambda _: np.get_printoptions()) == default
+        assert np.get_printoptions() == before
+        with pytest.raises(ZeroDivisionError):
+            _checks._printed(0, fails)
+        assert np.get_printoptions() == before
+        assert before["formatter"] is odd["formatter"]
+    assert np.get_printoptions() == default
+
+
+# with NumPy's default options, word for word as before the change
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.array([np.nan, 1.0, -np.inf]),
+        np.arange(2000.0) / 3,
+        np.ones((2, 3), np.float32),
+        np.array([True, False]),
+        np.array([1j]),
+        np.array(3.0),
+        [np.array([1.5]), "a"],
+    ],
+    ids=["nan", "long", "float32", "bool", "complex", "0-d", "in a list"],
+)
+def test_an_ordinary_array_is_shown_as_numpy_writes_it(value):
+    assert _refusal(lambda: models._kind(value))[1] == f"{CELL}{value!r}"
+
+
+def test_a_text_that_was_str_of_a_value_still_is():
+    # not repr: that of a NumPy number is np.float64(-1.0)
+    for value in (np.float64(-1.0), np.array(-1.0), -1.0):
+        text = _refusal(lambda v=value: multi.membrane(-68.0, q10=v))[1]
+        assert text == f"q10 must be > 0, got {value} (q10 of membrane())"
+
+
+# one case for each kind of array that docs/port.md names
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (np.array([1.0, 2.0]), "array([1., 2.])"),
+        (np.array([Own()]), "array(..., dtype=object) of shape (1,)"),
+        (
+            np.zeros(2, [("a", float)]),
+            f"array(..., dtype={_checks._class_name(type(np.dtype('V8')))}) "
+            "of shape (2,)",
+        ),
+        (np.ma.array([1.0]), "a numpy.ma.MaskedArray object"),
+        (np.ones(1).view(type("Mine", (np.ndarray,), {})), "a "),
+    ],
+    ids=["ordinary", "object", "structured", "masked", "own class"],
+)
+def test_each_kind_of_array_is_shown_as_the_docs_say(value, text):
+    message = _refusal(lambda: Multi(morph=value))[1]
+    assert f"Got {text}" in message
+
+
+# --- what a run finds in an object that was changed after it was made -------
+
+
+@pytest.mark.parametrize("nested", [[[[1.0]]], [[0.2, 0.3], [1.0, 2.0]]])
+@pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
+@pytest.mark.parametrize(
+    ("stim", "field", "what"),
+    [
+        ("step", "epsg_tau", "two numbers (rise, decay)"),
+        ("Synaptic", "epsg_tau", "two numbers (rise, decay)"),
+        ("Synaptic", "diff", "one number"),
+    ],
+)
+def test_a_nested_number_is_refused_by_name(cell, stim, field, what, nested):
+    syn = _changed(synaptic.SynParams(), **{field: nested})
+    kind, text = _refusal(lambda: run(cell, stim, syn=syn))
+    assert kind is TypeError
+    assert text == (
+        f"syn.{field} must be {what}, got {nested} "
+        f"(syn.{field} of msoaxon.run())"
+    )
+
+
+def test_a_number_nested_very_deep_is_named_too():
+    deep = 1.0
+    for _ in range(100):
+        deep = [deep]
+    for stim, field in (("step", "epsg_tau"), ("Synaptic", "diff")):
+        syn = _changed(synaptic.SynParams(), **{field: deep})
+        kind, text = _refusal(
+            lambda stim=stim, syn=syn: run(Two(), stim, syn=syn)
+        )
+        assert kind is TypeError
+        assert text.startswith(f"syn.{field} must be ")
+        assert text.endswith(
+            f"got a list object (syn.{field} of msoaxon.run())"
+        )
+
+
+@pytest.mark.parametrize(
+    ("tau", "kind"),
+    [
+        ([[0.2, 0.3], [1.0, 2.0]], TypeError),
+        ([1.0, [2.0]], TypeError),
+        ([[[1.0]]], ValueError),
+        (2.0, TypeError),
+    ],
+)
+def test_time_constants_that_are_no_pair_are_named(tau, kind):
+    assert _refusal(lambda: synaptic.check_epsg_tau(tau)) == (
+        kind,
+        f"epsg_tau must be two numbers (rise, decay), got {tau}",
+    )
+
+
+GOOD = synaptic.Event(5.0, 1, 40.0)
+
+
+@pytest.mark.parametrize("holder", [tuple, list, collections.deque])
+@pytest.mark.parametrize(
+    "more", [{}, {"criterion": coincidence.Relative(0.5)}], ids=["", "relative"]
+)
+@pytest.mark.parametrize(
+    ("field", "value", "kind", "says"),
+    [
+        (
+            "g",
+            "x",
+            _checks.NotPlainError,
+            "a number, got 'x': text is not taken",
+        ),
+        ("g", True, TypeError, "a number, not a bool, got True"),
+        ("t", 25.0, ValueError, "in [0, t_end=20.0), got 25.0"),
+        ("node", 99, ValueError, "1..45 (1-indexed), got 99"),
+    ],
+)
+def test_a_bad_event_of_event_lists_is_named_with_the_function(
+    holder, more, field, value, kind, says
+):
+    bad = _changed(synaptic.Event(5.0, 1, 40.0), **{field: value})
+    lists = [(GOOD,), holder([GOOD, bad])]
+    name = f"event_lists[1][1].{field}"
+    assert _refusal(
+        lambda: coincidence.spiking_trials(Two(), lists, workers=1, **more)
+    ) == (kind, f"{name} must be {says} ({name} of spiking_trials())")
+
+
+def test_another_error_of_the_trials_stays_as_it_is(monkeypatch):
+    error = ValueError("events[0] of the caller's own")
+
+    def fail(*args, **kw):
+        raise error
+
+    monkeypatch.setattr(coincidence, "_trial_spikes", fail)
+    with pytest.raises(ValueError, match="the caller's own") as e:
+        coincidence.spiking_trials(Two(), [(GOOD,)], workers=1)
+    assert e.value is error
+
+
+def test_an_event_of_the_callers_class_is_not_read_again():
+    class Mine(synaptic.Event):
+        pass
+
+    late = Mine(25.0, 1, 40.0)
+    kind, text = _refusal(
+        lambda: coincidence.spiking_trials(Two(), [(late,)], workers=1)
+    )
+    assert (kind, text) == (
+        ValueError,
+        "events[0].t must be in [0, t_end=20.0), got 25.0",
+    )
