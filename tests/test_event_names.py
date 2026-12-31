@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Event, Multi, Relative, Two, _checks, coincidence, synaptic
+from msoaxon import Event, Multi, Two, _checks, coincidence, synaptic
 
 GOOD = Event(5.0, 1, 40.0)
-RELATIVE = {"criterion": Relative(0.5)}
+RELATIVE = {"criterion": coincidence.Relative(0.5)}
 
 
 class Sub(Event):
@@ -74,11 +74,11 @@ def test_the_first_bad_event_is_named(kw):
 
 @pytest.mark.parametrize("kw", [{}, RELATIVE], ids=["mV", "relative"])
 def test_an_error_of_the_callers_own_is_the_same_object(kw):
-    class Own(ValueError):
+    class OwnError(ValueError):
         def __str__(self):
             raise AssertionError("asked for its text")
 
-    mine = Own("events[0].t must be mine")
+    mine = OwnError("events[0].t must be mine")
 
     class Raises:
         def __getattr__(self, name):
