@@ -112,6 +112,13 @@ AS_1X = (
     "code statement for statement. An object of msoaxon's own class is "
     "not read in this function: its reader (ONCE) is called for it"
 )
+SILENT = (
+    "an event of a class of the caller's: each field is read as often as "
+    "in 1.x, and in its order but for g. That is read before the onset's "
+    "draw, since an event of 0 nS uses none (#477), and is handed to "
+    "dataclasses.replace, which so does not read it again. Of an Event "
+    "itself the reader (ONCE) is called"
+)
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
     "a PairSource of the class itself (the functions that read these "
@@ -283,7 +290,7 @@ READS = {
         AS_1X,
         ["e.e_rev", "e.g", "e.node", "e.tau"],
     ),
-    "coincidence.py::_jittered": (AS_1X, ["e.e_rev", "e.g", "e.t"]),
+    "coincidence.py::_jittered": (SILENT, ["e.e_rev", "e.g", "e.t"]),
     "coincidence.py::_probability_events": (AS_1X, ["e.t"]),
     "coincidence.py::_resolve_criterion": (
         AS_1X,
@@ -600,7 +607,7 @@ def test_every_reason_is_one_of_the_table_s():
         *(ONCE, CELL, AS_1X, OWN_SYN, OWN_EVENTS, OWN_SOURCE),
         REFERENCE,
         *(STIMULUS, RESOLVED, OWN_SPIKES, SELF_CHECK, TEXT, BUNDLE, OTHER),
-        *(MADE, IS_NONE),
+        *(MADE, IS_NONE, SILENT),
     }
     assert {why for why, _ in READS.values()} <= reasons
 

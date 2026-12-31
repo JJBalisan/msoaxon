@@ -2265,7 +2265,7 @@ def _probability_trials(
         for _ in range(n_trials):
             size = amp * rng.normal(1, amp_cv)
             t1, t2 = START, START + d
-            if size != 0:  # EPSGs of 0 nS use no draw (_jittered)
+            if size != 0:  # EPSGs of 0 nS use no onset draw (_jittered)
                 t1 = START + rng.normal(0, jitter)
                 t2 = START + d + rng.normal(0, jitter)
             draws.append((size, t1, t2))
@@ -2304,10 +2304,12 @@ def _probability_events(
     `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
     criterion's reference follows the source, not the trials' jittered
     events. An event of no conductance leaves that reference unchanged
-    and uses no random draw (_jittered), so the trials' other events are
-    the same with and without it (#477). The trials keep it, at its own
-    onset: that is one more for the solver to stop at, which can decide a
-    trial within rounding of the criterion.
+    and uses no onset draw (_jittered), so the trials' other events are
+    the same with and without it (#477). The draw of the trial's amplitude
+    stays, one per trial. The trials keep the event, at its own onset:
+    that is one more for the solver to stop at, which can decide a trial
+    within rounding of the criterion, and it is where check_events judges
+    the event.
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
@@ -2362,8 +2364,9 @@ def _jittered(
     """One event of a trial, with its onset drawn (_probability_events).
 
     An event of 0 nS (or -0.0) keeps its onset, whatever the jitter, and
-    uses no draw: the draws after it are those of a call without it
-    (#477). As any onset, one before 0 ms is moved there.
+    uses no onset draw: the draws after it are those of a call without it
+    (#477). As any onset, one before 0 ms is moved there. The conductance
+    that counts is the trial's, after the source has used its amplitude.
 
     An Event itself is read here, once, and checked as read: this is
     another reading than the one of the onsets' check, so its onset is
@@ -2377,22 +2380,23 @@ def _jittered(
             width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
             t = t + rng.normal(0, width)
         return synaptic.Event(max(t, 0.0), node, g, tau, e_rev)
-    # of a class of the caller's: as in 1.x, statement for statement, but
-    # for its g, which is read first (one that is no dataclass is refused
-    # below, unread)
-    if dataclasses.is_dataclass(e) and e.g == 0:
-        return dataclasses.replace(e, t=max(e.t, 0.0))
-    return dataclasses.replace(
-        e,
-        t=max(
-            e.t
-            + rng.normal(
-                0,
-                jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter,
-            ),
-            0.0,
-        ),
-    )
+    # of a class of the caller's: each field is read as often as in 1.x, and
+    # in its order but for g. That is read before the draw, which it decides
+    # on, and handed to replace(), which would read it again. What is no
+    # dataclass is refused by replace(), as in 1.x, its g unread
+    t = e.t
+    width = jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter
+    drawn, once = None, {}
+    if dataclasses.is_dataclass(e):
+        g = e.g
+        if g == 0:
+            drawn = 0.0
+        # replace() refuses a g that the class does not take as an argument
+        if any(f.name == "g" and f.init for f in dataclasses.fields(e)):
+            once["g"] = g
+    if drawn is None:
+        drawn = rng.normal(0, width)
+    return dataclasses.replace(e, t=max(t + drawn, 0.0), **once)
 
 
 # --- the spike height, for a relative criterion -------------------------------
@@ -4104,9 +4108,14 @@ def spike_probability(
     every onset moves by N(0, jitter) ms, those of inhibitory events (a
     reversal below 0 mV) by N(0, inh_jitter) instead if that is given.
     An event of 0 nS is no input: it keeps its onset, whatever the jitter,
-    and uses no random draw, so the other events' noise is the same with
-    and without it (#477; msoaxon 2.0 used one, which moved the draws
-    after it). It is checked like any event.
+    and no onset is drawn for it, so the other events' noise is the same
+    with and without it (#477; an earlier msoaxon drew one, which moved
+    the draws after it). The draw of the trial's amplitude stays, one per
+    trial. What counts is the conductance in the trial: it can also be
+    exactly 0 because of that amplitude or of a source's own scaling. An
+    event of 0 nS is checked like any event, at its own onset: at 20 ms,
+    the end of the run, it is always refused, and just before it always
+    accepted, where the jitter decided before.
     The delays are signed. An onset before 0 ms that the jitter gives, or a
     source of your own, is moved to 0 ms (see Raises).
 

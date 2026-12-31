@@ -317,8 +317,12 @@ Inhibition can give that threshold a second minimum, so `lowest_threshold` then
 also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
 `inh_jitter` instead when that is given (0.0 holds them fixed). An event of
-0 nS is no input: it keeps its onset whatever the jitter, and uses no random
-draw, so the noise of the other events is the same with and without it (#477).
+0 nS is no input: it keeps its onset whatever the jitter, and no onset is drawn
+for it, so the noise of the other events is the same with and without it (#477).
+The draw of the trial's amplitude stays, one per trial. The rule also holds when
+that amplitude, or a scaling in your own source, makes the conductance exactly
+0. Such an event is checked at its own onset: at 20 ms, the end of the run, it is
+always refused, and at 19.999 ms always accepted. Before, the jitter decided.
 
 `scripts/inhibition_window.py` prints width and centre against `dt_inh` for the
 45-compartment model with KLT present, with the rest balanced, and with KLT

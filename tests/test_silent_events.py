@@ -186,6 +186,46 @@ def test_a_bad_silent_event_is_still_refused(bad, says):
         )
 
 
+@pytest.mark.parametrize("cls", [Event, Theirs])
+@pytest.mark.parametrize("seed", [1, 2])
+def test_a_silent_event_is_checked_at_its_own_onset(cls, seed):
+    # The run ends at 20 ms. With jitter seed 1 put both onsets after the
+    # end (refused) and seed 2 both before it (accepted)
+    def call(t):
+        return coincidence.spike_probability(
+            Two(),
+            [0.0],
+            6.3,
+            events=(cls(t, 1, 0.0),),
+            n_trials=1,
+            seed=seed,
+            workers=1,
+        )
+
+    with pytest.raises(ValueError, match=r"t_end=20\.0\), got 20\.0 "):
+        call(20.0)
+    assert call(19.999).tolist() == [0.0]
+
+
+@pytest.mark.parametrize("cls", [Event, Theirs])
+def test_a_source_s_own_scaling_can_silence_an_event(monkeypatch, cls):
+    # half of the trials: those with an amplitude below the mean
+    def source(delay, amp):
+        return (cls(5.0, 1, max(amp - 6.3, 0.0)), Event(6.0, 1, 1.0))
+
+    trials, state = drawn(monkeypatch, source)
+    quiet = [e.t for e in silent(trials)]
+    assert 0 < len(quiet) < len(trials)
+    assert set(quiet) == {5.0}
+    same = np.random.default_rng(1)
+    for first, second in trials:
+        same.normal(1, NOISE["amp_cv"])
+        for e, onset in ((first, 5.0), (second, 6.0)):
+            if e.g != 0:
+                assert e.t == onset + same.normal(0, NOISE["jitter"])
+    assert same.bit_generator.state == state
+
+
 def read_log(e, monkeypatch, g_of=None):
     """Makes the caller's own `e` log its reads; `g_of(n)` is its nth g.
 
