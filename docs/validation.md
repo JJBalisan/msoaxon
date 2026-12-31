@@ -1,9 +1,15 @@
 # Validation and differences from MATLAB
 
+The default two-compartment model stays at a stable resting voltage. Some
+other nodes and resting voltages are [unstable](rust.md#the-bdf-integrator-in-rust).
+The far axon of the default 45-compartment model drifts by about 0.9 mV, as in
+MATLAB. For differences in thresholds, check the [search and solver
+settings](#deliberate-differences) and the [original model choices](#quirks-kept-on-purpose).
+
 ## Validation
 
-A run-for-run comparison with the unchanged 2020 MATLAB files exists
-(#329). `scripts/compare_matlab/` and the hand-started `compare-matlab`
+A run-for-run comparison with the unchanged 2020 MATLAB files exists.
+`scripts/compare_matlab/` and the hand-started `compare-matlab`
 workflow run those files, taken from tag v1.14.0, and msoaxon on one GitHub
 machine, in turns. The cases are in `scripts/compare_matlab/cases.json`: traces
 of `EPSGpair`, `EPSG`, `step` and `ramp` runs, the rest, thresholds over the
@@ -52,7 +58,7 @@ Where the port departs from the MATLAB, and why. Now that the Python is the
 reference these are history; they are not reverted.
 
 - **Solver:** `ode15s` → diffsol's BDF with the same tolerances, except that
-  the 2-CPT model's 1e-6 became 1e-8 in #108 (2-CPT
+  the 2-CPT model's 1e-6 became 1e-8 (2-CPT
   1e-8, `max_step` 0.1; 45-CPT 1e-8, `max_step` 0.1·tEnd,
   ode15s's default). Integration restarts at stimulus on/off times so the solver
   can't step over a narrow EPSG. The 45-CPT model gets a sparse Jacobian
@@ -99,11 +105,11 @@ reference these are history; they are not reverted.
   (relative); one rounded value changed (`GOLDWYN_2019`, Myoga EPSG: 183 → 182
   µs).
   These values are the reference. Single runs never depended on the search.
-  Rheobase has used it since issue #19: the multi and two step responses rise
+  Rheobase also uses it: the multi and two step responses rise
   smoothly through 10 mV like the EPSG pairs, so it takes 10–11 runs instead of
   15 and moves by under 5e-5 (relative); with KLT blocked the response is all or
   none and the search makes bisection's runs, to the same value.
-- **Settled stop, off:** until #363, searches ended a non-spiking run once the
+- **Settled stop, off:** previously, searches ended a non-spiking run once the
   input was over, every voltage fell and was below −50 mV, and axon − soma was
   small and did not grow. That is a heuristic, and near an unstable rest it is
   wrong: a cell can hesitate for milliseconds and then fire. In 2,128 cases
@@ -113,12 +119,11 @@ reference these are history; they are not reverted.
   the stop and 2.77 nS without it. Other rules on
   the voltages and the gates still failed in 675 or more; rules that wait
   longer failed in 22 to 643, the best of them at almost the cost of no stop.
-  These counts are a one-off study for #363 (its pull request has the table
-  of every rule). The generator of the 2,128 cases and the code of the other
+  These counts are a one-off study ([study and associated pull request](https://github.com/JJBalisan/msoaxon/issues/363)). The generator of the 2,128 cases and the code of the other
   rules were scratch scripts and are not in this repository, so the counts
   cannot be reproduced from it. What it keeps is the behaviour:
   `scripts/benchmark_search.py` (20 searches, with and without the stop; see
-  below), `tests/test_late_spike.py` and the #363 case of
+  below), `tests/test_late_spike.py` and the late spike case of
   `tests/test_random_searches.py`.
   Now every run that does not spike goes on to its end. For
   `Multi(membrane={"rebalance_rest": True})` (45 compartments) and `Two()` (two)
@@ -200,7 +205,7 @@ a sweep shows it once. The results stay as above.
   (25.5). Every other node gets the placeholder 140, so 2-CPT runs at those
   nodes use an uncalibrated value. `two_cpt(..., gNa2=...)`
   replaces it, and a `Two` with axonal Na is refused at such a node without
-  one (#438). The calibration also looks to be for −68 mV, where 118 nS
+  one. The calibration also looks to be for −68 mV, where 118 nS
   reproduces the 45-compartment threshold at node 3 (`TwoCpt.m` doesn't say how it
   got 119). At −58 mV the model recalibrates its other conductances but keeps 119
   nS, as `GOLDWYN_2019` does: its threshold is 28.5 nS against the rebalanced
@@ -208,13 +213,13 @@ a sweep shows it once. The results stay as above.
   only, and the two −58 mV cells differ for other reasons too (see "Somatic
   spike"), so it stays at 119 nS.
 
-  **Decision (#163, decided 30 Nov 2026).** Of #163's three options, the one
+  **Decision (30 Nov 2026).** Of the three options, the one
   chosen is a helper that calibrates `gNa2` to a target threshold for any `v0`
   and node, which also covers the nodes on the placeholder 140 nS. Keeping
   119 nS as the answer and adding a calibrated value for −58 mV only were not
   chosen. No default moves: `gNa2` stays 119 nS at node 3, 25.5 at node 5 and
   140 elsewhere, at every `v0`. `GOLDWYN_2019`, which also runs at −58 mV,
-  keeps 119 nS too (JJ, 6 Dec 2026): it reproduces `TwoCpt.m` as published.
+  keeps 119 nS too (6 Dec 2026): it reproduces `TwoCpt.m` as published.
   See the note beside `GOLDWYN_2019` under "Lineage".
 
   The helper is `coincidence.calibrated_gna2(Two(v0, node), target)`. It
@@ -239,7 +244,7 @@ a sweep shows it once. The results stay as above.
   to firing with no input, say) as onto a root. `rel_tol` is the
   calibration's one tolerance, and a continuous crossing meets it unless
   the threshold falls more than about twice as steeply as `gNa2` rises, in
-  log-log (#84's row misses by 1.6e-5 at most, at 1e-4). `delay=` passes
+  log-log (the coupling sweep misses by 1.6e-5 at most, at 1e-4). `delay=` passes
   through. The cell's `v0`, `node` and `model_type` are fields of `Two`; its
   `params` may hold any other option of `two.get_params` (`r1`, `tau_est`,
   `gC`, ...) but `gNa2`. It sets nothing: pass the result as
@@ -270,7 +275,7 @@ a sweep shows it once. The results stay as above.
 
   At the default `rel_tol` (1e-4) the threshold at the value returned is
   within 0.002% of the target here; `tests/test_gna2_calibration.py` checks
-  the first two rows to 0.1 nS of #163's 117.6 and 62.8 nS and the threshold
+  the first two rows to 0.1 nS of the reported 117.6 and 62.8 nS and the threshold
   to 0.1% (the −58 mV row is slow-marked). Rows 4 and 5 use node 3's target
   only to show the spread: the 45-compartment threshold is read at node 3
   (the AIS), so matching it at another node is a choice of what to match, not

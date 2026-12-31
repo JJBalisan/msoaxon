@@ -446,7 +446,7 @@ other object with the same fields). It is used as it is:
 So if you want the checks, convert the object first: `Event.of(e)` for each of
 your events, and the same for the other eight classes (#493). It reads each
 field once, checks it and returns an object of msoaxon's own class:
-[Objects of a class of your own](events.md#objects-of-a-class-of-your-own-493).
+[Objects of a class of your own](events.md#objects-of-a-class-of-your-own).
 
 This is tested, not only said. Of the 4,609 calls in
 `tests/field_read_counts.py`, 830 are refusals with checks of their own.

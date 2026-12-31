@@ -1476,8 +1476,19 @@ def summary_section(D: dict, cj: dict) -> str:
     )
 
 
+# The page's first paragraph. It is the same for every run, so it states no
+# result. The link is absolute: the page is also a workflow's job summary.
+INTRO = (
+    "This page has the tables of one run of the comparison and says how each "
+    "number was measured. It does not explain the differences. For the "
+    "headline results and the cause of each difference, see [msoaxon against "
+    "the original MATLAB code](https://github.com/JJBalisan/msoaxon/blob/main/"
+    "docs/compare-matlab.md), which discusses the run that it names.\n\n"
+)
+
+
 def header(D: dict, run: str = "") -> str:
-    """Returns the title and the date, versions and machines."""
+    """Returns the title, INTRO, and the date, versions and machines."""
     m = next(
         (v for k, v in D.items() if k.startswith("matlab_speed") and v), {}
     )
@@ -1491,7 +1502,7 @@ def header(D: dict, run: str = "") -> str:
     made = f"Run {run} of the `compare-matlab` workflow. " if run else ""
     title = f": run {run}" if run else ""
     return (
-        f"# msoaxon against the original MATLAB code{title}\n\n"
+        f"# msoaxon against the original MATLAB code{title}\n\n{INTRO}"
         f"{made}MATLAB {g(m, 'matlab')} ({g(m, 'computer')}) on "
         f"{g(m, 'cpu')}. msoaxon {g(p, 'msoaxon')}, "
         f"Python {g(p, 'python')}, numpy {g(p, 'numpy')}, on {g(p, 'cpu')} "
