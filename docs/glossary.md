@@ -37,7 +37,7 @@ that has the details. The compartment numbers are in the drawing of
   makes the cell spike, in pA. [Somatic spike](spike-and-resonance.md)
 - **Spike and the 10 mV rule.** A run has a spike when the voltage at the
   cell's `node` is more than 10 mV above the soma's at the same moment.
-  The argument `criterion` changes the 10 mV. [The Python port](port.md)
+  The argument `criterion` changes the 10 mV. [What counts as a spike](spike-criterion.md)
 - **Coincident threshold.** The smallest peak conductance (nS) of each of two
   EPSGs that makes the cell spike. The two start together unless you give a
   delay. [Quickstart](quickstart.md)
