@@ -22,7 +22,7 @@ their last digits can differ between processors.
 Publishing is done by the owner, by hand; nothing here uploads anything.
 
  1. In a clean clone, `git checkout vX.Y.Z` of a release, then
-    `uv sync --locked --group neuroml --group docs` (docs: for PyYAML) and
+    `uv sync --locked --group neuroml` and
     `uv run --no-sync pytest -n 2 -rs tests/test_export_neuroml.py
     tests/test_neuroml_deposit.py`. Only the runs in NEURON may be skipped.
  2. Run the comparison in NEURON (below): no test may be skipped.

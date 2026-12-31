@@ -19,6 +19,7 @@ import zipfile
 import numpy as np
 import pytest
 import test_export_neuroml
+import yaml
 
 import msoaxon
 
@@ -155,7 +156,6 @@ def test_zenodos_metadata(ready, tmp_path):
 
 
 def test_the_deposits_citation_file(ready, tmp_path):
-    yaml = pytest.importorskip("yaml")
     ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
     own = yaml.safe_load((ROOT / "CITATION.cff").read_text("utf-8"))
     new = yaml.safe_load((tmp_path / "d/CITATION.cff").read_text("utf-8"))
@@ -351,7 +351,6 @@ def test_msoaxons_own_curves(deposit, load_script, name, protocol):
 def test_every_run_has_its_curve_and_every_model_its_checks(
     ready, load_script, tmp_path
 ):
-    yaml = pytest.importorskip("yaml")
     ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
     ex = load_script("export_neuroml")
     for name, variant in ex.VARIANTS.items():
