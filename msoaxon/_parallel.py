@@ -602,12 +602,15 @@ def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
     in multiprocessing's sendfds(), while this pool started a worker.
     """
     frames = [f for f, _ in traceback.walk_tb(error.__traceback__)]
+    if not frames:
+        return False
     last = frames[-1]
     return (
         last.f_code.co_name == "sendfds"
         and last.f_globals.get("__name__") == "multiprocessing.reduction"
         and any(
-            f.f_code is _Pool.submit.__code__ and f.f_locals["self"] is pool
+            f.f_code is _Pool.submit.__code__
+            and f.f_locals.get("self") is pool  # no self: a cleared frame
             for f in frames
         )
     )

@@ -16,6 +16,7 @@ import sys
 import textwrap
 import time
 import traceback
+import types
 import typing
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
@@ -906,12 +907,18 @@ def test_the_callers_error_with_that_text_stays(monkeypatch):
 def test_an_error_whose_frames_were_cleared_stays(monkeypatch):
     # a caller may clear the frames of its own pool's error: they then have
     # no `self` to compare with ours
-    scope = {"__name__": reduction.__name__, "text": NO_REPLY}
-    exec("def sendfds():\n    raise RuntimeError(text)", scope)
+    def sendfds():
+        raise RuntimeError(NO_REPLY)
+
+    # as if multiprocessing's module had it, on Windows too
+    start = types.FunctionType(
+        sendfds.__code__,
+        {"__name__": reduction.__name__, "NO_REPLY": NO_REPLY},
+    )
 
     def tasks():
         with _parallel.process_pool(1) as other:
-            monkeypatch.setattr(other, "_spawn_process", scope["sendfds"])
+            monkeypatch.setattr(other, "_spawn_process", start)
             try:
                 yield other.submit(abs, 1)
             except RuntimeError as error:
