@@ -1,0 +1,314 @@
+"""What a spike before the input is, and what is searched all the same (#476).
+
+A search refuses a cell if, before its input, one compartment both rises by
+30 mV above its own start and has an upstroke of 100 mV/ms
+(_solve.start_up_spike). The search's criterion does not count. A start that
+only drifts, or a node that rests above the soma, is searched. The rule before
+(#430) was a voltage criterion: it refused such cells, and missed a spike with
+which the soma rises.
+
+A default cell's start fires from a v0 of -62.63499 mV up. The cells here stay
+0.005 mV away from that on either side: solver tolerances from 1e-6 to 1e-10
+agree there.
+"""
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import (
+    Multi,
+    Two,
+    _bisect,
+    _solve,
+    coincidence,
+    multi,
+    resonance,
+    somatic,
+    synaptic,
+    two,
+)
+
+pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+
+DRIFTS = Multi(v0=-62.64)  # the far axon rises 7.05 mV, with no spike
+FIRES = Multi(v0=-62.63)
+STIFF = Multi(  # a dendrite drifts up by 11 mV until the input starts
+    morph=multi.with_dendrites(dendrite_ra=1000.0),
+    membrane={
+        "soma_klt_scale": 5,
+        "dendrite_klt_scale": 0,
+        "ih_density_scale": 2,
+    },
+)
+# the axon spikes and the soma rises with it
+SHORT = Multi(
+    morph=multi.with_axon(
+        internode_length=5.0, diameter=2.0, ais_length=2.0, node_length=0.1
+    ),
+    membrane={"soma_klt_scale": 0},
+)
+# its node rests 11.82 mV above its soma
+RESTS_HIGH = Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})
+PAIR = synaptic.PairSource()
+
+
+def as_callable(delay, g):
+    """PAIR's events from a source that is searched in Python."""
+    return PAIR(delay, g)
+
+
+SEARCHES = {
+    "threshold": lambda c: coincidence.coincident_threshold(c, 0.0),
+    "threshold, PairSource": lambda c: coincidence.coincident_threshold(
+        c, 0.0, events=PAIR
+    ),
+    "threshold, callable": lambda c: coincidence.coincident_threshold(
+        c, 0.0, events=as_callable
+    ),
+    "threshold, Relative": lambda c: coincidence.coincident_threshold(
+        c, 0.0, criterion=coincidence.Relative(0.5)
+    ),
+    "curve": lambda c: coincidence.coincident_threshold_curve(
+        c, [0.0, 0.1], workers=1
+    )[0],
+    "lowest": lambda c: coincidence.lowest_threshold(c).threshold,
+    "window": lambda c: coincidence.coincidence_window(c, 0.03).width,
+    "edges": lambda c: (
+        coincidence.coincidence_window_edges(c, 0.03, events=PAIR).hi
+    ),
+    "edges, callable": lambda c: (
+        coincidence.coincidence_window_edges(c, 0.03, events=as_callable).hi
+    ),
+    "spike height": coincidence.axon_spike_height,
+    "rheobase": somatic.rheobase_current,
+    "rheobase, callable": lambda c: somatic.rheobase_current(
+        c, events=as_callable
+    ),
+    "sine": lambda c: resonance.sine_threshold_current(c, 300.0),
+    "train": lambda c: resonance.epsg_train_threshold_conductance(c, 300.0),
+}
+
+
+# --- the cells of the issue ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("cell", "threshold", "rheobase"),
+    [
+        (STIFF, 60.110923, 5891.749776),
+        (RESTS_HIGH, 3.618469, 199.645996),
+        (Multi(), 48.007840, 3784.100575),
+    ],
+    ids=["stiff dendrites", "node rests high", "default"],
+)
+def test_a_cell_that_does_not_spike_before_its_input_is_searched(
+    cell, threshold, rheobase
+):
+    assert coincidence.coincident_threshold(cell, 0.0) == pytest.approx(
+        threshold, rel=1e-6
+    )
+    assert somatic.rheobase_current(cell) == pytest.approx(rheobase, rel=1e-6)
+
+
+def test_a_drift_past_the_criterion_is_searched_and_warned_of():
+    # above 6 mV by either part of the rule of #430
+    with pytest.warns(msoaxon.NotAtRestWarning):
+        found = coincidence.coincident_threshold(DRIFTS, 0.0, criterion=6.0)
+    assert found == pytest.approx(45.616148, abs=1e-3)
+    assert somatic.rheobase_current(DRIFTS, criterion=6.0) == pytest.approx(
+        3552.8011, abs=0.1
+    )
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+def test_every_search_takes_a_node_that_rests_above_the_criterion(name):
+    assert 0 < SEARCHES[name](RESTS_HIGH) < np.inf
+
+
+def test_rust_and_python_agree_on_a_node_that_rests_above_the_criterion():
+    for ours, theirs in (
+        ("threshold, PairSource", "threshold, callable"),
+        ("edges", "edges, callable"),
+    ):
+        assert SEARCHES[ours](RESTS_HIGH) == SEARCHES[theirs](RESTS_HIGH)
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+@pytest.mark.parametrize("cell", [FIRES, SHORT], ids=["fires", "short axon"])
+def test_every_search_refuses_a_cell_that_spikes_before_its_input(name, cell):
+    with pytest.raises(
+        msoaxon.FiresWithoutInputError,
+        match=r"before the input starts, at t = 5 ms, compartment \d+ has "
+        r"already spiked",
+    ):
+        SEARCHES[name](cell)
+
+
+@pytest.mark.parametrize("node", [3, 9])
+def test_the_error_names_the_compartment_wherever_the_node_is(node):
+    with pytest.raises(msoaxon.FiresWithoutInputError) as e:
+        coincidence.coincident_threshold(Multi(v0=-60.0, node=node), 0.0)
+    assert (
+        "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
+        "above its own starting voltage, and it rose by up to 1907 mV/ms"
+    ) in str(e.value)
+
+
+@pytest.mark.parametrize("criterion", [0.5, 6.0, 10.0, 130.0])
+def test_the_criterion_does_not_decide_what_a_start_up_spike_is(criterion):
+    # 130 mV, above the spike's 111 mV, gave inf
+    with pytest.raises(msoaxon.FiresWithoutInputError, match="already spiked"):
+        coincidence.coincident_threshold(
+            Multi(v0=-60.0), 0.0, criterion=criterion
+        )
+    found = coincidence.coincident_threshold(
+        Multi(v0=-63.0), 0.0, criterion=min(criterion, 10.0)
+    )
+    assert 0 < found < np.inf  # its axon drifts by 2 mV
+
+
+# --- what else goes by the rule -----------------------------------------------
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_batch_and_a_scan_go_by_the_rule(workers):
+    rows = msoaxon.batch(
+        coincidence.coincident_threshold,
+        [Multi(), RESTS_HIGH, SHORT],
+        workers=workers,
+    )
+    assert [r["error"] for r in rows[:2]] == [None, None]
+    assert [r["value"] for r in rows[:2]] == pytest.approx(
+        [48.007840, 3.618469], rel=1e-6
+    )
+    assert rows[2]["error"].startswith("FiresWithoutInputError: ")
+    assert "already spiked" in rows[2]["error"]
+    curve = coincidence.coincident_threshold_curve(
+        RESTS_HIGH, [0.0, 0.1], workers=workers
+    )
+    assert curve == pytest.approx([3.618469, 3.650818], rel=1e-6)
+
+
+def test_a_probability_with_a_relative_criterion_goes_by_the_rule():
+    # it searches for the spike height first
+    kw = {
+        "n_trials": 4,
+        "workers": 1,
+        "criterion": coincidence.Relative(0.5),
+    }
+    hits = coincidence.spike_probability(RESTS_HIGH, [0.0], 30.0, **kw)
+    assert hits.tolist() == [1.0]
+    with pytest.raises(msoaxon.FiresWithoutInputError, match="already spiked"):
+        coincidence.spike_probability(SHORT, [0.0], 30.0, **kw)
+
+
+def test_a_drift_before_the_input_is_no_spike_elsewhere_in_the_axon():
+    # nothing fires up to 1 nS, and the far axon has drifted past 6 mV long
+    # before the input: that is no axon that the input fired (#506)
+    for events in (None, PAIR, as_callable):
+        assert (
+            coincidence.coincident_threshold(
+                DRIFTS, 0.0, guess=0.5, ceiling=1.0, criterion=6.0,
+                events=events,
+            )
+            == np.inf
+        )  # fmt: skip
+
+
+def test_a_two_goes_by_the_rule_in_both_compartments(monkeypatch):
+    # a Two starts at its rest: here its soma is moved, and its axon spikes
+    real = two.initial_state
+
+    def moved(params):
+        x0 = np.array(real(params), dtype=float)
+        x0[0] = 0.0
+        return x0
+
+    seen = []
+    rule = _solve.start_up_spike
+
+    def spy(prefix, n_volt):
+        seen.append(n_volt)
+        return rule(prefix, n_volt)
+
+    monkeypatch.setattr(_solve, "start_up_spike", spy)
+    assert coincidence.coincident_threshold(Two(), 0.0) < np.inf
+    monkeypatch.setattr(two, "initial_state", moved)
+    with pytest.raises(
+        msoaxon.FiresWithoutInputError, match="compartment 2 has already spiked"
+    ):
+        coincidence.coincident_threshold(Two(v0=-67.5), 0.0)
+    assert seen == [2, 2]
+
+
+# --- the rule itself ----------------------------------------------------------
+
+
+def made_up(*volts, dt=0.25):
+    """A stretch: volts[k] is compartment k + 1 at samples dt [ms] apart."""
+    y = np.array([*volts, *([0.0, 99.0, *[0.0] * 9][: len(v)] for v in volts)])
+    return dt * np.arange(y.shape[1]), y  # each compartment has a gate
+
+
+REST = [-68.0] * 4
+
+
+def test_one_compartment_must_meet_both_parts_of_the_rule():
+    rule = _solve.start_up_spike
+    # 25 mV in 0.25 ms is 100 mV/ms: both limits themselves count
+    assert rule(made_up(REST, [-68.0, -43.0, -38.0, -60.0]), 2) == (
+        2, 0.5, 30.0, 100.0,
+    )  # fmt: skip
+    just = np.nextafter(30.0, 0.0)
+    assert rule(made_up([0.0, 25.0, just, 0.0], [0.0] * 4), 2) is None
+    assert rule(made_up([0.0, 24.99, 31.0, 0.0], [0.0] * 4), 2) is None
+    # 60 mV, but slowly; and 200 mV/ms, but back to its start
+    slow = [-68.0, -48.0, -28.0, -8.0]
+    quick = [-68.0, -100.0, -50.0, -68.0]
+    assert rule(made_up(slow, REST), 2) is None
+    assert rule(made_up(REST, quick), 2) is None
+    assert rule(made_up(slow, quick), 2) is None  # one each is no spike
+
+
+def test_the_two_parts_need_not_come_together():
+    # it falls, comes back at 160 mV/ms, and later drifts past 30 mV
+    late = [-68.0, -108.0, -68.0, -58.0, -48.0, -38.0, -36.0]
+    assert _solve.start_up_spike(made_up(late), 1) == (1, 1.5, 32.0, 160.0)
+
+
+def test_the_rule_looks_at_every_compartment_and_at_voltages_only():
+    rule = _solve.start_up_spike
+    spike = [-68.0, -20.0, 20.0, -60.0]
+    assert rule(made_up(spike, REST), 2) == (1, 0.5, 88.0, 192.0)  # the soma
+    together = made_up(spike, [-68.0, -20.0, 22.0, -60.0], spike)
+    assert rule(together, 3) == (2, 0.5, 90.0, 192.0)  # the highest rise
+    last = made_up(REST, REST, spike)
+    assert rule(last, 3).compartment == 3
+    assert rule(last, 2) is None  # only the first 2 are voltages
+    assert rule(last, None) is None
+    assert rule(made_up([-56.0] * 4, REST), 2) is None  # high, at rest
+
+
+def test_a_stretch_of_fewer_than_two_samples_holds_no_spike():
+    rule = _solve.start_up_spike
+    assert rule(None, 3) is None
+    assert rule((np.zeros(1), np.full((4, 1), 50.0)), 2) is None
+    assert rule((np.zeros(0), np.zeros((4, 0))), 2) is None
+
+
+def test_the_error_gives_what_was_measured_and_the_rule():
+    _bisect.check_quiet_prefix(5.0, None)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as e:
+        _bisect.check_quiet_prefix(
+            5.0, _solve.StartUp(45, 0.3951, 111.39, 1907.4)
+        )
+    assert str(e.value) == (
+        "the cell fires with no input: before the input starts, at t = 5 ms, "
+        "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
+        "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
+        "spike here is a rise of at least 30 mV with an upstroke of at least "
+        "100 mV/ms, whatever the search's criterion), so there is no smallest "
+        "input that fires. v0 is not a resting potential of this cell, or the "
+        "cell is spontaneously active. " + _bisect.REST_HINT
+    )
