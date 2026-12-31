@@ -152,3 +152,11 @@ def test_peak_resistance_is_stable_when_the_solver_steps_move():
         for v in voltages.tolist()
     ]
     assert np.ptp(peaks) / np.mean(peaks) < 1e-5
+
+
+def test_multi_peak_matches_a_run_with_short_steps():
+    # A spline through switch-off can overshoot on the last long step.
+    fine = measure.passive_response(Multi(tol=1e-11), max_step=0.01)
+    assert measure.passive_response(Multi()).rin_peak == pytest.approx(
+        fine.rin_peak, rel=1e-4
+    )
