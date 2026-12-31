@@ -30,7 +30,11 @@ fast = []
 msoaxon-core = { path = "rust" }
 
 [dependency-groups]
-dev = ["pytest", "h5py", "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0"]
+# pyyaml: only for tests that read YAML (tests/test_neuroml_deposit.py, #86);
+# the package does not use it
+dev = [
+  "pytest", "h5py", "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0", "pyyaml",
+]
 # tests/test_export_neuroml.py (#86), skipped without it: the schema, and the
 # EDEN simulator (GPL-3, run as a program) with the C compiler it needs
 neuroml = [
