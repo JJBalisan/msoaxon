@@ -539,7 +539,7 @@ All arguments after the cell, and after `delay`, `delays`, `margin` or
 | `somatic.rheobase("two", model_kw={"max_step": 0.01})` | `somatic.rheobase_current(Two(), max_step=0.01)` |
 | `somatic.spike_amplitude("two", I)`, a dict with `trace` | `somatic.ap_amplitude(Two(), I, with_trace=True)`: `r["amplitude"]` is `r.amplitude`; `trace` is None without `with_trace=True`. Never None itself: `if r is None:` becomes `if not r.fired:` (below) |
 | `measure.passive_step("two")`, a dict | `measure.passive_response(Two())`, a `Passive(rin_steady, rin_peak, tau)` |
-| `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)`, the same numbers (rin_steady 2.438 MΩ); it now warns (`msoaxon.NotAtRestWarning`), as this cell only starts at −60 mV and rests near −68 mV. A cell at rest at −60 mV is `Multi(v0=-60.0, membrane={"rebalance_rest": True})`: 0.731 MΩ |
+| `measure.passive_step("multi", -60.0, I=-5.0)` | `measure.passive_response(Multi(v0=-60.0), amp=-5.0)`, the same `rin_steady` (2.438 MΩ) and `tau`; `rin_peak` changes in 2.1 ("Numbers that change"). It now warns (`msoaxon.NotAtRestWarning`), as this cell only starts at −60 mV and rests near −68 mV. A cell at rest at −60 mV is `Multi(v0=-60.0, membrane={"rebalance_rest": True})`: 0.731 MΩ |
 | `measure.passive_step("multi", max_step=0.01)` | `measure.passive_response(Multi(), max_step=0.01)` |
 | `measure.soma_on_grid(t, x, v0, t0, t1)` | `measure.soma_voltage(t, x, v0, t0, t1)`, a `SomaGrid(t, v)` |
 | `measure.curve_summary(x, p)`, a dict | `measure.tuning_summary(x, p)`, a `Tuning` |
@@ -677,6 +677,7 @@ number:
 | `synaptic.synaptic(SynParams(t_end=20.006))`: an end between two points of the 0.01 ms grid | last point 20.01 ms, 6.4775 at 20.008 ms | last point 20.00 ms, 0 at 20.008 ms |
 | `somatic.spike_amplitude("multi", 6000.0, v0=-55.0)["peak_above_rest"]`, now `somatic.ap_amplitude(Multi(v0=-55.0), 6000.0).peak_above_rest`: measured from the soma's voltage just before the step, where the cell does not start at rest | 20.347 mV | 33.329 mV |
 | the same with `v0=-75.0` | 41.045 mV | 34.236 mV |
+| `rin_peak` of `measure.passive_step("two")`, now `measure.passive_response(Two())` | 4.8711 MΩ | 4.8711 MΩ in 2.0, 4.8730 MΩ from 2.1 on |
 | `coincidence.best_delay("two", span=3.0)`, now `coincidence.lowest_threshold(Two(), span=3.0)` | 84.1 nS at 2.35 ms | 47.757 nS at 0.0007 ms |
 | the same with `span=2.1` | 95.5 nS at 1.49 ms | 47.757 nS at 0.0007 ms |
 | `coincidence.probability_trials("multi", [-0.2, 0.2], 65.0, stim="EPSGbilateral", input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0, model_kw={"mem": multi.membrane(-68.0, morph=multi.with_dendrites())})`, now `coincidence.spike_probability(Multi(morph=multi.with_dendrites()), [-0.2, 0.2], 65.0, input_node=50, input_node2=51, n_trials=1, jitter=0, amp_cv=0)` | 1, 1 | 0, 1 |
@@ -690,6 +691,10 @@ number:
   time of the step, and the peak is now measured from the soma's voltage just
   before the step. Where the cell starts at rest it is the peak above v0, as
   before. The 1.14.0 numbers of these two rows are from its exact mode.
+- The `rin_peak` row: from 2.1 on, the peak is read between the solver's steps
+  by a cubic spline, not linearly (#570). In the cells tested, the error at
+  the default tolerance falls from up to 0.22% to 0.015%. `rin_steady` and
+  `tau` do not change.
 - The `lowest_threshold` rows: with a `span` above the default 0.5 ms the
   search of a plain pair could miss the dip near delay 0 and end on a side dip
   or on the flat part of the curve. Where the threshold at delay 0 is finite,
