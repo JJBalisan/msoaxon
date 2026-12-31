@@ -60,6 +60,7 @@ def test_a_test_file_that_reads_what_is_left_out_is_marked():
 
 
 WORKFLOW = REPO / ".github" / "workflows" / "test.yml"
+STEP = "- name: Test the unpacked source package"
 
 
 def _check_package_run(text: str) -> None:
@@ -100,6 +101,17 @@ def test_pull_requests_run_the_suite_in_the_source_package():
         ("-m pytest -q tests\n", "-m pytest -q tests || true\n"),
         ("pytest -q -m repository\n", "pytest -q -m repository -k docs\n"),
         ("--durations=25\n", "--durations=25 -m 'not slow'\n"),
+        ("if: matrix.os == 'ubuntu-24.04-arm'\n", "if: false\n"),
+        ("  pytest:\n", "  pytest:\n    if: false\n"),
+        ("  pytest:\n", "  pytest:\n    'continue-on-error': true\n"),
+        (f"{STEP}\n", f"{STEP}\n        continue-on-error: true\n"),
+        (f"      {STEP}\n", f"      # {STEP}\n"),
+        ("  pull_request:\n", "  # pull_request:\n"),
+        ("  pull_request:\n", "  pull_request:\n    paths: [rust/**]\n"),
+        ("          folder=", "          exit 0\n          folder="),
+        ("          python=$(", "          python=true\n          : $("),
+        ('          cd "$folder"\n', '          # cd "$folder"\n'),
+        ('{"os": "ubuntu-24.04-arm",', '{"os": "ubuntu-24.04",'),
     ],
 )
 def test_a_call_that_leaves_tests_out_is_found(call, less):
