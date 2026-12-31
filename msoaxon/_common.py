@@ -513,6 +513,7 @@ def input_error(
         return named
     at = _bisect.marked(error, ValueError, "too_short_at")
     if at is not None:
+        del vars(error)["too_short_at"]
         if max_step is None:
             return ValueError(
                 f"t_end={t_end!r} ms is too short for a run: the solver "
