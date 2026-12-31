@@ -27,7 +27,7 @@ import numpy as np
 from scipy import sparse
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks, _common, _pages, _warn, _watch
+from msoaxon import _checks, _common, _pages, _warn, _watch, synaptic
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -154,14 +154,11 @@ def _blas_limits() -> dict[str, str]:
     return dict(_BLAS_LIMITS)
 
 
-class _Setting:
+class _Setting(dict[str, str]):
     """Becomes os.environ, with these variables set, where it is unpickled."""
 
-    def __init__(self, variables: dict[str, str]) -> None:
-        self._variables = variables
-
     def __reduce__(self) -> tuple[Any, ...]:
-        items = iter(self._variables.items())
+        items = iter(self.items())
         return pkgutil.resolve_name, ("os:environ",), None, None, items
 
 
@@ -203,12 +200,8 @@ def _with_variables(
     return context
 
 
-class _NotOwnError(Exception):
-    """Something that is not known to be msoaxon's own."""
-
-
 class _OwnPickler(pickle.Pickler):
-    """Raises _NotOwnError at the first thing that may run a caller's code.
+    """Raises an error at the first thing that may run a caller's code.
 
     pickle goes through all that a task holds, and asks here about each
     object but plain Python values and containers. The bytes are not used.
@@ -232,7 +225,7 @@ class _OwnPickler(pickle.Pickler):
             # msoaxon's: it looks the name up there
             if _checks.internal((obj if named else kind).__module__):
                 return NotImplemented
-        raise _NotOwnError
+        raise pickle.PicklingError
 
 
 def _only_own(*sent: Any) -> bool:
@@ -335,8 +328,10 @@ def worker_init(
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
-    if one_blas_thread:
+    if one_blas_thread:  # as synaptic._one_blas_thread, and for good
         threadpool_limits(limits=1, user_api="blas")
+        for _, limit in synaptic._wheel_blas():
+            limit(1)
 
     os.environ.pop(_checks.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
