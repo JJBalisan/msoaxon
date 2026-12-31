@@ -137,7 +137,8 @@ if they give no spike.
   would reach only a part of the model, because msoaxon used them when it was
   imported or Rust has a copy. Constants of the other modules are not watched:
   do not change them, but pass the argument (`criterion=20.0`, not
-  `coincidence.FACTOR = 20.0`, which changes no default).
+  `coincidence.FACTOR = 20.0`, which gives no error, leaves the default
+  criterion as it is and can change the reference of a `Relative` one).
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
   the quantity takes one.
 - A pool that msoaxon makes never forks the process that called it, because a
