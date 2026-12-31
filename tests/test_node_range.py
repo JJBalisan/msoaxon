@@ -7,6 +7,7 @@ voltage, and a longer one could not name its own compartments.
 
 import dataclasses
 import pickle
+import re
 import warnings
 
 import numpy as np
@@ -326,17 +327,21 @@ GIVE = "Give the cell a node that met the criterion, Multi(node=...) with "
 def test_no_node_is_advised_where_none_that_fired_can_be_read():
     cell = Multi(node=3, morph=renumbered(4))
     text = refusal(lambda: coincidence.coincident_threshold(cell, input_node=6))
-    assert text == (
+    # the rise is rounded down, and stands 0.0001 mV under 5.02
+    start, rise, end = re.split(r"(?<=rose )(5\.0[12])(?= mV\.)", text)
+    assert rise and start == (
         f"{FOUND}compartments 5 to 46 rose 10 mV or more above the soma, "
-        "while compartment 3 rose 5.01 mV. A threshold of inf would read "
-        "as no spike anywhere. The compartments that fired lie beyond the "
-        "nodes that can be read, 1 to 3. Give a lower criterion"
+        "while compartment 3 rose "
+    )
+    assert end == (
+        " mV. A threshold of inf would read as no spike anywhere. The "
+        "compartments that fired lie beyond the nodes that can be read, 1 "
+        "to 3. Give a lower criterion"
     )
     text = refusal(lambda: coincidence.axon_spike_height(cell, input_node=6))
     assert text.endswith(
-        "while compartment 3 rose 5.01 mV. So there is no spike height at "
-        "that node. The compartments that fired lie beyond the nodes that "
-        "can be read, 1 to 3"
+        " mV. So there is no spike height at that node. The compartments "
+        "that fired lie beyond the nodes that can be read, 1 to 3"
     )
 
 
@@ -372,7 +377,17 @@ def test_the_advice_for_a_cell_that_reads_them_all_is_as_it_was():
 # --- a compartment count that is a NumPy whole number ------------------------
 
 
-@pytest.mark.parametrize("n", [np.sum([1, 2, 2]), np.array(5), np.uint8(5)])
+COUNTS = [
+    np.sum([1, 2, 2]),
+    np.array(5),
+    np.uint8(5),
+    5.0,  # a Morphology takes a whole float as its count
+    np.float64(5),
+    np.array(5.0),
+]
+
+
+@pytest.mark.parametrize("n", COUNTS)
 def test_a_numpy_count_is_checked_where_the_cell_is_made(n):
     morph = dataclasses.replace(FIVE, n=n)
     assert Multi(node=5, morph=morph).node == 5
@@ -382,4 +397,8 @@ def test_a_numpy_count_is_checked_where_the_cell_is_made(n):
     cell = Multi(node=3, morph=morph)
     assert refusal(lambda: dataclasses.replace(cell, node=6)) == (
         "node must be 1..5 (1-indexed), got 6 (node of Multi())"
+    )
+    object.__setattr__(cell, "node", 9)
+    assert refusal(lambda: msoaxon.run(cell, *STEP)) == (
+        "node must be 1..5 (1-indexed), got 9 (node of msoaxon.run())"
     )
