@@ -43,10 +43,9 @@ instead, or that no argument replaces it. The import has put its value into a
 function's default, a preset, a derived array or the Rust side (for example
 `constants.G_NA` into the default morphology `multi.LUMPED` and into `Two`'s
 fractions, and `multi.R_AXIAL` into `with_dendrites`'s default), and a new
-value would change one part of the model only. `docs/migration-2.0.md` has the
-replacements, each run in 1.14.0 and in 2.0. A container in a constant, such as
-a dict, must not be changed in place, and `importlib.reload` of an msoaxon
-module is unsupported.
+value would change one part of the model only. A container in a constant,
+such as a dict, must not be changed in place, and `importlib.reload` of an
+msoaxon module is unsupported.
 
 ### Shared channels and gates
 
@@ -132,7 +131,7 @@ to this model; the two-compartment model reads them (below).
 | `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
-| `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; adds the slow gate b as the last state block (#248; `KHURANA_2012_H`, `KHURANA_2011_H`) |
+| `ih_two_gate` | None | A `constants.TwoGateH`: a fast and a slow h gate with one steady state, each with its own time constant at 35 °C, in place of `ih_tau_fit`; the open fraction is `b + fast_share * (a - b)`, with a the fast gate; adds the slow gate b as the last state block (#248; `KHURANA_2012_H`, `KHURANA_2011_H`) |
 | `ih_reversal` | -35 mV | The h reversal potential, between E_K and E_Na (#248; `KHURANA_2012_H` sets -38, `KHURANA_2011_H` -37) |
 | `ih_axon_curve` | None | The h activation midpoint and slope factor [mV] in the axon, in place of `ih_vhalf` and `ih_slope` (#246; `KO_2016_H` sets -64.4, 10.0). Compartments 2 to 45, of which only the AIS's two have h; the soma and the dendrites keep theirs |
 | `na_act_vhalf`, `na_act_slope` | -46 mV, 11 mV | Na activation midpoint and slope (#82) |
@@ -411,8 +410,8 @@ rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
 checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
-difference from 1.x's `mode="exact"` over all variants and recorded compartments
-[mV]:
+difference from the numpy equations under scipy's BDF, which the package
+held during the port, over all variants and recorded compartments [mV]:
 
 | Protocol | 1 µs | 0.5 µs |
 |---|---|---|
@@ -437,7 +436,8 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for the
+by hand for every variant, is within 0.02 mV of the same scipy runs, except
+for the
 45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
 of 1e-10 they are 0.011 and 0.009 mV.
@@ -456,7 +456,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 | Stimulus | Parameters | Source |
 |---|---|---|
 | `EPSG`, `EPSGpair`, `EPSGbilateral` | Unitary conductance g (e^(-t/τdecay) - e^(-t/τrise)) / peak, peak normalised to 1 (time constants less than 25% apart take the difference as −e^(-t/τdecay) expm1(−t (τdecay − τrise) / (τrise τdecay)), the same function without the loss of digits, up to the alpha function of equal ones); `epsg_tau` = (0.1, 0.18) ms; reversal 0 mV; amplitude `amp` in nS | Franken et al. 2015 waveform, as used in the MATLAB; Myoga et al. 2014 used a decay of 0.3 ms |
-| `Events` | The same waveform for each `Event`, with its own peak `g` in nS and time constants; `amp` is a number without a unit that multiplies every `g` | as above |
+| `Events` | The same waveform for each `Event`, with its own peak `g` in nS and time constants; `amp` is a number without a unit that multiplies every `g`: an event gives `amp * g * (e_rev - v) * epsg_unitary(t - onset, tau)` pA, with v its compartment's voltage | as above |
 | `Events` inhibition (`synaptic.ipsg`) | τ = (0.28, 1.5) ms, reversal -80 mV, 40 nS (papers span 30 to 60) | Roberts et al. 2013; Myoga et al. 2014; slice values |
 | `Synaptic`, `SynapticPair` | Gammatone-filtered, rectified noise convolved with an EPSG: `syn_freq` 350 Hz, `gE` 1.3e7 (arbitrary units), `VsynE` 0 mV, seed 1396, `diff` 1.0 ms | `Synaptic.m` (numpy's RNG, so statistically equal to MATLAB's, not identical) |
 | `step`, `ramp`, `ramp2`, `sine` | Current `amp` [pA]; sine at `sine_freq` = 200 Hz, half-wave rectified in both models: `amp` max(0, sin(2πf(t − `start`)/1000)), with t in ms and f, the `sine_freq`, in Hz, so the half where the sine is negative is zero (for a negative `amp` too) and the mean over a whole cycle is `amp`/π | `msoAxon.m`, `TwoCptODE.m`; windows differ between the models (table above `two.applied_current`). In a `Multi` away from the soma, see `input_scaling` below |
@@ -464,8 +464,7 @@ package's own start differs from it by up to 0.3 mV while it settles.
 The conductance table of `Synaptic` and `SynapticPair` ends at
 `SynParams.t_end`, with no input after it: its grid of 0.01 ms steps keeps the
 points up to `t_end`, as MATLAB's `0:dt:t_end` does, so an end between two
-points ends the input at the one before (until 2.0.0 it ended at the nearest,
-up to 5 µs after `t_end`). Left out, that is 20 ms, whatever the
+points ends the input at the one before. Left out, that is 20 ms, whatever the
 run's length: if it then ends before both the stimulus and the run, the run
 issues `msoaxon.ShortInputWarning`, once per call site (in the parent process,
 for `batch` and `map_tasks`). Give `t_end`, the run's length or the shorter one
@@ -518,10 +517,9 @@ and no published number uses a current away from the soma.
 A second stimulus site a call would not use (`input_node2`) is an error
 (#281); an `input_node` it would not use is not: a `step` away from the soma
 warns as above, and `Events` ignores it. The coincidence
-functions take no `stim` since 2.0.0 (#323): `input_node2` puts the second EPSG
-of the pair at another site, as `stim="EPSGbilateral"` did, and without it both
-enter at `input_node`, as `"EPSGpair"` did; with `dt_inh` / `inh` in
-`coincidence_window` and `spike_probability` it splits their pair over two
+functions take no `stim` (#323): `input_node2` puts the second EPSG
+of the pair at another site, and without it both enter at `input_node`; with
+`dt_inh` / `inh` in `coincidence_window` and `spike_probability` it splits their pair over two
 sites. The sites are for calls without `events=`: with them, which bring their
 own compartments, `input_node2` and an `input_node` other than 1 raise, unless
 the criterion of `coincident_threshold` or its curve is a `Relative` one, whose

@@ -12,9 +12,9 @@ goes in.
 ## Reporting a problem
 
 Send the version (the "Version" lines of
-`uv pip show msoaxon msoaxon-core msoaxon-fast`; msoaxon-fast is the old name, up
-to 1.14.0, and the other lines show your folders), your system, the shortest code
-that shows the problem, its full output, and what you expected.
+`uv pip show msoaxon msoaxon-core`; the other lines show your folders), your
+system, the shortest code that shows the problem, its full output, and what
+you expected.
 
 ## Setting up
 

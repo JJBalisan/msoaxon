@@ -2,8 +2,8 @@
 
 ## Validation
 
-A run-for-run comparison with the unchanged 2020 MATLAB files exists since
-2.0 (#329). `scripts/compare_matlab/` and the hand-started `compare-matlab`
+A run-for-run comparison with the unchanged 2020 MATLAB files exists
+(#329). `scripts/compare_matlab/` and the hand-started `compare-matlab`
 workflow run those files, taken from tag v1.14.0, and msoaxon on one GitHub
 machine, in turns. The cases are in `scripts/compare_matlab/cases.json`: traces
 of `EPSGpair`, `EPSG`, `step` and `ramp` runs, the rest, thresholds over the
@@ -51,8 +51,8 @@ The tests run no MATLAB. What they and the earlier work checked:
 Where the port departs from the MATLAB, and why. Now that the Python is the
 reference these are history; they are not reverted.
 
-- **Solver:** `ode15s` → diffsol's BDF (scipy's `solve_ivp(method="BDF")` in
-  1.x's exact mode) with the same tolerances, except that the 2-CPT model's 1e-6 became 1e-8 in #108 (2-CPT
+- **Solver:** `ode15s` → diffsol's BDF with the same tolerances, except that
+  the 2-CPT model's 1e-6 became 1e-8 in #108 (2-CPT
   1e-8, `max_step` 0.1; 45-CPT 1e-8, `max_step` 0.1·tEnd,
   ode15s's default). Integration restarts at stimulus on/off times so the solver
   can't step over a narrow EPSG. The 45-CPT model gets a sparse Jacobian
@@ -147,7 +147,8 @@ reference these are history; they are not reverted.
   tolerance below.
 
 - **The 2-CPT solver tolerance:** `TwoCpt.m`'s ode15s has `RTOL = ATOL = 1e-6`;
-  `two.py` uses the 45-compartment model's 1e-8. At 1e-6 Rust's and 1.x's exact runs differ
+  `two.py` uses the 45-compartment model's 1e-8. At 1e-6 Rust's runs and
+  runs under scipy's BDF differ
   by about the golden tolerance, which of them crosses it depends on the
   platform, and the passive-step `tau` is 5% off (see "The two-compartment model"
   under "The BDF integrator in Rust").
@@ -246,8 +247,9 @@ a sweep shows it once. The results stay as above.
   ```
 
   The table is the Rust integrator's (targets and
-  calibration both). 1.x's `mode="exact"` gave the same values to the digits shown
-  except at node 4, 78.93 nS against exact's 78.91: a gap of 2.5e-4
+  calibration both). The numpy equations under scipy's BDF, which the
+  package held during the port, gave the same values to the digits shown
+  except at node 4, 78.93 nS against scipy's 78.91: a gap of 2.5e-4
   relative, larger than the default `rel_tol` of 1e-4, which bounds the
   search within one integrator, not the agreement between them.
 
