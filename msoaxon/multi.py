@@ -399,8 +399,15 @@ class Morphology(_Bundle):
         labels: A name per compartment ("soma", "AIS", "node", "lateral
             dendrite", ...).
         lateral: 1-indexed compartment numbers of the lateral dendrite,
-            proximal to distal; with_dendrites() only.
+            proximal to distal; None without one. with_dendrites() and
+            tree() set it. Any compartments after the soma, 2 to n: the
+            dendrite scales of membrane() and compartments() go by
+            these numbers, not by the default chain's.
         medial: As lateral, for the medial dendrite.
+
+    Raises:
+        ValueError: If lateral or medial names a compartment that the
+            cell does not have, or the soma (#648).
     """
 
     key: str | tuple[Any, ...]
@@ -1114,6 +1121,33 @@ def _examined(
             if value is not None:
                 for part in value if name == "y0_gates" else (value,):
                     _array_of(name, part)
+    for fields, kind in bunches:
+        if kind is Morphology:
+            _check_dendrites(fields)
+
+
+def _check_dendrites(fields: dict[str, Any]) -> None:
+    """Raises ValueError for a dendrite that the cell does not have (#648).
+
+    `lateral` and `medial` of a Morphology itself name compartments of
+    the cell after the soma: 2 to n, in any order. `fields` are in
+    msoaxon's own storage, their numbers checked as whole ones.
+    """
+    n = fields.get("n")
+    for name in ("lateral", "medial"):
+        value = fields.get(name)
+        if value is None or n is None:
+            continue
+        numbers = np.ravel(value)
+        wrong = numbers[(numbers < 2) | (numbers > n)]
+        if wrong.size:
+            raise _checks.fault(
+                ValueError,
+                f"{name} must hold compartments of the cell after the soma, "
+                f"2..{int(n)} (1-indexed), got {int(wrong[0])}",
+                name,
+                "Morphology",
+            )
 
 
 def _freeze_fields(
