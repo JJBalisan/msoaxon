@@ -456,8 +456,8 @@ def _unwatched(
     """A search's run from its first edge to `arm`, solved with no event.
 
     None where the run needs no such part: `arm` is its first edge, or its
-    end (it has no input at all), or the criterion is not met before `arm`,
-    so that a stop there changes nothing and the run is left in one piece.
+    end (it has no input at all), or the spike event does not stop it
+    before `arm`: it is then left in one piece, with every bit as it was.
 
     Args:
         silent: The run's equations without its stimulus: the state at
@@ -475,9 +475,10 @@ def _unwatched(
     if not edges[0] < arm < edges[-1]:
         return None
     before = [*(e for e in edges if e < arm), arm]
+    if not silent.run_segments(before, y, *tols, spike, **mine)[2]:
+        return None
     t, x, _ = silent.run_segments(before, y, *tols, **mine)
-    part = t, x.T
-    return part if _prefix_peak(part, spike, arm) >= spike.factor else None
+    return t, x.T
 
 
 def _crosses(
