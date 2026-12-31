@@ -23,7 +23,9 @@ import test_export_neuroml
 import msoaxon
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.repository("CITATION.cff, docs/models.md, .git")
+pytestmark = pytest.mark.repository(
+    "CITATION.cff, README.md, docs/models.md, .git"
+)
 OWN = {
     ".gitattributes",
     ".zenodo.json",
@@ -272,7 +274,10 @@ def test_one_licence_one_name_and_the_credits(ready, tmp_path):
     readme = texts["README.md"]
     assert "version 3 only (`GPL-3.0-only`)" in readme
     assert "Balisanyuka-Smith, Julius John. " in readme
-    assert "Copyright (C) 2019-2026 Julius John Balisanyuka-Smith" in readme
+    # the years of the package's own notice
+    own = (ROOT / "README.md").read_text("utf-8")
+    years = re.search(r"^Copyright \(C\) (\d{4}-\d{4}) JJ ", own, re.M)[1]
+    assert f"Copyright (C) {years} Julius John Balisanyuka-Smith" in readme
     credited = readme.partition("## Credits")[2].partition("\n## ")[0]
     for person in ("Goldwyn", "Remme", "Rinzel", "Madison Shoraka"):
         assert person in credited

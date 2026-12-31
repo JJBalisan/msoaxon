@@ -20,21 +20,25 @@ their last digits can differ between processors.
 Publishing is done by the owner, by hand; nothing here uploads anything.
 
  1. In a clean clone, `git checkout vX.Y.Z` of a release, then
-    `uv sync --locked --group neuroml` and `uv run --group neuroml pytest
-    -n 2 -rs tests/test_export_neuroml.py tests/test_neuroml_deposit.py`.
+    `uv sync --locked --group neuroml --group docs` (docs: for PyYAML) and
+    `uv run --no-sync pytest -n 2 -rs tests/test_export_neuroml.py
+    tests/test_neuroml_deposit.py`. Only the runs in NEURON may be skipped.
  2. Run the comparison in NEURON (below): no test may be skipped.
  3. On Zenodo, start a new upload, answer that you have no DOI, and press
     "Get a DOI now!". Build the folder and the zip with that DOI.
- 4. Create a new, empty, public repository on your GitHub account and push the
+ 4. Copy the folder and run `omv all` in the copy (below): the limits of its
+    checks were measured with 2.0.0rc2, not with the release. If one fails,
+    do not publish: measure again and set the limits anew.
+ 5. Create a new, empty, public repository on your GitHub account and push the
     contents of the folder to it, with the hidden files. Clone it afresh and
     run `shasum -a 256 -c SHA256SUMS` in the clone.
- 5. Upload the zip to the draft on Zenodo, copy the fields from .zenodo.json
+ 6. Upload the zip to the draft on Zenodo, copy the fields from .zenodo.json
     and choose the licence: it starts as CC BY 4.0. Read the draft and
     publish. Zenodo lets files be corrected for 30 days; after that a change
     is a new version with a new DOI.
- 6. Log in to https://v2.opensourcebrain.org/repositories, press "Add new
+ 7. Log in to https://v2.opensourcebrain.org/repositories, press "Add new
     repository", give the GitHub address, and run one LEMS file there.
- 7. Add the DOI and both addresses to README.md and docs/models.md of
+ 8. Add the DOI and both addresses to README.md and docs/models.md of
     msoaxon in a pull request, and close #86.
 
 Do not switch on Zenodo's archiving of GitHub releases for the new repository
@@ -51,7 +55,7 @@ environment of their own:
 
 With `OSBModelValidation==0.4.3` in the same environment, `omv all` in a copy
 of the built folder runs the folder's own checks (its README says what they
-are). A copy, since the runs leave their files behind: 32 runs, all pass.
+are): 32 runs. A copy, since the runs leave their files behind.
 """
 
 import argparse
@@ -89,7 +93,9 @@ CVODE = (
     '<Meta for="neuron" method="cvode" abs_tolerance="1e-9" '
     'rel_tolerance="1e-9"/>'
 )
-OMV_ENGINE = "jNeuroML_NEURON"  # the only one of OMV's that runs these cells
+# OMV's engine. Its plain "jNeuroML" refuses a cell of several compartments;
+# its engines for EDEN were not tried.
+OMV_ENGINE = "jNeuroML_NEURON"
 # The limits of the checks for OMV, relative to msoaxon's value, as OMV takes
 # them. OMV runs the LEMS files as they are: NEURON at a fixed step of 0.5 us,
 # and so to first order. Measured on 31 Dec 2026 with OMV 0.4.3, jNeuroML
@@ -415,10 +421,11 @@ EDEN uses a first-order method, so with synaptic inputs the difference halves
 with the time step. The large ones are on the steep rise of the axon's spike.
 
 {neuron[0]}
-The table was measured against the `"exact"` mode of msoaxon 1.x, a solver
-that version 2 no longer has. msoaxon's tests repeat the EDEN runs with the
-solver of version 2, and pass within limits of about twice the table's
-numbers. The runs in NEURON are made by hand."""
+The table was measured against the numpy equations under scipy's BDF, which
+msoaxon held while its solver was ported and version 2 no longer has.
+msoaxon's tests repeat the EDEN runs with the solver of version 2, and pass
+within limits of about twice the table's numbers. The runs in NEURON are made
+by hand."""
 
 
 def readme(
@@ -465,8 +472,11 @@ def readme(
         80,
         subsequent_indent="  ",
     )
+    # the years of the package's own notice, which is in its README
+    own = (REPO / "README.md").read_text(encoding="utf-8")
+    years = re.search(r"^Copyright \(C\) (\d{4}-\d{4}) ", own, re.M)[1]
     notice = textwrap.fill(
-        f"Copyright (C) 2019-2026 {owner} and the msoaxon contributors. Parts "
+        f"Copyright (C) {years} {owner} and the msoaxon contributors. Parts "
         "of the two-compartment model: copyright (C) 2018 Joshua H. Goldwyn, "
         "Michiel W. H. Remme and John Rinzel.",
         80,
