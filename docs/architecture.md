@@ -56,7 +56,7 @@ Compartments are numbered from 1, columns from 0.
 | a constant both languages use | `constants.py`, `_solve.py`, `consts.rs` |
 | does the cell fire? | `_solve.spike_decision`, `_dispatch.spikes` |
 | a threshold | `coincidence.py`, `somatic.py` or `resonance.py`, then `_bisect.py` |
-| a refused argument | `_checks.py`, `_common.py` |
+| a refused argument | `_checks.py`, `_common.py`; [How inputs are checked](input-checks.md) |
 | many cells or many runs | `_batch.py`, `_parallel.py` |
 
 [The Python port](port.md) says which module came from which MATLAB file, and
@@ -115,7 +115,7 @@ the two edges of a window with events or inhibition, Python makes each run.
 
 A threshold search also makes one run with the searched amplitude at 0, and
 refuses a cell that fires in it
-([the spike criterion](literature.md#spike-criterion)). Inputs that are not
+([the spike criterion](spike-criterion.md#a-cell-that-fires-before-its-input)). Inputs that are not
 searched, such as an inhibition or a fixed earlier event, stay on in that run. A
 search with a `ceiling` of 0 is the exception: it returns `inf` without this
 run. A relative criterion still needs its own reference runs first, and raises
