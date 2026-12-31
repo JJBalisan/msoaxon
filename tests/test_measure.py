@@ -160,3 +160,13 @@ def test_multi_peak_matches_a_run_with_short_steps():
     assert measure.passive_response(Multi()).rin_peak == pytest.approx(
         fine.rin_peak, rel=1e-4
     )
+
+
+@pytest.mark.parametrize("amp", [-2.0, 2.0])
+def test_a_response_that_only_rises_has_no_peak_above_its_end(amp):
+    # The solver's step that ends at switch-off has the current off already:
+    # a spline through it overshot by 1.2e-3 here.
+    r = measure.passive_response(
+        models.Two(tol=1e-6, model_type="passive"), amp=amp
+    )
+    assert r.rin_peak == pytest.approx(r.rin_steady, rel=1e-6)
