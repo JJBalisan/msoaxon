@@ -17,56 +17,70 @@ needs its line here; tests/test_docs.py fails when one is missing.
 
 ## msoaxon
 
-The names `import msoaxon` provides: the cells, `run` and `batch`, the input,
-the warnings, and `FiresWithoutInputError`, the error of a search on a cell
-that fires before its input starts.
+The names `import msoaxon` provides: the cells, `run` and `batch`,
+`batch_part` and `join_batch`, the input, the warnings, and
+`FiresWithoutInputError`, the error of a search on a cell that fires before its
+input starts.
 
 ```{public-api} msoaxon
 ```
 
 ### A batch on a queue
 
-Save this as `sweep.py`. Each job reads the same inputs and writes its own
-part in a fresh shared directory. Run `python sweep.py 0` through
-`python sweep.py 6` in any order, then `python sweep.py` to join.
+For a sweep that is too long for one job, `batch_part` computes and saves part
+k of n, and `join_batch` reads the parts. Save this as `sweep.py`:
 
 ```python
 import sys
 
-from msoaxon import Multi, Two, batch, measure
+from msoaxon import Multi, Two, batch_part, join_batch, measure
 
 if __name__ == "__main__":
-    cells = [Multi(), Two()] * 50
-    k = int(sys.argv[1]) if len(sys.argv) > 1 else None
-    rows = batch(measure.passive_response, cells, workers=2,
-                 parts=("sweep", k, 7))
-    print(len(rows), "rows")
+    if sys.argv[1] == "join":
+        print(len(join_batch("sweep")), "rows")
+    else:
+        cells = [Multi(), Two()] * 50
+        k = int(sys.argv[1])
+        batch_part(measure.passive_response, cells, "sweep", k, 7, workers=2)
 ```
 
-For Slurm, submit `sbatch --array=0-6 --cpus-per-task=2
---wrap='python sweep.py "$SLURM_ARRAY_TASK_ID"'`. On another queue pass
-its zero-based job number. Workers need the same directory path within
-each job. Separate machines can also copy the numbered folders into one
-directory before joining.
+Run `python sweep.py 0` to `python sweep.py 6`, in any order or at once, then
+`python sweep.py join`. With Slurm, the seven jobs are
 
-Each block of seven cells sends one to each job, rotating the starting
-job. Seeds follow the original row numbers. Repeat an interrupted job
-with the same arguments. Each worker publishes one file per finished row
-by atomic rename, including errors. Use one writer per part and a file
-system with atomic rename. Joining reads every part, even empty ones.
+```bash
+sbatch --array=0-6 --cpus-per-task=2 --wrap='python sweep.py $SLURM_ARRAY_TASK_ID'
+```
 
-The manifest checks the package version, part number and count, and a
-SHA-256 digest of ordered cell fields, seed, quantity name and module,
-bound partial arguments and keywords in order. It cannot see changes to
-function bodies, closures, globals, external files or numerical libraries.
-Use a new directory after changes and matching software and hardware for
-bitwise results. Checksums detect damage, not deliberate edits.
+The rows and their seeds are those of one `batch` with the same arguments, to
+the last bit on the same kind of computer with the same libraries. Of each
+seven cells in a row every part gets one.
 
-Rows use JSON with binary values in hex (64 MiB per encoded row). Use
-plain numbers, strings, booleans, None, lists, tuples, dictionaries and
-ordinary numeric NumPy arrays or scalars. Named results are saved field
-by field. Custom result objects, including named tuples kept whole after
-a field name collision, cannot be saved.
+**When a job stops**, run it again with the same arguments: it computes only the
+rows that are not saved. A killed process loses at most the rows in flight; a
+power cut can lose more, since the files are not forced to disk. A row whose
+run raised is saved with its `error` and is not tried again: for that, use a new
+folder. Two jobs may run the same part at once. If both saved a row, a good
+one counts before a failed one, and two different results are an error.
+
+**A change between jobs** is refused if it is one of the cells, the seed, the
+keywords, the version of msoaxon, the minor version of Python, or the code of
+the function itself (its place in the file does not matter). **Not seen** are
+the functions that it calls, globals (msoaxon's constants too), files that it
+reads, and numerical libraries. After such a change use a new folder.
+
+**The function** must be at the top level of a module, or a
+`functools.partial` of one. A bound method, an object with `__call__`, a lambda
+and a nested or decorated function are refused before anything is saved:
+pass their settings as keywords.
+
+**Results** can be numbers, text, None, tuples, lists, dicts, numeric NumPy
+arrays, and msoaxon's own result types, up to 64 MiB a row as saved (an array
+takes twice its size). Another type is an error that names the row.
+
+**The folder** is for one batch only. It holds one small file for each part and
+one for each run of a part, whatever the number of rows; parts from several
+computers can be copied into one folder. Checksums find damage, not deliberate
+changes. Reading the files runs no code from them.
 
 ## msoaxon.somatic
 

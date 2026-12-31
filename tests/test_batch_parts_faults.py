@@ -14,11 +14,11 @@ import msoaxon as m
 
 
 def part(folder, k, n, quantity, cells, **kw):
-    return m.batch(quantity, cells, parts=(folder, k, n), **kw)
+    return m.batch_part(quantity, cells, folder, k, n, **kw)
 
 
-def join(folder, n, quantity, cells, **kw):
-    return m.batch(quantity, cells, parts=(folder, None, n), **kw)
+def join(folder, *_):
+    return m.join_batch(folder)
 
 
 class Scale:

@@ -9,8 +9,11 @@ same version as the package, bumped in the same release PR. Between releases
 
 ## Unreleased
 
-- `batch()` can split a sweep across queue jobs, resume each part and
-  join the rows in their original order with the same seeds.
+- `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of
+  a `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch`
+  would have: for a sweep that is split over the jobs of a cluster's queue.
+  Each row is saved as it ends, and a part that was stopped goes on where it
+  was. `batch` itself is unchanged (#346).
 
 ## 2.0.0rc1 (23 Dec 2026)
 
