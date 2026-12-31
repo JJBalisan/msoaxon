@@ -7,6 +7,7 @@ does, in its last digits, so a pool that may run a caller's function keeps
 the threads it has, unless the caller asks for one.
 """
 
+import dataclasses
 import functools
 import json
 import multiprocessing
@@ -52,8 +53,12 @@ def _no_setting(monkeypatch):
 
 
 def counts():
-    """The thread count of each BLAS that this process has loaded."""
-    return [
+    """The thread count of each BLAS that this process has loaded.
+
+    First as the library of NumPy's wheel says itself: threadpoolctl does
+    not know that of NumPy 2.6.0 on Windows (#604).
+    """
+    return [get() for get, _ in synaptic._wheel_blas()] + [
         info["num_threads"]
         for info in threadpoolctl.threadpool_info()
         if info["user_api"] == "blas"
@@ -246,6 +251,20 @@ def test_a_forkserver_that_runs_already_serves_both(monkeypatch):
         assert pool.submit(seen).result() == default
 
 
+def limited_late(_=None):
+    """counts() before and after a worker's start that finds BLAS loaded."""
+    before = counts()
+    _parallel.worker_init(False, one_blas_thread=True)
+    return before, counts()
+
+
+def test_a_worker_that_has_blas_loaded_is_limited_in_every_library():
+    """A forkserver's worker; the count is asked of NumPy's library itself."""
+    before, after = plain(limited_late, [0])[0]
+    assert len(after) == len(before)
+    assert set(after) <= {1}
+
+
 # --- which work is msoaxon's own -------------------------------------------
 
 
@@ -420,3 +439,46 @@ def test_an_own_scan_runs_limited_and_gives_the_same_bits(monkeypatch):
     assert found and all(is_limited(f.result()) for f in found)
     for one, other in zip(serial, pooled, strict=True):
         assert np.array(one).tobytes() == np.array(other).tobytes()
+
+
+def bits(value):
+    """value with each number as its bytes: equal only if the same bits."""
+    if dataclasses.is_dataclass(value):
+        value = vars(value)
+    if isinstance(value, dict):
+        return {key: bits(held) for key, held in value.items()}
+    if isinstance(value, list | tuple):
+        return [bits(held) for held in value]
+    if isinstance(value, np.ndarray | np.generic | float):
+        array = np.asarray(value)
+        return array.dtype.str, array.shape, array.tobytes()
+    return value
+
+
+# the same calls, the long one shortened
+RUN = OWN | {
+    "sine thresholds": lambda: resonance.spike_resonance_scan(
+        Two(), freqs=(200.0, 300.0), n_fine=0, workers=2
+    ),
+}
+
+
+@pytest.mark.parametrize("name", RUN)
+def test_own_work_has_the_same_bits_with_one_thread_and_with_all(
+    name, monkeypatch
+):
+    """As msoaxon runs it, and in workers that keep their threads."""
+    asked = []
+    real = _parallel.process_pool
+
+    def pool(size, **kw):
+        asked.append(kw)
+        return real(size, **kw)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    limited = bits(RUN[name]())
+    assert asked and all(kw == {"one_blas_thread": True} for kw in asked)
+    del asked[:]
+    monkeypatch.setattr(_parallel, "_only_own", lambda *sent: False)
+    assert bits(RUN[name]()) == limited
+    assert asked and not any(asked)
