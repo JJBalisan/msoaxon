@@ -1327,3 +1327,25 @@ def test_an_older_extension_still_runs_the_other_searches():
 def test_an_older_extension_is_named_when_a_train_needs_the_scan():
     with pytest.raises(RuntimeError, match="older than this.*--reinstall"):
         _old_search()(1.0, 2.0, 1e-3, scan=True)
+
+
+def test_solver_classification_ignores_the_message():
+    class Rhs:
+        def integrator(self):
+            raise ValueError("diffsol: unrelated")
+
+    with pytest.raises(ValueError, match="diffsol: unrelated"):
+        _fast.Native(Rhs())._integrator_for([0.0, 1.0])
+
+    def other():
+        raise RuntimeError("integration failed on [0.0, 1.0]: diffsol: x")
+
+    with pytest.raises(RuntimeError) as caught:
+        _fast._solver(other)
+    assert not getattr(caught.value, "from_solver", False)
+
+
+def test_native_solver_error_keeps_its_type():
+    with pytest.raises(RuntimeError) as caught:
+        multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:])
+    assert isinstance(caught.value, _fast._ext.SolverError)
