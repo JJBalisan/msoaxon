@@ -20,6 +20,7 @@ Which page answers your question?
 | You want to | Read |
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
+| start from NEURON: its terms and units in msoaxon, and one cell in both | [Coming from NEURON](coming-from-neuron.md) |
 | choose between the two models | [The models](models.md) |
 | choose a model, set its shape, channels or rest | [Choose a cell](cells.md) |
 | apply a current or search with synaptic inputs | [Choose an input](inputs.md) |
@@ -51,6 +52,7 @@ built from `docs/` and the docstrings of the package.
 :caption: Pages
 
 quickstart
+coming-from-neuron
 cells
 inputs
 glossary
