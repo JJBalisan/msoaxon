@@ -113,10 +113,13 @@ sine runs in Rust as a whole. If it finds no threshold, Python may make more
 runs, to say why. With a tuple of events or an event source of your own, and for
 the two edges of a window with events or inhibition, Python makes each run.
 
-A threshold search also makes one run with no input, and refuses a cell that
-fires in it ([the spike criterion](literature.md#spike-criterion)). A search
-with a `ceiling` of 0 is the exception: it makes no run at all and returns
-`inf`, whatever the cell does.
+A threshold search also makes one run with the searched amplitude at 0, and
+refuses a cell that fires in it
+([the spike criterion](literature.md#spike-criterion)). Inputs that are not
+searched, such as an inhibition or a fixed earlier event, stay on in that run. A
+search with a `ceiling` of 0 is the exception: it returns `inf` without this
+run. A relative criterion still needs its own reference runs first, and raises
+if they give no spike.
 
 ## Rules of the public functions
 
@@ -128,10 +131,13 @@ with a `ceiling` of 0 is the exception: it makes no run at all and returns
   number), and different numbers of one result as a named tuple. One value for
   each delay or trial usually comes back as an array (`spike_probability`), and
   `msoaxon.batch` gives a list of rows, each a dict.
-- A constant of a module can be changed between runs only if it is one of the
-  few in `_watch.SUPPORTED`. The others are refused. For most of them a change
+- A constant of the five modules in `_watch.WATCHED` (such as `multi` and
+  `synaptic`) can be changed between runs only if it is one of the few in
+  `_watch.SUPPORTED`. The others there are refused. For most of them a change
   would reach only a part of the model, because msoaxon used them when it was
-  imported or Rust has a copy.
+  imported or Rust has a copy. Constants of the other modules are not watched:
+  do not change them, but pass the argument (`criterion=20.0`, not
+  `coincidence.FACTOR = 20.0`, which changes no default).
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
   the quantity takes one.
 - A pool that msoaxon makes never forks the process that called it, because a
