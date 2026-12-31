@@ -166,7 +166,8 @@ def main() -> None:
     (out / "channels.txt").write_text(
         "\n".join(channels) + "\n", encoding="utf-8"
     )
-    print(f"threshold {found} pA; {len(cell)} and {len(channels)} lines")  # noqa: T201
+    sizes = f"{len(cell)} and {len(channels)} lines"
+    print(f"threshold {found} pA; {sizes}")  # noqa: T201
 
 
 if __name__ == "__main__":
