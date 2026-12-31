@@ -1271,15 +1271,16 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
     """The thread count of the OpenBLAS in NumPy's wheel: (get, set) pairs.
 
     For _one_blas_thread. The library is looked for in the folders where a
-    wheel keeps it, and by "openblas" anywhere in its name: that has changed
-    twice in NumPy 2. Empty for another BLAS (conda, MKL, Accelerate).
+    wheel keeps it, and by "openblas" anywhere in its name, whose beginning
+    can change. Empty for another BLAS (conda, MKL, Accelerate).
     """
     home = os.path.dirname(np.__file__)
     found = []
     for folder in (f"{home}.libs", os.path.join(home, ".dylibs")):
         for path in pathlib.Path(folder).glob("*openblas*"):
             try:
-                # the one that NumPy has loaded, and no other
+                # the one that NumPy has loaded: Windows gives that for the
+                # same path, and has no flag to refuse another
                 library = ctypes.CDLL(
                     str(path),
                     mode=getattr(os, "RTLD_NOLOAD", ctypes.DEFAULT_MODE),
