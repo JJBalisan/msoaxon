@@ -1291,16 +1291,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_axonal_input_is_driven_by_the_soma_voltage() {
-        // TwoCptODE.m: EPSG into the axon still has the soma's driving force
+    fn an_axonal_input_is_driven_by_the_axon_voltage() {
         let s = spec("EPSG", 5.0, 10.0, 100.0);
         let rhs = TwoCptRhs::new(params(2.0), gating(), &s).unwrap();
         let (v1, v2) = (-40.0, -20.0);
         let (i1, i2) = rhs.currents(5.2, v1, v2);
         assert_eq!(i1, 0.0);
         assert!(i2 > 0.0);
-        assert_eq!(rhs.currents(5.2, v1, v2 + 30.0), (0.0, i2));
-        assert_ne!(rhs.currents(5.2, v1 + 30.0, v2).1, i2);
+        assert_ne!(rhs.currents(5.2, v1, v2 + 30.0).1, i2);
+        assert_eq!(rhs.currents(5.2, v1 + 30.0, v2), (0.0, i2));
         // an event in the axon is driven by the axon's own voltage
         let ev = TwoStimSpec {
             events: Some(EventTable {

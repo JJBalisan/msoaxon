@@ -16,7 +16,7 @@ Never commit a file this wrote on a laptop: the provenance says where it ran.
 What the file holds, per check of the plan's section 3; tests/test_parity.py
 runs the functions of P2 to P4 here for the port's side:
 
-- P1: every golden case (tests/test_golden.py's sample, both models,
+- P1: every comparable golden case (tests/test_golden.py's sample, both models,
   dendrite trees included);
 - P2: the 20 searches of scripts/benchmark_search.py at rel_tol 1e-4, the
   two-compartment model at a solver tolerance of 1e-11;
@@ -104,7 +104,7 @@ def p1() -> dict[str, Any]:
     """P1: the golden cases, by the reference in tests/reference."""
     golden = _tests_module("test_golden")
     return {
-        n: golden["sample"](n, reference=True) for n in sorted(golden["CASES"])
+        n: golden["sample"](n, reference=True) for n in golden["PARITY_CASES"]
     }
 
 

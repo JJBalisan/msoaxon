@@ -262,6 +262,11 @@ def cases():
 
 
 CASES = cases()
+# This one stored trace used the soma voltage for axonal input (#583).
+# Keep the old data as history. Compare today's run to an independent
+# solution of the local-voltage equations instead of the old trace.
+AXON_PAIR = "two/EPSGpair-input-node-3"
+PARITY_CASES = sorted(CASES.keys() - {AXON_PAIR})
 
 
 def _reference_run(
@@ -323,7 +328,11 @@ def golden():
 
 
 def test_golden_covers_every_case(golden):
-    assert sorted(golden) == sorted(CASES)
+    assert sorted(golden.keys() - {AXON_PAIR}) == PARITY_CASES
+
+
+def test_axon_pair_matches_the_local_voltage_reference():
+    _assert_trace(sample(AXON_PAIR), sample(AXON_PAIR, reference=True))
 
 
 def _assert_trace(got, want):
@@ -332,12 +341,12 @@ def _assert_trace(got, want):
     np.testing.assert_allclose(got["axon"], want["axon"], **TOLERANCE)
 
 
-@pytest.mark.parametrize("name", sorted(CASES))
+@pytest.mark.parametrize("name", PARITY_CASES)
 def test_golden_trace(golden, name):
     _assert_trace(sample(name), golden[name])
 
 
-@pytest.mark.parametrize("name", sorted(CASES))
+@pytest.mark.parametrize("name", PARITY_CASES)
 def test_the_reference_reproduces_the_golden_trace(golden, name):
     """So the reference can write the traces.
 
@@ -383,7 +392,7 @@ def test_step_follows_input_node_in_two_cpt():
 
 if __name__ == "__main__":
     GOLDEN.write_text(
-        json.dumps({n: sample(n, "reference") for n in sorted(CASES)}, indent=1)
+        json.dumps({n: sample(n, "reference") for n in PARITY_CASES}, indent=1)
         + "\n"
     )
-    print(f"wrote {len(CASES)} cases to {GOLDEN}")
+    print(f"wrote {len(PARITY_CASES)} cases to {GOLDEN}")
