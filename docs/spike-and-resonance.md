@@ -56,10 +56,16 @@ than the spike.
 - **How stable the numbers are:** the start is placed between the solver's
   samples, so it moves a little with them. Rerunning this table with
   `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV.
+  Between solver tolerances of 1e-8, 1e-9 and 1e-10 the nine values of the
+  table differ by up to 0.0007 mV (measured on Windows).
   At much looser tolerances the start can come out before the
-  search window; it is then the sharpest point of a 1 µs grid. The soma rises
-  by up to 0.5 mV per µs there, so a start read off that grid can be up to
-  0.2 mV off. `tests/test_somatic.py` gives the
+  search window; it is then the sharpest point of a 1 µs grid, which is
+  coarser: the soma rises by up to 0.5 mV per µs there. In the two cases that
+  `tests/test_somatic.py` holds (a tolerance of 1e-5 in the 45-compartment
+  model at 18164 pA, and of 1e-4 in the two-compartment model at 18002.4 pA),
+  the voltage at that grid point is 0.38 and 0.69 mV above the voltage where
+  the placement between the samples would put the start, were it not held to
+  the window. `tests/test_somatic.py` gives the
   points of the two control rows a tolerance of 0.06 mV, and the dendrotoxin
   row's 1.5× and 3× one of 0.1 mV.
 - **Spikes driven by EPSG pairs** measure 9–11 mV at 2× threshold, against 8.5 ±
