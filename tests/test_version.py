@@ -181,6 +181,21 @@ def test_the_readme_links_to_the_release_it_installs():
     assert f"tree/v{release}/scripts)" in text
 
 
+@pytest.mark.repository("docs/")
+def test_the_pages_install_the_release_that_the_readme_installs():
+    """A release changes the README's pip line: the pages' lines follow it."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    release = re.search(r"pip install msoaxon==(\S+)", readme).group(1)
+    found = {
+        page.name: re.findall(
+            r"pip install msoaxon==(\S+)", page.read_text(encoding="utf-8")
+        )
+        for page in sorted((ROOT / "docs").glob("*.md"))
+    }
+    found = {name: versions for name, versions in found.items() if versions}
+    assert found == {"index.md": [release], "quickstart.md": [release]}
+
+
 @pytest.mark.repository("rust/")
 def test_the_crates_readme_links_to_its_release():
     """As the README of msoaxon, whose pip line names the release (#549)."""
