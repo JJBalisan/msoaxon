@@ -31,14 +31,16 @@ Compartments are numbered from 1, columns from 0.
 1. A `Multi` or a `Two` holds what stays the same from run to run: the resting
    voltage, the compared node, the channels, the solver's tolerance. It is
    frozen. The stimulus and its site belong to the call.
-2. `_dispatch._run` makes every run. It resolves the cell (`models._resolve`
-   builds or looks up the membrane) and calls `multi.mso_axon` or
-   `two.two_cpt`.
+2. `_dispatch._run` makes most runs. It resolves the cell (`models._resolve`
+   builds or looks up the membrane) and calls `multi.mso_axon` or `two.two_cpt`.
+   The exception in the package is `initiation.initiation_fractions`, which
+   calls `multi.mso_axon` itself.
 3. The model function checks its arguments, sets the start and lists the times
    at which the input switches on or off (`_solve.breakpoints`). The solver
    restarts at each of them, so that no step passes over an edge.
-4. `_fast.py` gives the settings to the Rust model. `_solve.integrate` makes
-   the call that runs all the segments.
+4. `_fast.py` gives the settings to the Rust model. `_solve.integrate` takes the
+   stretch before the first input from a cache, where it can, and makes one call
+   that runs the other segments.
 5. Back come all accepted solver steps, so `t` is not evenly spaced. To compare
    two traces, interpolate both to the same times.
 
@@ -70,7 +72,7 @@ These stay in Python on purpose: the builders (`multi.membrane`,
 `two.get_params`, `synaptic`), plotting and everything random. Noise is drawn
 in Python and passed to Rust as input, so a seed does not depend on the crate.
 
-`segments.rs` and `searches.rs` repeat functions of `_solve.py` and
+`segments.rs` and most of `searches.rs` repeat functions of `_solve.py` and
 `_bisect.py`. Change both sides together: tests compare them bit for bit. The
 equations in `core.rs` keep the order of operations of the old numpy code.
 Reordering a sum moves the last digit, and so the solver's steps.
@@ -92,33 +94,38 @@ no C or Fortran library to build. What `integrate.rs` adds to it:
 - diffsol limits Newton failures over a whole solve. Here the limit is for each
   step, so that a long run does not fail for its length.
 
-In a search the stretch before the first input is the same at each amplitude.
+In a search the stretch before the first input is the same at each amplitude,
+unless an event source of your own moves its onsets with the amplitude.
 `quiet.rs` keeps it, by a key that the model functions and `_fast.py` make from
-the settings. A new setting that changes the cell must be in that key. The
-cache saves time and must never change a result.
+the settings. A new setting that changes the cell must be in that key. The cache
+saves time and must never change a result.
 
 ## Searches
 
 A cell fires when its node rises above the soma by the criterion, 10 mV unless
-the call says otherwise. A run for a search stops there. A search returns a
-number, not the traces. To look at a strange threshold, run the cell just below
+the call says otherwise. A run for a search stops there. A search returns
+numbers, not the traces. To look at a strange threshold, run the cell just below
 and just above it and plot the node minus the soma.
 
-A threshold search for a pair of EPSGs, a current step or a sine runs in Rust as
-a whole. With an event source of your own, and for the two edges of a window
-with inhibition, Python makes each run. Every threshold search also checks that
-the cell does not fire with no input
-([the spike criterion](literature.md#spike-criterion)).
+A threshold search for a pair of EPSGs, a train of them, a current step or a
+sine runs in Rust as a whole. If it finds no threshold, Python may make more
+runs, to say why. With an event source of your own, and for the two edges of a
+window with events or inhibition, Python makes each run. Every threshold search
+also checks that the cell does not fire with no input ([the spike
+criterion](literature.md#spike-criterion)).
 
 ## Rules of the public functions
 
 - What measures a cell takes the cell first and is named after the quantity
-  (`rheobase_current`). The docstring gives the units.
-- One number comes back as a float, and different numbers of one result mostly
-  as a named tuple. One value for each delay or trial comes back as an array
-  (`spike_probability`), and `msoaxon.batch` gives a list of rows, each a dict.
+  (`rheobase_current`). `resonance.best_frequency` takes the function that it
+  scans before the cell. The docstring gives the units.
+- One number comes back as a float (`soma_impedance` gives a complex number),
+  and different numbers of one result mostly as a named tuple. One value for
+  each delay or trial comes back as an array (`spike_probability`), and
+  `msoaxon.batch` gives a list of rows, each a dict.
 - A constant of a module cannot be changed between runs, except the few in
-  `_watch.SUPPORTED`: the others were already used when msoaxon was imported.
+  `_watch.SUPPORTED`. A change of another would reach only a part of the model:
+  most were already used when msoaxon was imported, or Rust has a copy.
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
   the quantity takes one.
 - A pool that msoaxon makes never forks the process that called it, because a
