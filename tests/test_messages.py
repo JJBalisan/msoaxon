@@ -903,6 +903,32 @@ def test_the_callers_error_with_that_text_stays(monkeypatch):
         assert e.value is error
 
 
+def test_an_error_whose_frames_were_cleared_stays(monkeypatch):
+    # a caller may clear the frames of its own pool's error: they then have
+    # no `self` to compare with ours
+    scope = {"__name__": reduction.__name__, "text": NO_REPLY}
+    exec("def sendfds():\n    raise RuntimeError(text)", scope)
+
+    def tasks():
+        with _parallel.process_pool(1) as other:
+            monkeypatch.setattr(other, "_spawn_process", scope["sendfds"])
+            try:
+                yield other.submit(abs, 1)
+            except RuntimeError as error:
+                traceback.clear_frames(error.__traceback__)
+                raise
+
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(RuntimeError, match=NO_REPLY) as e:
+            _parallel.map_tasks(abs, tasks(), executor=pool)
+        assert type(e.value) is RuntimeError
+
+
+def test_an_error_without_a_traceback_is_not_a_dead_fork_server():
+    with _parallel.process_pool(1) as pool:
+        assert not _parallel._server_died(RuntimeError(NO_REPLY), pool)
+
+
 def _no_reply_in_the_task(_task):
     raise RuntimeError(NO_REPLY)
 
