@@ -12,6 +12,7 @@ from msoaxon import (
     _bisect,
     _checks,
     _dispatch,
+    _fast,
     _keywords,
     _removed,
     models,
@@ -230,14 +231,23 @@ def passive_response(
         )
     start = 5
 
-    def soma(current: float) -> np.ndarray:
+    def soma(current: float) -> tuple[np.ndarray, np.ndarray]:
         t, x = _dispatch._run(
             cell, "step", start, 45, current, 50, input_node=1
         )
-        return np.interp(g, t, x[:, 0])
+        # Read the peak between solver steps without moving the steady
+        # resistance or the first grid crossing used for tau.
+        # The change of slope at switch-off would bend the spline back
+        # into the step, producing a spurious peak on a Multi.
+        hold = (t >= start) & (t <= 45)
+        (smooth,) = _fast._ext.cubic_spline(t[hold], x[hold, 0], g, [0])
+        return np.interp(g, t, x[:, 0]), smooth
 
     g = np.linspace(start, 44.9, n_grid)
-    dv = soma(amp) - soma(0.0)
+    step, smooth = soma(amp)
+    baseline, rest = soma(0.0)
+    dv = step - baseline
+    peak = np.max((smooth - rest) * np.sign(amp))
     _checks.check_resolved(
         "passive_response", amp, float(np.max(np.abs(dv))), PASSIVE_RESOLUTION
     )
@@ -245,7 +255,7 @@ def passive_response(
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
     return Passive(
         rin_steady=dv[-1] / amp * 1e3,
-        rin_peak=dv[np.argmax(w)] / amp * 1e3,
+        rin_peak=peak / abs(amp) * 1e3,
         tau=tau,
     )
 
