@@ -108,15 +108,22 @@ jobs:
           MPLBACKEND: Agg
           OPENBLAS_NUM_THREADS: 1
 
-  # The suite on 3.11 to 3.13 once more in one job, with one build of the crate
-  # for all of them (abi3), as a user has it (#28); test.yml's pytest builds it
-  # for each version.
+  # The suite on 3.11 to 3.13 once more, with the crate built on 3.11 and
+  # used as built on the other two (abi3), as a user has it (#28); test.yml's
+  # pytest builds it with each version. One job for each Python: in one job
+  # the three took 37 to 39 minutes of 45, and a runner a quarter slower was
+  # cut off during 3.13 with nothing failed (31 Dec 2026). The limit is
+  # that of test.yml's Linux jobs, over twice the usual time.
   native-pythons:
     if: github.ref_type != 'tag'
     runs-on: >-
       ${{ vars.CI_RUNNER_NATIVE == 'ubuntu-latest' &&
       'ubuntu-latest' || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    timeout-minutes: 40  # about 15: the crate's build, then one suite
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,19 +136,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: false  # the key is the test jobs'
-      - name: The suite on 3.11, 3.12 and 3.13
-        shell: bash
-        run: |
-          set -euo pipefail
-          failed=
-          for py in 3.11 3.12 3.13; do
-            echo "::group::Python $py"
-            export UV_PYTHON=$py UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv-$py
-            uv sync --locked --extra fast
-            uv run --extra fast pytest -q -m "not slow" || failed="$failed $py"
-            echo "::endgroup::"
-          done
-          [ -z "$failed" ] || { echo "failed on:$failed" >&2; exit 1; }
+          python-version: ${{ matrix.python }}
+      # the build, on 3.11 in every job: uv keeps the wheel it builds, and
+      # the next step takes that one and compiles nothing
+      - name: Build the crate on 3.11
+        if: matrix.python != '3.11'
+        run: uv sync --locked --extra fast
+        env:
+          UV_PYTHON: "3.11"
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv-3.11
+      - run: uv sync --locked --extra fast
+      - run: uv run --extra fast pytest -q -m "not slow"
         env:
           MPLBACKEND: Agg
 
