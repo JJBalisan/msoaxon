@@ -36,6 +36,7 @@ Which page answers your question?
 | see what changed between versions | [Changelog](changelog.md) |
 | cite msoaxon | [How to cite](https://github.com/JJBalisan/msoaxon#how-to-cite) |
 | report a problem or change the code | [Contributing](contributing.md) |
+| know how the code is built, and how it is tested | [Architecture](architecture.md), [Testing](testing.md) |
 
 The source is on [GitHub](https://github.com/JJBalisan/msoaxon). The pages are
 built from `docs/` and the docstrings of the package.
@@ -60,4 +61,6 @@ api
 migration-2.0
 changelog
 contributing
+architecture
+testing
 ```
