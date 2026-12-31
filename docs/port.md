@@ -237,6 +237,28 @@ the call's tasks not yet handed out are cancelled, and the others still run.
 A terminal's Ctrl-C also reaches your worker processes, and interrupts the
 task each is running.
 
+**Memory of the workers.** The BLAS library of NumPy and SciPy (OpenBLAS in
+the usual wheels) can set memory aside for one thread per CPU: on Windows with
+24 CPUs, 1.5 GB for each worker process. In a pool that msoaxon makes for its
+own functions only (the scans and searches with `workers`, and `batch` or
+`map_tasks` with a function of msoaxon's), each worker has one BLAS thread, and
+takes about 0.1 GB. msoaxon's numbers are the same to the last digit (#372). A
+pool that may run code of yours keeps all threads: your own function, a source
+of events or a cell class that you wrote, and every `process_pool()`. For less
+memory there, ask for it:
+
+```python
+with msoaxon.process_pool(8, one_blas_thread=True) as pool:
+    results = msoaxon.map_tasks(my_function, tasks, executor=pool)
+```
+
+`map_tasks(..., one_blas_thread=True)` does it for the pool that the call makes.
+The last digits of `np.dot`, `@` or `np.linalg` in your function may then
+change, and differ from `workers=1`, which runs in your own process. Programs
+that such a worker starts have the setting too. If you have set
+`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` or another variable for BLAS threads
+before the pool is made, msoaxon changes nothing.
+
 **If the parent process dies**, each worker started by msoaxon has a
 thread waiting for that event. It exits the worker even in the middle of
 a task, as soon as the thread can run Python. The task's cleanup code
