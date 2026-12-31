@@ -1,5 +1,8 @@
 """P7 for the searches (#28, PR 8): Rust probes the x sequence Python does.
 
+Python's searches are those of tests/python_searches.py, which the package
+had until #343; _bisect's are run beside Rust's, as the package calls them.
+
 msoaxon-engine's `searches` module holds `smallest_firing`, `crossing`,
 `_predict` and `smallest_crossing`, generic over the response; the binding
 runs them over a Python callable. Each test gives Python's search and
@@ -13,6 +16,7 @@ import itertools
 
 import numpy as np
 import pytest
+import python_searches as reference
 
 from msoaxon import _bisect, _dispatch, _fast, coincidence, models
 
@@ -33,15 +37,20 @@ def recorded(respond):
 
 
 def both(search, respond, *args, **kw):
-    """(result or exception, probes) of Python's and Rust's search."""
+    """(result or exception, probes) of Python's and Rust's search.
+
+    And of _bisect's, which must do what Python's does.
+    """
     out = []
-    for impl in (getattr(_bisect, search), getattr(ext(), search)):
+    for module in (reference, ext(), _bisect):
+        impl = getattr(module, search)
         call, xs = recorded(respond)
         try:
             got = impl(call, *args, **kw)
         except Exception as e:  # noqa: BLE001 (compared below)
             got = (type(e), str(e))
         out.append((got, xs))
+    np.testing.assert_equal(out.pop(), out[0])
     return out
 
 
@@ -145,7 +154,7 @@ def spy(monkeypatch):
     calls = []
 
     def wrap(name):
-        py = getattr(_bisect, name)
+        py = getattr(reference, name)
 
         def spied(respond, *args, **kw):
             cache = {}
@@ -267,14 +276,14 @@ def test_absurd_inputs_end_as_in_python(search, respond):
     cases += [(np.float64(-1.0), 2e3, 1e-3), (50.0, np.float32(NAN), 1e-3)]
     for guess, ceiling, rel_tol in cases:
         out = []
-        for impl in (getattr(_bisect, search), getattr(ext(), search)):
-            runs = []
+        for module in (reference, ext(), _bisect):
+            impl, runs = getattr(module, search), []
             try:
                 got = impl(bounded, guess, ceiling, rel_tol, *level)
             except ValueError as e:
                 got = type(e), str(e)
             out.append((got, runs))
-        assert out[0] == out[1], (guess, ceiling, rel_tol)
+        assert out[0] == out[1] == out[2], (guess, ceiling, rel_tol)
         if guess == 1e308 and ceiling == 1e305 and search != "smallest_firing":
             # above the ceiling: as from the ceiling (deep review B4)
             runs = []
