@@ -115,7 +115,7 @@ def test_cells_and_results_of_every_kind(tmp_path):
     given = {
         "a": (np.int32(-1), [True, None, -0.0, float("nan"), 2**80, "\ud800"]),
         "b": np.asfortranarray(np.arange(6.0).reshape(2, 3)),
-        "c": [np.empty((0, 3)), np.array(1 + 2j), np.zeros((2, 0), ">i2")],
+        "c": [np.empty((0, 3)), np.array(1 + 2j), np.zeros((2, 0), "i2")],
         3: [window, synaptic.Event(1.0), synaptic.SynParams()],
     }
     kw = {"workers": 1, "value": given}
@@ -249,7 +249,7 @@ def odd_default(cell, x=object()):  # noqa: B008
         ({"quantity": cached}, "top level"),
         ({"quantity": functools.partial(value, value=nested())}, "top level"),
         ({"quantity": functools.partial(value, value={1})}, "set"),
-        ({"quantity": odd_default}, "default argument of odd_default"),
+        ({"quantity": odd_default}, r"odd_default\.__defaults__\[0\]: "),
         ({"value": [nested()]}, "top level"),
         ({"value": object()}, "object"),
         ({"value": np.array([None])}, "ndarray"),
@@ -439,6 +439,8 @@ def test_a_row_too_large(tmp_path, monkeypatch):
         ["array", "<f8", [True], "C", "00" * 8],
         ["scalar", "<f8", [1], "C", "00" * 8],
         ["float", "zz"],
+        ["float", "00"],
+        ["complex", "00"],
         ["os.system", ["true"]],
         ["msoaxon.synaptic.Event", [1]],
         ["unknown", []],
@@ -453,7 +455,7 @@ def test_wrong_data_under_a_good_seal(tmp_path, bad):
     payload = json.dumps(row).encode()
     head = _parts._HEAD.pack(0, len(payload))
     head += _parts._seal(key, head)
-    path.write_bytes(head + payload + _parts._seal(key, head, payload))
+    path.write_bytes(head + payload + _parts._seal(key, head + payload))
     with pytest.raises(ValueError, match="is damaged"):
         m.join_batch(tmp_path)
 

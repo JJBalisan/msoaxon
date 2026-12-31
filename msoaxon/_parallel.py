@@ -1,15 +1,18 @@
 """Running independent simulations across worker processes."""
 
+import collections
 import contextlib
 import contextvars
 import dataclasses
 import multiprocessing
 import os
 import pickle
+import queue
 import secrets
 import signal
 import sys
 import threading
+import traceback
 import types
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
@@ -600,30 +603,74 @@ def _as_they_end(
     tasks: Iterable[Any],
     each: Callable[[Any], None],
 ) -> list[Any]:
-    """list(pool.map(fn, tasks)) for a _Deferred fn, with each(result).
+    """Runs a _Deferred fn on a pool, with each(result) as every task ends.
 
-    each is called here, in the caller's thread, once for each result and as
-    soon as it is there, in any order. When a task fails (a worker that was
-    killed), it still gets those that had ended by then.
+    each is called here, in the caller's thread. A task is sent only once
+    every one that has ended is handed over, and few are in flight, so a
+    kill of this process loses few results. When a task fails, no more are
+    sent, and those that run by then still end and are handed over.
+
+    Returns:
+        (None, noted) of each task, in the order in which they ended.
     """
-    sent: list[futures.Future[Any]] = []
+    # enough that quick tasks do not wait for this process; 64: size not known
+    most = 32 * getattr(pool, "_max_workers", 64)
+    waiting, done = collections.deque(tasks), []
+    sent: set[futures.Future[Any]] = set()
+    ended: queue.SimpleQueue[futures.Future[Any]] = queue.SimpleQueue()
+    failed: BaseException | None = None
     try:
-        for task in tasks:
-            sent.append(pool.submit(fn, task))
-        left = set(sent)
-        for future in futures.as_completed(sent):
-            left.discard(future)
-            if future.exception() is not None:
-                for other in left:
-                    if other.cancel() or not other.done():
-                        continue
-                    if not other.cancelled() and other.exception() is None:
-                        each(other.result()[0])
-            each(future.result()[0])  # raises what the task did
+        while sent or waiting:
+            if waiting and len(sent) < most and ended.empty():
+                try:
+                    future = pool.submit(fn, waiting.popleft())
+                except Exception as e:  # noqa: BLE001  (raised below)
+                    failed = e
+                    waiting.clear()
+                    continue
+                sent.add(future)
+                future.add_done_callback(ended.put)
+                continue
+            future = ended.get()
+            sent.remove(future)
+            gone = future.cancelled()
+            error = futures.CancelledError() if gone else future.exception()
+            if error is None:
+                result, noted = future.result()
+                each(result)
+                done.append((None, noted))
+            elif failed is None:
+                failed = error
+                waiting.clear()
+                for other in sent:
+                    other.cancel()
     finally:
         for future in sent:
             future.cancel()
-    return [future.result() for future in sent]
+    if failed is not None:
+        raise failed
+    return done
+
+
+def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
+    """Whether it is Python's error for a fork server that died (#584).
+
+    Known by where it was raised, as a caller's error can have the same text:
+    in multiprocessing's sendfds(), while this pool started a worker.
+    """
+    frames = [f for f, _ in traceback.walk_tb(error.__traceback__)]
+    if not frames:
+        return False
+    last = frames[-1]
+    return (
+        last.f_code.co_name == "sendfds"
+        and last.f_globals.get("__name__") == "multiprocessing.reduction"
+        and any(
+            f.f_code is _Pool.submit.__code__
+            and f.f_locals.get("self") is pool  # no self: a cleared frame
+            for f in frames
+        )
+    )
 
 
 def _map(
@@ -660,9 +707,16 @@ def _map(
             done = list(pool.map(call, tasks, chunksize=chunksize))
         else:
             done = _as_they_end(pool, call, tasks, each)
-    except (BrokenProcessPool, ConnectionError, EOFError) as e:
+    except (RuntimeError, ConnectionError, EOFError) as e:
         # the last two: Python 3.14's forkserver loads the script itself, and
-        # when it dies of that, the pool cannot reach it to start a worker
+        # when it dies of that, the pool cannot reach it to start a worker.
+        # 3.13's does too, and on macOS the error is then a RuntimeError
+        if (
+            isinstance(e, RuntimeError)
+            and not isinstance(e, BrokenProcessPool)
+            and not _server_died(e, pool)
+        ):
+            raise  # any other one: the caller's or the task's own
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
@@ -685,11 +739,9 @@ def _in_turn(
     """Runs map_tasks in this process, reading each task at its turn."""
     if each is None:
         return [fn(t) for t in tasks]
-    done = []
     for task in tasks:
-        done.append(fn(task))
-        each(done[-1])
-    return done
+        each(fn(task))
+    return []
 
 
 def map_tasks(
@@ -762,7 +814,7 @@ def _map_tasks(
     chunksize: int = 1,
     each: Callable[[Any], None] | None = None,
 ) -> list[Any]:
-    """map_tasks, which also calls each(result) as every task ends.
+    """map_tasks, or each(result) as every task ends, and no result returned.
 
     In this process and thread, so that batch_part can save a row before the
     others are there. Tasks go to a pool one at a time then.

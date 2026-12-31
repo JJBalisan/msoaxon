@@ -60,29 +60,68 @@ seven cells in a row every part gets one.
 
 **When a job stops**, run it again with the same arguments: it computes only the
 rows that are not saved. A killed process loses at most the rows in flight; a
-power cut can lose more, since the files are not forced to disk. A row whose
-run raised is saved with its `error` and is not tried again: for that, use a new
-folder. Two jobs may run the same part at once. If both saved a row, a good
-one counts before a failed one, and two different results are an error.
+power cut can lose more, since the files are not forced to disk. A row whose run
+raised is saved with its `error` and is not tried again: for that, use a new
+folder. Warnings are not saved: the run that computes a row shows them, and they
+can be lost when it is killed or stopped by an error. Two jobs may run the same
+part at once. If both saved a row, a good one counts before a failed one, and
+two different good results are an error. Of two failed ones the first that is
+read is kept, also when their errors differ.
 
 **A change between jobs** is refused if it is one of the cells, the seed, the
-keywords, the version of msoaxon, the minor version of Python, or the code of
-the function itself (its place in the file does not matter). **Not seen** are
-the functions that it calls, globals (msoaxon's constants too), files that it
-reads, and numerical libraries. After such a change use a new folder.
+keywords, msoaxon's own files (its version too), the minor version of Python, or
+the code, defaults or attributes of the function itself (its place in the file
+does not matter). The type counts too: `1`, `1.0` and `True` are three values,
+and so is the order of a dict. **Not seen** are the functions that it calls,
+globals (msoaxon's constants too), files that it reads, and numerical libraries.
+After such a change use a new folder. As with `batch`, settings of the calling
+process (`numpy.seterr`, NumPy's global random state) reach the rows that run in
+it, and not those in a pool; the only row left of a part runs in the process,
+unless an executor was supplied.
 
-**The function** must be at the top level of a module, or a
-`functools.partial` of one. A bound method, an object with `__call__`, a lambda
-and a nested or decorated function are refused before anything is saved:
-pass their settings as keywords.
+**Do not edit or reload msoaxon while a sweep is under way**; after editing it,
+start Python again. The check compares the package's files as they were on disk
+when each process first read them. It does not see `importlib.reload`, and it
+reads the source files, not the loaded bytecode: a stale `.pyc` file, which
+Python can use after two edits of the same size within a second, is not seen
+either. An installation without the `.py` files is refused.
+
+**The function** must be at the top level of a module, or a `functools.partial`
+of one. A bound method, an object with `__call__`, a lambda and a nested
+function are refused before anything is saved: pass their settings as keywords.
+So is a decorated function if the decorator returns another one around it
+(`functools.wraps`, `functools.lru_cache`); one that returns the function
+itself, such as one that only registers it, is taken.
+
+The function and its arguments are compared again before and after every row, in
+the process that runs it, with the files of msoaxon as that process first read
+them. So a pool that still holds an older version of the function, or that was
+started before msoaxon was edited, is an error, and so is a run that changes a
+default, an attribute or an argument in place (`x *= 2`), which the next row
+would get. That row is not saved. Nor is one that failed with a warning, which a
+warning filter made an error: another part may not have the filter, so the part
+stops. Remove it.
+
+**Arguments** can be what results can be (below), and functions. A
+`functools.partial` can have no attributes of its own. An array must be
+writeable and without gaps: a slice with a step such as `x[:, ::2]` reaches a
+worker process in another order in memory, which changes the last bit of a sum.
+The error names the argument and the fault; give a copy, `x[:, ::2].copy()`.
 
 **Results** can be numbers, text, None, tuples, lists, dicts, numeric NumPy
 arrays, and msoaxon's own result types, up to 64 MiB a row as saved (an array
-takes twice its size). Another type is an error that names the row.
+takes twice its size). So return the numbers that you need, not the full traces
+of `run`: 64 MiB hold 4 million float64 numbers. Another type is an error that
+names the row: a subclass too, an array that is not in the computer's own byte
+order, and a type that NumPy reads back as another (`numpy.longlong` is
+`numpy.int64` on Linux and macOS). A slice with gaps comes back without them, as
+from a pool, and a read-only array comes back writeable.
 
 **The folder** is for one batch only. It holds one small file for each part and
 one for each run of a part, whatever the number of rows; parts from several
-computers can be copied into one folder. Checksums find damage, not deliberate
+computers can be copied into one folder if they ran the same files of msoaxon.
+Its compiled part counts too: that for another system, or one built from source
+again, can differ, and is refused. Checksums find damage, not deliberate
 changes. Reading the files runs no code from them.
 
 ## msoaxon.somatic
