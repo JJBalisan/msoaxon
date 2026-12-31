@@ -444,10 +444,10 @@ new = '''
 [[switch]]
 file = "rust/msoaxon-engine/src/core.rs"
 old = '''
-                    out[gate_rows + g] = dv;
+                out[start[i] + nbrs[i].len() + g] = d_v[i];
 '''
 new = '''
-                    out[gate_rows + g] = if crate::consts::mutant(21) && g == 5 { 0.0 } else { dv };
+                out[start[i] + nbrs[i].len() + g] = if crate::consts::mutant(21) && g == 5 { 0.0 } else { d_v[i] };
 '''
 
 # fault 15
