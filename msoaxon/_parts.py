@@ -49,6 +49,7 @@ _NAME = re.compile(r"(0|[1-9][0-9]*)(\.json|-[0-9a-f]{16}\.rows)")
 # record that was cut off.
 _HEAD = struct.Struct(">QI")
 _SEAL = 16
+_UNREADABLE = ValueError, TypeError, KeyError, RecursionError, struct.error
 
 
 def _json(value: Any) -> bytes:
@@ -87,7 +88,8 @@ def _files() -> str:
     """A digest of msoaxon's own files and of its compiled part."""
     digest = hashlib.sha256()
     for module in (__file__, _fast._ext.__file__):
-        for path in sorted(pathlib.Path(os.path.dirname(module)).rglob("*.*")):
+        folder = pathlib.Path(os.path.dirname(module))
+        for path in sorted(folder.rglob("[!.]*.*")):  # no hidden file
             if path.suffix in (".py", ".json", ".so", ".pyd"):
                 digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
@@ -392,7 +394,7 @@ class _Part:
                     if row["model"] == "multi" and row["morph"] is not None:
                         row["morph"] = self.shapes[row["morph"]]
                     failed = row["error"] is not None
-                except (ValueError, TypeError, KeyError, RecursionError) as e:
+                except _UNREADABLE as e:
                     raise _damaged(path) from e
                 if old and failed:
                     continue
@@ -435,10 +437,7 @@ class _Part:
 def _save(
     part: _Part, shapes: dict[int, str], file: Any, result: tuple[int, dict]
 ) -> None:
-    """Appends a row to a run's journal, and hands it to the system.
-
-    `shapes` has the digest of each row's morphology.
-    """
+    """Appends a row to a run's journal, and hands it to the system."""
     i, row = result
     if i in shapes:
         row = {**row, "morph": shapes[i]}

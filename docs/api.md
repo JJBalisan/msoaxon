@@ -106,9 +106,10 @@ from a pool, and a read-only array comes back writeable.
 
 **The folder** is for one batch only. It holds one small file for each part and
 one for each run of a part, whatever the number of rows; parts from several
-computers can be copied into one folder if their msoaxon is the same build (that
-for another system is not). Checksums find damage, not deliberate changes.
-Reading the files runs no code from them.
+computers can be copied into one folder if they ran the same files of msoaxon.
+Its compiled part counts too: that for another system, or one built from source
+again, can differ, and is refused. Checksums find damage, not deliberate
+changes. Reading the files runs no code from them.
 
 ## msoaxon.somatic
 
