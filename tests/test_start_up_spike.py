@@ -319,8 +319,11 @@ def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
     # the input lifts the soma past it for a moment
     passed = np.array([0.0, 12.0, 12.0, 11.0])
     comes = np.array([0.0, 9.0, 41.0, 9.0])
-    v = np.column_stack([soma, drifted, fires, passed, comes])
     during = np.array([False, True, True, True])
+    recovers = np.array([0.0, -12.0, 1.0, 1.0])  # to its own start
+    v = np.column_stack([soma * 0, recovers])
+    assert rise(v, during, 10.0).tolist() == [False, False]
+    v = np.column_stack([soma, drifted, fires, passed, comes])
     assert rise(v, during, 10.0).tolist() == [False, False, True, False, True]
     # a soma that falls under an axon that stays is none
     v = np.column_stack([[0.0, 0.0, -20.0, 0.0], [0.0, 12.0, 12.0, 12.0]])
@@ -449,16 +452,20 @@ def test_a_twos_probe_at_zero_is_checked_up_to_the_protocols_input():
 
 @pytest.mark.usefixtures("kicked")
 def test_a_twos_probe_at_zero_is_watched_from_the_protocols_input():
-    # at zero the source leaves its pair out, and lists an event at 4 ms
-    # alone: the cell spikes between the two
-    def leaves_out(delay, g):  # noqa: ARG001
-        late = synaptic.Event(4.0, 1, 1e-9)
-        return (synaptic.Event(2.0, 1, g), late) if g else (late,)
+    # the protocol's input comes at 2 ms, and at zero its source lists an
+    # event at 4 ms alone: the cell spikes between the two (next at 5.1 ms,
+    # after this run), which the probe's own spike event must see
+    late = synaptic.Event(4.0, 1, 1e-9)
 
-    with pytest.raises(msoaxon.FiresWithoutInputError, match="no input"):
-        coincidence.coincident_threshold(
-            TWO_FIRES, events=leaves_out, criterion=10.0
-        )
+    def spiked(check):
+        return _dispatch.response(
+            TWO_FIRES, "Events", 0.0, 0.0, 1.0, 4.8,
+            syn=synaptic.SynParams(t_end=4.8, events=(late,)),
+            factor=10.0, check_quiet=check,
+        )[0]  # fmt: skip
+
+    assert spiked(_dispatch.Kept(2.0))
+    assert not spiked(False)
 
 
 # --- the rule itself ----------------------------------------------------------

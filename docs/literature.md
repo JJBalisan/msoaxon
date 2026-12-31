@@ -348,7 +348,8 @@ above the criterion with `spiked` False is a peak above the criterion without a
 later crossing: an early spike gives one, and so does a node that rests above
 the criterion and never spikes:
 `Multi(v0=-80, node=45, membrane={"rebalance_rest": True})` with 0 pA has a peak
-of 11.82 mV. With a `Relative` criterion they first measure the spike height, a search, and that may raise.
+of 11.82 mV. With a `Relative` criterion they first measure the spike height, a
+search, and that may raise.
 
 The criterion is an option (issue #21). `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
