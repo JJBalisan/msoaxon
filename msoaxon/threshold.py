@@ -69,7 +69,9 @@ def sweep_setting(
             syn,
             None,
         )  # stop = second EPSG onset
-    raise ValueError(f"stim {stim!r} is not supported by the threshold search")
+    raise ValueError(
+        f"stim {_checks.quoted(stim)} is not supported by the threshold search"
+    )
 
 
 @_checks.numbers_first
@@ -97,7 +99,7 @@ def sweep_x(stim: str, i: int, epsg_pair_dt: float = 1 / 25) -> float:
         return (
             (i - 1) * epsg_pair_dt
         )  # stop - START, without the rounding of the subtraction
-    raise ValueError(f"no x-axis for stim {stim!r}")
+    raise ValueError(f"no x-axis for stim {_checks.quoted(stim)}")
 
 
 def _search(

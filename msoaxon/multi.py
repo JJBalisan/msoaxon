@@ -2504,7 +2504,8 @@ def membrane(
     morph = _read_once(given_morph) if own is morph else own
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
-            f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
+            'klt_to_leak must be None, "chord" or "slope", got '
+            f"{_checks.quoted(klt_to_leak)}"
         )
     axon_rest = _axon_rest(axon_rest, rebalance_rest)
     if dendrite_klt_scale != 1.0 and morph.lateral is None:
@@ -3347,11 +3348,12 @@ def mso_axon(
     if stim != "EPSGbilateral" and input_node2 is not None:
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral", got '
-            f"input_node2={input_node2} with {stim!r}"
+            f"input_node2={input_node2} with {_checks.quoted(stim)}"
         )
     if model_type not in ACTIVE_GATES:  # TwoCpt.m's own spelling
         raise ValueError(
-            f"unknown model type {model_type!r}; did you mean 'active-sodium'?"
+            f"unknown model type {_checks.quoted(model_type)}; did you mean "
+            "'active-sodium'?"
         )
     syn = _common.own_syn(syn, stim, t_end)
     _common.check_stimulus(

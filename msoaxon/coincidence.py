@@ -160,7 +160,7 @@ class Relative:
             raise _checks.fault(
                 ValueError,
                 f"Relative needs a fraction strictly between 0 and 1, got "
-                f"{self.fraction!r}",
+                f"{_checks.quoted(self.fraction)}",
                 "fraction",
                 "Relative",
             )
@@ -580,9 +580,9 @@ def _check_site(
     if dt_inh is not None or inh is not None:
         if stim != "EPSGpair":
             raise ValueError(
-                f"stim={stim!r} does not apply with dt_inh or inh, which run "
-                "their own pair of EPSGs: leave stim out (input_node2 puts "
-                "the second EPSG at another site)"
+                f"stim={_checks.quoted(stim)} does not apply with dt_inh or "
+                "inh, which run their own pair of EPSGs: leave stim out "
+                "(input_node2 puts the second EPSG at another site)"
             )
     elif events is not None and not isinstance(criterion, Relative):
         if input_node2 is not None:
@@ -597,12 +597,14 @@ def _check_site(
             )
     elif stim not in ("EPSGpair", "EPSGbilateral"):
         raise ValueError(
-            f'stim must be "EPSGpair" or "EPSGbilateral", got {stim!r}'
+            'stim must be "EPSGpair" or "EPSGbilateral", got '
+            f"{_checks.quoted(stim)}"
         )
     elif input_node2 is not None and stim != "EPSGbilateral":
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral" (or with dt_inh '
-            f"or inh), got input_node2={input_node2} with {stim!r}"
+            f"or inh), got input_node2={input_node2} with "
+            f"{_checks.quoted(stim)}"
         )
 
 
@@ -2407,7 +2409,8 @@ def _frozen(name: str, value: object) -> object:
     except TypeError:
         raise TypeError(
             f"axon_spike_height can't cache on model keyword {name}="
-            f"{value!r}: it is neither hashable nor a morphology or membrane"
+            f"{_checks.quoted(value)}: it is neither hashable nor a "
+            "morphology or membrane"
         ) from None
     return value
 
@@ -2917,7 +2920,7 @@ def _fraction(criterion: Relative) -> float:
         raise _checks.fault(
             ValueError,
             f"Relative needs a fraction strictly between 0 and 1, got "
-            f"{fraction!r}",
+            f"{_checks.quoted(fraction)}",
             "fraction",
             "Relative",
         )
@@ -4020,7 +4023,9 @@ def calibrated_gna2(
         TypeError: If cell is not a models.Two.
     """
     if not isinstance(cell, models.Two):
-        raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        raise TypeError(
+            f"calibrated_gna2 needs a Two, got {_checks.quoted(cell)}"
+        )
     return _calibrate_gna2(
         target,
         models._enter(

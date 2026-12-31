@@ -529,19 +529,34 @@ are the events (before, the check used the iterator up). And a field of a
 `SynParams` that the chosen stimulus does not use decides nothing, as in 1.x:
 a run with a step does not fail for an `epsg_tau` that no EPSG could have.
 
-The known limits of this in 2.0, where code of your own can still run while an
-error is written or an input is read (nothing of it reaches a result):
+**An argument that is no number** (a cell, a morphology, a stimulus, a model
+type or another option, a flag) is refused by its own check. Its error is
+written without code of yours too (#486). It shows the value, as `repr()`
+writes it, where Python, NumPy or msoaxon writes that: a plain number or text,
+a class, a function, a cell or an input object of msoaxon's own class, and a
+list, a tuple, a dict or a set that holds only these. Of anything else it shows
+the class: `cell must be a Multi or a Two, got a mypackage.Cell object`, and `a
+list object` for a list that holds such an object.
 
-- An argument that is no number (a cell, a morphology, a model type or another
-  option) is refused by its own check, and that may show the value as `repr()`
-  writes it and compare it with `==`. `Multi(morph=0)`,
-  `multi.membrane(-68.0, morph=0)` and `multi.mso_axon(..., morph=0)` refuse
-  the argument. The same applies to an empty string. An object of a
-  caller-defined class that evaluates to false retains 1.x's behaviour.
+The known limits of this, where code of your own can still run while a value is
+checked or an input is read (nothing of it reaches a result):
+
+- To decide, an option name is compared with `==`, and may be hashed. So text
+  of a class of your own (a `StrEnum`), and an object that says it equals a
+  name, are taken as that name, as in 1.x. Whether an object is a cell or a
+  morphology is asked with `isinstance`, which can read its `__class__`.
+  `Multi(morph=0)`, `multi.membrane(-68.0, morph=0)` and
+  `multi.mso_axon(..., morph=0)` refuse the argument. The same applies to an
+  empty string. An object of a caller-defined class that evaluates to false
+  retains 1.x's behaviour. A setting in `membrane=` or `params=` is read into a
+  value that cannot change, which can call its `__array__` or `__iter__`.
+- A keyword's name that is text of a class of your own is not covered.
 - What holds input objects is read as Python reads it: a field by attribute
   access (a property of your class runs), a holder that is no list or tuple (a
   deque, a named tuple) by `tuple(...)`, and keywords by `dict(...)`. An error
-  raised there comes out as it is, without the argument's name.
+  raised there comes out as it is, without the argument's name. So does that
+  of an object among the events that is no event (`events=[object()]`: Python's
+  `AttributeError`): only reading its fields shows that it is none.
 - An array of bools, complex numbers or text is shown as NumPy writes it,
   unless NumPy's print options name a `formatter` or an `override_repr`: then
   only its dtype and shape are shown.

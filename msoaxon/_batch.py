@@ -231,7 +231,9 @@ def batch(
     cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
         if not isinstance(cell, models.Multi | models.Two):
-            raise TypeError(f"cells must be Multi or Two, got {cell!r}")
+            raise TypeError(
+                f"cells must be Multi or Two, got {_checks.quoted(cell)}"
+            )
     if _checks.internal(getattr(quantity, "__module__", None) or ""):
         # a quantity of the caller's own may have a `mode` of its own
         _checks.refuse_mode(kw)

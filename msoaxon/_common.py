@@ -238,7 +238,7 @@ def check_args(
             after it starts.
     """
     if stim_type not in stim_types:
-        raise ValueError(f"unknown stim {stim_type!r}")
+        raise ValueError(f"unknown stim {_checks.quoted(stim_type)}")
     node, input_node = check_cell(
         model_type, node, input_node, min_node, n_max, node_max, listed
     )
@@ -273,7 +273,8 @@ def check_cell(
     """
     if model_type not in MODEL_TYPES:
         raise ValueError(
-            f"unknown model type {model_type!r}; expected one of {listed}"
+            f"unknown model type {_checks.quoted(model_type)}; expected one "
+            f"of {listed}"
         )
     node = _checks.whole("node", node)
     input_node = _checks.whole("input_node", input_node)
@@ -414,7 +415,9 @@ def _one_number(**value: Any) -> None:
     """Raises ValueError unless the one value given is a single number."""
     ((name, held),) = value.items()
     if np.ndim(held) != 0:  # an empty array has no truth value
-        raise ValueError(f"{name} must be one number, got {held!r}")
+        raise ValueError(
+            f"{name} must be one number, got {_checks.quoted(held)}"
+        )
     _checks.check_number(**value)
 
 
@@ -868,7 +871,7 @@ def whole_input(input_scaling: str) -> bool:
             f"{INPUT_SCALING} must be {BY_AREA!r} (the default: an input away "
             f"from the soma is scaled by its compartment's area over the "
             f"soma's, and a step enters the soma) or {UNSCALED!r} (the whole "
-            f"input enters input_node), got {input_scaling!r}"
+            f"input enters input_node), got {_checks.quoted(input_scaling)}"
         )
     return input_scaling == UNSCALED
 

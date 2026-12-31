@@ -900,7 +900,7 @@ def graphing(
     """
     node, kind = graph["node"], graph["Type"]
     if kind not in _GRAPH_TYPES:
-        raise ValueError(f"unknown graph Type {kind!r}")
+        raise ValueError(f"unknown graph Type {_checks.quoted(kind)}")
     window = graph_window(graph, t1, y, t2, x, window)
     fig = figure("double", height=5.5)
     two_title = "2-compartment model, node {}"

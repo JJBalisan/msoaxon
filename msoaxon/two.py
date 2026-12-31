@@ -603,7 +603,7 @@ def _check_gh(
     if gh and model_type not in ("active-H", "active-full", "active-KLT+H"):
         raise ValueError(
             'gh needs a model type with h ("active-H", "active-KLT+H" or '
-            f'"active-full"), got {model_type!r}'
+            f'"active-full"), got {_checks.quoted(model_type)}'
         )
 
 
@@ -718,7 +718,7 @@ def _axonal_kht(
         if gKHT2 and model_type not in ("active-KHT", "active-full"):
             raise ValueError(
                 'gKHT2 needs a model type with KHT ("active-KHT" or '
-                f'"active-full"), got {model_type!r}'
+                f'"active-full"), got {_checks.quoted(model_type)}'
             )
     g = float(gKHT2 or 0.0)
     return {"gKHT2": g, "IKHT0_2": g * p_rest * drive}
@@ -839,7 +839,8 @@ def _klt_and_m(
         raise ValueError(
             f"{', '.join(asked)} need a model type with KLT "
             f'("active-KLT", "active-KLT+H" or "active-full"), got '
-            f"{model_type!r}: the M current exists only alongside KLT"
+            f"{_checks.quoted(model_type)}: the M current exists only "
+            "alongside KLT"
         )
     out = {}
     for k, swap, (g_in, i_in), m_in in zip(
@@ -1041,7 +1042,8 @@ def get_params(
     )
     if klt_to_leak not in (None, "chord", "slope"):
         raise ValueError(
-            f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
+            'klt_to_leak must be None, "chord" or "slope", got '
+            f"{_checks.quoted(klt_to_leak)}"
         )
     _checks.check_flags(klt_to_m=klt_to_m, soma_klt_to_m=soma_klt_to_m)
     _check_knobs(
@@ -1283,7 +1285,7 @@ def applied_current(  # noqa: PLR0911
                 * synaptic._unitary(te - td, s.epsg_tau, s.inv_peak)
             )
         )
-    raise ValueError(f"unknown stim {stim!r}")
+    raise ValueError(f"unknown stim {_checks.quoted(stim)}")
 
 
 def initial_state(P: TwoCptParams) -> np.ndarray:

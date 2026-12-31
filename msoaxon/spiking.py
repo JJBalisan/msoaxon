@@ -77,14 +77,16 @@ def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
     """
     if model not in _NCOLS:
         raise ValueError(
-            f"model must be one of {sorted(_NCOLS)}, got {model!r}"
+            f"model must be one of {sorted(_NCOLS)}, got "
+            f"{_checks.quoted(model)}"
         )
     ncols = _NCOLS[model]
     _checks.check_finite(criterion=criterion)
     x = _floats("x", x, 2)
     if x.shape[1] < ncols:
         raise ValueError(
-            f"x needs at least {ncols} columns for model {model!r}, got "
+            f"x needs at least {ncols} columns for model "
+            f"{_checks.quoted(model)}, got "
             f"shape {x.shape}"
         )
     diff = x[:, :ncols] - x[:, [0]]

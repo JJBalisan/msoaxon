@@ -298,14 +298,14 @@ def only_plain(
     class's name otherwise. A class is known by being the class, not
     by being equal to it.
 
-    The known limits (docs/port.md lists them; issue for 2.1). This gate
-    is for where a number is expected: an argument that is something
-    else (a cell, a morphology, a model type or another option) is
-    refused by its own check, which may show it with repr() and compare
-    it with ==. What holds input objects is read as Python reads it: a
-    field by attribute access (a property runs), a holder that is no
-    list or tuple by tuple(...), keywords by dict(...). An error raised
-    there comes out as it is.
+    The known limits (docs/port.md lists them). This gate is for where a
+    number is expected: an argument that is something else (a cell, a
+    morphology, a model type or another option) is refused by its own
+    check, which may compare it with == but shows it without code of
+    the caller's too (quoted). What holds input objects is read as
+    Python reads it: a field by attribute access (a property runs), a
+    holder that is no list or tuple by tuple(...), keywords by
+    dict(...). An error raised there comes out as it is.
 
     For the objects that hold numbers the rule is: an object of one of
     msoaxon's input classes themselves is checked where it is an argument
@@ -422,6 +422,39 @@ def shown(value: Any) -> str:
     return text if len(text) <= 80 else text[:77] + "..."
 
 
+def quoted(value: Any) -> str:
+    """Returns a refused value for an error's text (#486).
+
+    repr(value) where that runs only Python's, NumPy's and msoaxon's code: a
+    value of a plain type, a list, a tuple, a dict or a set of such values,
+    one of msoaxon's own cells or inputs, a class or a function. Anything
+    else as shown() gives it, "a module.Class object".
+    """
+    return repr(value) if _own_repr(value) else shown(value)
+
+
+def _own_repr(value: Any, deep: int = _DEEPEST) -> bool:
+    """Whether repr(value) runs none of the caller's code, with its items."""
+    kind = type(value)
+    if _safely_shown(value) or any(kind is safe for safe in _SHOWN_BY_PYTHON):
+        return True
+    if not deep:  # it may contain itself
+        return False
+    from msoaxon import models  # noqa: PLC0415  (imports _checks)
+
+    if kind is dict:
+        items = [*value, *value.values()]
+    elif id(kind) in _OWN_IDS and issubclass(kind, float):
+        return True
+    elif any(kind is it for it in _HOLDERS) or id(kind) in _OWN_IDS:
+        items = value
+    elif id(kind) in _HELD_IDS or kind is models.Multi or kind is models.Two:
+        items = [getattr(value, f.name) for f in dataclasses.fields(kind)]
+    else:
+        return False
+    return all(_own_repr(item, deep - 1) for item in items)
+
+
 def _safely_shown(value: Any) -> bool:
     """Whether repr(value) runs only Python's and NumPy's own code."""
     kind = type(value)
@@ -454,6 +487,9 @@ def _safely_shown(value: Any) -> bool:
     )
 
 
+# a class (not one with a metaclass) and a function: Python writes their names
+_SHOWN_BY_PYTHON = (type, types.FunctionType, types.BuiltinFunctionType)
+_HOLDERS = (list, tuple, set, frozenset)
 # the kinds of dtype whose text NumPy alone writes: bools, whole, real and
 # complex numbers, bytes and text of a fixed length, time spans and dates
 _SHOWN_KINDS = frozenset("biufcSUmM")
@@ -1955,7 +1991,7 @@ def number_1x(**values: Any) -> None:
             pass
         except TypeError:
             raise ValueError(
-                f"{name} must be a number, got {value!r}"
+                f"{name} must be a number, got {quoted(value)}"
             ) from None
 
 
@@ -1966,7 +2002,7 @@ def finite_1x(**values: Any) -> None:
             continue
         number_1x(**{name: value})
         if not math.isfinite(value):
-            raise ValueError(f"{name} must be finite, got {value!r}")
+            raise ValueError(f"{name} must be finite, got {quoted(value)}")
 
 
 def all_finite_1x(name: str, values: Any) -> None:
@@ -1990,7 +2026,7 @@ def whole_1x(name: str, value: Any) -> int:
         or not isinstance(number, numbers.Real)
         or number % 1 != 0
     ):
-        raise ValueError(f"{name} must be a whole number, got {value!r}")
+        raise ValueError(f"{name} must be a whole number, got {quoted(value)}")
     return int(number)
 
 
@@ -1998,7 +2034,7 @@ def count_1x(name: str, value: Any, least: int = 1) -> int:
     """Returns what count returned in 1.x: for a caller's own object."""
     number = whole_1x(name, value)
     if number < least:
-        raise ValueError(f"{name} must be >= {least}, got {value!r}")
+        raise ValueError(f"{name} must be >= {least}, got {quoted(value)}")
     return number
 
 
@@ -2044,7 +2080,9 @@ def check_flags(**values: Any) -> None:
     for name, value in values.items():
         held = scalar(value)
         if not isinstance(held, bool | np.bool_):
-            raise ValueError(f"{name} must be True or False, got {value!r}")
+            raise ValueError(
+                f"{name} must be True or False, got {quoted(value)}"
+            )
 
 
 def check_resolved(

@@ -305,8 +305,9 @@ def _simulate(
         option = _common.INPUT_SCALING
         raise _checks.fault(
             ValueError,
-            f"{option}={input_scaling!r} applies to a Multi only: a Two does "
-            f"not scale its inputs by compartment area. Leave {option} out",
+            f"{option}={_checks.quoted(input_scaling)} applies to a Multi "
+            "only: a Two does not scale its inputs by compartment area. Leave "
+            f"{option} out",
             option,
         )
     try:

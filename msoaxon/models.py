@@ -66,7 +66,7 @@ def _kept(name: str, value: Any) -> Any:
             object of a class of your own), and for a masked value.
     """
     if np.ma.is_masked(value):
-        raise ValueError(f"{name} has a masked value: {value!r}")
+        raise ValueError(f"{name} has a masked value: {_checks.quoted(value)}")
     if hasattr(value, "__array__") and not isinstance(value, np.generic):
         value = np.asarray(value).tolist()
     if isinstance(value, tuple):
@@ -96,7 +96,7 @@ def _kept(name: str, value: Any) -> Any:
     if not _is_fixed(value):
         raise ValueError(
             f"{name} must be a number, a string or a sequence of them, which "
-            f"a cell can keep unchanged, got {value!r}"
+            f"a cell can keep unchanged, got {_checks.quoted(value)}"
         )
     return value
 
@@ -244,7 +244,7 @@ class Multi:
             raise TypeError(
                 "morph must be a morphology: multi.LUMPED, or one made by "
                 "multi.with_dendrites() or multi.with_axon(); None is "
-                f"multi.LUMPED. Got {self.morph!r}"
+                f"multi.LUMPED. Got {_checks.quoted(self.morph)}"
             )
         mem = _frozen(
             self.membrane,
@@ -742,7 +742,9 @@ def _resolve(
     if isinstance(cell, _Resolved):
         return cell
     if not isinstance(cell, Multi | Two):
-        raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+        raise TypeError(
+            f"cell must be a Multi or a Two, got {_checks.quoted(cell)}"
+        )
     seen = {} if seen is None else seen
     cell = _own_cell(cell, seen, taken)
     kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
@@ -831,7 +833,9 @@ def _kind(cell: AnyCell) -> str:
         return "multi"
     if isinstance(cell, Two):
         return "two"
-    raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    raise TypeError(
+        f"cell must be a Multi or a Two, got {_checks.quoted(cell)}"
+    )
 
 
 def _enter(

@@ -790,7 +790,9 @@ def initiation_fractions(
     )
     _checks.refuse_mode(kw)
     if model != "multi":
-        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+        raise TypeError(
+            f"initiation_fractions needs a Multi, got {_checks.quoted(cell)}"
+        )
     lead = _lead(lead)  # before the run
     kw = dict(kw)
     morph = kw.pop("morph", None)

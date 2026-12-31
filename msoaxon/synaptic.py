@@ -1185,10 +1185,12 @@ def _epsg_tau_1x(epsg_tau: Any) -> None:
     if not (rise > 0 and decay > 0 and rise != decay):
         raise ValueError(
             "epsg_tau needs two different positive time constants, "
-            f"got {epsg_tau!r}"
+            f"got {_checks.quoted(epsg_tau)}"
         )
     if not np.isfinite(rise + decay):
-        raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
+        raise ValueError(
+            f"epsg_tau must be finite, got {_checks.quoted(epsg_tau)}"
+        )
 
 
 def check_epsg_tau(
