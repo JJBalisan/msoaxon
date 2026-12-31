@@ -139,10 +139,11 @@ def test_the_text_of_a_refused_array_runs_no_formatter(array):
         pytest.raises(TypeError, match="^v0 must be") as e,
     ):
         Two(v0=array)
-    assert "array(..., dtype=" in str(e.value)
+    shown = str(e.value)
+    assert f"got {array!r}" in shown  # as NumPy itself writes it
     with pytest.raises(TypeError, match="^v0 must be") as e:
-        Two(v0=array)  # without one, the array is shown as before
-    assert repr(array)[:8] in str(e.value)
+        Two(v0=array)
+    assert str(e.value) == shown  # the same without a formatter
 
 
 @pytest.mark.parametrize(
