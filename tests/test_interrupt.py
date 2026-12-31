@@ -432,9 +432,9 @@ def _state(error):
 )
 def test_a_saved_solver_error_does_not_end_a_search(method, depth):
     """Case 1: it has the solver's mark, and inside it an old search's."""
-    error = _saved(
-        lambda: somatic.rheobase_current(SILENT, ceiling=1e40)
-    )[depth]
+    error = _saved(lambda: somatic.rheobase_current(SILENT, ceiling=1e40))[
+        depth
+    ]
     assert vars(error)["from_solver"] is True
     before = _state(error)
     with (
@@ -446,10 +446,8 @@ def test_a_saved_solver_error_does_not_end_a_search(method, depth):
     assert _state(error) == before
 
 
-@pytest.mark.parametrize("which", ["a sample", "the last run"])
-def test_a_saved_fires_without_input_is_no_threshold_of_zero(which):
-    """Case 2: calibrated_gna2 read it as a cell that fires with no input."""
-    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+def _calibrate(raise_at, error):
+    """calibrated_gna2; a handler raises `error` at that search of its."""
     hits = []
 
     def handler(signum, frame):  # noqa: ARG001
@@ -458,18 +456,39 @@ def test_a_saved_fires_without_input_is_no_threshold_of_zero(which):
     def hook(frame, event, arg):  # noqa: ARG001
         if event == "c_call" and arg.__name__ == "smallest_crossing":
             hits.append(1)
-            # the first sample; or far on, in the run at the gNa2 found
-            if len(hits) == (1 if which == "a sample" else 12):
+            if len(hits) == raise_at:
                 _thread.interrupt_main()
 
     old, profile = signal.signal(signal.SIGINT, handler), sys.getprofile()
     sys.setprofile(hook)
     try:
-        with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
-            coincidence.calibrated_gna2(msoaxon.Two(node=5), 45.0, **GNA2)
+        coincidence.calibrated_gna2(msoaxon.Two(node=5), 45.0, **GNA2)
     finally:
         sys.setprofile(profile)
         signal.signal(signal.SIGINT, old)
+    return len(hits)
+
+
+@pytest.mark.parametrize("which", ["the first sample", "the last run"])
+def test_a_saved_fires_without_input_is_no_threshold_of_zero(which):
+    """Case 2: calibrated_gna2 read it as a cell that fires with no input."""
+    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+    searches = _calibrate(0, error)  # no signal: how many searches it makes
+    assert searches > 3
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        _calibrate(1 if which == "the first sample" else searches, error)
+    assert caught.value is error
+    assert _state(error) == ({}, ("saved from an earlier search",), None)
+
+
+def test_a_saved_fires_without_input_gets_no_other_text():
+    """The searches put their call into the text of their own (#646)."""
+    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+    with (
+        pytest.raises(msoaxon.FiresWithoutInputError) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        somatic.rheobase_current(SILENT, ceiling=np.inf)
     assert caught.value is error
     assert _state(error) == ({}, ("saved from an earlier search",), None)
 
