@@ -1,6 +1,7 @@
 """Queue jobs can finish out of order or stop during a write."""
 
-import pathlib
+import hashlib
+import json
 import shutil
 import struct
 import subprocess
@@ -29,8 +30,12 @@ def test_join(tmp_path, model, n):
         sizes = []
         for k in reversed(range(n)):
             part = m.batch(
-                fn, iter(cells), workers=2 if n == 1 else 1,
-                seed=42, parts=(root, k, n), **kw
+                fn,
+                iter(cells),
+                workers=2 if n == 1 else 1,
+                seed=42,
+                parts=(root, k, n),
+                **kw,
             )
             sizes.append(len(part))
         assert max(sizes) - min(sizes) <= 1
@@ -48,22 +53,25 @@ def test_join(tmp_path, model, n):
                     assert got[key] == value
 
 
-@pytest.mark.parametrize("k,n", [(-1, 1), (1, 1), (True, 2), (0, 0),
-                                  (None, -1), (0, 1.5)])
+@pytest.mark.parametrize(
+    "k,n", [(-1, 1), (1, 1), (True, 2), (0, 0), (None, -1), (0, 1.5)]
+)
 def test_invalid(tmp_path, k, n):
     with pytest.raises(ValueError, match="part"):
         m.batch(draw, [], parts=(tmp_path, k, n))
 
 
 def test_refusals(tmp_path, monkeypatch):
-    def run(k=None, n=2, cells=(m.Two(),), **kw):
+    original = (m.Two(),)
+
+    def run(k=None, n=2, cells=original, **kw):
         return m.batch(draw, cells, workers=1, parts=(tmp_path, k, n), **kw)
 
     run(0)
     with pytest.raises(ValueError, match="missing"):
         run()
     assert run(1) == []
-    for kw in [dict(seed=2), dict(gain=2), dict(cells=[m.Multi()]), dict(n=1)]:
+    for kw in [{"seed": 2}, {"gain": 2}, {"cells": [m.Multi()]}, {"n": 1}]:
         with pytest.raises(ValueError, match="inputs|count"):
             run(**kw)
     with monkeypatch.context() as patch:
@@ -121,8 +129,68 @@ m.batch(work, [m.Two(node=i) for i in (2, 3)], workers=1, parts=(root, 0, 1))
     ) as child:
         try:
             assert [child.stdout.readline().strip() for _ in range(3)] == [
-                "2", "3", "writing"
+                "2",
+                "3",
+                "writing",
             ]
         finally:
             child.kill()
     assert subprocess.check_output(cmd, text=True, timeout=30) == "3\n"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        ["array", "|O", [1], "00" * 8],
+        ["array", "<f8", [-1], "00" * 8],
+        ["array", "<f8", [2], "00" * 8],
+        ["array", "<f8", [True], "00" * 8],
+        ["scalar", "<f8", [1], "00" * 8],
+        ["float", "ff"],
+        ["unknown", []],
+    ],
+)
+def test_invalid_payload_even_with_checksum(tmp_path, value):
+
+    parts = (tmp_path, 0, 1)
+    m.batch(draw, [m.Multi()], parts=parts)
+    folder = tmp_path / "0"
+    header = (folder / "manifest.json").read_bytes()
+    body = ["dict", [["value", value], ["error", None]]]
+    payload = json.dumps(body, separators=(",", ":")).encode()
+    checksum = hashlib.sha256(header + b"0" + payload).hexdigest().encode()
+    (folder / "0.json").write_bytes(checksum + b"\n" + payload)
+    with pytest.raises(ValueError, match="damaged"):
+        m.batch(draw, [m.Multi()], parts=(tmp_path, None, 1))
+
+
+def test_wrong_row_and_size(tmp_path):
+    cells = [m.Multi(), m.Two()]
+    m.batch(draw, cells, parts=(tmp_path, 0, 1), workers=1)
+    folder = tmp_path / "0"
+    row = folder / "1.json"
+    shutil.copyfile(folder / "0.json", row)
+    with pytest.raises(ValueError, match="damaged"):
+        m.batch(draw, cells, parts=(tmp_path, None, 1))
+    with row.open("wb") as f:
+        f.truncate(64 * 1024 * 1024 + 1)
+    with pytest.raises(ValueError, match="oversized"):
+        m.batch(draw, cells, parts=(tmp_path, None, 1))
+
+
+def test_nested_data_and_resume(tmp_path):
+    calls = []
+
+    def values(cell):
+        calls.append(cell)
+        return {"a": (np.int32(-1), [True, None, -0.0])}
+
+    cells = [m.Two(params={"gC": 56.4})]
+    parts = (tmp_path, 0, 1)
+    expected = m.batch(values, cells, parts=parts)
+    saved = m.batch(values, cells, parts=parts)
+    assert calls == cells
+    assert saved == expected
+    integer, items = saved[0]["value"]["a"]
+    assert type(integer) is np.int32
+    assert np.signbit(items[-1])

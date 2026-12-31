@@ -8,6 +8,7 @@ one task per cell through _parallel.map_tasks.
 import dataclasses
 import functools
 import inspect
+import os
 import types
 from collections.abc import Callable, Sequence
 from concurrent import futures
@@ -18,16 +19,21 @@ import numpy as np
 from msoaxon import _checks, _parallel, _removed, models
 
 
-def _row(
-    task: tuple[Callable[..., Any], models.Cell, int | None, dict],
-) -> dict:
-    """One cell's row: quantity(cell, **kw) and seed=, or the error."""
-    quantity, cell, seed, kw = task
+def _head(cell: models.Cell, seed: int | None) -> dict:
     row: dict[str, Any] = {
         "model": "multi" if isinstance(cell, models.Multi) else "two"
     }
     row |= {f.name: getattr(cell, f.name) for f in dataclasses.fields(cell)}
     row["seed"] = seed
+    return row
+
+
+def _row(
+    task: tuple[Callable[..., Any], models.Cell, int | None, dict],
+) -> dict:
+    """One cell's row: quantity(cell, **kw) and seed=, or the error."""
+    quantity, cell, seed, kw = task
+    row = _head(cell, seed)
     try:
         r = (
             quantity(cell, **kw)
@@ -184,6 +190,7 @@ def batch(
     seed: int = 0,
     workers: int | None = None,
     executor: futures.Executor | None = None,
+    parts: tuple[str | os.PathLike, int | None, int] | None = None,
     **kw: Any,
 ) -> list[dict[str, Any]]:
     """Computes `quantity(cell, **kw)` for each cell: one row per cell.
@@ -217,16 +224,23 @@ def batch(
             multiprocessing started); 1 runs in-process, and so by
             default do the quantity's own trials (see map_tasks).
         executor: An existing pool, e.g. msoaxon.process_pool().
+        parts: (directory, k, n) runs part k of n, numbered from zero.
+            Use a dedicated directory shared by all workers. Repeat the
+            call to resume, or set k to None to read all n parts in input
+            order. Use the same ordered cells, quantity, seed and keywords
+            each time. Only data results can be saved (see API reference).
         **kw: Keywords for every call of quantity.
 
     Returns:
-        The rows, in the order of cells.
+        The selected rows, in the order of cells.
 
     Raises:
         TypeError: If a cell is neither a Multi nor a Two, or quantity does
             not take the cell and kw, or refuses one of kw by name
             (stop_on_spike of resonance.subthreshold_resonance_scan).
-        ValueError: If MSOAXON_MODE asks for a mode that is gone.
+        ValueError: If MSOAXON_MODE asks for a mode that is gone, parts is
+            invalid, or saved data is incompatible, damaged or missing
+            when joining.
     """
     cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
@@ -252,6 +266,12 @@ def batch(
     refused = _hint(quantity, kw, bound=True)
     if refused is not None:
         raise refused
+    if parts is not None:
+        from msoaxon import _parts  # noqa: PLC0415 (only queue jobs need it)
+
+        return _parts.run(
+            parts, quantity, cells, seed, seeded, kw, workers, executor
+        )
     spawned = np.random.SeedSequence(seed).spawn(len(cells))
     tasks = [
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)

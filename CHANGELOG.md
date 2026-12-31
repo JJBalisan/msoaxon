@@ -7,6 +7,11 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
+## Unreleased
+
+- `batch()` can split a sweep across queue jobs, resume each part and
+  join the rows in their original order with the same seeds.
+
 ## 2.0.0rc1 (23 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
