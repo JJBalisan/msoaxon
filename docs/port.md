@@ -144,9 +144,10 @@ the model's `(t, x)`. The functions that take a cell, by module:
 in its `model_kw` dict, by keyword only. It returns an ordinary tuple of two
 lists, and `msoaxon.run` an ordinary tuple `(t, x)`.
 
-Any other result with several values is a NamedTuple: read it by field, unpack
-it, or take `r._asdict()`. That of `ap_amplitude` has eight fields, the last
-of them `fired`. After the cell and the one or two arguments that every
+Most other results with several values are named tuples: read them by field,
+unpack them, or take `r._asdict()`. That of `ap_amplitude` has eight fields, the
+last of them `fired`. `epsg_train_events` returns an ordinary tuple of events;
+threshold curves and spike probabilities are arrays. After the cell and the one or two arguments that every
 call needs (a delay, a frequency, a current), all else is given by keyword.
 `max_step` (the solver's largest step, in ms) is a keyword of each function
 that takes a cell; `resonance.best_frequency` takes it in `kw=`. Of these,
@@ -295,9 +296,9 @@ or as a 0-d array of one, is used as the double of its value, in every public
 function: `coincident_threshold(Two(), np.float16(0.1))` gives what the same
 value gives as a Python float. Python would compute with such a number in its
 own type (`5.0 + np.float16(0.1)` is a float16). In an array of such
-numbers, the delays of a threshold curve and of spike trials at two different
-sites are used in double precision too; spike trials at one site keep the
-precision given. Not made doubles: the fields of an `Event`, a `PairSource`
+numbers, the delays of a threshold curve are used in double precision too. In
+`spike_probability`, a plain pair at one site keeps the precision given; two
+different sites, `events=`, `dt_inh=` or `inh=` make the delays doubles. Not made doubles: the fields of an `Event`, a `PairSource`
 or a cell, and `measure.soma_voltage`'s `t0`, `t1` and `dt`.
 
 These are no numbers, and stay as they are:
@@ -418,11 +419,11 @@ your events, and the same for the other eight classes (#493). It reads each
 field once, checks it and returns an object of msoaxon's own class:
 [Objects of a class of your own](events.md#objects-of-a-class-of-your-own-493).
 
-This is tested, not only said. `tests/field_read_counts.py` makes 4,609
-calls, and `tests/test_field_read_counts.py` holds each against a stored
-record of its result and the class of its error, and 2,103 of them also
-against the exact number of readings of each field. 830 refusals are checked
-separately. The record was made twice, by the code before the checks of
+This is tested, not only said. Of the 4,609 calls in
+`tests/field_read_counts.py`, 830 are refusals with checks of their own.
+`tests/test_field_read_counts.py` compares the other 3,779 with a stored record
+of the result and the class of the error, and 1,907 of them also with the exact
+number of readings of each field. The record was made twice, by the code before the checks of
 this section (#431) and by the code with them:
 
 - 416 calls with derived classes whose fields count their readings,
@@ -676,7 +677,8 @@ limits it, so a very small `max_step` runs for a very long time.
 ## When there is no result
 
 One rule holds for the functions of the API. A **threshold** that was not
-found is `inf`: no input that ran was enough. A **derived number** (a width, a
+found is `inf`. For the thresholds of a sine and of an EPSG train this is also
+the answer if the search found firing only in ranges narrower than 0.1%. A **derived number** (a width, a
 frequency, a delay, a fraction, an amplitude) that does not exist is `nan`. A
 result is never `None`, so its fields can be read, and put into an array,
 without a check.

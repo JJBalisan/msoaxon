@@ -38,7 +38,7 @@ else is given by keyword.
 |---|---|
 | `"multi", node=3, v0=-68.0, mem=multi.membrane(-68.0, ih_density_scale=1.5)` | `Multi(v0=-68.0, node=3, membrane={"ih_density_scale": 1.5})` |
 | `"two", model_kw={"gC": 56.4, "tol": 1e-5, "model_type": "active-H"}` | `Two(params={"gC": 56.4}, tol=1e-5, model_type="active-H")` |
-| `model_kw={"max_step": x}` | `max_step=x`, a keyword of the function (`resonance.best_frequency` takes it in `kw=`). Only `msoaxon.run` still takes `stop_on_spike` |
+| `model_kw={"max_step": x}` | `max_step=x`, a keyword of the function (`resonance.best_frequency` takes it in `kw=`). Of the functions that take a cell, only `msoaxon.run` takes `stop_on_spike` |
 | `_dispatch.run_model("two", stim, start, stop, I, node, t_end, v0, input_node)` | `msoaxon.run(Two(v0, node), stim, start, stop, amp, t_end, input_node=input_node)` |
 | `coincidence.threshold("two", 0.1)` | `coincidence.coincident_threshold(Two(), 0.1)` |
 | `coincidence.threshold_curve("two", delays)` | `coincidence.coincident_threshold_curve(Two(), delays)` |
@@ -100,17 +100,33 @@ Of the model constants in `constants`, `multi`, `two` and `synaptic`, a
 script may still set six: `multi.V_NA`, `V_K`, `V_H` and the Q10 factors
 `constants._P_TEMP`, `_A_TEMP` and `_U_TEMP`. Any other is refused with an
 error that names the argument to use instead
-([The models](models.md#model-descriptions)). An analysis setting is passed
-as an argument: `coincidence.FACTOR = 20` runs without an error and changes
-nothing; `criterion=20` changes the result. Some model constants have no
-argument: the soma's area, length and cross-section (`constants.SA`, `L`,
-`L_CM`, `SA_CM`, `XA`, `XA_CM`, `R_CYL`) go together into the axial
-coupling.
-`dataclasses.replace(m, sa=...)` changes the membrane area only: for 20% more
-soma area the soma's peak in the step `multi.mso_axon("step", 5, 8, 1500, 3,
-"active-full", 12, -68, 1)` is -62.697998 mV, and 1.14.0 with `constants.SA`
-set gives -62.697996 mV, with a first axial link that is 0.08% different, so
-it is not the same model.
+([The models](models.md#model-descriptions)). Pass analysis settings as
+arguments. Assigning `coincidence.FACTOR = 20` gives no error; it leaves the
+default criterion of `coincident_threshold` at 10 mV and can change the
+reference spike of a `Relative` criterion. For a criterion of 20 mV, give
+`criterion=20`.
+
+Some model constants have no argument: the soma's area, length and
+cross-section (`constants.SA`, `L`, `L_CM`, `SA_CM`, `XA`, `XA_CM`, `R_CYL`)
+go together into the axial coupling. `dataclasses.replace(m, sa=...)` changes
+the membrane area only. For 20% more soma area:
+
+```python
+import dataclasses
+
+from msoaxon import multi
+
+m = multi.with_axon()
+sa = m.sa.copy()
+sa[0] *= 1.2
+larger = dataclasses.replace(m, sa=sa)
+step = "step", 5, 8, 1500, 3, "active-full", 12, -68, 1
+t, x = multi.mso_axon(*step, morph=larger)
+```
+
+The soma's peak, `x[:, 0].max()`, is -62.697998 mV. In 1.14.0, a larger
+`constants.SA[0]` with `morph=multi.with_axon()` gives -62.697996 mV. The first
+axial link is 0.08% different, so it is not the same model.
 
 ## Lines that run but mean something else
 
@@ -131,7 +147,7 @@ it is not the same model.
 
 With the same versions of numpy and scipy, most calls give the numbers of
 1.14.0's `"native"` mode. The table gives the main causes of a difference;
-the [changelog](changelog.md) has the rest. 1.14.0 ran exact mode by itself
+the [changelog](../CHANGELOG.md) has the rest. 1.14.0 ran exact mode by itself
 where `msoaxon-fast` was not installed. The last digits of a number can
 differ between platforms.
 
