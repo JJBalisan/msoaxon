@@ -433,7 +433,9 @@ def test_the_error_stays_where_the_run_without_input_fails(monkeypatch):
             return real(*args, **kw)
         failed.append(args)
         error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: no")
-        error.from_solver = True  # as _fast._solver marks its own
+        error.from_solver = True  # as the solver's is, claimed for its run
+        if kw.get("_own") is not None:
+            kw["_own"].claim(error)
         raise error
 
     monkeypatch.setattr(_dispatch, "_run", run)
