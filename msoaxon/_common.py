@@ -1339,13 +1339,14 @@ def stimulus(
     # a tau of a syn of a class of the caller's: as in 1.x, not named
     tau = syn.epsg_tau if type(syn) is synaptic.SynParams else None
     with synaptic._pair_named(tau, "syn.epsg_tau"):
+        epsg_tau = tuple(syn.epsg_tau)  # read twice, in this order, as in 1.x
         inv_peak = synaptic._inv_peak(tuple(syn.epsg_tau))
     return Stimulus(
         start=start,
         stop=stop,
         I=I,
         t_end=t_end,
-        epsg_tau=tuple(syn.epsg_tau),
+        epsg_tau=epsg_tau,
         f=f,
         t_syn=t_syn,
         g_syn=g_syn,
