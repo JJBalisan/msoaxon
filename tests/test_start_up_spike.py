@@ -316,9 +316,10 @@ def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
     soma = np.array([0.0, 0.0, 20.0, 0.0])
     drifted = np.array([0.0, 12.0, 32.0, 12.0])  # 12 mV above it all along
     fires = np.array([0.0, 12.0, 90.0, 12.0])
-    falls = np.array([0.0, 12.0, 12.0, 11.0])
-    comes = np.array([0.0, 9.0, 31.0, 9.0])
-    v = np.column_stack([soma, drifted, fires, falls, comes])
+    # the input lifts the soma past it for a moment
+    passed = np.array([0.0, 12.0, 12.0, 11.0])
+    comes = np.array([0.0, 9.0, 41.0, 9.0])
+    v = np.column_stack([soma, drifted, fires, passed, comes])
     during = np.array([False, True, True, True])
     assert rise(v, during, 10.0).tolist() == [False, False, True, False, True]
     # a soma that falls under an axon that stays is none

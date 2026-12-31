@@ -244,10 +244,9 @@ def _check_elsewhere(
     further down answers, can fire the axon without a spike at the node:
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
-    A compartment counts if, once the input has started, it comes to stand
-    `factor` above both the soma and its own start: a soma that falls below
-    an axon at rest is no spike, and nor is a drift from a start away from
-    rest that came before the input (#476).
+    A compartment counts by what it does once the input has started
+    (_new_rise): a drift from a start away from rest that came before the
+    input is no spike (#476). One that is still under way then can count.
 
     Left out, and inf is then the answer: a cell with no sodium current
     (_has_sodium), which cannot fire; the dendrites, which an input there
@@ -282,8 +281,7 @@ def _check_elsewhere(
     node = _dispatch.axon_column(cell)
     # each onset is a time of the run
     during = t >= (_first_event(syn) if stim == "Events" else min(start, stop))
-    met = ((above_soma >= factor) & (v - v[0] >= factor))[during]
-    met = (met[1:] & ~met[:-1]).any(axis=0)
+    met = _new_rise(v, during, factor)
     met[[0, node]] = False
     for dendrite in (morph.lateral, morph.medial):
         if dendrite is not None:
@@ -299,6 +297,25 @@ def _check_elsewhere(
         f"ran, {_compartments(np.flatnonzero(met) + 1)} rose {factor:g} mV or "
         f"more above the soma, while compartment {node + 1} rose {own:g} mV"
     )
+
+
+def _new_rise(v: np.ndarray, during: np.ndarray, factor: float) -> np.ndarray:
+    """Which compartments newly meet the criterion once the input has started.
+
+    A compartment has two heights: above the soma, and above its own start.
+    It counts if at one moment `during` the input both are `factor` or more
+    and both have risen by `factor` or more since the input started. A soma
+    that falls below an axon at rest is no spike, nor is an axon that rises
+    only with its soma, nor a drift from before the input (#476).
+
+    Args:
+        v: The voltages (n_times, n_compartments) from t = 0 [mV].
+        during: Which samples are at or after the input's start.
+        factor: The spike criterion [mV].
+    """
+    heights = np.stack([v - v[:, :1], v - v[0]])[:, during]
+    met = (heights >= factor) & (heights - heights[:, :1] >= factor)
+    return met.all(axis=0).any(axis=0)
 
 
 def _first_event(syn: synaptic.SynParams) -> float:
@@ -3356,8 +3373,10 @@ def coincident_threshold(
         ValueError: If the search would return inf although another
             compartment of a Multi's axon met the criterion: in one more
             run at the largest amplitude that ran, it stood the criterion
-            above the soma and above its own start at one moment. The
-            message names the compartments. Give the cell one of them as
+            above the soma and above its own start at one moment, and had
+            risen by as much on both since the input started (a drift from
+            before the input does not count, #476). The message names the
+            compartments. Give the cell one of them as
             its node, or a lower criterion. (A compartment close to the
             input can meet it by the input alone, with no spike.) Only
             this function raises it: the curve, lowest_threshold(), the
