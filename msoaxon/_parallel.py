@@ -612,7 +612,8 @@ def _as_they_end(
     Returns:
         (None, noted) of each task, in the order in which they ended.
     """
-    most = 4 * getattr(pool, "_max_workers", 64)  # of an unknown pool: many
+    # enough that quick tasks do not wait for this process; 64: size not known
+    most = 32 * getattr(pool, "_max_workers", 64)
     waiting, done = collections.deque(tasks), []
     sent: set[futures.Future[Any]] = set()
     ended: queue.SimpleQueue[futures.Future[Any]] = queue.SimpleQueue()

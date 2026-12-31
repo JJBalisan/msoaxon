@@ -510,10 +510,11 @@ def test_few_tasks_are_in_flight(tmp_path):
             most.append(sum(not future.done() for future in sent))
             return sent[-1]
 
+    cells = CELLS * 3
     with Pool(2) as executor:
-        rows = m.batch_part(slow, CELLS, tmp_path, 0, 1, executor=executor)
-    assert max(most) <= 16
-    assert [r["value"] for r in rows] == [c.node for c in CELLS]
+        rows = m.batch_part(slow, cells, tmp_path, 0, 1, executor=executor)
+    assert max(most) <= 64
+    assert [r["value"] for r in rows] == [c.node for c in cells]
 
 
 def fails(cell):
