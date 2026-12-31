@@ -2043,7 +2043,7 @@ fn smallest_firing(
 /// The most points `crossing` takes to start from.
 const MAX_POINTS: usize = 1024;
 
-/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes), for P7.
+/// `searches::crossing` over Python respond(x) and tol(x_no, x_yes).
 #[pyfunction]
 #[pyo3(signature = (respond, x_no, x_yes, tol, level, points=Seq::default(), log=false))]
 #[allow(clippy::too_many_arguments)]
