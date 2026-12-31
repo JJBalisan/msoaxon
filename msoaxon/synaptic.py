@@ -730,31 +730,33 @@ bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: 
 
 
 def _check_event(
-    i: int, read: tuple[Any, ...], n_max: int | None, t_end: float
+    name: str, read: tuple[Any, ...], n_max: int | None, t_end: float
 ) -> None:
     """check_events for one Event itself, as _event_read returned it."""
     t, node, g, tau, e_rev = read
+    if isinstance(tau, list | tuple) and len(tau) != 2:
+        raise ValueError(f"{name}.tau needs (rise, decay), got {tau}")
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
-            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+            f"{name}.node must be 1..{n_max} (1-indexed), got {node}"
         )
     if not _checks.starts_in_run(t, t_end):
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
-        )
+        raise ValueError(f"{name}.t must be in [0, t_end={t_end}), got {t}")
     if not 0 < rise < decay:
-        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+        raise ValueError(f"{name}.tau needs 0 < rise < decay, got {tau}")
     if not np.isfinite(decay):
-        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+        raise ValueError(f"{name}.tau must be finite, got {tau}")
     if not (np.isfinite(g) and np.isfinite(e_rev)):
-        raise ValueError(
-            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
-        )
+        raise ValueError(f"{name} needs finite g and e_rev, got {g}, {e_rev}")
 
 
 def check_events(
-    events: tuple[Event, ...], n_max: int | None, t_end: float
+    events: tuple[Event, ...],
+    n_max: int | None,
+    t_end: float,
+    *,
+    name: str = "events",
 ) -> None:
     """Rejects an "Events" list the right-hand sides could not evaluate.
 
@@ -763,6 +765,7 @@ def check_events(
         n_max: The number of compartments an event may enter, or None
             to skip that check.
         t_end: End of the run [ms].
+        name: What a message calls the list.
 
     Raises:
         ValueError: If there is no event, a node is out of range, an
@@ -776,28 +779,28 @@ def check_events(
         if type(e) is Event:
             # an Event itself: read once, checked as plain, and judged
             # as read
-            read = _event_read(e, f"events[{i}]", "check_events")
-            _check_event(i, read, n_max, t_end)
+            read = _event_read(e, f"{name}[{i}]", "check_events")
+            _check_event(f"{name}[{i}]", read, n_max, t_end)
             continue
         # an event of a class of the caller's: as in 1.x
         rise, decay = e.tau
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
-                f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
+                f"{name}[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
         if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
-                f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
+                f"{name}[{i}].t must be in [0, t_end={t_end}), got {e.t}"
             )
         if not 0 < rise < decay:
             raise ValueError(
-                f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
+                f"{name}[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
         if not np.isfinite(decay):
-            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
+            raise ValueError(f"{name}[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
-                f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
+                f"{name}[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
             )
 
 
@@ -1116,10 +1119,12 @@ class SynParams:
             # for its epsg_tau, as in 1.x
             _epsg_tau_1x(self.epsg_tau)
 
-    def only_plain(self) -> None:
+    def only_plain(self, stim: str = "") -> None:
         """Raises TypeError for one of its numbers that is not plain (#431).
 
-        When it is made, and again before a run: a field can be set later.
+        When it is made, and again before a run of `stim`: a field can be
+        set later. Also for an epsg_tau that is no pair, and for a nested
+        diff where the run converts it.
         """
         if not (
             type(self.t_end) is float
@@ -1141,6 +1146,39 @@ class SynParams:
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
+            else:
+                _check_pair(
+                    self.epsg_tau, "syn.epsg_tau" if stim else "epsg_tau"
+                )
+        # a list in "SynapticPair" is named by the run's own check
+        nested = (np.ndarray, list, tuple)[: 3 if stim == "Synaptic" else 1]
+        if (
+            stim in ("Synaptic", "SynapticPair")
+            and isinstance(self.diff, nested)
+            and (not isinstance(self.diff, np.ndarray) or self.diff.ndim)
+        ):
+            text = f"syn.diff must be a number, got {_checks.shown(self.diff)}"
+            raise TypeError(text)
+
+
+def _check_pair(tau: Any, name: str) -> None:
+    """Raises for an epsg_tau of plain numbers that is not two of them.
+
+    A NotPlainError is a TypeError and a ValueError: which of them it was
+    depended on the stimulus.
+    """
+    held = isinstance(tau, list | tuple) or np.ndim(tau) > 0
+    pair = tuple(tau) if held else ()
+    if len(pair) != 2 or any(
+        isinstance(x, list | tuple) or np.ndim(x) > 0 for x in pair
+    ):
+        raise _checks.fault(
+            _checks.NotPlainError,
+            f"{name} must be two numbers (rise, decay), "
+            f"got {_checks.shown(tau)}",
+            name,
+            "SynParams",
+        )
 
 
 # a run uses only the fields of its stimulus (_checks._fields_of)
