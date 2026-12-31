@@ -11,6 +11,7 @@ import functools
 import itertools
 import os
 import pathlib
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -1266,6 +1267,23 @@ def event_syn(
 _blas_lock = threading.RLock()
 
 
+def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
+    """The library of this file if the process has it, or None.
+
+    It never loads one. On Windows it is the one of that name, wherever it
+    came from, as that is the one that NumPy was given.
+    """
+    if sys.platform == "win32":
+        find = ctypes.WinDLL("kernel32").GetModuleHandleW
+        find.argtypes, find.restype = [ctypes.c_wchar_p], ctypes.c_void_p
+        handle = find(path.name)
+        return ctypes.CDLL(str(path), handle=handle) if handle else None
+    try:
+        return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
+    except OSError:
+        return None
+
+
 @functools.cache
 def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
     """The thread count of the OpenBLAS in NumPy's wheel: (get, set) pairs.
@@ -1274,19 +1292,13 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
     wheel keeps it, and by "openblas" anywhere in its name, whose beginning
     can change. Empty for another BLAS (conda, MKL, Accelerate).
     """
+    if not getattr(np, "__file__", None):  # from a loader without files
+        return ()
     home = os.path.dirname(np.__file__)
     found = []
     for folder in (f"{home}.libs", os.path.join(home, ".dylibs")):
         for path in pathlib.Path(folder).glob("*openblas*"):
-            try:
-                # the one that NumPy has loaded: Windows gives that for the
-                # same path, and has no flag to refuse another
-                library = ctypes.CDLL(
-                    str(path),
-                    mode=getattr(os, "RTLD_NOLOAD", ctypes.DEFAULT_MODE),
-                )
-            except OSError:
-                continue
+            library = _loaded(path)
             for prefix, suffix in itertools.product(
                 ("scipy_", ""), ("64_", "_64", "")
             ):
@@ -1294,6 +1306,8 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
                 count = getattr(library, name % "get", None)
                 limit = getattr(library, name % "set", None)
                 if count is not None and limit is not None:
+                    count.argtypes, count.restype = [], ctypes.c_int
+                    limit.argtypes, limit.restype = [ctypes.c_int], None
                     found.append((count, limit))
                     break
     return tuple(found)
@@ -1301,22 +1315,28 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
 
 @contextlib.contextmanager
 def _one_blas_thread() -> Iterator[None]:
-    """Gives BLAS one thread, and then the number it had.
+    """Gives NumPy's BLAS one thread, and then the number it had.
 
-    threadpoolctl knows the libraries of every kind of NumPy, but by their
-    file names. It says nothing when it does not know one (NumPy 2.6.0 on
-    Windows, #604), nor when another thread holds a limit of its own. So
-    NumPy's library is asked, and limited here if it still has more threads.
+    The library of a NumPy wheel is asked itself. threadpoolctl, for any
+    other, knows libraries by their file names and says nothing when it does
+    not know one (NumPy 2.6.0 on Windows, #604), nor when another thread
+    holds a limit of its own.
+    A count that somebody else changed meanwhile is left as it is.
     """
-    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
-        more = [(n, limit) for get, limit in _wheel_blas() if (n := get()) > 1]
+    with _blas_lock:
+        if not _wheel_blas():
+            with threadpool_limits(limits=1, user_api="blas"):
+                yield
+            return
+        had = [(get, limit, get()) for get, limit in _wheel_blas()]
         try:
-            for _, limit in more:
+            for _, limit, _ in had:
                 limit(1)
             yield
         finally:
-            for n, limit in more:
-                limit(n)
+            for get, limit, n in had:
+                if get() == 1:
+                    limit(n)
 
 
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
