@@ -384,9 +384,10 @@ they round: exact and Rust give 199.05 and 199.07 µs for the 3% window, 167.38 
 167.24 for `GOLDWYN_2019`'s (167.2 at rtol 1e-10 with both searches at 1e-6) and 215.26 and 215.53 for the
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
-pA, and the passive-step peak (`passive_response`'s default −2 pA step) is 4.8690
-and 4.8711 MΩ; both give 4.8697 at rtol 1e-10, so only its first three digits
-are settled. The tighter tolerance also corrected the passive-step `tau`, in
+pA. The passive-step peak (`passive_response`'s default −2 pA step) is 4.8730 MΩ
+and at rtol 1e-10 4.8729, so its first four digits are settled. 1.x's exact mode
+gave 4.8690: it read the voltage linearly between the solver's steps, where a
+cubic spline reads it now (#570). The tighter tolerance also corrected the passive-step `tau`, in
 both integrators: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_response`'s default grid 0.1135, 0.1187 and
 0.1189.
@@ -487,7 +488,8 @@ one-flip budget in `tests/test_analysis.py` (rel 2e-4) and
 the somatic table in `tests/test_somatic.py`. The
 `passive_response` pins in `tests/test_measure.py` and `tests/test_analysis.py`
 run at `tol=1e-12`, with looser ones at the default: the response is a microvolt
-difference of two runs, and at 1e-8 the solver's steps move `rin_peak` by 1e-3.
+difference of two runs, and at 1e-8 the solver's error in `rin_peak` is up to
+2e-4 (#570).
 
 **Moved** with the exact paths (D3a): the bitwise tests in
 `tests/test_fast.py` compare the Rust right-hand sides with the reference's;

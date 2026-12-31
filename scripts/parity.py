@@ -72,8 +72,9 @@ CELLS = {
 MYOGA_TAU = (0.1, 0.3)  # [ms]; the model EPSG is synaptic.EPSG_TAU
 MARGIN = 0.03  # the 3% window
 MULTIPLES = (1.5, 2.0, 3.0)  # spike amplitude at these x rheobase
-# P3f's solver tolerance: at multi.RTOL's 1e-8, rin_peak's error is 2.6e-4
-# (exact mode) and 1.4e-3 (native); at 1e-11 both gave 4.7633 MOhm (#181)
+# P3f's solver tolerance: at multi.RTOL's 1e-8, 1.x's exact and native mode
+# gave rin_peak 1.1e-3 apart, and at 1e-11 both gave 4.7633 MOhm (#181). They
+# read it linearly between the steps; the spline gives 4.7638 (#570)
 P3F_TOL = 1e-11
 # P2's two-compartment solver tolerance: at two.RTOL's 1e-8, native's steps
 # miss BinarySearch.m sine's grazing 30 mV crossing that exact mode's
