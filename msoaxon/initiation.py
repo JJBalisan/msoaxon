@@ -383,15 +383,26 @@ def site_fractions(
     Node 1 is the first compartment labelled "node" along the axon, node 2
     the second; the share of one that morph does not have is 0.
 
+    A Spike holds one time for each compartment of its run. So spikes of
+    a run of a cell with another number of compartments are refused
+    (#648): their sites would be named by the wrong labels. Two cells
+    with the same number of compartments cannot be told apart: pass the
+    morph that the run used.
+
     Args:
         spikes: spike_sites' result.
         morph: The morphology the run used; None is multi.LUMPED.
 
     Returns:
         The fractions; all nan if there are no spikes.
+
+    Raises:
+        ValueError: If a Spike's `times` are not one for each compartment
+            of morph.
     """
     _checks.check_environment()
     morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
+    n = morph.n
     group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
     for i, s in enumerate(spikes):
@@ -417,6 +428,15 @@ def site_fractions(
             if type(times) is not np.ndarray or times.dtype.kind != "f":
                 _checks.only_plain(
                     f"spikes[{i}].times", times, "site_fractions"
+                )
+            if np.shape(times) != (n,):
+                raise _checks.fault(
+                    ValueError,
+                    f"spikes[{i}] is of a run of a cell of {np.size(times)} "
+                    f"compartments, and morph has {n}: pass the morph that "
+                    "the run used",
+                    "spikes",
+                    "site_fractions",
                 )
         counts[group(compartment)] += 1
     total = len(spikes)
