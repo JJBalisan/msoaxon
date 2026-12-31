@@ -8,6 +8,10 @@ The MATLAB files are the unchanged ones at the tag
 2.0.0rc1: the run was made on commit `10176f3d`, which holds `main` as it
 was at `1287c5b`. The line and test counts are of that commit.
 
+These comparisons use somatic input for the two-compartment model.
+They do not establish agreement for axonal conductance. For that input
+msoaxon now uses the axon voltage and `TwoCptODE.m` uses the soma voltage.
+
 The numbers on this page are from one run of the hand-started
 `compare-matlab` workflow,
 [run 51400476439](https://github.com/JJBalisan/msoaxon/actions/runs/51400476439),

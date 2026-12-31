@@ -390,9 +390,10 @@ without and 0.50 with a coincident IPSG of 0 nS). With the
 default time constants and sites and no inhibition or pre-pulse the reference
 is the plain pair's, and every result is what it was.
 
-In `two_cpt` a plain pair at the axon is driven by the soma's voltage and an
-event there by the axon's own, so the two fire different spikes (56.66 and
-37.28 mV). The reference of a call with events is there measured through
+In `two_cpt` both plain pairs and events use the axon's voltage at the
+axon. Previously the plain pair used the soma voltage there, giving
+56.66 mV for the plain pair and 37.28 mV for events. For reproducibility,
+the reference of a call with events is still measured through
 events wherever a site is the axon, at both sites if there are two (43.17 mV)
 and in either order; with both at the soma it is the plain pair's. An
 `input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
