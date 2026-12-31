@@ -28,8 +28,9 @@ This puts 4000 pA into the soma from 5 to 10 ms and ends at 15 ms. Each row of
 `x` is the state at one time in `t`. The first columns are the voltages [mV].
 Compartments are numbered from 1, columns from 0.
 
-1. A `Multi` or a `Two` holds what stays the same from run to run: the resting
-   voltage, the compared node, the channels, the solver's tolerance. It is
+1. A `Multi` or a `Two` holds what stays the same from run to run: the starting
+   voltage `v0`, the compared node, the channels, the solver's tolerance. A
+   `Multi` rests at its `v0` only with `rebalance_rest=True`. The cell is
    frozen. The stimulus and its site belong to the call.
 2. `_dispatch._run` makes most runs. It resolves the cell (`models._resolve`
    builds or looks up the membrane) and calls `multi.mso_axon` or `two.two_cpt`.
@@ -66,7 +67,7 @@ what the main other modules hold.
 There are two crates. `rust/msoaxon-engine` has the equations, the solver and
 the searches, and must not depend on Python; the tests on GitHub check that.
 `rust/src/lib.rs` is the thin binding, built as the package `msoaxon-core`. It
-reads Python's arguments and returns arrays.
+reads Python's arguments and hands back the results.
 
 These stay in Python on purpose: the builders (`multi.membrane`,
 `two.get_params`, `synaptic`), plotting and everything random. Noise is drawn
@@ -109,23 +110,28 @@ and just above it and plot the node minus the soma.
 
 A threshold search for a pair of EPSGs, a train of them, a current step or a
 sine runs in Rust as a whole. If it finds no threshold, Python may make more
-runs, to say why. With an event source of your own, and for the two edges of a
-window with events or inhibition, Python makes each run. Every threshold search
-also checks that the cell does not fire with no input ([the spike
-criterion](literature.md#spike-criterion)).
+runs, to say why. With a tuple of events or an event source of your own, and for
+the two edges of a window with events or inhibition, Python makes each run.
+
+A threshold search also makes one run with no input, and refuses a cell that
+fires in it ([the spike criterion](literature.md#spike-criterion)). A search
+with a `ceiling` of 0 is the exception: it makes no run at all and returns
+`inf`, whatever the cell does.
 
 ## Rules of the public functions
 
-- What measures a cell takes the cell first and is named after the quantity
-  (`rheobase_current`). `resonance.best_frequency` takes the function that it
-  scans before the cell. The docstring gives the units.
-- One number comes back as a float (`soma_impedance` gives a complex number),
-  and different numbers of one result mostly as a named tuple. One value for
-  each delay or trial comes back as an array (`spike_probability`), and
+- Most functions that measure a cell take the cell first and are named after the
+  quantity (`rheobase_current`). Two that differ: `resonance.best_frequency`
+  takes the function that it scans before the cell, and
+  `threshold.halving_threshold` takes no cell. The docstring gives the units.
+- One number usually comes back as a float (`soma_impedance` gives a complex
+  number), and different numbers of one result as a named tuple. One value for
+  each delay or trial usually comes back as an array (`spike_probability`), and
   `msoaxon.batch` gives a list of rows, each a dict.
-- A constant of a module cannot be changed between runs, except the few in
-  `_watch.SUPPORTED`. A change of another would reach only a part of the model:
-  most were already used when msoaxon was imported, or Rust has a copy.
+- A constant of a module can be changed between runs only if it is one of the
+  few in `_watch.SUPPORTED`. The others are refused. For most of them a change
+  would reach only a part of the model, because msoaxon used them when it was
+  imported or Rust has a copy.
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
   the quantity takes one.
 - A pool that msoaxon makes never forks the process that called it, because a
