@@ -9,15 +9,20 @@ same version as the package, bumped in the same release PR. Between releases
 
 ## 2.0.0rc2 (4 Jan 2027)
 
-A second trial version of 2.0.0, with two repairs. No published number moves.
+A second trial version of 2.0.0, with two repairs and shorter documentation. No
+published number moves.
 
 - With NumPy 2.6 on Windows, an input with synaptic noise is made as fast as
   with earlier versions, and has the same last digits. In 2.0.0rc1 a new noise
-  input took up to 60 times longer there. The same holds with threadpoolctl
-  3.1.0 (#604).
+  input took up to 60 times longer there. The repair also works with
+  threadpoolctl 3.1.0 and while another thread of the program holds its own
+  thread limit (#604).
 - On macOS with Python 3.13, a script that starts a pool without
   `if __name__ == "__main__":` gets the message that explains it, not Python's
   own error about its fork server (#584).
+- The README and the main documentation describe the current API directly. The
+  shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
+  old and new calls, and the main numbers that differ from 1.14.0 (#644).
 
 ## 2.0.0rc1 (31 Dec 2026)
 
