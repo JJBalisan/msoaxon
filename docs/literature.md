@@ -13,7 +13,7 @@ you measure and how you drive the cell, so read the conditions in the table.
 | [Franken et al. 2015](#pre-pulse-franken-et-al-2015-in-their-protocol) | A small preceding EPSG raises the threshold. | When it comes 1.00 or 0.75 ms before the main EPSG, both models give about twice the measured rise. At 0.50 ms the paper's rise is not significant and has no value to compare. |
 | [Scott et al. 2005](spike-and-resonance.md#somatic-spike) | The somatic spike grows with current. | Compare at the same drive. Near threshold the recorded spikes are smaller than the mature-cell mean. |
 | [Mikiel-Hunter et al. 2016](spike-and-resonance.md#resonance) | Resonance depends on low-threshold potassium current. | Both models give higher frequencies. The train comparison uses conductance here and current in the paper. |
-| [Jing et al. 2025](events.md#jing-et-al-2025s-deprivation-scenario) | The control fires phasically. | The models disagree on deprivation. The paper's deprived cell becomes tonic. This cell stays phasic with either reading of the KHT change. The control here also needs almost four times the current. Only the paper's deprivation changes were applied, not its whole model. |
+| [Jing et al. 2025](events.md#jing-et-al-2025s-deprivation-scenario) | The control fires phasically. | This cell disagrees with the paper. The paper's deprived cell becomes tonic, but this cell stays phasic with either reading of the KHT change. The control here also needs almost four times the current. Only the paper's deprivation changes were applied, not its whole model. |
 
 ## Comparison with the literature
 

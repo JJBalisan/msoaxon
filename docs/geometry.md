@@ -1,7 +1,7 @@
 # Axon geometry and dendrites
 
-Over the ranges tested, the length of the axon initial segment (AIS) had
-the largest effect on the AIS threshold and the coincidence window. From 14
+Of the axon dimensions swept, the length of the axon initial segment (AIS)
+had the largest effect on the AIS threshold and the coincidence window. From 14
 to 24 µm, with the rest of the axon at its defaults, the threshold fell from
 59.1 to 42.8 nS and the window widened from 189 to 207 µs. Conduction speed
 depends more on the axon's diameter and the myelin capacitance.
