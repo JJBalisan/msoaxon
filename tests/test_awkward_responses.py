@@ -6,8 +6,8 @@ new search has to be added here: the last test fails until it is.
 
 The model runs are replaced (_dispatch.response and _dispatch.search), the
 searches are not: a stand-in for the native search hands the response to the
-crate's own searches. halving_threshold has no such entry in the crate, so it
-gets real cells, whose complete runs give the answer.
+crate's own searches. halving_threshold gets real cells, whose complete runs
+give the answer, and its search in the crate the list.
 """
 
 import dataclasses
@@ -255,6 +255,26 @@ def test_every_search_of_the_crate(name, case):
     check(search(response(case, 1.0), case.rel_tol), rule(case), case.rel_tol)
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_the_halving_search_of_the_crate(case):
+    # a silent ceiling is its answer; else the last value it tried, at most
+    # two of its last steps from an end of a range
+    case, seen = CASES[case], []
+    respond = response(case, 1.0)
+
+    def fires(x):
+        seen.append(x)
+        return respond(x)[0]
+
+    got = ext.halving(fires, 1.0, case.rel_tol)
+    assert seen[:2] == [1.0, 0.0] and got == (seen[2:] or [1.0])[-1]
+    if not respond(1.0)[0]:
+        assert got == 1.0
+        return
+    ends = [x for ab in case.ranges for x in ab if x < 1.0]
+    assert min(abs(got - x) for x in ends) <= 2 * case.rel_tol + 1e-15
+
+
 # --- searches over a delay ---------------------------------------------------
 
 
@@ -499,5 +519,6 @@ def test_every_search_is_in_the_lists():
     listed |= {"calibrated_gna2", "halving_threshold"}
     assert set(public_searches()) == listed
     crate = {n for n in dir(ext) if re.search("crossing|firing|halving", n)}
-    # `crossing` narrows a window's edge, see Native.delay
-    assert crate == {*CRATE, "crossing"}
+    # `crossing` narrows a window's edge, see Native.delay; `halving` has a
+    # rule and a test of its own
+    assert crate == {*CRATE, "crossing", "halving"}
