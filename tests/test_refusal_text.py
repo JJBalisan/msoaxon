@@ -489,9 +489,10 @@ def test_a_nested_number_is_refused_by_name(cell, stim, field, what, nested):
     syn = _changed(synaptic.SynParams(), **{field: nested})
     kind, text = _refusal(lambda: run(cell, stim, syn=syn))
     assert kind is TypeError
+    # a run reads the time constants as a tuple
+    got = tuple(nested) if field == "epsg_tau" else nested
     assert text == (
-        f"syn.{field} must be {what}, got {nested} "
-        f"(syn.{field} of msoaxon.run())"
+        f"syn.{field} must be {what}, got {got} (syn.{field} of msoaxon.run())"
     )
 
 
@@ -499,16 +500,17 @@ def test_a_number_nested_very_deep_is_named_too():
     deep = 1.0
     for _ in range(100):
         deep = [deep]
-    for stim, field in (("step", "epsg_tau"), ("Synaptic", "diff")):
+    for stim, field, shown in (
+        ("step", "epsg_tau", "a tuple object"),
+        ("Synaptic", "diff", "a list object"),
+    ):
         syn = _changed(synaptic.SynParams(), **{field: deep})
         kind, text = _refusal(
             lambda stim=stim, syn=syn: run(Two(), stim, syn=syn)
         )
         assert kind is TypeError
         assert text.startswith(f"syn.{field} must be ")
-        assert text.endswith(
-            f"got a list object (syn.{field} of msoaxon.run())"
-        )
+        assert text.endswith(f"got {shown} (syn.{field} of msoaxon.run())")
 
 
 @pytest.mark.parametrize(
