@@ -6,12 +6,16 @@ cannot be sent end the call with their error: the standard library's own
 cancelling at a shutdown could wait for the second without end.
 """
 
+import ctypes
+import gc
 import multiprocessing
 import os
+import signal
 import subprocess
 import sys
 import textwrap
 import time
+import weakref
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 
@@ -235,3 +239,85 @@ def test_a_shutdown_still_cancels_what_no_worker_has(tmp_path):
         pool.shutdown(wait=True)
     assert sent[0].result() == go
     assert all(f.cancelled() or f.result() == go for f in sent)
+
+
+def _until(true, seconds=60):
+    """Waits until true() is, for at most this long; returns true()."""
+    limit = time.monotonic() + seconds
+    while not true() and time.monotonic() < limit:
+        time.sleep(0.01)
+    return true()
+
+
+def _runs(pid):
+    """Whether the process has not ended."""
+    if sys.platform != "win32":
+        return _parallel._runs(pid)
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        return False
+    try:
+        return kernel.WaitForSingleObject(handle, 0) == 258  # WAIT_TIMEOUT
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _blocked(folder):
+    """Says which process runs it, and waits there for `go`."""
+    open(os.path.join(folder, f"{os.getpid()}.pid"), "w").close()  # noqa: SIM115
+    return _wait_for(os.path.join(folder, "go"))
+
+
+def test_a_worker_killed_after_a_cancelling_shutdown_ends_the_other(
+    tmp_path,
+):
+    """As in the standard pool: its thread ends every worker (3.11 too)."""
+    pool = _parallel.process_pool(2)
+    try:
+        sent = [pool.submit(_blocked, str(tmp_path)) for _ in range(2)]
+        assert _until(lambda: len(list(tmp_path.glob("*.pid"))) == 2)
+        # with both at work, the pool hands three more on and keeps the rest
+        sent += [pool.submit(_blocked, str(tmp_path)) for _ in range(20)]
+        assert _until(lambda: sum(f.running() for f in sent) == 5)
+        first, other = (int(path.stem) for path in tmp_path.glob("*.pid"))
+        pool.shutdown(wait=False, cancel_futures=True)
+        os.kill(first, signal.SIGTERM)
+        assert _until(lambda: not _runs(other))
+        for future in sent:
+            if not future.cancelled():
+                error = future.exception(timeout=60)
+                assert isinstance(error, BrokenProcessPool)
+    finally:
+        (tmp_path / "go").touch()
+
+
+def test_a_finished_future_does_not_keep_its_pool(tmp_path):
+    pool = _parallel.process_pool(1)
+    future = pool.submit(_blocked, str(tmp_path))
+    assert _until(lambda: len(list(tmp_path.glob("*.pid"))) == 1)
+    (tmp_path / "go").touch()
+    assert future.result(timeout=60)
+    (worker,) = (int(path.stem) for path in tmp_path.glob("*.pid"))
+    dropped = weakref.ref(pool)
+    del pool
+    assert _until(lambda: gc.collect() is not None and dropped() is None)
+    assert _until(lambda: not _runs(worker))
+
+
+class _Lost:
+    """A task whose sending raises the error of some pool of the caller's."""
+
+    def __reduce__(self):
+        raise BrokenProcessPool("upstream worker was lost")
+
+
+def test_a_tasks_own_broken_pool_error_is_not_blamed_on_the_script():
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(BrokenProcessPool, match="upstream worker") as e:
+            _parallel.map_tasks(abs, [_Lost()], executor=pool)
+        assert "could start" not in str(e.value)
+        assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
