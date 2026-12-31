@@ -19,6 +19,7 @@ import traceback
 import typing
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
+from multiprocessing import reduction
 
 import numpy as np
 import pytest
@@ -825,6 +826,89 @@ def test_no_worker_at_all_names_the_usual_cause(monkeypatch, cause):
             with pytest.raises(BrokenProcessPool, match="usual cause") as e:
                 _parallel.map_tasks(abs, [1, 2], executor=pool)
             assert type(e.value.__cause__) is cause
+
+
+NO_REPLY = "did not receive acknowledgement of fd"
+
+
+def _no_reply(monkeypatch):
+    """Raises macOS's error for a dead fork server, from Python's own code.
+
+    Only macOS waits for the reply, so other systems are told to as well.
+    """
+
+    class Socket:
+        def sendmsg(self, *args):
+            pass
+
+        def recv(self, size):
+            return b""  # the server has gone
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reduction, "ACKNOWLEDGE", True)
+        reduction.sendfds(Socket(), [])
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no fork server"
+)
+def test_a_fork_server_that_died_names_the_usual_cause(monkeypatch):
+    # macOS, Python 3.13 (#584)
+    with _parallel.process_pool(1) as pool:
+        monkeypatch.setattr(
+            pool, "_spawn_process", lambda: _no_reply(monkeypatch)
+        )
+        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+        assert type(e.value.__cause__) is RuntimeError
+        assert str(e.value.__cause__) == NO_REPLY
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no fork server"
+)
+def test_a_dead_fork_server_of_the_callers_own_pool_is_not_ours(monkeypatch):
+    def tasks():
+        with _parallel.process_pool(1) as other:
+            monkeypatch.setattr(
+                other, "_spawn_process", lambda: _no_reply(monkeypatch)
+            )
+            yield other.submit(abs, 1)
+
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(RuntimeError, match=NO_REPLY) as e:
+            _parallel.map_tasks(abs, tasks(), executor=pool)
+        assert type(e.value) is RuntimeError
+
+
+def test_the_callers_error_with_that_text_stays(monkeypatch):
+    error = RuntimeError(NO_REPLY)
+
+    def tasks():
+        raise error
+        yield
+
+    def start():
+        raise error
+
+    with _parallel.process_pool(1) as pool:
+        with pytest.raises(RuntimeError) as e:
+            _parallel.map_tasks(abs, tasks(), executor=pool)
+        assert e.value is error
+        monkeypatch.setattr(pool, "_spawn_process", start)
+        with pytest.raises(RuntimeError) as e:
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
+        assert e.value is error
+
+
+def _no_reply_in_the_task(_task):
+    raise RuntimeError(NO_REPLY)
+
+
+def test_a_tasks_error_with_that_text_stays():
+    with pytest.raises(RuntimeError, match=NO_REPLY) as e:
+        _parallel.map_tasks(_no_reply_in_the_task, [1, 2], workers=2)
+    assert type(e.value) is RuntimeError
 
 
 # What starting a worker can raise once the pool's own thread has found the
