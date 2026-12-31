@@ -82,7 +82,8 @@ method for stiff equations, at one fixed version. It is pure Rust, so there is
 no C or Fortran library to build. What `integrate.rs` adds to it:
 
 - The Jacobian has few entries, at known places. The code hands over that
-  pattern and fills it from formulas. In the trial that chose diffsol, a model
+  pattern and fills it from formulas. In the
+  [trial that chose diffsol](https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe), a model
   of 315 states took 28 times less time per step with a sparse matrix than with
   a full one.
 - diffsol has no largest step. `integrate.rs` limits the growth of the step,

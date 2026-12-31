@@ -23,8 +23,9 @@
 //! still would be longer. diffsol's limit on Newton failures counts over a
 //! whole solve; here it is per step.
 //!
-//! `prototype/diffsol-probe` is the design record (why diffsol, the
-//! pitfalls, the costs); this file is the source of truth.
+//! <https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe>
+//! is the design record (why diffsol, the pitfalls, the costs); this file is
+//! the source of truth.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};

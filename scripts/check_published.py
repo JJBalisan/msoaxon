@@ -7,7 +7,8 @@
         --values tests/data/published_436.json  # store, and compare nothing
 
 Part of #28, exit conditions 2 and 3: checks P3g and P9 of
-docs/design/rust-port.md, and P2's "no flipped decision". It runs the scripts
+https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md,
+and P2's "no flipped decision". It runs the scripts
 behind the tables and reads the numbers the pages print (the pages of
 docs/ that hold PYTHON.md's old text, scripts/manual.py), so it needs a
 checkout of the repository: the source package has no docs/. It fails if
@@ -28,8 +29,8 @@ for one printed value and a narrow band of computed ones.
 
 tests/published_counts.json, the counts, came from msoaxon 1.x's exact mode,
 which 2.0.0 removed (#321): nothing can record it again. Never fill it from
-the crate: a count that differs is for JJ to decide
-(rust-port-decisions.md, N3a).
+the crate: a count that differs is for JJ to decide (N3a in
+https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port-decisions.md).
 
 Not checked: the numbers in running text, the row and column labels, other
 people's numbers, and the tables that only sort other tables' rows or hold
@@ -66,8 +67,7 @@ def pages() -> str:
 
 
 # (relative, absolute) tolerance by quantity, today's value against the
-# published value: P3 (rust-port.md, section 3) and P9
-# (rust-port-decisions.md, N3a)
+# published value: P3 and P9 (N3a) of the two documents named at the top
 TOLERANCES = {
     "count": (0.0, 0.0),  # trials and spikes at fixed seeds, and shares of them
     "threshold": (2e-4, 0.0),  # nS and pA
