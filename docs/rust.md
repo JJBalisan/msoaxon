@@ -373,7 +373,8 @@ Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
 pA. The passive-step peak (`passive_response`'s default −2 pA step) is 4.8730 MΩ
 and at rtol 1e-10 4.8729, so its first four digits are settled. A cubic
-spline reads the voltage between the solver's steps (#570). The passive-step
+spline reads that peak between the solver's steps (#570); the steady
+resistance and `tau` are read linearly between them. The passive-step
 `tau` depends on the tolerance, in
 both integrators: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_response`'s default grid 0.1135, 0.1187 and

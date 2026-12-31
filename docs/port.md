@@ -601,7 +601,7 @@ Built-in work submitted to a caller's executor gets new exact membrane and
 morphology objects with separate numeric storage. The cache can supply a
 previous equal cell's morphology. A task can therefore retain another
 caller's key objects or subclass instance. This can prevent process
-submission or affect a later calculation (#519, for 2.1). Custom
+submission or affect a later calculation. Custom
 callbacks receive the caller's own arguments.
 
 *The limit of this.* The two paragraphs above cover what msoaxon is given

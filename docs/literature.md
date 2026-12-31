@@ -434,7 +434,7 @@ default):
   both, which the other windows here have, moves them by up to 0.2 µs. Its own
   KHT is negligible before the `TwoCpt.m` KHT correction and 0 after: 0.0114 nS
   or 0 gives 167.27 µs either way at rtol 1e-9.
-- At 50% `GOLDWYN_2019`'s criterion is today's, so its results don't move. The
+- At 50% `GOLDWYN_2019`'s criterion is the default 10 mV, so its results don't move. The
   other two models' criterion moves onto the steep upstroke, which raises their
   coincident thresholds 1.1–1.7% and rheobases 0.8–1.7%, and narrows their 3%
   windows by at most 0.75%: about 2 µs on 200, inside the 0.5% vs 3% margin
