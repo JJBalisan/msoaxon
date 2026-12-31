@@ -161,8 +161,8 @@ class Input:
         i = 0.0 if self.stim == "none" else self.twocpt(t, voltage)
         return (i, 0.0) if into_soma else (0.0, i)
 
-    def twocpt(self, t, V):
-        """Input current at the receiving voltage (#583)."""
+    def twocpt(self, t, V1):
+        """V1 is the local voltage, as in two.applied_current (#583)."""
         start, stop, I = self.start, self.stop, self.I
         on = start <= t <= stop
         late = t - start
@@ -179,10 +179,10 @@ class Input:
                 wave = np.sin(2 * np.pi * self.syn.sine_freq * late / 1000)
                 return on * I * max(wave, 0.0)
             case "Synaptic" | "SynapticPair":
-                return -(on * self.noise(t, self.t_end)) * (V - self.syn.VsynE)
+                return -(on * self.noise(t, self.t_end)) * (V1 - self.syn.VsynE)
             case "EPSG":  # not cut off at stop
-                return I * (0 - V) * self.unit(late)
+                return I * (0 - V1) * self.unit(late)
             case "EPSGpair":
                 both = self.unit(late) + self.unit(late - (stop - start))
-                return I * (0 - V) * both
+                return I * (0 - V1) * both
         raise ValueError(f"the reference has no stimulus {self.stim!r}")
