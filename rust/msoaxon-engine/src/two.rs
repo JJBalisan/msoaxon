@@ -92,11 +92,11 @@ macro_rules! two_params {
                     .keys()
                     .find(|k| !NAMES.contains(&k.as_str()) && !UNREAD.contains(&k.as_str()))
                 {
-                    return Err(CoreError(format!("unknown two_cpt parameter {name:?}")));
+                    return Err(CoreError::Other(format!("unknown two_cpt parameter {name:?}")));
                 }
                 let get = |name: &str| {
                     map.get(name).copied().ok_or_else(|| {
-                        CoreError(format!("missing two_cpt parameter {name:?}"))
+                        CoreError::Other(format!("missing two_cpt parameter {name:?}"))
                     })
                 };
                 Ok(TwoParams {
@@ -265,7 +265,11 @@ impl Stim {
             | Stim::Epsg { amp, .. }
             | Stim::EpsgPair { amp, .. } => *amp = to,
             Stim::Events(e) => e.set_amp(to),
-            _ => return Err(CoreError("this stimulus has no amplitude to set".into())),
+            _ => {
+                return Err(CoreError::Other(
+                    "this stimulus has no amplitude to set".into(),
+                ))
+            }
         }
         Ok(())
     }
@@ -275,7 +279,7 @@ impl Stim {
     fn hold(&mut self, n: usize) -> Result<(), CoreError> {
         match self {
             Stim::Events(e) => e.hold(n),
-            _ => Err(CoreError("only Events can hold events".into())),
+            _ => Err(CoreError::Other("only Events can hold events".into())),
         }
     }
 
@@ -309,7 +313,7 @@ impl Stim {
     fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } => (*start, *td) = (to, stop - to),
-            _ => return Err(CoreError("this stimulus is not an EPSG pair".into())),
+            _ => return Err(CoreError::Other("this stimulus is not an EPSG pair".into())),
         }
         Ok(())
     }
@@ -553,7 +557,8 @@ impl TwoCptRhs {
             "Synaptic" | "SynapticPair" => {
                 let table = Arc::new(Table::from_columns(stim_type, t_syn, g_syn)?);
                 let pair = if stim_type == "SynapticPair" {
-                    let d = diff.ok_or_else(|| CoreError("SynapticPair needs diff".to_string()))?;
+                    let d = diff
+                        .ok_or_else(|| CoreError::Other("SynapticPair needs diff".to_string()))?;
                     Some((d, t_end))
                 } else {
                     None
@@ -574,7 +579,7 @@ impl TwoCptRhs {
                 w,
             },
             "Events" => Stim::Events(EventInputs::new(events.as_ref(), amp, event_cpt)?),
-            other => return Err(CoreError(format!("unknown stim {other:?}"))),
+            other => return Err(CoreError::Other(format!("unknown stim {other:?}"))),
         };
         crate::core::check_stim_times(stim_type, start, stop)?;
         let soma_input = p.iapp_loc == 1.0;
@@ -639,7 +644,7 @@ impl TwoCptRhs {
     pub fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
         match &mut self.stim {
             Stim::Events(e) => e.set_table(table, event_cpt),
-            _ => Err(CoreError("this stimulus is not \"Events\"".into())),
+            _ => Err(CoreError::Other("this stimulus is not \"Events\"".into())),
         }
     }
 
@@ -919,7 +924,7 @@ fn event_cpt(k: i64) -> Result<usize, CoreError> {
     match k {
         0 => Ok(0),
         1.. => Ok(1),
-        _ => Err(CoreError(format!("events k={k} is negative"))),
+        _ => Err(CoreError::Other(format!("events k={k} is negative"))),
     }
 }
 

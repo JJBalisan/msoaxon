@@ -630,13 +630,13 @@ impl EventInputs {
 
 /// An empty `Vec` with room for `n` entries, or `no_memory`'s error.
 pub(crate) fn room<T>(n: usize) -> Result<Vec<T>, CoreError> {
-    integrate::room(n).map_err(CoreError)
+    integrate::room(n).map_err(CoreError::Other)
 }
 
 /// `items.collect()` with the room for `n` asked for first, or
 /// `no_memory`'s error where `collect` would end the process (#435).
 pub(crate) fn gathered<T>(n: usize, items: impl Iterator<Item = T>) -> Result<Vec<T>, CoreError> {
-    integrate::gather(n, items).map_err(CoreError)
+    integrate::gather(n, items).map_err(CoreError::Other)
 }
 
 /// `n` zeros, or `no_memory`'s error where `vec![0.0; n]` would end the
@@ -1076,20 +1076,31 @@ impl Stim {
     }
 }
 
-/// A validation failure of the constructors; `lib.rs` turns it into a Python
-/// `ValueError` carrying the same text.
+/// Only failures reported by diffsol are solver failures. Keep that
+/// distinction even where an error travels with its segment and probe.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CoreError(pub String);
+pub enum CoreError {
+    Solver(String),
+    Other(String),
+}
 
 impl CoreError {
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Solver(message) | Self::Other(message) => message,
+        }
+    }
+
     fn new(msg: impl Into<String>) -> Self {
-        CoreError(msg.into())
+        Self::Other(msg.into())
     }
 }
 
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::Solver(message) | Self::Other(message) => f.write_str(message),
+        }
     }
 }
 
@@ -1860,8 +1871,8 @@ fn pattern_of(
 ) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
     let (mut rows, mut cols) = (Vec::new(), Vec::new());
     let mut add = |r: usize, c: usize| {
-        integrate::put(&mut rows, r).map_err(CoreError)?;
-        integrate::put(&mut cols, c).map_err(CoreError)
+        integrate::put(&mut rows, r).map_err(CoreError::Other)?;
+        integrate::put(&mut cols, c).map_err(CoreError::Other)
     };
     for (j, nb) in nbrs.iter().enumerate() {
         // column j of V: the V rows it couples to, then its gates
@@ -1910,7 +1921,7 @@ fn tree_neighbours(
             nb.dedup();
             tidy[at] = nb.len();
         }
-        integrate::put(nb, other).map_err(CoreError)
+        integrate::put(nb, other).map_err(CoreError::Other)
     };
     for (&p, &c) in parent.iter().zip(child) {
         add(p, c)?;

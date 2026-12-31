@@ -148,24 +148,16 @@ def _solver(
 ) -> _Got:
     """Calls into the Rust solver, and marks a failure of it as its own.
 
-    No code of a caller's runs inside these calls, so a RuntimeError that
-    starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
-    which _bisect.solver_failed reads. A search ends at such a failure on
-    a run of its own (#429, #477): `own` is that search, and
-    the failure is claimed for it here, and in _integrator_for where the
-    solver refuses to be built for a run (the same error, made there),
-    and nowhere else. The arguments are
-    made before this call, so a conversion or a key that runs a caller's
-    code is not part of it. A RuntimeError of any other origin, an event
-    source's own included, has no mark and is never taken for one.
+    Claim only the extension's SolverError for this search. A caller's
+    RuntimeError can have the same message. Argument conversions happen
+    before this call, so failures there do not belong to this search.
     """
     try:
         return call(*args, **kw)
-    except RuntimeError as e:
-        if str(e).startswith(_bisect.SOLVER_FAILED):
-            e.from_solver = True  # type: ignore[attr-defined]
-            if own is not None:
-                own.claim(e)
+    except _ext.SolverError as e:
+        e.from_solver = True
+        if own is not None:
+            own.claim(e)
         raise
 
 
@@ -734,12 +726,12 @@ class Native:
         if self._integrator is None:
             try:
                 self._integrator = self._rhs.integrator()
-            except ValueError as e:
-                if not str(e).startswith("diffsol:"):
-                    raise
+            except _ext.SolverBuildError as e:
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
-                failed = RuntimeError(f"{_bisect.SOLVER_FAILED}{a}, {b}]: {e}")
-                failed.from_solver = True  # type: ignore[attr-defined]
+                failed = _ext.SolverError(
+                    f"integration failed on [{a}, {b}]: {e}"
+                )
+                failed.from_solver = True
                 if own is not None:
                     own.claim(failed)
                 raise failed from e

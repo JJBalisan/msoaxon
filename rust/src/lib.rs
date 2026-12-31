@@ -75,10 +75,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-/// A model error as Python's `ValueError`, or `MemoryError` for what does
-/// not fit (a function, not `From`: both types live in other crates).
+// Building a problem used to raise ValueError. Running it raises RuntimeError.
+pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
+pyo3::create_exception!(msoaxon_core, SolverError, PyRuntimeError);
+
 fn py_err(e: core::CoreError) -> PyErr {
-    spikes_err(e.0)
+    match e {
+        core::CoreError::Solver(message) => SolverBuildError::new_err(message),
+        core::CoreError::Other(message) => spikes_err(message),
+    }
 }
 
 /// ValueError("{name} must be {must}, got {v}"), `v` as Python writes it.
@@ -448,7 +453,7 @@ fn try_copy(x: &[f64]) -> Result<Vec<f64>, TryReserveError> {
 
 /// Python's `MemoryError` for an array of `n` floats, as numpy words it.
 fn no_memory(n: usize) -> PyErr {
-    PyMemoryError::new_err(integrate::no_memory(n).0)
+    PyMemoryError::new_err(integrate::no_memory(n).into_message())
 }
 
 /// How often a run asks Python for signals such as Ctrl-C (#349): asking
@@ -615,7 +620,7 @@ fn call<'py, R: integrate::Model>(
             Some(xs) => rhs.try_eval(t, xs, &mut out),
             None => rhs.try_eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
         }
-        .map_err(|e| e.0)?;
+        .map_err(core::CoreError::into_message)?;
         Ok(out)
     })?;
     Ok(PyArray1::from_vec(py, out.map_err(spikes_err)?))
@@ -1108,25 +1113,20 @@ fn quiet_cache_clear() -> PyResult<()> {
 /// signal stopped raises what the signal's handler raised, and one whose
 /// trajectory does not fit in memory a MemoryError.
 fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
-    if e.0 == integrate::STOPPED {
-        if let Some(raised) = RAISED.take() {
-            return raised;
+    if let core::CoreError::Other(message) = e {
+        if message == integrate::STOPPED {
+            if let Some(raised) = RAISED.take() {
+                return raised;
+            }
         }
-    }
-    if e.0 == BUSY {
-        return Busy.into();
-    }
-    if e.0.starts_with(integrate::NO_MEMORY) {
-        return PyMemoryError::new_err(e.0);
-    }
-    if !e.0.starts_with("diffsol:") {
-        return py_err(e);
+        if message == BUSY {
+            return Busy.into();
+        }
+        return spikes_err(message);
     }
     let repr = |x: f64| PyFloat::new(py, x).repr().map(|r| r.to_string());
     match (repr(a), repr(b)) {
-        (Ok(a), Ok(b)) => {
-            PyRuntimeError::new_err(format!("integration failed on [{a}, {b}]: {}", e.0))
-        }
+        (Ok(a), Ok(b)) => SolverError::new_err(format!("integration failed on [{a}, {b}]: {e}")),
         (Err(err), _) | (_, Err(err)) => err,
     }
 }
@@ -1581,7 +1581,7 @@ impl Integrator {
         for v in y0.iter().chain(&[b, rtol, atol, max_step]) {
             full.extend_from_slice(&v.to_le_bytes());
         }
-        let busy = |_| (0.0, b, core::CoreError(BUSY.into()));
+        let busy = |_| (0.0, b, core::CoreError::Other(BUSY.into()));
         let held = QUIET.lock(true).map_err(busy)?.get(&full);
         if let Some(run) = held {
             return Ok(run);
@@ -2098,6 +2098,8 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", python_version(env!("CARGO_PKG_VERSION")))?;
     let main = m.py().import("threading")?.call_method0("main_thread")?;
     MAIN.store(main.getattr("ident")?.extract()?, Relaxed);
+    m.add("SolverBuildError", m.py().get_type::<SolverBuildError>())?;
+    m.add("SolverError", m.py().get_type::<SolverError>())?;
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
     m.add_class::<Integrator>()?;
