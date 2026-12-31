@@ -16,6 +16,7 @@ from msoaxon import Multi, constants as C, multi
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 FIELDS = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
 BUILT = multi.with_dendrites(n_seg=1)  # lateral 46, medial 47
+HILLOCK = multi.with_axon(ais_start=4.0)  # 46 compartments, no dendrite
 
 
 def renumbered(order):
@@ -120,3 +121,50 @@ def test_another_order_runs_as_the_default_order():
     for old, new in ((0, 0), (2, 2), (45, 3), (46, 46)):
         again = np.interp(t, t2, x2[:, new])
         assert np.abs(again - x[:, old]).max() < 1e-3, (old, new)
+
+
+# --- h-current activation ----------------------------------------------------
+
+# the axon's own h curve (#246), at a rest that is an exact steady state
+CURVE = {"ih_axon_curve": (-95.0, 9.0), "rebalance_rest": True}
+
+
+def h_gate(morph):
+    """The h activation that a membrane starts each compartment with."""
+    return multi.membrane(-68.0, morph=morph, **CURVE).y0_gates[5]
+
+
+@pytest.mark.parametrize("morph", [SHORT, LONG, BUILT, HILLOCK, multi.LUMPED])
+def test_the_axon_s_h_curve_is_for_the_axon_whatever_its_length(morph):
+    a = h_gate(morph)
+    soma, axon = a[0], a[1]
+    assert abs(soma - axon) > 0.1  # the two curves differ at rest
+    for number in multi.compartments(morph, "axon"):
+        assert a[number - 1] == axon, number
+    for number in multi.compartments(morph, "dendrite"):
+        assert a[number - 1] == soma, number
+
+
+@pytest.mark.parametrize("morph", [SHORT, LONG, HILLOCK])
+def test_a_run_holds_each_compartment_at_the_rest_of_its_own_curve(morph):
+    # the equations take the axon's curve for the same compartments as the
+    # membrane: where they did not, the h gate would leave its rest
+    n = morph.n
+    cell = Multi(node=3, morph=morph, membrane=CURVE)
+    _, x = msoaxon.run(cell, "step", 1.0, 2.0, 1e-6, 40.0)
+    a = x[:, 6 * n : 7 * n]
+    assert np.array_equal(a[0], h_gate(morph))
+    assert np.abs(a - a[0]).max() < 1e-6
+
+
+def test_the_axon_s_h_curve_needs_an_axon_in_one_run_of_numbers():
+    assert refusal(
+        lambda: multi.membrane(-68.0, morph=OTHER_ORDER, **CURVE)
+    ) == (
+        "ih_axon_curve needs a cell whose axon is compartments 2 to k with "
+        "every dendrite after them: this cell's dendrites are compartments "
+        "4, 47 and its axon ends at 46. Number the dendrites last "
+        "(ih_axon_curve of membrane())"
+    )
+    # without the axon's own curve the order does not matter
+    assert multi.membrane(-68.0, morph=OTHER_ORDER, rebalance_rest=True)
