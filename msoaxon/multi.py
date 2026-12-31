@@ -3094,14 +3094,9 @@ def _last_node(morph: Any) -> int:
     Morphology built by hand says. Spikes are read on the soma and the
     axon, so with dendrites it is the compartment before the first of
     them: with_dendrites() appends them after the axon, and its last
-    node stays 45.
-
-    A morphology of a class of the caller's is read as in 2.0, which
-    took it for the default chain: its labels, for a hillock, and no
-    other field.
+    node stays 45. For a Morphology itself: mso_axon reads one of a
+    class of the caller's as in 2.0.
     """
-    if type(morph) is not Morphology:
-        return C.N_CPT + ("hillock" in morph.labels)
     last = morph.n
     for dendrite in (morph.lateral, morph.medial):
         if dendrite is not None and np.size(dendrite):
@@ -3353,7 +3348,11 @@ def mso_axon(
         stop=stop,
         stim_types=MSO_STIM_TYPES,
         n_max=morph.n,
-        node_max=_last_node(morph),
+        # one of a class of the caller's as in 2.0, which took it for
+        # the default chain: its labels, for a hillock, and no other field
+        node_max=_last_node(morph)
+        if type(morph) is Morphology
+        else C.N_CPT + ("hillock" in morph.labels),
         listed=_common.MULTI_MODEL_TYPES,
     )
     _common.check_times(t_end, max_step, tol)
