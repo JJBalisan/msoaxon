@@ -170,9 +170,10 @@ READS = {
         ],
     ),
     "_common.py::warn_short_input": (OWN_SYN, ["syn.t_end"]),
-    "_dispatch.py::Stretch.of": (
+    "_dispatch.py::Stretch.of": (AS_1X, ["e.g", "e.t"]),
+    "_dispatch.py::Stretch._inert_1x": (
         AS_1X,
-        ["e.e_rev", "e.g", "e.node", "e.t", "e.tau"],
+        ["e.e_rev", "e.node", "e.t", "e.tau"],
     ),
     "_dispatch.py::_cells_own": (
         TEXT,

@@ -816,7 +816,7 @@ class Stretch:
                 self.inert = tuple(
                     self._inert(e, i)
                     if type(e) is synaptic.Event
-                    else synaptic.Event(e.t, e.node, 0.0, e.tau, e.e_rev)
+                    else self._inert_1x(e)
                     for i, e in enumerate(events)
                 )
                 self.until = own
@@ -843,6 +843,17 @@ class Stretch:
         """An Event itself without its conductance, read once and checked."""
         t, node, _, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
         return synaptic.Event(t, node, 0.0, tau, e_rev)
+
+    @staticmethod
+    def _inert_1x(e: Any) -> synaptic.Event:
+        """The same of an event of a class of the caller's, as a plain Event.
+
+        Its class may have a constructor of its own (#476), and its numbers
+        may be any that float() takes, as in 1.x.
+        """
+        rise, decay = e.tau
+        tau = float(rise), float(decay)
+        return synaptic.Event(float(e.t), int(e.node), 0.0, tau, float(e.e_rev))
 
 
 def _margin_run(
