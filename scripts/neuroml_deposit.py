@@ -3,20 +3,59 @@
 Every variant of scripts/export_neuroml.py, with a README, the licence, the
 metadata that Zenodo and GitHub read, and a list of checksums; and the same
 files as one zip, since Zenodo takes at most 100 files in an upload.
-docs/design/neuroml-deposit.md has the steps of publishing.
 
-    uv run scripts/neuroml_deposit.py --doi 10.5281/zenodo.1234567
+    uv run scripts/neuroml_deposit.py --doi DOI --orcid ID --affiliation NAME
 
-Names, affiliation, ORCID iD, licence and the papers' DOIs are read from
-CITATION.cff, the agreement with msoaxon from docs/models.md. Without
+The names, the papers' DOIs and the package's address are read from
+CITATION.cff, the agreement with msoaxon from docs/models.md. The ORCID iD and
+the affiliation are given here and nowhere else, and there is no default. The
+licence is LICENCE, whatever another file of the repository says. Without
 --preview nothing is written unless the folder can be published as it is. It
 needs a checkout: the source package has neither of the two files.
 
-The same version gives the same bytes: no file holds a date, a path or the
-name of a computer.
+The same version gives the same bytes on the same computer: no file holds a
+date, a path or the name of a computer. msoaxon's own curves are computed, so
+their last digits can differ between processors.
+
+Publishing is done by the owner, by hand; nothing here uploads anything.
+
+ 1. In a clean clone, `git checkout vX.Y.Z` of a release, then
+    `uv sync --locked --group neuroml` and `uv run --group neuroml pytest
+    -n 2 -rs tests/test_export_neuroml.py tests/test_neuroml_deposit.py`.
+ 2. Run the comparison in NEURON (below): no test may be skipped.
+ 3. On Zenodo, start a new upload, answer that you have no DOI, and press
+    "Get a DOI now!". Build the folder and the zip with that DOI.
+ 4. Create a new, empty, public repository on your GitHub account and push the
+    contents of the folder to it, with the hidden files. Clone it afresh and
+    run `shasum -a 256 -c SHA256SUMS` in the clone.
+ 5. Upload the zip to the draft on Zenodo, copy the fields from .zenodo.json
+    and choose the licence: it starts as CC BY 4.0. Read the draft and
+    publish. Zenodo lets files be corrected for 30 days; after that a change
+    is a new version with a new DOI.
+ 6. Log in to https://v2.opensourcebrain.org/repositories, press "Add new
+    repository", give the GitHub address, and run one LEMS file there.
+ 7. Add the DOI and both addresses to README.md and docs/models.md of
+    msoaxon in a pull request, and close #86.
+
+Do not switch on Zenodo's archiving of GitHub releases for the new repository
+as well: it would make a second record with another DOI.
+
+The comparison in NEURON needs Java, and NEURON and jNeuroML in an
+environment of their own:
+
+    uv venv --python 3.13 nrn
+    uv pip install --python nrn neuron==9.0.2 pyneuroml==1.3.25
+    export PATH="$PWD/nrn/bin:$PATH" NEURON_HOME="$PWD/nrn"
+    export JNEUROML_JAR="$(find "$PWD/nrn" -name 'jNeuroML-*.jar')"
+    .venv/bin/python -m pytest -n 2 -rs tests/test_neuroml_deposit.py -k neuron
+
+With `OSBModelValidation==0.4.3` in the same environment, `omv all` in the
+built folder runs the folder's own checks (its README says what they are).
 """
 
 import argparse
+import dataclasses
+import functools
 import hashlib
 import importlib.util
 import json
@@ -28,12 +67,20 @@ import textwrap
 import zipfile
 from typing import Any, NamedTuple
 
+import numpy as np
+
 import msoaxon
+from msoaxon import multi, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CHECKSUMS = "SHA256SUMS"
 GAP = "TO FILL IN"
-OPTIONAL = ("affiliation", "orcid", "doi")  # what --without can leave out
+REQUIRED = ("affiliation", "orcid")  # arguments; never left out
+OPTIONAL = ("doi",)  # what --without can leave out
+# The owner's decision: version 3 only. An SPDX id, which CITATION.cff takes;
+# Zenodo's id is the same in lower case (its table has no "gpl-3.0").
+LICENCE = "GPL-3.0-only"
+LICENCE_NAME = "GNU General Public License, version 3 only"
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # the earliest a zip can hold
 # For NEURON's variable step: goes into <Simulation> of a LEMS file. The test in
 # NEURON uses this very text.
@@ -41,6 +88,19 @@ CVODE = (
     '<Meta for="neuron" method="cvode" abs_tolerance="1e-9" '
     'rel_tolerance="1e-9"/>'
 )
+OMV_ENGINE = "jNeuroML_NEURON"  # the only one of OMV's that runs these cells
+# The limits of the checks for OMV, relative to msoaxon's value, as OMV takes
+# them. OMV runs the LEMS files as they are: NEURON at a fixed step of 0.5 us,
+# and so to first order. Measured on 31 Dec 2026 with OMV 0.4.3, jNeuroML
+# 0.14.0 and NEURON 9.0.2 against msoaxon 2.0.0rc2, over all 16 variants:
+# - the voltage at the end of `rest` agrees in every digit that NEURON writes,
+#   0.00001 mV. The limit is 0.00001 of the voltage, 0.0007 mV, which leaves
+#   room for another version of NEURON and another processor;
+# - the axon's spike is 2.2 to 7.9 us later than msoaxon's, at most 0.00144
+#   of its time (two_node5_goldwyn; the others at most 0.0008). The limit is
+#   twice that, 0.003 of the time: 16 us.
+REST_TOLERANCE = "0.00001"  # text: PyYAML reads 1e-05 as a string
+SPIKE_TOLERANCE = "0.003"
 FAMILIES = {
     "two": "Two compartments: soma and axon node {node}",
     "multi": "45 compartments",
@@ -58,12 +118,12 @@ SETTINGS = {  # the end of a variant's name: what it changes
 
 
 class Author(NamedTuple):
-    """An author of CITATION.cff; "" for what the file does not give."""
+    """An author of CITATION.cff; the rest is "" until an argument gives it."""
 
     family: str
     given: str
-    affiliation: str
-    orcid: str  # without https://orcid.org/
+    affiliation: str = ""
+    orcid: str = ""  # without https://orcid.org/
 
 
 class Citation(NamedTuple):
@@ -95,28 +155,167 @@ def read_citation(text: str) -> Citation:
         found = {key: value.strip("\"'") for key, value in found.items()}
         if not {"family-names", "given-names"} <= set(found):
             raise ValueError("CITATION.cff has an author without both names")
-        authors.append(
-            Author(
-                found["family-names"],
-                found["given-names"],
-                found.get("affiliation", ""),
-                found.get("orcid", "").removeprefix("https://orcid.org/"),
-            )
-        )
+        authors.append(Author(found["family-names"], found["given-names"]))
     if not authors:
         raise ValueError("CITATION.cff has no author")
     dois = re.findall(r"^ +doi: *(\S+)$", blocks["references"], re.M)
     return Citation(blocks, authors, dois)
 
 
+@functools.cache
 def exporter() -> Any:
-    """Loads scripts/export_neuroml.py."""
+    """Loads scripts/export_neuroml.py, once."""
     path = REPO / "scripts" / "export_neuroml.py"
     spec = importlib.util.spec_from_file_location("export_neuroml", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # its dataclasses look themselves up
     spec.loader.exec_module(module)
     return module
+
+
+@functools.cache
+def own_run(name: str, protocol: str) -> tuple[np.ndarray, np.ndarray]:
+    """Returns msoaxon's own run of one protocol of a variant.
+
+    It starts where the NeuroML files start: the 45-compartment model with
+    its gates at their steady state, not at the package's rounded ones. Kept
+    for the process, since the curves and the checks for OMV both need it.
+
+    Returns:
+        The times [ms] and the membrane voltages [mV], one column for each
+        compartment that the LEMS file saves.
+    """
+    ex = exporter()
+    variant = ex.VARIANTS[name]
+    p = variant.protocols()[protocol]
+    drive = (p.stim, p.start, p.stop, p.amp)
+    saved = np.array(ex.recorded(variant)) - 1
+    if variant.family == "two":
+        t, x = two.two_cpt(
+            *(*drive, variant.node, "active-full", p.t_end, variant.v0, 1),
+            **variant.knobs,
+        )
+        return t, x[:, saved]
+    mem = variant.membrane()
+    if mem.y0_gates is None:
+        at_rest = np.full(mem.morph.n, variant.v0)
+        gates = multi._gates_at(at_rest, mem.na_vhalf)
+        mem = dataclasses.replace(mem, y0_gates=gates)
+    first, second = p.nodes
+    t, x = multi.mso_axon(
+        *(*drive, 3, "active-full", p.t_end, variant.v0, first),
+        mem=mem,
+        input_node2=second if p.stim == "EPSGbilateral" else None,
+    )
+    return t, x[:, saved]
+
+
+def curve_table(version: str, name: str, protocol: str) -> str:
+    """Returns msoaxon's own curves of one run as a table.
+
+    Tab-separated, one row for each point of the solver, which steps as
+    finely as the voltages change: the time [ms] with 7 decimals and one
+    voltage [mV] with 3 for each saved compartment. The first lines, with
+    "#", give the version and the units.
+    """
+    saved = exporter().recorded(exporter().VARIANTS[name])
+    t, v = own_run(name, protocol)
+    lines = [
+        f"# msoaxon {version}: its own run of {protocol} for {name}",
+        "# time [ms], then the membrane voltage [mV] of compartment "
+        + ", ".join(map(str, saved)),
+        "\t".join(["# t_ms", *(f"v{k}_mV" for k in saved)]),
+    ]
+    lines += [
+        "\t".join([f"{time:.7f}", *(f"{x:.3f}" for x in row)])
+        for time, row in zip(t, np.round(v, 3) + 0.0, strict=True)
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def spike_time(t: np.ndarray, v: np.ndarray, threshold: float) -> float:
+    """Returns when v rises through threshold [ms], between two samples.
+
+    OMV's "threshold" detection gives the first sample above it; at the LEMS
+    files' step that is at most 0.5 us later.
+
+    Raises:
+        ValueError: Unless v rises through the threshold exactly once.
+    """
+    rises = np.flatnonzero((v[:-1] <= threshold) & (v[1:] > threshold))
+    if len(rises) != 1:
+        raise ValueError(f"{len(rises)} rises through {threshold} mV")
+    i = rises[0]
+    part = (threshold - v[i]) / (v[i + 1] - v[i])
+    return float(t[i] + part * (t[i + 1] - t[i]))
+
+
+def omv_files(version: str, name: str) -> dict[str, str]:
+    """Returns a variant's files for OMV, name -> text.
+
+    One .mep with msoaxon's own values and two .omt, each a run of a LEMS
+    file in NEURON: the voltage at the end of `rest` in the soma and in the
+    last saved compartment of the axon, and the time of the axon's spike in
+    `pair_above` there. OMV finds a spike in one voltage by a fixed
+    threshold, so the threshold is halfway between that voltage's largest
+    values in `pair_below` and `pair_above`: only the higher pair passes it.
+    """
+    saved = exporter().recorded(exporter().VARIANTS[name])
+    axon = 1 if len(saved) == 2 else saved.index(45)
+    _, rest = own_run(name, "rest")
+    _, below = own_run(name, "pair_below")
+    t, above = own_run(name, "pair_above")
+    low, high = below[:, axon].max(), above[:, axon].max()
+    threshold = round(float(low + high) / 2, 1)
+    spike = spike_time(t, above[:, axon], threshold)
+
+    def observed(file: str, column: int) -> str:
+        return (
+            "        file:\n"
+            f"          path: {file}.dat\n"
+            f"          columns: [0, {column + 1}]\n"
+            "          scaling: [1000, 1000]\n"  # from s and V
+        )
+
+    def omt(protocol: str, experiments: str) -> str:
+        return (
+            f"# A check of {name} for OMV; README.md says what it checks.\n"
+            f"target: LEMS_{protocol}.xml\n"
+            f"engine: {OMV_ENGINE}\n"
+            "mep: .test.mep\n"
+            f"experiments:\n{experiments}"
+        )
+
+    mep = (
+        f"# msoaxon {version}'s own values for {name}, in ms and mV.\n"
+        f"system: msoaxon {name}\n"
+        "experiments:\n"
+    )
+    resting = ""
+    for column in (0, axon):
+        title = f"rest, compartment {saved[column]}"
+        value = float(rest[-1, column])
+        mep += f"  {title}:\n    expected:\n      resting: {value:.5f}\n"
+        resting += (
+            f"  {title}:\n    observables:\n      resting:\n"
+            + observed("rest", column)
+            + f"        tolerance: {REST_TOLERANCE}\n"
+        )
+    title = f"pair_above, compartment {saved[axon]}"
+    mep += f"  {title}:\n    expected:\n      spike times: [{spike:.4f}]\n"
+    spiking = (
+        f"  {title}:\n    observables:\n      spike times:\n"
+        + observed("pair_above", axon)
+        + "        spike detection:\n"
+        "          method: threshold\n"
+        f"          threshold: {threshold}\n"
+        f"        tolerance: {SPIKE_TOLERANCE}\n"
+    )
+    return {
+        ".test.mep": mep,
+        ".test.rest.jnmlnrn.omt": omt("rest", resting),
+        ".test.pair_above.jnmlnrn.omt": omt("pair_above", spiking),
+    }
 
 
 def _git(*args: str) -> str:
@@ -157,7 +356,43 @@ def missing(
         "orcid": all(a.orcid for a in citation.authors),
         "doi": bool(doi),
     }
-    return [key for key in OPTIONAL if not known[key] and key not in without]
+    return [
+        key
+        for key in (*REQUIRED, *OPTIONAL)
+        if not known[key] and key not in without
+    ]
+
+
+def authors_block(authors: list[Author]) -> str:
+    """Returns the authors as the `authors:` block of a CITATION.cff."""
+    lines = ["authors:\n"]
+    for a in authors:
+        lines.append(f"  - given-names: {a.given}\n")
+        lines.append(f"    family-names: {a.family}\n")
+        if a.affiliation:
+            quoted = json.dumps(a.affiliation, ensure_ascii=False)
+            lines.append(f"    affiliation: {quoted}\n")
+        if a.orcid:
+            lines.append(f'    orcid: "https://orcid.org/{a.orcid}"\n')
+    return "".join(lines)
+
+
+def licence_differences(texts: dict[str, str]) -> list[str]:
+    """Returns where the deposit's own files do not say LICENCE.
+
+    Args:
+        texts: The files that the script writes itself, name -> text.
+    """
+    out = []
+    if "Version 3, 29 June 2007" not in texts["LICENSE"][:200]:
+        out.append("LICENSE is not the text of the GPL, version 3")
+    for name in ("README.md", "CITATION.cff", ".zenodo.json"):
+        # indented in CITATION.cff: the licence of a work that is referred to
+        lines = [x for x in texts[name].splitlines() if x[:4].strip()]
+        said = re.findall(r"GPL-3\.0[\w-]*", "\n".join(lines), re.I)
+        if not said or {x.lower() for x in said} != {LICENCE.lower()}:
+            out.append(f"{name} says {sorted(set(said)) or 'nothing'}")
+    return out
 
 
 def agreement(models: str) -> str:
@@ -207,6 +442,7 @@ def readme(
     else:
         where = f" {GAP}: doi" if "doi" in gaps else ""
     who = "; ".join(f"{a.family}, {a.given}" for a in citation.authors)
+    owner = " and ".join(f"{a.given} {a.family}" for a in citation.authors)
     draft = ""
     if problems or gaps:
         lines = [*problems, *(f"no {gap} is given" for gap in gaps)]
@@ -216,6 +452,24 @@ def readme(
             + "\n\n"
         )
     papers = "\n".join(f"- https://doi.org/{d}" for d in citation.dois)
+    matlab = textwrap.fill(
+        "- The MATLAB code of the 45-compartment model, which follows Lehnert "
+        f"et al. 2014, was built by {owner} and Madison Shoraka during a "
+        "summer research internship supervised by Joshua H. Goldwyn.",
+        80,
+        subsequent_indent="  ",
+    )
+    package = textwrap.fill(
+        f"- msoaxon, the Python package that made these files, is by {owner}.",
+        80,
+        subsequent_indent="  ",
+    )
+    notice = textwrap.fill(
+        f"Copyright (C) 2019-2026 {owner} and the msoaxon contributors. Parts "
+        "of the two-compartment model: copyright (C) 2018 Joshua H. Goldwyn, "
+        "Michiel W. H. Remme and John Rinzel.",
+        80,
+    )
     return f"""# {title(citation)}
 
 {draft}{textwrap.fill(abstract(version), 80)}
@@ -242,6 +496,8 @@ In a folder:
   threshold (`pair_below`, `pair_above`). With dendrites, also one input in each
   dendrite (`bilateral_below`, `bilateral_above`).
 - `LEMS_*.xml` runs one of them and saves voltages, in V against s.
+- `msoaxon_*.tsv` are msoaxon's own voltages for the same runs, and
+  `.test.mep` and `.test.*.omt` are checks for OMV: see below.
 
 With [jNeuroML](https://github.com/NeuroML/jNeuroML) and NEURON:
 
@@ -260,6 +516,41 @@ not from a fixed voltage.
 
 {agreement((REPO / "docs/models.md").read_text(encoding="utf-8"))}
 
+## msoaxon's own curves
+
+`msoaxon_NAME.tsv` in a folder is what msoaxon {version} itself computes for
+the run of `LEMS_NAME.xml`: the time in ms and the membrane voltage in mV of
+the compartments that the LEMS file saves, separated by tabs. A row is a point
+of msoaxon's solver, which steps as finely as the voltages change, so the rows
+are not evenly spaced. The lines that start with `#` give the version, the
+units and the columns. The 45-compartment model starts as the NeuroML files
+do, with its gates at their steady state.
+
+## Checks for OMV
+
+`.test.mep` and `.test.*.omt` in a folder are for
+[OMV](https://github.com/OpenSourceBrain/osb-model-validation), the checker of
+Open Source Brain. With OMV, jNeuroML and NEURON installed, in this folder:
+
+    omv all
+
+Each model has two runs in NEURON, compared with msoaxon's own values:
+
+- `rest`: the voltage at the end, in the soma and at the end of the axon,
+  within {REST_TOLERANCE} of the value (0.0007 mV);
+- `pair_above`: the time at which the voltage at the end of the axon rises
+  through a threshold, within {SPIKE_TOLERANCE} of the value (16 us). The
+  threshold is halfway between that voltage's largest values in `pair_below`
+  and `pair_above`, so that only the higher pair passes it.
+
+OMV runs the LEMS files as they are, at the fixed step, where NEURON uses a
+first-order method. Measured with OMV 0.4.3, jNeuroML 0.14.0 and NEURON 9.0.2
+against msoaxon 2.0.0rc2, for every model: the voltage at the end of `rest`
+agreed in every digit that NEURON writes (0.00001 mV), and the axon's spike
+came 2.2 to 7.9 us later than msoaxon's, at most 0.0015 of its time. The limit
+of the time is twice that. The height of the spike is not checked: at this
+step it is up to 11 mV off (see above).
+
 ## How to cite
 
 {who}. {title(citation)}, version {version}.{where}
@@ -269,12 +560,20 @@ models come from:
 
 {papers}
 
+## Credits
+
+- The two-compartment model started from the MATLAB code of Joshua H. Goldwyn,
+  Michiel W. H. Remme and John Rinzel for their paper of 2019,
+  https://github.com/jhgoldwyn/TwoCompartmentModel, which is under the GNU
+  General Public License, version 3.
+{matlab}
+{package}
+
 ## Licence
 
-{citation.value("license")}, as msoaxon: see `LICENSE`. The two-compartment
-model started from the TwoCompartmentModel code of Goldwyn, Remme and Rinzel,
-which is under the same licence. The copyright notices are in the README of
-msoaxon: {repository}/blob/v{version}/README.md#licence
+{notice}
+
+{LICENCE_NAME} (`{LICENCE}`): see `LICENSE`.
 
 ## Checksums
 
@@ -305,6 +604,7 @@ def citation_file(
     A gap is a comment, so that the file of a preview is valid too.
     """
     blocks = citation.blocks
+    authors = authors_block(citation.authors)
     references = blocks["references"].partition("\n")[2]
     return "".join(
         [
@@ -313,14 +613,14 @@ def citation_file(
             blocks["type"],
             f'title: "{title(citation)}"\n',
             f"abstract: >-\n  {abstract(version)}\n",
-            blocks["authors"],
+            authors,
             *(f"# {GAP}: {gap}\n" for gap in gaps),
             f"doi: {doi}\n" if doi else "",
-            blocks["license"],
+            f"license: {LICENCE}\n",
             f"version: {version}\n",
             "references:\n",
             f"  - type: software\n    title: {citation.value('title')}\n",
-            re.sub("^", "    ", blocks["authors"].rstrip(), flags=re.M),
+            re.sub("^", "    ", authors.rstrip(), flags=re.M),
             f"\n    {blocks['repository-code']}    version: {version}\n",
             "    notes: The package that made these files\n",
             references,
@@ -369,7 +669,7 @@ def zenodo_file(version: str, citation: Citation, gaps: list[str]) -> str:
         "creators": creators,
         "version": version,
         "access_right": "open",
-        "license": citation.value("license").lower(),  # Zenodo's ids are
+        "license": LICENCE.lower(),
         "related_identifiers": related,
     }
     return json.dumps(record, indent=2, ensure_ascii=False) + "\n"
@@ -420,6 +720,7 @@ def build(
 
     Raises:
         FileExistsError: If either is there already.
+        ValueError: If a file would name another licence than LICENCE.
     """
     archive = folder.with_name(folder.name + ".zip")
     if archive.exists():
@@ -434,9 +735,17 @@ def build(
         ".zenodo.json": zenodo_file(version, citation, gaps),
         ".gitattributes": "* -text\n",  # git keeps the bytes, and the sums
     }
+    if differences := licence_differences(texts):
+        raise ValueError("; ".join(differences))
     folder.mkdir(parents=True)
     for name, variant in ex.VARIANTS.items():
         ex.export(folder / name, variant)
+        for protocol in variant.protocols():
+            texts[f"{name}/msoaxon_{protocol}.tsv"] = curve_table(
+                version, name, protocol
+            )
+        for file, text in omv_files(version, name).items():
+            texts[f"{name}/{file}"] = text
     for name, text in texts.items():
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
     write_checksums(folder)
@@ -452,6 +761,33 @@ def _doi(text: str) -> str:
     return doi
 
 
+def _orcid(text: str) -> str:
+    """Returns an ORCID iD as 0000-0000-0000-0000, also from its address.
+
+    The last character is a check digit, ISO 7064 MOD 11-2, as ORCID's
+    "Structure of the ORCID Identifier" gives it.
+    """
+    orcid = text.removeprefix("https://orcid.org/")
+    if not re.fullmatch(r"(\d{4}-){3}\d{3}[\dX]", orcid):
+        raise argparse.ArgumentTypeError(f"not an ORCID iD: {text}")
+    total = 0
+    for digit in orcid.replace("-", "")[:-1]:
+        total = (total + int(digit)) * 2
+    check = (12 - total % 11) % 11
+    if orcid[-1] != ("X" if check == 10 else str(check)):
+        raise argparse.ArgumentTypeError(
+            f"the check digit of the ORCID iD {text} is wrong: mistyped?"
+        )
+    return orcid
+
+
+def _affiliation(text: str) -> str:
+    """Returns an affiliation, which is one line with something in it."""
+    if not text.strip() or "\n" in text:
+        raise argparse.ArgumentTypeError("the affiliation is one line of text")
+    return text.strip()
+
+
 def run(argv: list[str] | None = None) -> None:
     """Runs the command line."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -461,6 +797,16 @@ def run(argv: list[str] | None = None) -> None:
         help="a new folder (default: msoaxon-neuroml-VERSION)",
     )
     ap.add_argument("--doi", type=_doi, help="the DOI reserved on Zenodo")
+    ap.add_argument(
+        "--orcid",
+        type=_orcid,
+        help="the author's ORCID iD; needed unless --preview",
+    )
+    ap.add_argument(
+        "--affiliation",
+        type=_affiliation,
+        help="the author's affiliation; needed unless --preview",
+    )
     ap.add_argument(
         "--without",
         nargs="+",
@@ -481,19 +827,27 @@ def run(argv: list[str] | None = None) -> None:
     except FileNotFoundError:
         ap.error("needs a checkout of the repository (no CITATION.cff)")
     citation, doi = read_citation(text), args.doi or ""
+    owner, *others = citation.authors  # the arguments are the first one's
+    owner = owner._replace(
+        affiliation=args.affiliation or "", orcid=args.orcid or ""
+    )
+    citation = citation._replace(authors=[owner, *others])
     problems = not_the_release(version, citation)
     gaps = missing(citation, doi, tuple(args.without))
     if (problems or gaps) and not args.preview:
         ap.error(
             "not ready to publish (--preview builds it anyway):\n"
             + "\n".join(
-                [f"  {p}" for p in problems] + [f"  no {g} given" for g in gaps]
+                [f"  {p}" for p in problems]
+                + [f"  no {g} given (--{g})" for g in gaps]
             )
         )
     try:
         archive = build(folder, citation, doi, gaps, problems)
     except FileExistsError as err:
         ap.error(f"{err.filename or err} is there already")
+    except ValueError as err:
+        ap.error(f"not one licence, {LICENCE}: {err}")
     print(f"{len(names(folder))} files in {folder}, and {archive}")
     print(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}")
 

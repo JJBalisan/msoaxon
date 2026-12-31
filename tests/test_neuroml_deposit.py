@@ -5,7 +5,9 @@ run in NEURON at the end needs NEURON, Java and jNeuroML's jar, and is skipped
 unless JNEUROML_JAR names the jar; the script's docstring says how.
 """
 
+import argparse
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -210,6 +212,172 @@ def test_a_gap_can_be_left_on_purpose(ready, tmp_path):
     with pytest.raises(SystemExit):
         ready.run(["--out-dir", str(tmp_path / "e"), "--without", "orcid"])
     assert not (tmp_path / "e").exists()
+
+
+def test_the_orcid_id_is_checked(deposit):
+    example = WHO[1]
+    assert deposit._orcid(example) == example
+    assert deposit._orcid(f"https://orcid.org/{example}") == example
+    wrong = ["", example[:-1], example.replace("-", ""), example.lower() + "x"]
+    # a check digit of MOD 11-2 finds every single mistyped character
+    for at, digit in enumerate(example):
+        wrong += [
+            example[:at] + other + example[at + 1 :]
+            for other in "0123456789X"
+            if digit not in ("-", other)
+        ]
+    assert len(wrong) == 4 + 16 * 10
+    for text in wrong:
+        with pytest.raises(argparse.ArgumentTypeError):
+            deposit._orcid(text)
+
+
+def test_no_final_deposit_without_orcid_and_affiliation(
+    ready, tmp_path, capsys
+):
+    folder = ["--out-dir", str(tmp_path / "d"), "--doi", DOI]
+    for given, lacking in (
+        (WHO[:2], ["affiliation"]),
+        (WHO[2:], ["orcid"]),
+        ([], ["affiliation", "orcid"]),
+    ):
+        with pytest.raises(SystemExit):
+            ready.run([*folder, *given])
+        said = capsys.readouterr().err
+        told = [a for a in ("affiliation", "orcid") if f"no {a} given" in said]
+        assert told == lacking
+    mistyped = WHO[1][:-1] + "6"
+    with pytest.raises(SystemExit):
+        ready.run([*folder, "--orcid", mistyped, *WHO[2:]])
+    assert "check digit" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        ready.run([*folder, *WHO[:2], "--affiliation", " "])
+    assert not list(tmp_path.iterdir())
+
+
+def test_one_licence_one_name_and_the_credits(ready, tmp_path):
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
+    texts = {n: d.decode() for n, d in files(tmp_path / "d").items()}
+    for name, text in texts.items():
+        assert "JJ Balisanyuka" not in text, name
+        if name == "LICENSE":
+            continue
+        # indented in CITATION.cff: the licence of another work
+        own = re.sub(r"^    .*$", "", text, flags=re.M)
+        said = set(re.findall(r"GPL-3\.0[\w-]*", own, re.I))
+        assert said <= {"GPL-3.0-only", "gpl-3.0-only"}, name
+        assert not re.search(r"or[- ]later|any later version", own), name
+    assert texts["LICENSE"].lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
+    assert "Version 3, 29 June 2007" in texts["LICENSE"][:200]
+    readme = texts["README.md"]
+    assert "version 3 only (`GPL-3.0-only`)" in readme
+    assert "Balisanyuka-Smith, Julius John. " in readme
+    assert "Copyright (C) 2019-2026 Julius John Balisanyuka-Smith" in readme
+    credited = readme.partition("## Credits")[2].partition("\n## ")[0]
+    for person in ("Goldwyn", "Remme", "Rinzel", "Madison Shoraka"):
+        assert person in credited
+    own = {n: texts[n] for n in OWN - {"SHA256SUMS", ".gitattributes"}}
+    assert ready.licence_differences(own) == []
+    for name in ("README.md", "CITATION.cff", ".zenodo.json"):
+        other = re.sub(
+            "(?i)gpl-3.0-only", "GPL-3.0-or-later", own[name], count=1
+        )
+        (said,) = ready.licence_differences(own | {name: other})
+        assert name in said
+    (said,) = ready.licence_differences(own | {"LICENSE": "MIT License"})
+    assert "LICENSE" in said
+
+
+@pytest.mark.parametrize(
+    ("name", "protocol"),
+    [
+        ("two_node5_goldwyn", "step"),
+        ("multi_scott_na", "pair_above"),
+        ("dendrites", "bilateral_above"),
+    ],
+)
+def test_msoaxons_own_curves(deposit, load_script, name, protocol):
+    ex = load_script("export_neuroml")
+    variant = ex.VARIANTS[name]
+    saved = ex.recorded(variant)
+    text = deposit.curve_table("9.9.9", name, protocol)
+    head = text.splitlines()[:3]
+    assert head[0] == f"# msoaxon 9.9.9: its own run of {protocol} for {name}"
+    assert "time [ms]" in head[1]
+    assert "voltage [mV]" in head[1]
+    assert head[2].split("\t") == ["# t_ms", *(f"v{k}_mV" for k in saved)]
+    times, *curves = np.loadtxt(io.StringIO(text), unpack=True)
+    p = variant.protocols()[protocol]
+    assert (times[0], times[-1]) == (0.0, p.t_end)
+    assert np.diff(times).min() > 0
+    assert 100 < len(times) < 2000  # the solver's points: a small table
+    # the models as the tests of the export build them, apart from the script
+    t, x = test_export_neuroml.own_run(name, p)
+    assert np.abs(times - t).max() < 5.1e-8  # 7 decimals [ms]
+    assert len(curves) == len(saved)
+    for k, curve in zip(saved, curves, strict=True):
+        own = x[:, k - 1]
+        assert np.ptp(own) > 1  # a curve, not a line: [mV]
+        assert np.abs(curve - own).max() < 0.00051  # 3 decimals [mV]
+
+
+def test_every_run_has_its_curve_and_every_model_its_checks(
+    ready, load_script, tmp_path
+):
+    yaml = pytest.importorskip("yaml")
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
+    ex = load_script("export_neuroml")
+    for name, variant in ex.VARIANTS.items():
+        folder = tmp_path / "d" / name
+        curves = {}
+        for protocol in variant.protocols():
+            file = folder / f"msoaxon_{protocol}.tsv"
+            version = file.read_text("utf-8").split(":")[0]
+            assert version == f"# msoaxon {msoaxon.__version__}"
+            curves[protocol] = np.loadtxt(file)
+        mep = yaml.safe_load((folder / ".test.mep").read_text("utf-8"))
+        omts = {
+            f.name.split(".")[2]: yaml.safe_load(f.read_text("utf-8"))
+            for f in folder.glob(".test.*.jnmlnrn.omt")
+        }
+        assert set(omts) == {"rest", "pair_above"}
+        saved = ex.recorded(variant)
+        checked = []
+        for protocol, omt in omts.items():
+            assert omt["engine"] == "jNeuroML_NEURON"
+            assert omt["mep"] == ".test.mep"
+            lems = (folder / omt["target"]).read_text("utf-8")
+            assert omt["target"] == f"LEMS_{protocol}.xml"
+            for title, experiment in omt["experiments"].items():
+                expected = mep["experiments"][title]["expected"]
+                ((kind, seen),) = experiment["observables"].items()
+                assert 0 < seen["tolerance"] <= 0.01
+                assert f'fileName="{seen["file"]["path"]}"' in lems
+                assert seen["file"]["scaling"] == [1000, 1000]  # s, V
+                first, column = seen["file"]["columns"]
+                assert first == 0
+                assert title == f"{protocol}, compartment {saved[column - 1]}"
+                times, v = curves[protocol][:, [0, column]].T
+                checked.append((protocol, kind, saved[column - 1]))
+                if kind == "resting":
+                    assert abs(expected[kind] - v[-1]) < 0.0011, name
+                    continue
+                # OMV's own rule, on the rows of the table
+                assert seen["spike detection"]["method"] == "threshold"
+                level = seen["spike detection"]["threshold"]
+                (row,) = 1 + np.flatnonzero((v[:-1] <= level) & (v[1:] > level))
+                (when,) = expected[kind]
+                assert times[row - 1] <= when <= times[row], name
+                assert when > variant.protocols()[protocol].start
+                assert curves["pair_below"][:, column].max() < level - 1, name
+                assert v.max() > level + 1, name
+        axon = 2 if variant.family == "two" else 45  # its last compartment
+        assert sorted(checked) == [
+            ("pair_above", "spike times", axon),
+            ("rest", "resting", 1),
+            ("rest", "resting", axon),
+        ]
+        assert len(mep["experiments"]) == 3
 
 
 def test_only_a_clean_checkout_of_the_tag_is_the_release(deposit, monkeypatch):
