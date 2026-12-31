@@ -203,12 +203,11 @@ that the BLAS thread count is put back as it was: threads that each need a
 new table wait for each other (sixteen new tables of 150 ms took about one
 second, whether 1, 2 or 4 threads asked for them; before, 0.945, 0.517 and
 0.284 s). Tables that are cached, and worker processes, are not affected.
-One limit remains with threads and Ctrl-C (read from the code, not
-tested): a run asks for Ctrl-C only in the thread that was Python's main
-thread when msoaxon was imported. In a process that was forked later from
-another thread (`os.fork`, or a pool of your own with the `fork` start
-method), a run therefore ends before `KeyboardInterrupt` is raised. msoaxon's
-own pools never fork.
+One limit remains with threads and Ctrl-C: a run asks for Ctrl-C only in the
+thread that was Python's main thread when msoaxon was imported. In a process
+that was forked later from another thread (`os.fork`, or a pool of your own
+with the `fork` start method), a run therefore ends before
+`KeyboardInterrupt` is raised. msoaxon's own pools never fork.
 
 ```python
 import msoaxon

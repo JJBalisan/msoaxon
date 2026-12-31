@@ -700,3 +700,58 @@ def test_the_real_forkserver_keeps_what_was_set_before():
         assert _parallel._preloaded() == ["json", *_parallel._PRELOAD]
     finally:
         forkserver._forkserver._preload_modules = before
+
+
+# A module of an application's: what a process had loaded when it was forked
+APP = """
+import os
+import sys
+
+at_fork = []
+os.register_at_fork(after_in_child=lambda: at_fork.extend(sys.modules))
+
+
+def report():
+    return os.getppid(), at_fork
+"""
+
+FORKSERVER_SCRIPT = """
+import json
+import multiprocessing
+import os
+
+import app_490
+from msoaxon import _parallel
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("fork")
+    multiprocessing.set_forkserver_preload(["app_490"])
+    with _parallel.process_pool(1) as pool:
+        parent, loaded = pool.submit(app_490.report).result()
+    print(json.dumps([os.getpid(), parent, loaded]))
+"""
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no forkserver start method"
+)
+def test_a_worker_of_the_real_forkserver_starts_with_both_lists(tmp_path):
+    """The server had loaded them (it skips one it cannot import, silently)."""
+    (tmp_path / "app_490.py").write_text(APP)
+    script = tmp_path / "script.py"
+    script.write_text(FORKSERVER_SCRIPT)
+    # the server finds the application's module on its own path
+    paths = [str(tmp_path), os.environ.get("PYTHONPATH")]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths))}
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    script_pid, parent, loaded = json.loads(done.stdout)
+    assert parent != script_pid  # forked by the server, not by the script
+    assert {"app_490", *_parallel._PRELOAD} <= set(loaded)
