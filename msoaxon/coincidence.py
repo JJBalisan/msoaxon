@@ -4113,8 +4113,8 @@ def spike_probability(
     event of 0 nS is checked like any event, at its own onset: at 20 ms,
     the end of the run, it is always refused, and just before it always
     accepted, where the jitter decided before. All this is for a
-    synaptic.Event. An event of a class of your own always draws its
-    onset, as before.
+    synaptic.Event, and for the two EPSGs of a pair without events. An
+    event of a class of your own always draws its onset, as before.
     The delays are signed. An onset before 0 ms that the jitter gives, or a
     source of your own, is moved to 0 ms (see Raises).
 
