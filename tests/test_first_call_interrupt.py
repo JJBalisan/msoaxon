@@ -4,7 +4,9 @@ numpy's crate loads the interface at its first use in a process. For that it
 runs one function of Python's, `numpy.lib.NumpyVersion`, and it panicked if
 that raised. Each test puts a stand-in there that sends this process a real
 SIGINT, once: the interrupt always arrives in that moment, whatever the speed
-of the machine. Each runs in a Python of its own, as the load is done once.
+of the machine. The stand-in waits until msoaxon_core is loaded, as SciPy may
+call the function too, before that. Each test runs in a Python of its own, as
+the load is done once.
 """
 
 import subprocess
@@ -20,6 +22,8 @@ multiarray = sys.modules["numpy._core.multiarray"]
 
 
 def interrupted(version):
+    if "msoaxon_core" not in sys.modules:  # SciPy's call, on Python 3.11
+        return real(version)
     numpy.lib.NumpyVersion = real
     signal.raise_signal(signal.SIGINT)
     return real(version)
