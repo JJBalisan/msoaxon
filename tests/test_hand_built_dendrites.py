@@ -136,7 +136,7 @@ def h_gate(morph):
     return multi.membrane(-68.0, morph=morph, **CURVE).y0_gates[5]
 
 
-@pytest.mark.parametrize("morph", [SHORT, LONG, BUILT, HILLOCK, multi.LUMPED])
+@pytest.mark.parametrize("morph", [SHORT, LONG, BUILT, multi.LUMPED])
 def test_the_axon_s_h_curve_is_for_the_axon_whatever_its_length(morph):
     a = h_gate(morph)
     soma, axon = a[0], a[1]
@@ -145,6 +145,20 @@ def test_the_axon_s_h_curve_is_for_the_axon_whatever_its_length(morph):
         assert a[number - 1] == axon, number
     for number in multi.compartments(morph, "dendrite"):
         assert a[number - 1] == soma, number
+
+
+def test_a_hillock_keeps_its_result_until_the_owner_decides():
+    # with_axon(ais_start > 0) has 46 compartments. Its last node has the
+    # soma's curve, as before #648: a result of a built cell does not
+    # move without the owner's yes (multi._axon_stop has the two lines).
+    # To fix it, delete this test and put HILLOCK into the list above.
+    a = h_gate(HILLOCK)
+    assert np.all(a[1:45] == a[1])
+    assert a[45] == a[0] != a[1]
+    # the same 46 compartments without the label are a cell built by hand
+    labels = ["soma", "axon", *HILLOCK.labels[2:]]
+    plain = dataclasses.replace(HILLOCK, labels=labels)
+    assert np.all(h_gate(plain)[1:] == a[1])
 
 
 @pytest.mark.parametrize("morph", [SHORT, LONG, HILLOCK])
