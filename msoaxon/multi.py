@@ -2068,6 +2068,60 @@ def _dendrite_places(morph: "Morphology") -> tuple[int, np.ndarray]:
     return n, places[(places >= 1) & (places < n)]
 
 
+def _places(morph: Any) -> tuple[Any, Any]:
+    """Returns where a cell's axon and its dendrites are, to index arrays.
+
+    Of a Morphology itself, by its own `lateral` and `medial`
+    (_dendrite_places), not by the default chain's numbers (#648). Where
+    the dendrites are numbered after the axon, as with_dendrites() builds
+    them, and where there are none, both are slices: what is computed
+    is then what the fixed numbers computed, to the bit. Else both are
+    arrays of places. A morphology of a class of the caller's keeps the
+    default chain's numbers, as in 1.x.
+    """
+    if type(morph) is not Morphology:
+        return slice(1, N), slice(N, None)
+    n, places = _dendrite_places(morph)
+    first = n - places.size
+    if np.array_equal(places, np.arange(first, n)):
+        return slice(1, first), slice(first, n)
+    return np.setdiff1d(np.arange(1, n), places), places
+
+
+def _axon_stop(morph: Any) -> int:
+    """Returns one past the axon's last place, 0-based: its first is 1.
+
+    For the axon's own h curve (#246), which the equations take for one
+    run of compartments.
+
+    Raises:
+        ValueError: If a dendrite is numbered before the axon's end.
+    """
+    axon, dendrites = _places(morph)
+    if isinstance(axon, slice):
+        return axon.stop
+    raise _checks.fault(
+        ValueError,
+        "ih_axon_curve needs a cell whose axon is compartments 2 to k with "
+        "every dendrite after them: this cell's dendrites are compartments "
+        f"{', '.join(str(d + 1) for d in dendrites)} and its axon ends at "
+        f"{axon[-1] + 1}. Number the dendrites last",
+        "ih_axon_curve",
+        "membrane",
+    )
+
+
+def _h_axon(fits: C.GateFits, morph: Any) -> slice:
+    """Returns where fits.ih_axon applies, for _gates_at: the cell's axon.
+
+    Without that curve nothing is asked of the cell.
+
+    Raises:
+        ValueError: As _axon_stop, if the curve is set.
+    """
+    return slice(1, N if fits.ih_axon is None else _axon_stop(morph))
+
+
 def compartments(morph: Morphology | None, role: str) -> np.ndarray:
     """Returns the numbers of the compartments of a cell that have a role.
 
@@ -2478,10 +2532,11 @@ def _densities(
     g_klt = morph.g_klt * conductance
     g_klt[0] *= klt_scales[0]
     g_klt[ais] *= klt_scales[1]
-    g_klt[N:] *= klt_scales[2]
+    _, dendrites = _places(morph)  # the cell's own, not 46 and up (#648)
+    g_klt[dendrites] *= klt_scales[2]
     g_kht = morph.g_kht.copy()
     if dendrite_kht_scale != 0.0:  # else any that morph has
-        g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
+        g_kht[dendrites] = dendrite_kht_scale * C.G_KHT[0]
     if soma_kht_density is not None:
         g_kht[0] = soma_kht_density
     g_m = None
@@ -2870,6 +2925,7 @@ def membrane(
             ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
+    axon = _h_axon(fits, morph)  # refused here, before any run
     # stored negated, as C.hinf's vhalf (exp((V + vhalf) / 7.77)) expects
     na_vhalf = np.full(morph.n, 62.5)
     na_vhalf[0] = -soma_na_vhalf
@@ -2880,7 +2936,8 @@ def membrane(
         V[np.isin(morph.labels, _AXON_LABELS)] = axon_rest
         # each compartment balanced on its own, as if V were uniform: exact
         # when it is (no axial current flows), else the starting guess
-        gates = _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits)
+        with_m = d.g_m is not None
+        gates = _gates_at(V, na_vhalf, na_act, ih_vh, with_m, fits, axon)
         vlk = V + _ionic(V, gates, d, fits) / d.g_lk
         if axon_rest != v0:
             V, vlk = _solve_rest(
@@ -2888,7 +2945,7 @@ def membrane(
                 fits,
             )
             gates, v_rest = (
-                _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits),
+                _gates_at(V, na_vhalf, na_act, ih_vh, with_m, fits, axon),
                 V,
             )
         y0_gates = gates
@@ -2955,12 +3012,14 @@ def _gates_at(
     ih_vhalf: float = 80.4,
     with_m: bool = False,
     fits: C.GateFits = C.GATE_FITS,
+    axon: slice = slice(1, N),
 ) -> tuple[np.ndarray, ...]:
     """Returns the steady-state gates (m, h, p, w, z, a) at V.
 
     na_act is (C.minf's vhalf, k) and ih_vhalf C.ainf's vhalf; with_m
     appends the M gate u; fits is Membrane.fits, whose two_gate appends
-    the slow h gate b, at a's steady state.
+    the slow h gate b, at a's steady state. `axon` is where the axon is,
+    for fits.ih_axon (_ainf).
     """
     gates = (
         C.minf(V, *na_act),
@@ -2968,22 +3027,29 @@ def _gates_at(
         C.pinf(V, fits.kht_vhalf, fits.kht_k),
         C.winf(V),
         C.zinf(V),
-        _ainf(V, ih_vhalf, fits),
+        _ainf(V, ih_vhalf, fits, axon),
     )
     gates = (*gates, C.uinf(V)) if with_m else gates
     return gates if fits.two_gate is None else (*gates, gates[5])
 
 
-def _ainf(V: np.ndarray, ih_vhalf: float, fits: C.GateFits) -> np.ndarray:
+def _ainf(
+    V: np.ndarray,
+    ih_vhalf: float,
+    fits: C.GateFits,
+    axon: slice = slice(1, N),
+) -> np.ndarray:
     """Returns the h activation at V: C.ainf, with fits.ih_axon if set.
 
-    That is the curve of the axon, compartments 2 to N (#246); the soma and
-    any dendrites keep ih_vhalf and fits.ih_k.
+    That is the curve of the axon (#246), the compartments `axon`: those
+    of the cell's own axon (_axon_stop, #648), by default the default
+    chain's 2 to N. The soma and any dendrites keep ih_vhalf and
+    fits.ih_k.
     """
     a = C.ainf(V, ih_vhalf, fits.ih_k)
     if fits.ih_axon is not None:
         vhalf, slope = fits.ih_axon
-        a[1:N] = C.ainf(V[1:N], -vhalf, 1.0 / slope)
+        a[axon] = C.ainf(V[axon], -vhalf, 1.0 / slope)
     return a
 
 
@@ -3055,13 +3121,14 @@ def _solve_rest(
         RuntimeError: If the solver does not reach the steady state.
     """
     v0 = V[0]
+    axon = _h_axon(fits, morph)
 
     def unpack(u: np.ndarray) -> tuple[np.ndarray, types.SimpleNamespace]:
         """Returns the state and a stand-in Membrane for unknowns u."""
         v = np.concatenate([[v0], u[1:]])
         lk = np.concatenate([u[:1], vlk[1:]])
         gates = _gates_at(
-            v, na_vhalf, na_act, ih_vhalf, d.g_m is not None, fits
+            v, na_vhalf, na_act, ih_vhalf, d.g_m is not None, fits, axon
         )
         x = np.concatenate([v, *gates])
         mem = types.SimpleNamespace(

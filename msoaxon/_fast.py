@@ -395,21 +395,25 @@ def _set_fits(
 
 
 def _axon_h(
-    curve: tuple[float, float] | None,
+    curve: tuple[float, float] | None, morph: 'multi.Morphology'
 ) -> dict[str, tuple[int, float, float]]:
     """Returns the axon's own h curve for the Rust side, or nothing (#246).
 
     Args:
         curve: GateFits.ih_axon.
+        morph: The run's morphology: the axon is its own (#648).
 
     Returns:
-        {"axon_h": (multi.N, constants.ainf's vhalf, its k)}: the axon is
-        compartments 1 to N - 1, 0-based.
+        {"axon_h": (stop, constants.ainf's vhalf, its k)}: the axon is
+        compartments 1 to stop - 1, 0-based (multi._axon_stop).
+
+    Raises:
+        ValueError: If a dendrite is numbered before the axon's end.
     """
     if curve is None:
         return {}
-    n = importlib.import_module("msoaxon.multi").N
-    return {"axon_h": (n, -curve[0], 1.0 / curve[1])}
+    stop = importlib.import_module("msoaxon.multi")._axon_stop(morph)
+    return {"axon_h": (stop, -curve[0], 1.0 / curve[1])}
 
 
 def _two_gate(
@@ -1075,7 +1079,7 @@ def _build(
         gating=_gating(mem) if gating is None else gating,
         g_m=None if mem.g_m is None else _f64(mem.g_m),
         **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
-        **_axon_h(mem.fits.ih_axon),
+        **_axon_h(mem.fits.ih_axon, morph),
         **stim,
     )
 
