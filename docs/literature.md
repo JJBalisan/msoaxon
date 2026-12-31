@@ -383,12 +383,12 @@ call that names only `epsg_tau` still has the source's sites (with
 sites with `events=`: `coincidence_window` and `spike_probability` refuse an
 `input_node` other than 1 and an `input_node2` there, as before. Only a
 `PairSource` brings its IPSG and pre-pulses into the reference. Events of no
-conductance leave the reference unchanged and use no random draw, so the noise
-of the other events is the same with and without them (`Two()`, an axonal
-`PairSource` at 6.3 nS, `criterion=Relative(0.5)`, 20 trials, seed 1, default
-noise: 0.45 with and without a coincident IPSG of 0 nS). They keep their onsets.
-The solver restarts once more at such an onset if it is after 0 ms and no other
-event starts then. With the
+conductance leave the reference unchanged. An `Event` of 0 nS uses no random
+draw for its onset, so the noise of the other events is the same with and
+without it (`Two()`, an axonal `PairSource` at 6.3 nS, `criterion=Relative(0.5)`,
+20 trials, seed 1, default noise: 0.45 with and without a coincident IPSG of
+0 nS). It keeps its onset. The solver restarts once more there if the onset is
+after 0 ms, no other event starts then and the run reaches that onset. With the
 default time constants and sites and no inhibition or pre-pulse the reference
 is the plain pair's, and every result is what it was.
 

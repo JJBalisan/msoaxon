@@ -2303,13 +2303,14 @@ def _probability_events(
 
     `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
     criterion's reference follows the source, not the trials' jittered
-    events. An event of no conductance leaves that reference unchanged
+    events. An Event of no conductance leaves that reference unchanged
     and uses no onset draw (_jittered), so the trials' other events are
     the same with and without it (#477). The draw of the trial's amplitude
     stays, one per trial. The trials keep the event, at its own onset,
-    where check_events judges it. If no other event starts then, and it is
-    after 0 ms, the solver restarts there once more (_solve.breakpoints),
-    which can decide a trial within rounding of the criterion.
+    where check_events judges it. If no other event starts then, it is
+    after 0 ms and the run reaches that onset, the solver restarts there
+    once more (_solve.breakpoints), which can decide a trial within
+    rounding of the criterion.
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
@@ -2363,10 +2364,11 @@ def _jittered(
 ) -> Any:
     """One event of a trial, with its onset drawn (_probability_events).
 
-    An event of 0 nS (or -0.0) keeps its onset, whatever the jitter, and
-    uses no onset draw: the draws after it are those of a call without it
-    (#477). As any onset, one before 0 ms is moved there. The conductance
-    that counts is the trial's, after the source has used its amplitude.
+    An Event itself of 0 nS (or -0.0) keeps its onset, whatever the jitter,
+    and uses no onset draw: the draws after it are those of a call without
+    it (#477). As any onset, one before 0 ms is moved there. The conductance
+    that counts is the trial's, after the source has used its amplitude. An
+    event of a class of the caller's always draws its onset, as before.
 
     An Event itself is read here, once, and checked as read: this is
     another reading than the one of the onsets' check, so its onset is
@@ -2380,19 +2382,18 @@ def _jittered(
             width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
             t = t + rng.normal(0, width)
         return synaptic.Event(max(t, 0.0), node, g, tau, e_rev)
-    # of a class of the caller's: each field is read as often as in 1.x, and
-    # in its order but for g. That is read before the draw, which it decides
-    # on, and handed to replace(), which would read it again. A g that the
-    # class does not take as an argument is not read, as in 1.x, and the
-    # onset is drawn. What is no dataclass is refused by replace(), as in 1.x
-    t = e.t
-    width = jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter
-    fields = dataclasses.fields(e) if dataclasses.is_dataclass(e) else ()
-    once = {}
-    if any(f.name == "g" and f.init for f in fields):
-        once["g"] = e.g
-    drawn = 0.0 if once.get("g") == 0 else rng.normal(0, width)
-    return dataclasses.replace(e, t=max(t + drawn, 0.0), **once)
+    # of a class of the caller's: as in 1.x, statement for statement
+    return dataclasses.replace(
+        e,
+        t=max(
+            e.t
+            + rng.normal(
+                0,
+                jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter,
+            ),
+            0.0,
+        ),
+    )
 
 
 # --- the spike height, for a relative criterion -------------------------------
@@ -4111,7 +4112,9 @@ def spike_probability(
     exactly 0 because of that amplitude or of a source's own scaling. An
     event of 0 nS is checked like any event, at its own onset: at 20 ms,
     the end of the run, it is always refused, and just before it always
-    accepted, where the jitter decided before.
+    accepted, where the jitter decided before. All this is for a
+    synaptic.Event. An event of a class of your own always draws its
+    onset, as before.
     The delays are signed. An onset before 0 ms that the jitter gives, or a
     source of your own, is moved to 0 ms (see Raises).
 
