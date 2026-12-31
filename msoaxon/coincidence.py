@@ -2306,10 +2306,10 @@ def _probability_events(
     events. An event of no conductance leaves that reference unchanged
     and uses no onset draw (_jittered), so the trials' other events are
     the same with and without it (#477). The draw of the trial's amplitude
-    stays, one per trial. The trials keep the event, at its own onset:
-    that is one more for the solver to stop at, which can decide a trial
-    within rounding of the criterion, and it is where check_events judges
-    the event.
+    stays, one per trial. The trials keep the event, at its own onset,
+    where check_events judges it. If no other event starts then, and it is
+    after 0 ms, the solver restarts there once more (_solve.breakpoints),
+    which can decide a trial within rounding of the criterion.
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
@@ -2382,20 +2382,16 @@ def _jittered(
         return synaptic.Event(max(t, 0.0), node, g, tau, e_rev)
     # of a class of the caller's: each field is read as often as in 1.x, and
     # in its order but for g. That is read before the draw, which it decides
-    # on, and handed to replace(), which would read it again. What is no
-    # dataclass is refused by replace(), as in 1.x, its g unread
+    # on, and handed to replace(), which would read it again. A g that the
+    # class does not take as an argument is not read, as in 1.x, and the
+    # onset is drawn. What is no dataclass is refused by replace(), as in 1.x
     t = e.t
     width = jitter if e.e_rev >= 0 or inh_jitter is None else inh_jitter
-    drawn, once = None, {}
-    if dataclasses.is_dataclass(e):
-        g = e.g
-        if g == 0:
-            drawn = 0.0
-        # replace() refuses a g that the class does not take as an argument
-        if any(f.name == "g" and f.init for f in dataclasses.fields(e)):
-            once["g"] = g
-    if drawn is None:
-        drawn = rng.normal(0, width)
+    fields = dataclasses.fields(e) if dataclasses.is_dataclass(e) else ()
+    once = {}
+    if any(f.name == "g" and f.init for f in fields):
+        once["g"] = e.g
+    drawn = 0.0 if once.get("g") == 0 else rng.normal(0, width)
     return dataclasses.replace(e, t=max(t + drawn, 0.0), **once)
 
 

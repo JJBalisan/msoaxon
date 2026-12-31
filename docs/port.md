@@ -393,7 +393,9 @@ other object with the same fields). It is used as in 1.x:
   once. A property that gives another value at each reading gives msoaxon
   different values. One order differs from 1.x: `spike_probability` reads the
   `g` of an event before it draws the onset, not after, because an event of
-  0 nS uses no such draw (#477). It is still read once there.
+  0 nS uses no such draw (#477). It is still read once there. A `g` that the
+  class does not take as an argument (`init=False`) is not read there, as in
+  1.x, and the onset of such an event is always drawn.
 - The methods of your class are called where 1.x called them: `__bool__` in
   `syn or ...` and `inh or ...` (an object that says it is false is replaced
   by the default), `__call__` (whatever can be called is an event source when

@@ -385,9 +385,10 @@ sites with `events=`: `coincidence_window` and `spike_probability` refuse an
 `PairSource` brings its IPSG and pre-pulses into the reference. Events of no
 conductance leave the reference unchanged and use no random draw, so the noise
 of the other events is the same with and without them (`Two()`, an axonal
-`PairSource` at 6.3 nS, 20 trials, seed 1, default noise: 0.45 with and
-without a coincident IPSG of 0 nS). They keep their onsets, where the solver
-stops once more. With the
+`PairSource` at 6.3 nS, `criterion=Relative(0.5)`, 20 trials, seed 1, default
+noise: 0.45 with and without a coincident IPSG of 0 nS). They keep their onsets.
+The solver restarts once more at such an onset if it is after 0 ms and no other
+event starts then. With the
 default time constants and sites and no inhibition or pre-pulse the reference
 is the plain pair's, and every result is what it was.
 

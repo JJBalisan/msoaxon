@@ -116,8 +116,9 @@ SILENT = (
     "an event of a class of the caller's: each field is read as often as "
     "in 1.x, and in its order but for g. That is read before the onset's "
     "draw, since an event of 0 nS uses none (#477), and is handed to "
-    "dataclasses.replace, which so does not read it again. Of an Event "
-    "itself the reader (ONCE) is called"
+    "dataclasses.replace, which so does not read it again. A g that is no "
+    "argument of the class is not read, as in 1.x. Of an Event itself the "
+    "reader (ONCE) is called"
 )
 OWN_EVENTS = "events that msoaxon made itself (fibre_events, _train)"
 OWN_SOURCE = (
