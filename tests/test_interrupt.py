@@ -9,13 +9,13 @@ handler raise at its third call: no time limit, so a slow machine passes too.
 import _thread
 import contextlib
 import signal
-import subprocess
 import sys
 import textwrap
 import threading
 import time
 
 import numpy as np
+import own_group
 import pytest
 
 import msoaxon
@@ -201,9 +201,10 @@ SETUP = """
 
 def in_its_own_process(code):
     code = textwrap.dedent(SETUP) + textwrap.dedent(code)
-    subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", code], check=True, timeout=300
+    done = own_group.run(
+        [sys.executable, "-W", "ignore", "-c", code], timeout=300
     )
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
@@ -410,4 +411,53 @@ def test_waiting_for_a_running_integrator_does_not_lock_up():
         it.run_segments(Y0, [0.0, 5000.0], *TOLS)
         done.set()
         thread.join()
+    """)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot fork")
+def test_a_run_asks_only_in_the_main_thread_of_the_import():
+    # the known limit in docs/port.md (#490): in a process forked from
+    # another thread that thread is Python's main one, but no run asks there.
+    # the calls below are made from C, one after the other: Python cannot call
+    # the handler in between, so no time matters. The last one asks for
+    # signals, as Python's own loop does not in such a process from 3.13 on
+    in_its_own_process("""
+        import ctypes
+        import functools
+        import operator
+        import os
+
+        def made(it):
+            # the calls that ended before KeyboardInterrupt came
+            run = functools.partial(it.run_segments, Y0, [0.0, 50.0], *TOLS)
+            ask = ctypes.pythonapi.PyErr_CheckSignals
+            ended = []
+            try:
+                ended.extend(
+                    map(operator.call, [_thread.interrupt_main, run, ask])
+                )
+            except KeyboardInterrupt:
+                pass
+            return len(ended)
+
+        def fork():
+            pid = os.fork()
+            if not pid:
+                try:
+                    main = threading.current_thread() is threading.main_thread()
+                    os._exit(made(it) if main else 100)
+                finally:
+                    os._exit(101)
+            codes.append(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        it, codes = integrator("none"), []
+        # the first native call with an array loads NumPy's C API with Python
+        # code, which would call the handler: done here, without a run
+        msoaxon_core.interp(Y0, Y0, 0.0)
+        thread = threading.Thread(target=fork)
+        thread.start()
+        thread.join()
+        assert codes == [2], codes  # the run had ended
+        assert made(it) == 1  # the import's main thread: it was stopped
     """)
