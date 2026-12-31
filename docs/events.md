@@ -1,9 +1,12 @@
 # Events, inhibition and deprivation
 
-The same pair of inputs can give different thresholds while the cell
-settles. With [inhibition](#inhibition-the-ipsg-and-dt_inh), the window
-can be asymmetric. In the [deprivation scenario](#jing-et-al-2025s-deprivation-scenario)
-the two-compartment cell stays phasic.
+A default `Multi` is still settling when a run begins, so the threshold of
+the same pair of inputs [depends on when they start](#when-the-events-start).
+With [inhibition](#inhibition-the-ipsg-and-dt_inh), the window can be
+asymmetric about zero delay. In the
+[deprivation scenario](#jing-et-al-2025s-deprivation-scenario) the
+two-compartment cell stays phasic, but the deprived cell of Jing et al. 2025
+becomes tonic.
 
 ## Event-list input
 

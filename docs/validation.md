@@ -1,7 +1,8 @@
 # Validation and differences from MATLAB
 
-The two-compartment model holds its voltage at a stable rest. The far
-axon of the default 45-compartment model drifts by about 0.9 mV, as in
+The default two-compartment model stays at a stable resting voltage. Some
+other nodes and resting voltages are [unstable](rust.md#the-bdf-integrator-in-rust).
+The far axon of the default 45-compartment model drifts by about 0.9 mV, as in
 MATLAB. For differences in thresholds, check the [search and solver
 settings](#deliberate-differences) and the [original model choices](#quirks-kept-on-purpose).
 

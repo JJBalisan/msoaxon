@@ -1,19 +1,19 @@
 # Comparison with the literature: lineage and benchmarks
 
-Both models come close to the measured coincidence window with Myoga's
-waveform. They overestimate the effect of a preceding EPSG in Franken's
-protocol. The comparison depends on what you measure and how you drive
-the cell.
+With Myoga's EPSG waveform and inputs 3% above threshold, both models come
+close to the measured coincidence window. In Franken's protocol they
+overestimate the effect of a preceding EPSG. Each comparison depends on what
+you measure and how you drive the cell, so read the conditions in the table.
 
 | Paper | What agrees | What differs or limits the comparison |
 |---|---|---|
-| [Lehnert et al. 2014](#other-benchmarks) | A pair starts a spike in the axon initial segment. Under sustained input some spikes start farther along the axon. | The fraction starting at the first two nodes spans 0–36% here and 5–60% in the paper. |
+| [Lehnert et al. 2014](#other-benchmarks) | A pair of EPSGs at 1.25 to 3 times threshold starts the spike in the axon initial segment. Under sustained input some spikes start farther along the axon. | At 1.03–1.05 times threshold the first node leads by 3–15 µs, too little to tell the two apart. Under sustained input, 0–36% of spikes start at the first two nodes, against 5–60% in the paper. That range is for the default geometry and for conditions with at least 50 spikes. At 500 Hz and the default drive only ten spikes fired, and 50% of them started there. |
 | [Goldwyn et al. 2019](#lineage) | The two-compartment model uses their coupling framework. | Matching their passive targets leaves other differences. The coupling sweep compares trends because the paper gives no window or threshold in nS over that plane. |
-| [Myoga et al. 2014](#coincidence-window) | With their EPSG decay and inputs 3% above threshold, the windows are 219 and 217 µs, close to 221 µs. | The [inhibitory shift](#inhibition-at-myoga-et-al-2014s-60-ns) is close at −80 mV but too large at their −90 mV reversal. |
-| [Franken et al. 2015](#pre-pulse-franken-et-al-2015-in-their-protocol) | A small preceding EPSG raises the threshold. | Both models give about twice the measured rise. |
+| [Myoga et al. 2014](#coincidence-window) | With their EPSG decay and inputs 3% above threshold, the windows are 219 and 217 µs. The measured half-width is 221 µs. | The model widths are deterministic and the measured one is from spike probability. At 0.5% above threshold the model widths are only 69–91 µs, and the margin used in the paper is ambiguous. With [inhibition](#inhibition-at-myoga-et-al-2014s-60-ns), the centre of the model's window is compared with the paper's fitted best delay, which is a different quantity. It is close at −80 mV but moves too far at their −90 mV reversal. |
+| [Franken et al. 2015](#pre-pulse-franken-et-al-2015-in-their-protocol) | A small preceding EPSG raises the threshold. | When it comes 1.00 or 0.75 ms before the main EPSG, both models give about twice the measured rise. At 0.50 ms the paper's rise is not significant and has no value to compare. |
 | [Scott et al. 2005](spike-and-resonance.md#somatic-spike) | The somatic spike grows with current. | Compare at the same drive. Near threshold the recorded spikes are smaller than the mature-cell mean. |
 | [Mikiel-Hunter et al. 2016](spike-and-resonance.md#resonance) | Resonance depends on low-threshold potassium current. | Both models give higher frequencies. The train comparison uses conductance here and current in the paper. |
-| [Jing et al. 2025](events.md#jing-et-al-2025s-deprivation-scenario) | The control fires phasically. | The deprived cell stays phasic. Only the deprivation changes were applied to this cell. |
+| [Jing et al. 2025](events.md#jing-et-al-2025s-deprivation-scenario) | The control fires phasically. | The models disagree on deprivation. The paper's deprived cell becomes tonic. This cell stays phasic with either reading of the KHT change. The control here also needs almost four times the current. Only the paper's deprivation changes were applied, not its whole model. |
 
 ## Comparison with the literature
 
@@ -760,7 +760,7 @@ Dendrites, listed here until October 2026, are in ([Axon geometry and
 dendrites](geometry.md)), and so are
 the M-type K current, off by default ("Model descriptions"), the axon
 geometry as parameters and its sweeps (`with_axon`, "Axon geometry"),
-the gate knobs for the frequency map and temperature as a parameter (
-`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
+the gate knobs for the frequency map and temperature as a parameter
+(`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
 the initiation-site readout (`msoaxon.initiation`, table above) and the
 free two-compartment coupling (see "Lineage").

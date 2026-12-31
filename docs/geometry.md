@@ -1,9 +1,12 @@
 # Axon geometry and dendrites
 
-Of the geometries tested, changing the length of the axon initial
-segment had the largest effect. From 14 to 24 µm the threshold fell
-from 59.1 to 42.8 nS and the window widened from 189 to 207 µs.
-The [dendritic model](#dendrites) redistributes the lumped soma's area.
+Over the ranges tested, the length of the axon initial segment (AIS) had
+the largest effect on the AIS threshold and the coincidence window. From 14
+to 24 µm, with the rest of the axon at its defaults, the threshold fell from
+59.1 to 42.8 nS and the window widened from 189 to 207 µs. Conduction speed
+depends more on the axon's diameter and the myelin capacitance.
+The [dendritic model](#dendrites) moves part of the lumped soma's area to two
+dendrites and keeps the total.
 
 ## Axon geometry
 
@@ -375,9 +378,11 @@ input resistances and is not used.
 #### L/d 60 against 120
 
 L/d is internode length over the axon's inner diameter; the default is 152.
-The reported ratios are about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
-[doi](https://doi.org/10.1073/pnas.1702290114), of which only the abstract was read
-here). Each value is reached in two ways: by the length at the default diameter,
+The project's literature notes
+([issue 81](https://github.com/JJBalisan/msoaxon/issues/81)) give about 60 for
+gerbil and 123 to 130 for mouse. They cite Stange-Marten et al. 2017
+([doi](https://doi.org/10.1073/pnas.1702290114)), of which only the abstract was
+read here. Each value is reached in two ways: by the length at the default diameter,
 and by the diameter at the default length.
 
 | Geometry | AIS threshold (nS) | Conducted threshold (nS) | Spike height (mV) | Rheobase (pA) | Somatic spike at 1.5 / 2 / 3× rheobase (mV) | 3% window (µs) | Conduction (ms) | Speed (m/s) |

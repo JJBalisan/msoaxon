@@ -1,10 +1,12 @@
 # Somatic spike and resonance
 
-The somatic spike grows with the current step. In the 45-compartment
-model it rises from 7.4 to 18.0 mV as the step increases from 1.5 to
-3 times rheobase. For [resonance](#resonance), the two models agree
-within 3% on all three frequencies. Both give higher frequencies than
-the model of Mikiel-Hunter et al. 2016.
+The somatic spike grows with the current step. In the default
+45-compartment model, measured from its inflection, it rises from 7.4 to
+18.0 mV as the step increases from 1.5 to 3 times rheobase. With less
+available somatic sodium or a rest of −58 mV the spike has no distinct
+inflection, so this measure does not apply. For [resonance](#resonance), the
+two default models agree within 3% on all three frequencies. Both give higher
+frequencies than the model of Mikiel-Hunter et al. 2016.
 
 ## Somatic spike
 
