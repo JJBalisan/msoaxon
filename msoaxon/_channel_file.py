@@ -63,8 +63,9 @@ Left out, each for the reason given:
   result, and no paper of the list prints one.
 - TOML: the standard library reads it but does not write it, and five
   levels of tables read worse than JSON's braces.
-- NeuroML's own gate types: no linoid limit, no floor of a steady state,
-  no time constant from two exponentials (scripts/export_neuroml.py).
+- NeuroML's own gate types: not compared type by type. The export of
+  scripts/export_neuroml.py reads a gate's midpoint and slope back from
+  its curve, so its files are no source of today's numbers.
 """
 
 import dataclasses
@@ -510,7 +511,8 @@ def load(path: str | pathlib.Path) -> Channel:
 
     Args:
         path: The file: JSON in UTF-8 of at most MAX_BYTES, in which no key
-            is there twice and no number is NaN or infinite.
+            is there twice, no number is NaN or infinite and nothing is
+            nested deeper than Python's decoder goes.
 
     Returns:
         The channel.
@@ -533,6 +535,8 @@ def load(path: str | pathlib.Path) -> Channel:
         raise ChannelFileError(
             f"{path.name}: is not JSON in UTF-8: {error}"
         ) from None
+    except RecursionError:  # of the decoder, at about a thousand levels
+        raise ChannelFileError(f"{path.name}: is nested too deeply") from None
     except ChannelFileError as error:
         raise ChannelFileError(f"{path.name}{error}") from None
     return parse(data, path.name)
