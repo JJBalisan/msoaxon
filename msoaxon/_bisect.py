@@ -354,21 +354,32 @@ def smallest_crossing(
     return hi
 
 
-# how the message of a run that the solver gave up on starts (lib.rs, and
-# _fast.Native._integrator_for)
-SOLVER_FAILED = "integration failed on ["
+def marked(e: BaseException, kind: type, mark: str = "from_solver") -> object:
+    """The `mark` of an error made by msoaxon or its extension, or None.
+
+    A signal handler's error can end any run, and may be of any class and
+    say anything. The extension marks what it makes itself and nothing else
+    (lib.rs, `noted`). The mark is looked for on the exact class `kind`
+    only, and with dict's own get, so no code of a caller's can answer.
+    """
+    return dict.get(vars(e), mark) if type(e) is kind else None
+
+
+def raised_by_solver(e: BaseException) -> bool:
+    """Whether `e` is a SolverError that the extension made for a run."""
+    from msoaxon import _fast  # noqa: PLC0415  (it imports this module)
+
+    return marked(e, _fast._ext.SolverError) is True
 
 
 def solver_failed(e: BaseException) -> bool:
     """Whether `e` is a failure of the solver itself on one run.
 
-    The mark is set where the solver is called (_fast._solver), not read
-    from the text: a RuntimeError from anywhere else, such as a caller's
-    own event source, is not one, whatever it says.
+    That is the extension's SolverError, or the RuntimeError msoaxon made
+    of one. Both have a mark (marked): a RuntimeError from anywhere else,
+    such as a caller's own event source, is not one, whatever it says.
     """
-    return isinstance(e, RuntimeError) and (
-        getattr(e, "from_solver", False) is True
-    )
+    return marked(e, RuntimeError) is True or raised_by_solver(e)
 
 
 @_checks.own

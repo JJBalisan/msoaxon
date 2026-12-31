@@ -40,6 +40,7 @@ from msoaxon import (
     Two,
     _checks,
     _common,
+    _fast,
     _solve,
     coincidence,
     constants,
@@ -2439,7 +2440,9 @@ def test_a_solver_failure_names_the_stimulus_and_its_amplitude(cell):
 
 def test_a_synaptic_inputs_failure_names_its_conductance():
     syn = msoaxon.SynParams(t_end=20.0, gE=3e9)
-    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
+    text = "integration failed on [5.0, 20.0]: diffsol: x"
+    error = _fast._ext.SolverError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
     named = _common.input_error(error, "Synaptic", 0.0, 20.0, None, syn)
     assert type(named) is RuntimeError
     assert str(named).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")
@@ -3385,3 +3388,9 @@ def test_an_argument_that_is_one_number_is_not_told_to_pass_a_list():
         assert "Pass " not in str(e.value), str(e.value)
     with pytest.raises(ValueError, match="^v0 must be"):
         Two(v0=[0.0])
+
+
+def test_a_callers_error_cannot_gain_a_stimulus_by_its_message():
+    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
+    syn = msoaxon.SynParams()
+    assert _common.input_error(error, "step", 1.0, 20.0, None, syn) is None

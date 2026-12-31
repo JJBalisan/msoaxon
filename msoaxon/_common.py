@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _removed, _solve, constants as C, synaptic
+from msoaxon import _bisect, _checks, _removed, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -494,27 +494,26 @@ def input_error(
         in, naming t_end, or max_step with its value if the caller gave it;
         None for any other error, which stays as it is.
     """
-    text = str(error)
-    if isinstance(error, RuntimeError) and text.startswith(
-        "integration failed"
-    ):
+    if _bisect.raised_by_solver(error):
         if stim_type not in ("Synaptic", "SynapticPair"):
             size = f"amplitude {I!r}"
         elif type(syn) is synaptic.SynParams:
             size = f"syn.gE={syn.gE!r}"
         else:  # of a class of the caller's: not read once more
             size = "the amplitude is syn.gE"
-        named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        named = RuntimeError(f"{error} (stimulus {stim_type!r}, {size})")
         # the solver's mark and the search that claimed the failure
         # (_bisect.solver_failed, Own.claim) stay on it: a search with no
-        # ceiling ends at its own failure, and knows it by them (#429)
+        # ceiling ends at its own failure, and knows it by them (#429). They
+        # leave `error`, its cause: a caller can raise that one again
+        marks = vars(error)
         for mark in ("from_solver", "search"):
-            if hasattr(error, mark):
-                setattr(named, mark, getattr(error, mark))
+            if mark in marks:
+                setattr(named, mark, marks.pop(mark))
         return named
-    short = "max_step is too short to step at "
-    if isinstance(error, ValueError) and text.startswith(short):
-        at = text.removeprefix(short)
+    at = _bisect.marked(error, ValueError, "too_short_at")
+    if at is not None:
+        del vars(error)["too_short_at"]
         if max_step is None:
             return ValueError(
                 f"t_end={t_end!r} ms is too short for a run: the solver "

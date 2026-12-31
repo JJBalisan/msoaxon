@@ -987,21 +987,27 @@ def test_native_argument_errors_stay_value_errors():
         native.segment(1.0, 1.0, y0, 1e-8, 1e-8, 0.8)
 
 
+def _build_error(text):
+    error = _fast._ext.SolverBuildError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
+    return error
+
+
 @pytest.mark.parametrize(
-    ("message", "raised"),
+    ("error", "raised"),
     [
-        ("diffsol: Sparsity error", RuntimeError),
-        ("the pattern indexes 3 of its 4 entries", ValueError),
+        (_build_error("diffsol: Sparsity error"), RuntimeError),
+        (ValueError("the pattern indexes 3 of its 4 entries"), ValueError),
     ],
 )
-def test_building_the_integrator_maps_diffsol_errors_too(message, raised):
+def test_building_the_integrator_maps_diffsol_errors_too(error, raised):
     # the first segment builds the integrator; diffsol failing there is a
     # solver failure like one during the run, a check of ours is not
     class Rhs:
         def integrator(self):
-            raise ValueError(message)
+            raise error
 
-    with pytest.raises(raised, match=message) as e:
+    with pytest.raises(raised, match=str(error)) as e:
         _fast.Native(Rhs()).segment(0.0, 1.0, np.zeros(7), 1e-8, 1e-8, 0.8)
     if raised is RuntimeError:
         assert str(e.value).startswith("integration failed on [0.0, 1.0]")
@@ -1330,3 +1336,27 @@ def test_an_older_extension_still_runs_the_other_searches():
 def test_an_older_extension_is_named_when_a_train_needs_the_scan():
     with pytest.raises(RuntimeError, match="older than this.*--reinstall"):
         _old_search()(1.0, 2.0, 1e-3, scan=True)
+
+
+def test_solver_classification_ignores_the_message():
+    class Rhs:
+        def integrator(self):
+            raise ValueError("diffsol: unrelated")
+
+    with pytest.raises(ValueError, match="diffsol: unrelated"):
+        _fast.Native(Rhs())._integrator_for([0.0, 1.0])
+
+    def other():
+        raise RuntimeError("integration failed on [0.0, 1.0]: diffsol: x")
+
+    with pytest.raises(RuntimeError) as caught:
+        _fast._solver(other)
+    assert not getattr(caught.value, "from_solver", False)
+
+
+def test_native_solver_error_keeps_its_type():
+    with pytest.raises(RuntimeError) as caught:
+        multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:])
+    # The model adds the stimulus to the message, keeping the typed cause.
+    assert type(caught.value) is RuntimeError
+    assert type(caught.value.__cause__) is _fast._ext.SolverError

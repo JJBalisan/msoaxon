@@ -17,6 +17,7 @@ import dataclasses
 import functools
 import importlib
 import importlib.metadata
+import inspect
 import pathlib
 import pickle
 from collections.abc import Callable, Hashable
@@ -41,6 +42,11 @@ if TYPE_CHECKING:  # multi and two import this module
 
 RELEASES = "https://github.com/JJBalisan/msoaxon/releases"
 
+# What this package expects of msoaxon_core, as a number: a version covers
+# many states of the source. Raise it here and in rust/src/lib.rs (INTERFACE)
+# when the two must change together, or a build from before is used unnoticed
+_INTERFACE = 1
+
 
 def _import_ext(
     import_module: Callable[[str], object] = importlib.import_module,
@@ -61,8 +67,9 @@ def _import_ext(
 
     Raises:
         ImportError: It is missing, does not load (a wheel built for another
-            Python or architecture, a missing symbol) or has another version;
-            the message says which, and the command that repairs it.
+            Python or architecture, a missing symbol), has another version
+            or is another build of this one (_INTERFACE); the message says
+            which, and the command that repairs it.
     """
     try:
         ext = import_module("msoaxon_core")
@@ -79,7 +86,13 @@ def _import_ext(
     theirs = getattr(ext, "__version__", None)
     installed = _installed("msoaxon-core", version)
     if theirs == ours and installed in (ours, None):
-        return ext
+        if getattr(ext, "INTERFACE", None) == _INTERFACE:
+            return ext
+        raise _import_error(
+            f"cannot use the msoaxon-core {theirs} that is loaded: it was "
+            "built from other source of the same version. Restart Python "
+            "after the repair"
+        )
     if installed != ours:
         raise _import_error(
             "cannot use the installed msoaxon-core "
@@ -150,27 +163,38 @@ def _solver(
     own: _bisect.Own | None = None,
     **kw: object,
 ) -> _Got:
-    """Calls into the Rust solver, and marks a failure of it as its own.
+    """Calls into the Rust solver, and claims a failure of it for `own`.
 
-    No code of a caller's runs inside these calls, so a RuntimeError that
-    starts as _bisect.SOLVER_FAILED is the solver's: it gets from_solver = True,
-    which _bisect.solver_failed reads. A search ends at such a failure on
-    a run of its own (#429, #477): `own` is that search, and
-    the failure is claimed for it here, and in _integrator_for where the
-    solver refuses to be built for a run (the same error, made there),
-    and nowhere else. The arguments are
-    made before this call, so a conversion or a key that runs a caller's
-    code is not part of it. A RuntimeError of any other origin, an event
-    source's own included, has no mark and is never taken for one.
+    Own.claim takes only what the extension marked as the solver's: a
+    signal's handler can raise any class here. Argument conversions happen
+    before this call, so failures there do not belong to this search.
     """
     try:
         return call(*args, **kw)
-    except RuntimeError as e:
-        if str(e).startswith(_bisect.SOLVER_FAILED):
-            e.from_solver = True  # type: ignore[attr-defined]
-            if own is not None:
-                own.claim(e)
+    except _ext.SolverError as e:
+        if own is not None:
+            own.claim(e)
         raise
+
+
+def _plain(call: Callable[..., _Got], /, *args: object, **kw: object) -> _Got:
+    """Calls `call`, a failure of the solver raised as a plain RuntimeError.
+
+    For the calls whose error reaches the user as it is: trials and
+    searches. The others go through _common.integrate, which makes a
+    RuntimeError of its own. A traceback and a failed row of batch() show
+    the class, and SolverError is for msoaxon's own code (#343).
+    """
+    try:
+        return call(*args, **kw)
+    except _ext.SolverError as e:
+        if not _bisect.raised_by_solver(e):
+            raise  # a signal handler's
+        plain = RuntimeError(*e.args)
+        # the solver's mark, its search, the amplitude and any notes
+        vars(plain).update(vars(e))
+    # out here, so that SolverError does not become its __context__
+    raise plain
 
 
 Rhs = Callable[[float, np.ndarray], np.ndarray]
@@ -619,6 +643,7 @@ class Native:
             as _solve does (msoaxon_core.Integrator.event_trials).
         """
         return functools.partial(
+            _plain,
             self._integrator_for([0.0, t_end]).event_trials,
             quiet[1]._integrator_for([0.0, t_end]),
             _prefix_key(quiet[0], quiet[1]._gating),
@@ -669,6 +694,7 @@ class Native:
         atol: float,
         max_step: float,
         events: object = None,
+        own: _bisect.Own | None = None,
     ) -> tuple[np.ndarray, np.ndarray, bool]:
         """_solve.integrate's loop over the segments, in one Rust call.
 
@@ -676,6 +702,7 @@ class Native:
         first from y and each later one from the last state of the one
         before, until edges[-1] or an event; see
         msoaxon_core.Integrator.run_segments. segment() is one of them.
+        `own`: as for decide_segments().
 
         Returns:
             (t, y, stopped): t from edges[0] (y included), each later
@@ -689,7 +716,9 @@ class Native:
                 problem, on the first), naming the segment; the message
                 keeps diffsol's.
         """
-        return self._run(edges, y, rtol, atol, max_step, events)
+        return self._run(
+            edges, y, rtol, atol, max_step, events, "run_segments", own
+        )
 
     def _run(
         self,
@@ -738,16 +767,27 @@ class Native:
         if self._integrator is None:
             try:
                 self._integrator = self._rhs.integrator()
-            except ValueError as e:
-                if not str(e).startswith("diffsol:"):
-                    raise
+            except _ext.SolverBuildError as e:
+                if _bisect.marked(e, _ext.SolverBuildError) is not True:
+                    raise  # a signal handler's
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
-                failed = RuntimeError(f"{_bisect.SOLVER_FAILED}{a}, {b}]: {e}")
-                failed.from_solver = True  # type: ignore[attr-defined]
+                failed = _ext.SolverError(
+                    f"integration failed on [{a}, {b}]: {e}"
+                )
+                failed.from_solver = vars(e).pop("from_solver")
                 if own is not None:
                     own.claim(failed)
                 raise failed from e
         return self._integrator
+
+
+@functools.lru_cache(maxsize=4)
+def _can_scan(integrator: type) -> bool:
+    """Whether the extension's searches take `scan` (#305).
+
+    Asked before the call: a TypeError of the call may be a caller's.
+    """
+    return "scan" in inspect.signature(integrator.smallest_crossing).parameters
 
 
 class NativeSearch:
@@ -799,6 +839,12 @@ class NativeSearch:
             RuntimeError: With scan, if the installed extension was built
                 before it had one (#305); other searches still run.
         """
+        if scan and not _can_scan(type(self._it)):
+            raise RuntimeError(
+                "the installed msoaxon-core extension is older than this "
+                "msoaxon and cannot search a train's threshold; rebuild it "
+                "(uv sync --reinstall-package msoaxon-core)"
+            )
         kw = {"scan": True} if scan else {"descent": float(descent)}
         # converted once, before the call: what Rust gets is what is kept
         guess, ceiling, rel_tol = float(guess), float(ceiling), float(rel_tol)
@@ -808,7 +854,8 @@ class NativeSearch:
             if own.quiet:  # the run with no input is known (#477)
                 kw["quiet"] = True
         try:
-            found = _solver(
+            found = _plain(
+                _solver,
                 self._it.smallest_crossing,
                 self._y,
                 self._edges,
@@ -828,22 +875,13 @@ class NativeSearch:
         except RuntimeError as e:
             # Rust makes that run right after the one at the guess
             first = min(max(guess, _bisect.LEAST), _bisect.MOST)
-            amp = getattr(e, "amplitude", None)
             if (
                 own is not None
-                and own.failed(e)
-                and amp not in (None, 0, first)
+                and own.failed(e)  # before anything of `e` is read
+                and getattr(e, "amplitude", None) not in (None, 0, first)
             ):
                 own.quiet = True
             raise
-        except TypeError as e:
-            if not scan or "scan" not in str(e):
-                raise
-            raise RuntimeError(
-                "the installed msoaxon-core extension is older than this "
-                "msoaxon and cannot search a train's threshold; rebuild it "
-                "(uv sync --reinstall-package msoaxon-core)"
-            ) from e
 
     def hold(self, n: int) -> 'NativeSearch':
         """Keeps the run's first n events at their peaks; returns self.
@@ -864,7 +902,8 @@ class NativeSearch:
         Returns:
             The last amplitude tested.
         """
-        return _solver(
+        return _plain(
+            _solver,
             self._it.halving,
             self._y,
             self._edges,
@@ -895,7 +934,8 @@ class NativeSearch:
             (x_no, x_yes) bracket of _bisect.crossing from (max_delay, 0)
             to delay_tol, the max_delay run's peak its first point.
         """
-        return _solver(
+        return _plain(
+            _solver,
             self._it.delay_crossing,
             self._y,
             (self._edges[0], self._edges[-1]),
@@ -928,7 +968,8 @@ class NativeSearch:
         if self.quiet is None:
             raise ValueError("pair_trials needs a run with a quiet prefix")
         quiet, y0 = self.quiet
-        return _solver(
+        return _plain(
+            _solver,
             self._it.pair_trials,
             y0,
             self._edges[-1],

@@ -58,7 +58,10 @@ msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 msoaxon` raises an `ImportError` that names the problem and the command that
 repairs it. The version compared is the one the loaded module was built as
 (`msoaxon_core.__version__`) as well as the installed package's: a Python session
-that stays open during an update keeps the old module. The extra `fast` is
+that stays open during an update keeps the old module. A build of the same
+version from other source is refused by a number, `INTERFACE` in `rust/src/lib.rs`
+and `_INTERFACE` in `msoaxon/_fast.py`: raise both when a change to one needs the
+other. The extra `fast` is
 empty: `uv sync --extra fast` and `msoaxon[fast]` work and add nothing.
 
 **Without cargo.** Each release carries prebuilt `msoaxon-core` wheels (Linux

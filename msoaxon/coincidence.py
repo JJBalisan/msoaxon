@@ -263,14 +263,15 @@ def _check_elsewhere(
     largest_amp, (cell, stim, start, stop, amp, input_node, syn) = run
     if models._kind(cell) != "multi" or not _has_sodium(cell):
         return
+    own = _bisect.Own()
     try:
         _, x = _dispatch._run(
             cell, stim, start, stop, amp, T_END, input_node=input_node, syn=syn,
             stop_on_spike=factor,
-            stop_when_settled=_dispatch.STOP_WHEN_SETTLED,
+            stop_when_settled=_dispatch.STOP_WHEN_SETTLED, _own=own,
         )  # fmt: skip
     except RuntimeError as e:
-        if _bisect.solver_failed(e):
+        if own.failed(e):
             return  # no more is known than the search found
         raise
     morph = (cell.kw or {}).get("morph")
