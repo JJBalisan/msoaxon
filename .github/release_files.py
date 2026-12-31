@@ -72,9 +72,9 @@ def release(
     folder: pathlib.Path, tag: str, crate: str
 ) -> dict[str, list[pathlib.Path]]:
     """Returns the release's files by package; raises if one is not right."""
-    if not re.fullmatch(r"v\d+(\.\d+)*((a|b|rc|\.post)\d+)?", tag):
+    if not re.fullmatch(r"v\d+(\.\d+)*((a|b|rc)\d+)?", tag):
         raise ValueError(
-            f"{tag} is not a release (main's .dev versions are not)"
+            f"{tag} is not a release (.dev and .post are unsupported)"
         )
     version = tag.removeprefix("v")
     names = sorted(p.name for p in folder.iterdir())
