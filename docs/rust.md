@@ -14,10 +14,9 @@ Hodgkin-Huxley network at double precision: no two implementations matched
 across operating systems and languages, and only builds with the same compiler
 reproduced each other. Bit-identity is therefore tested platform by platform, and is no
 contract: `tests/test_fast.py` asks the Rust right-hand side to equal numpy's
-bit for bit on darwin-arm64 only, and `tests/test_reference.py` asks it of
-its own cases wherever numpy and the crate round alike (on Linux x86_64 with
-numpy's AVX-512 functions off). The integrator, whose steps are its own, is
-judged by these:
+bit for bit on darwin-arm64 only. `tests/test_reference.py` asks it of its
+own cases on every platform; on Linux x86_64 it needs numpy's AVX-512
+functions off. The integrator, whose steps are its own, is judged by these:
 
 - `tests/test_golden.py` holds every golden case to the tolerance above.
 - `tests/test_parity.py` holds traces, search values, published numbers and

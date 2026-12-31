@@ -2,9 +2,10 @@
 
 ## Comparison with the literature
 
-Several scripts make the numbers on this page, and each section names its
-own. `uv run scripts/coincidence_window.py` makes those of "Coincidence
-window"; `figures/coincidence/` gets the plot and a JSON of every curve.
+More than one script makes the numbers on this page.
+`uv run scripts/coincidence_window.py` is the first; `figures/coincidence/`
+gets its plot and a JSON of every curve. The other scripts are named further
+down.
 
 ### Lineage
 
