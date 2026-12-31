@@ -153,6 +153,14 @@ reference these are history; they are not reverted.
   platform, and the passive-step `tau` is 5% off (see "The two-compartment model"
   under "The BDF integrator in Rust").
 
+## Axonal conductance in the two-compartment model
+
+`TwoCptODE.m` uses the soma voltage even for axonal conductance. The
+simulator now uses the axon voltage there. The archived trace
+`two/EPSGpair-input-node-3` in the golden traces and parity fixtures
+therefore describes a different equation. We exclude just that comparison
+and check the run against the independent Python equations instead.
+
 ## Quirks kept on purpose
 
 These are in the MATLAB and are reproduced unchanged. They were kept so that the

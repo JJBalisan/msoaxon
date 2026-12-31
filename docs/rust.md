@@ -209,8 +209,8 @@ lumped chain and `with_dendrites()` trees, `membrane()` overrides and every mode
 The two-compartment model's equations are ported the same way, every
 stimulus and every `get_params` knob.
 The quirks `TwoCpt.m` settles in its parameters (`'Active-sodium'`, the frozen
-KLT inactivation `z`) reach Rust as the resolved values, and `TwoCptODE.m`'s
-soma driving force for input into the axon is kept in the equations. Since
+KLT inactivation `z`) reach Rust as the resolved values. Axonal conductance
+uses the axon's voltage, unlike in `TwoCptODE.m`. Since
 the numpy equations ran on numpy scalars, two of numpy's scalar paths are
 reproduced:
 `x ** 2` is libm `pow` (numpy's arrays use `x * x`; they differ in the last bit
@@ -368,7 +368,8 @@ Jacobian pattern above is unchanged.
 **The two-compartment model** (#108) runs under the same integrator
 (`integrate::Model`, implemented by `MultiRhs` and `TwoCptRhs`): its 11 states
 have an analytic Jacobian on a fixed pattern (`two::jac_sparsity`; both
-voltages couple, since an input into the axon is driven by the soma voltage)
+voltages couple through the axial current, and each input conductance
+contributes to its own diagonal entry)
 and the Newton matrix goes to faer's sparse LU, the tree solver's shape being
 the 45-compartment model's. `TwoCpt.m` integrates at
 `RTOL = ATOL = 1e-6`, where Rust's and the scipy runs differed by about the

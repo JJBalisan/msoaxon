@@ -432,9 +432,7 @@ def test_two_sites_of_a_fibre_drive_are_the_reference_pairs():
 
 
 def test_lists_at_the_twos_axon_are_measured_against_events_there():
-    # events at the Two's axon are driven by the axon's voltage: their
-    # spike is 37.28 mV. The plain pair there is driven by the soma's, and
-    # its spike of 56.66 mV is another drive's (first review of #469)
+    # Plain pairs and events now use the same axonal voltage (#583).
     old = coincidence.spike_criterion(T, R)  # 19.02 mV: the pair at the soma
     now = 0.5 * 37.284234
 
@@ -447,7 +445,9 @@ def test_lists_at_the_twos_axon_are_measured_against_events_there():
     assert spikes(6.33, R) and spikes(6.33, now)  # threshold 6.290 nS
     assert not spikes(6.33, old)  # 6.363 nS
     assert not spikes(6.2, R)
-    assert not spikes(6.6, coincidence.spike_criterion(T, R, input_node=2))
+    axonal = coincidence.spike_criterion(T, R, input_node=2)
+    assert axonal == pytest.approx(now, abs=1e-6)
+    assert spikes(6.6, axonal)
 
 
 @pytest.mark.parametrize("name", ["Multi", "Two"])
@@ -762,9 +762,8 @@ def test_an_ipsg_of_no_conductance_does_not_change_the_twos_reference():
     inert = th(T, 0.0, events=PS(node=2, inh=INH(g=0.0)), criterion=R)
     assert plain == pytest.approx(6.289790, abs=2e-6)  # 6.862760 before
     assert inert == pytest.approx(plain, rel=1e-9)
-    # the plain pair at the axon is another drive, with another spike
     assert th(T, 0.0, input_node=2, criterion=R) == pytest.approx(
-        4.847858, abs=2e-6
+        plain, abs=2e-6
     )
 
 

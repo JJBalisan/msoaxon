@@ -1232,7 +1232,10 @@ def test_two_native_spikes_at_an_axonal_epsg_from_rest():
     args = ("EPSG", 5, 10, 108, 3, "active-full", 15, -68.0, 3)
     t, x = two.two_cpt(*args)
     assert np.max(np.diff(t)) <= two.MAX_STEP + 1e-12
-    assert x[:, 1].max() > 0
+    # With local drive the peak stays below reversal but fires by the
+    # same axon-minus-soma criterion as the threshold search (#583).
+    assert x[:, 1].max() == pytest.approx(-6.861896, abs=5e-3)
+    assert (x[:, 1] - x[:, 0]).max() > coincidence.FACTOR
 
 
 def test_two_native_caps_the_first_step_from_rest():

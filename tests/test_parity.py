@@ -338,7 +338,8 @@ def test_fixtures_name_their_runner(fixtures):
     for check in checks:
         modes = ("reference",) if check == "P1" else ("exact",)
         check_provenance(fixtures["provenance"][check], modes)
-    assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
+    names = fixtures["P1"].keys() - {test_golden.AXON_PAIR}
+    assert sorted(names) == test_golden.PARITY_CASES
     assert len(fixtures["P4"]) == 28
 
 
@@ -347,10 +348,13 @@ def test_fixtures_name_their_runner(fixtures):
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
 def test_native_matches_fixtures(fixtures, check):
     # the port, each run one call to the Rust driver (PR 5)
+    want = fixtures[check]
     if check == "P1":  # parity.py takes these from the reference
-        got = {n: test_golden.sample(n) for n in test_golden.CASES}
+        want = dict(want)
+        want.pop(test_golden.AXON_PAIR, None)  # pre-#583 archive only
+        got = {n: test_golden.sample(n) for n in test_golden.PARITY_CASES}
     else:
         got = runpy.run_path(str(PARITY))["CHECKS"][check]()
-    compare_check(check, got, fixtures[check])
+    compare_check(check, got, want)
     if check == "P3":
         assert all(math.isfinite(v) for v in got.values() if v is not None)
