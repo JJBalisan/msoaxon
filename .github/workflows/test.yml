@@ -290,7 +290,7 @@ jobs:
             print(f"threshold(delay 0.1) {th}")
       # coverage on Linux's 3.14 only: its sys.monitoring makes it cheap, and
       # before it the suite takes far longer with coverage on (#230). The 95%
-      # gate is the coverage job's, on this data combined with pytest-slow's
+      # gate is the coverage job's, on this data combined with pytest-slow's.
       # Linux arm64 (in SUITE, above) runs all tests on every pull request,
       # those that need the repository here and the rest in the unpacked
       # source package: a test that imports or reads a file left out of it
