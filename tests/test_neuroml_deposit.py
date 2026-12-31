@@ -164,9 +164,9 @@ def test_the_deposits_citation_file(ready, tmp_path):
     assert new["license"] == "GPL-3.0-only"
     assert [a["given-names"] for a in new["authors"]] == ["Julius John"]
     assert new["authors"][0]["affiliation"] == "Independent researcher"
-    # a URL, as the format's schema asks; the package's own file has none
+    # a URL, as the format's schema asks; the package's own file has the same
     assert new["authors"][0]["orcid"] == f"https://orcid.org/{ready.ORCID}"
-    assert "orcid" not in own["authors"][0]
+    assert own["authors"][0]["orcid"] == new["authors"][0]["orcid"]
     package, *papers = new["references"]
     # once in a file: the package's own entry has the names alone
     assert package["authors"] == [
