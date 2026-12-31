@@ -40,6 +40,16 @@ rates). Midpoints have their own sign and slopes either sign, so (V + 46) /
 outside its bounds, a steady state outside 0 to 1 or a time constant outside
 1e-9 to 1e12 ms at any whole mV from -200 to +100 is refused, by name.
 
+Names are NEURON's only for the same quantity in the same unit (the
+owner's decision, #608): `ion` is na or k as in a mod file's USEION, and
+`q10` is the factor per 10 degrees C. No other field has a NEURON name, and
+none has one with another meaning: a nonspecific channel's reversal
+potential has no one name there (each mod file declares its own, `e` in
+pas), so it is reversal_mv; measured_c and target_c are two temperatures of
+a fit, fixed in the file, where NEURON's `celsius` is the temperature of a
+run; a function's parameters are this format's own. gbar, diam, Ra and cm
+are the cell's (#622) and not in a file.
+
 Not in a file: the conductance density, which gates are held, the rate
 factor of a temperature and the shifts of membrane(): they are the cell's.
 
