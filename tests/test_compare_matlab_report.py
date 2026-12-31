@@ -813,6 +813,7 @@ def test_the_run_is_named_when_given(tmp_path):
     )
     made = report.build_page(tmp_path, CJ)[0].split("\n\n")[2]
     assert made.startswith("MATLAB R2026b")
+    assert "Run " not in made
 
 
 def test_a_peak_has_its_time(tmp_path):

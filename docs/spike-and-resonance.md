@@ -2,9 +2,10 @@
 
 The somatic spike grows with the current step. In the default
 45-compartment model, measured from its inflection, it rises from 7.4 to
-18.0 mV as the step increases from 1.5 to 3 times rheobase. With less
-available somatic sodium or a rest of −58 mV the spike has no distinct
-inflection, so this measure does not apply. For [resonance](#resonance), the
+18.0 mV as the step increases from 1.5 to 3 times rheobase. In the published
+comparison, a half-inactivation voltage of −77 mV for the somatic sodium, or
+a somatic rest of −58 mV, removes the distinct inflection at all three step
+sizes, so this measure does not apply there. For [resonance](#resonance), the
 two default models agree within 3% on all three frequencies. Both give higher
 frequencies than the model of Mikiel-Hunter et al. 2016.
 
