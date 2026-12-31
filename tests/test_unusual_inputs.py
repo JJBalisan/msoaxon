@@ -40,6 +40,7 @@ from msoaxon import (
     Two,
     _checks,
     _common,
+    _fast,
     _solve,
     coincidence,
     constants,
@@ -2439,8 +2440,8 @@ def test_a_solver_failure_names_the_stimulus_and_its_amplitude(cell):
 
 def test_a_synaptic_inputs_failure_names_its_conductance():
     syn = msoaxon.SynParams(t_end=20.0, gE=3e9)
-    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
-    error.from_solver = True  # as marked at the solver boundary
+    text = "integration failed on [5.0, 20.0]: diffsol: x"
+    error = _fast._ext.SolverError(text)  # as the extension raises it
     named = _common.input_error(error, "Synaptic", 0.0, 20.0, None, syn)
     assert type(named) is RuntimeError
     assert str(named).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")
