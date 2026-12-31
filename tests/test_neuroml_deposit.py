@@ -211,6 +211,26 @@ def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     assert files(tmp_path) == before
 
 
+def test_what_is_there_already_is_left_alone(
+    ready, monkeypatch, tmp_path, capsys
+):
+    """A folder with a file of the user's, and no zip beside it."""
+    folder = tmp_path / "mine"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("keep me", encoding="utf-8")
+    (tmp_path / "a_file").write_text("and me", encoding="utf-8")
+    before = files(tmp_path)
+    monkeypatch.chdir(folder)
+    # "." and "" are the folder that the command runs in
+    for out_dir in (str(folder), ".", "", str(tmp_path / "a_file")):
+        with pytest.raises(SystemExit):
+            ready.run(["--out-dir", out_dir, "--doi", DOI])
+        said = capsys.readouterr().err
+        assert "is there already" in said, out_dir
+        assert "licence" not in said, out_dir
+        assert files(tmp_path) == before, out_dir
+
+
 def test_a_gap_can_be_left_on_purpose(ready, tmp_path):
     text = (ROOT / "CITATION.cff").read_text("utf-8")
     bare = ready.read_citation(text)
@@ -361,6 +381,8 @@ def test_every_run_has_its_curve_and_every_model_its_checks(
             version = file.read_text("utf-8").split(":")[0]
             assert version == f"# msoaxon {msoaxon.__version__}"
             curves[protocol] = np.loadtxt(file)
+            # no two rows at one time: a curve can be interpolated
+            assert np.diff(curves[protocol][:, 0]).min() > 0, file
         mep = yaml.safe_load((folder / ".test.mep").read_text("utf-8"))
         omts = {
             f.name.split(".")[2]: yaml.safe_load(f.read_text("utf-8"))
@@ -377,7 +399,10 @@ def test_every_run_has_its_curve_and_every_model_its_checks(
             for title, experiment in omt["experiments"].items():
                 expected = mep["experiments"][title]["expected"]
                 ((kind, seen),) = experiment["observables"].items()
-                assert 0 < seen["tolerance"] <= 0.01
+                # OMV's `tolerance` is relative. The numbers, not the
+                # script's names: a looser limit must fail here
+                limits = {"resting": 0.00001, "spike times": 0.003}
+                assert seen["tolerance"] == limits[kind]
                 assert f'fileName="{seen["file"]["path"]}"' in lems
                 assert seen["file"]["scaling"] == [1000, 1000]  # s, V
                 first, column = seen["file"]["columns"]
@@ -393,7 +418,11 @@ def test_every_run_has_its_curve_and_every_model_its_checks(
                 level = seen["spike detection"]["threshold"]
                 (row,) = 1 + np.flatnonzero((v[:-1] <= level) & (v[1:] > level))
                 (when,) = expected[kind]
-                assert times[row - 1] <= when <= times[row], name
+                # the .mep gives it with 4 decimals, the table's times
+                # with more: half a unit of the last digit is 0.05 us
+                slack = 5.1e-5  # [ms]
+                assert times[row - 1] - slack <= when, name
+                assert when <= times[row] + slack, name
                 assert when > variant.protocols()[protocol].start
                 assert curves["pair_below"][:, column].max() < level - 1, name
                 assert v.max() > level + 1, name
