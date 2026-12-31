@@ -1,6 +1,7 @@
 # Python port
 
-A numpy/scipy port of the MATLAB model comparison. The Python package is the
+A Python interface to a Rust implementation of the MATLAB models. The Python
+package is the
 reference: its results, pinned by `tests/test_golden.py` to the tolerance in
 "Agreement contract" ([The Rust engine](rust.md#agreement-contract)),
 are the ones the analyses of these pages use. The `.m` files
@@ -41,9 +42,9 @@ kept and `_solve.clear_quiet_cache()` drops it all and changes no result.
 A run that a caller still holds stays, and whether the system gets the memory
 back then is the allocator's choice.
 
-`tests/test_forwarding.py` checks, without running a model, that each public
-function hands every argument and default on to the code that runs it and the
-result back; a new public function in those modules needs a row in its table.
+`tests/test_forwarding.py` checks the wrappers in its table, without running
+a model: each hands every argument and default on to the code that runs it and
+the result back. A new public function in those modules needs a row there.
 
 | MATLAB | Python |
 |---|---|
@@ -128,6 +129,9 @@ the model's `(t, x)`. The functions that take a cell, by module:
   reads a finished curve.
 - `initiation`: `initiation_fractions` (a `Multi` only). `spike_sites` and
   `site_fractions` read a finished run (`Spike` lists and `Fractions`).
+  The slopes come from a spline through the samples of a spike's window and
+  up to eight on each side; in each compartment the last slope peak counts
+  that is at least half as high as the largest.
 - `resonance`: `soma_impedance`, `sine_threshold_current`,
   `epsg_train_threshold_conductance`, `best_frequency` (`Scan`),
   `subthreshold_resonance_scan` (`SubthresholdResonance`),
@@ -137,13 +141,16 @@ the model's `(t, x)`. The functions that take a cell, by module:
 
 `threshold.halving_threshold(stim, n_points, node, criterion, max_amp)`
 (`BinarySearch.m`) runs both models, so it takes no cell: model keywords go
-in its `model_kw` dict.
+in its `model_kw` dict, by keyword only. It returns an ordinary tuple of two
+lists, and `msoaxon.run` an ordinary tuple `(t, x)`.
 
-A result with several values is a NamedTuple: read it by field, unpack it, or
-take `r._asdict()`. After the cell and the one or two arguments that every
+Any other result with several values is a NamedTuple: read it by field, unpack
+it, or take `r._asdict()`. That of `ap_amplitude` has eight fields, the last
+of them `fired`. After the cell and the one or two arguments that every
 call needs (a delay, a frequency, a current), all else is given by keyword.
 `max_step` (the solver's largest step, in ms) is a keyword of each function
-that takes a cell. Of these, only `msoaxon.run` takes `stop_on_spike`, which
+that takes a cell; `resonance.best_frequency` takes it in `kw=`. Of these,
+only `msoaxon.run` takes `stop_on_spike`, which
 ends the run as soon as the axon compartment rises that many mV above the
 soma, and is watched from t = 0. The measures read their runs whole, which
 it would cut short.
@@ -287,9 +294,11 @@ A single real number given as `np.float16`, `np.float32` or `np.longdouble`,
 or as a 0-d array of one, is used as the double of its value, in every public
 function: `coincident_threshold(Two(), np.float16(0.1))` gives what the same
 value gives as a Python float. Python would compute with such a number in its
-own type (`5.0 + np.float16(0.1)` is a float16). Not made doubles: the
-numbers inside an array or a list of more than one, the fields of an `Event`,
-a `PairSource` or a cell, and `measure.soma_voltage`'s `t0`, `t1` and `dt`.
+own type (`5.0 + np.float16(0.1)` is a float16). In an array of such
+numbers, the delays of a threshold curve and of spike trials at two different
+sites are used in double precision too; spike trials at one site keep the
+precision given. Not made doubles: the fields of an `Event`, a `PairSource`
+or a cell, and `measure.soma_voltage`'s `t0`, `t1` and `dt`.
 
 These are no numbers, and stay as they are:
 
@@ -411,8 +420,9 @@ field once, checks it and returns an object of msoaxon's own class:
 
 This is tested, not only said. `tests/field_read_counts.py` makes 4,609
 calls, and `tests/test_field_read_counts.py` holds each against a stored
-record of its result, the class of its error and the number of readings of
-each field. The record was made twice, by the code before the checks of
+record of its result and the class of its error, and 2,103 of them also
+against the exact number of readings of each field. 830 refusals are checked
+separately. The record was made twice, by the code before the checks of
 this section (#431) and by the code with them:
 
 - 416 calls with derived classes whose fields count their readings,
@@ -665,7 +675,7 @@ limits it, so a very small `max_step` runs for a very long time.
 
 ## When there is no result
 
-One rule holds for the functions of the new API. A **threshold** that was not
+One rule holds for the functions of the API. A **threshold** that was not
 found is `inf`: no input that ran was enough. A **derived number** (a width, a
 frequency, a delay, a fraction, an amplitude) that does not exist is `nan`. A
 result is never `None`, so its fields can be read, and put into an array,
