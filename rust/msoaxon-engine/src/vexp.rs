@@ -106,12 +106,17 @@ impl Math for Lanes {
         (1.0 + p) * power
     }
 
-    /// Stays at e^709 above 709, as [`exp`](Self::exp).
+    /// inf above 709: `two_gate_h::dlog_linoid` needs 1 / this to be 0 there.
     #[inline(always)]
     fn exp_m1(x: f64) -> f64 {
         // -1 to the last bit below -40
         let (power, p) = reduced(within(x, -60.0, 709.0));
-        p * power + (power - 1.0)
+        let y = p * power + (power - 1.0);
+        if x > 709.0 {
+            f64::INFINITY
+        } else {
+            y
+        }
     }
 }
 
@@ -254,7 +259,7 @@ mod tests {
         assert!(most > 8.2e307 && most.is_finite(), "{most:e}");
         for x in [709.79, 1e3, 1e300, inf] {
             assert_eq!((Lanes::exp(x), Lanes::exp(-x)), (most, least), "{x}");
-            assert_eq!((Lanes::exp_m1(x), Lanes::exp_m1(-x)), (most, -1.0), "{x}");
+            assert_eq!((Lanes::exp_m1(x), Lanes::exp_m1(-x)), (inf, -1.0), "{x}");
         }
         for x in [0.0, 1e-300, -1e-300, -45.0] {
             assert_eq!(Lanes::exp(x), x.exp(), "{x}");
@@ -279,6 +284,6 @@ mod tests {
                 })
         };
         assert_eq!(fold(Lanes::exp), 13647178422106507730);
-        assert_eq!(fold(Lanes::exp_m1), 8435814192359006693);
+        assert_eq!(fold(Lanes::exp_m1), 8219630829130098996);
     }
 }
