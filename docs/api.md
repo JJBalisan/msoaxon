@@ -10,9 +10,6 @@ six [builders](#builders) too. The other functions of `msoaxon.multi`,
 `msoaxon.two` and `msoaxon.synaptic`, and the fields of the objects that the
 builders return, may change in any version.
 
-Each section below is one line, `public-api` and a module. A new module
-needs its line here; tests/test_docs.py fails when one is missing.
-
 ## msoaxon
 
 The names `import msoaxon` provides: the cells, `run` and `batch`, the input,
@@ -87,3 +84,7 @@ for `events=`, and `Inhibition` its `inh`.
 
 ```{public-api} msoaxon.synaptic
 ```
+
+% For developers: each section above is one line, `public-api` and a module.
+% A new module needs its line here; tests/test_docs.py fails when one is
+% missing.

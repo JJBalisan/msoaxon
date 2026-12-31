@@ -1,5 +1,9 @@
 # The models
 
+Use `Multi` for questions about the axon: its initial segment, internodes,
+dendrites and where a spike starts. Use `Two` to vary the coupling between soma
+and axon directly.
+
 ## Model descriptions
 
 One table set per model, in the spirit of Nordlie, Gewaltig & Plesser 2009
@@ -60,7 +64,7 @@ mV. Each gate relaxes as dx/dt = (x∞(V) - x) / τx(V).
 | KLT, w | 1 / (1 + exp((V + 57.34) / -11.7)) | 21.5 / (6 exp((V + 60) / 7) + 24 exp(-(V + 60) / 50.6)) + 0.35 | Mathews et al. 2010 |
 | KLT, z | 0.73 / (1 + exp((V + 67) / 6.16)) + 0.27 | 170 / (5 exp((V + 60) / 10) + exp(-(V + 70) / 8)) + 10.7 | Mathews et al. 2010 |
 | h current, a | 1 / (1 + exp(0.1 (V + 80.4))) | 3^(-0.3) (79 + 417 exp(-(V + 61.5)² / 800)) | Baumann et al. 2013; 32 to 35 °C with Q10 = 3 |
-| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 decided by JJ, 6 Dec 2026 |
+| M-type K, u (off by default) | 1 / (1 + exp(-(V + 30) / 9)) | 0.36 / (a + b), a = 0.001 (V + 30) / (1 - exp(-(V + 30) / 9)), b = -0.001 (V + 30) / (1 - exp((V + 30) / 9)); 11.76 at -58 mV | Jing et al. 2025's Appendix, after Kuba et al. 2015 (`constants.uinf`, `tauu`; #85). The rates are `km.mod`'s (Mainen & Sejnowski 1996), whose Q10 of 2.3 from 23 to 35 °C would give 2.3^(-1.2) = 0.368 for 0.36 (12.02 ms at -58 mV); 0.36 is a choice of this package |
 
 Currents, as the 45-compartment model writes them (the other is the same with the Na,
 KHT, KLT and h currents' value at rest subtracted; the leak is not, below):
@@ -88,7 +92,7 @@ channel has conductance 0 (`two.get_params`).
 | Item | Value | Source |
 |---|---|---|
 | Type | Conductance-based, unbranched cable, Hodgkin-Huxley-style channels | Lehnert et al. 2014 (equations, unless the code notes otherwise) |
-| Compartments | 45: 1 soma, 2 AIS, then 21 internode-node pairs (4 = internode, 5 = node, ...) | `Constants.m` |
+| Compartments | 45: compartment 1 is the soma, 2 and 3 are the axon initial segment (AIS), then 21 internode-node pairs (4 = the first internode, 5 = the first node of Ranvier, ..., 45 = the last node). In a `Two` the axon is `x[:, 1]`, and `x[:, 2]` is a gate, not a voltage | `Constants.m` |
 | State | 315 = 45 × [V, m, h, p, w, z, a], column-major | code |
 | Initial state | V = v0 everywhere; (m, h, p, w, z, a) = (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), `msoAxon.m`'s values, near the steady state at -68 mV (0.1192, 0.6699, 0.0006, 0.2868, 0.6646, 0.2244: w and z are 0.01 off two-decimal rounding), so the far axon drifts about 0.9 mV (compartment 45; the soma moves under 0.3 mV). Started at another v0, the cell goes back to about -68 mV within 5 ms, and from a v0 of about -62 mV up that start fires a spike in the far axon (+48 to +54 mV in compartment 45) with no input; a `Multi` like that warns (`msoaxon.NotAtRestWarning`) | `msoAxon.m` (`_GATE0`) |
 | Rest | `membrane(rebalance_rest=True)` instead sets each leak reversal so the soma rests at v0 from steady-state gates, and the axon at `axon_rest` (default -68 mV). Without it the default cell is still settling when the input starts at 5 ms: its EPSG-pair threshold, 48.0078 nS, is about 0.03% above the 47.9923 nS of an input that starts at 12 ms. `rebalance_rest=True` is the way to start at rest: that cell's threshold, 48.0671 nS, is the same at every start, as is `Two()`'s (47.7573 nS) | code |
@@ -123,7 +127,7 @@ to this model; the two-compartment model reads them (below).
 
 | Argument | Default | Effect |
 |---|---|---|
-| `soma_klt_scale`, `ais_klt_scale`, `dendrite_klt_scale` | 1.0 | Multiply g_KLT in that region (Scott et al. 2005; Mathews et al. 2010) |
+| `soma_klt_scale`, `ais_klt_scale`, `dendrite_klt_scale` | 1.0 | Multiply g_KLT in that region (Scott et al. 2005; Mathews et al. 2010). None of them reaches the nodes of Ranvier, so they cannot halve KLT in the whole cell |
 | `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
 | `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |

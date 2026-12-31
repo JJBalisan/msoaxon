@@ -22,11 +22,13 @@ Which page answers your question?
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
 | know how the port is laid out, and the rules of the API | [The Python port](port.md) |
+| choose between the two models | [The models](models.md) |
 | know the models, every setting and their stimuli | [The models](models.md) |
 | know how the Rust engine runs them, and how close it is to the reference | [The Rust engine](rust.md) |
 | see how the port was checked, and where it differs from the MATLAB on purpose | [Validation](validation.md) |
 | see msoaxon beside the original MATLAB code: results, speed, accuracy, size | [msoaxon against the MATLAB code](compare-matlab.md) |
 | compare the results with experiments and other models | [Literature](literature.md), [Somatic spike and resonance](spike-and-resonance.md) |
+| understand `inf`, `nan` or an error | [The Python port, "When there is no result"](port.md#when-there-is-no-result) |
 | drive the cell with lists of synaptic events, inhibition or deprivation | [Events](events.md) |
 | vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
 | move a script of msoaxon 1.14.0 to 2.0 | [Migration guide](migration-2.0.md) |

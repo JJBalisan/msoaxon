@@ -21,6 +21,17 @@ def main():
     plt.savefig("first_spike.png")
 
     print(f"rheobase: {somatic.rheobase_current(cell):.0f} pA")
+
+    low, high = 0, 20000  # pA: low does not fire, high does
+    while high - low > 1:
+        amp = (low + high) / 2
+        t, x = msoaxon.run(cell, "step", start=5, stop=5.5, amp=amp, t_end=20)
+        if (x[:, 2] - x[:, 0]).max() > 10:  # a spike
+            high = amp
+        else:
+            low = amp
+    print(f"threshold of a 0.5 ms step: {high:.0f} pA")
+
     for delay in (0.0, 0.1, 0.2):
         g = coincidence.coincident_threshold(cell, delay)
         print(f"two EPSGs {delay} ms apart: {g:.1f} nS each")

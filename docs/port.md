@@ -84,6 +84,8 @@ Code that isn't a port of a MATLAB file:
 
 ## The new API
 
+### What a cell is
+
 A model is one object, `msoaxon.Multi(v0, node, model_type, morph, membrane,
 tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
 Both are frozen and hashable, and equal when their settings are; two
@@ -108,6 +110,8 @@ somatic.rheobase_current(
 )
 measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
 ```
+
+### Which function computes what
 
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
 the model's `(t, x)`. The functions that take a cell, by module:
@@ -144,6 +148,8 @@ the model's `(t, x)`. The functions that take a cell, by module:
 in its `model_kw` dict, by keyword only. It returns an ordinary tuple of two
 lists, and `msoaxon.run` an ordinary tuple `(t, x)`.
 
+### How results come back, and how a spike is counted
+
 Most other results with several values are named tuples: read them by field,
 unpack them, or take `r._asdict()`. That of `ap_amplitude` has eight fields, the
 last of them `fired`. `epsg_train_events` returns an ordinary tuple of events;
@@ -160,6 +166,8 @@ The spike criterion is `criterion` in every public function. In
 `halving_threshold`, `spiking.spiking`, `spike_indices` and `count_spikes` it
 is a number, axon - soma in mV; the `criterion` of `coincidence` and
 `somatic` also takes a `Relative`.
+
+### How to compute many cells at once
 
 `msoaxon.batch(quantity, cells, seed=0, workers=None, executor=None, **kw)`
 computes one of these over many cells (#88), a dict row per cell: `model`,
@@ -240,6 +248,8 @@ the call's tasks not yet handed out are cancelled, and the others still run.
 A terminal's Ctrl-C also reaches your worker processes, and interrupts the
 task each is running.
 
+### What happens with invalid input
+
 **Invalid input** raises a `ValueError` that names the argument, before that run
 starts. Times, amplitudes, potentials and time
 constants must be finite, and compartments (and `n_seg`) whole numbers, of any
@@ -254,6 +264,8 @@ drive before their first run; there `ceiling` may be `inf` too. A value without
 a meaning is refused as well: a `stop` before `start`, a count below 1, a
 negative scale or spread, or delays, frequencies or times that fall where a
 curve is read from them. A scale of 0 stays allowed (it switches a channel off), and so do signed delays.
+
+### Which numbers are taken
 
 **Only plain numbers are taken.** Where a number or numbers are expected,
 msoaxon takes:
@@ -389,6 +401,8 @@ Your object is never changed, and the events inside a
 `SynParams` or a `Fixed` stay your objects. What a `Fixed` or a search hands
 back for an `Event` are new `Event`s (with the amplitude or the jitter
 applied).
+
+### What holds for objects of your own classes
 
 **An object of a class of your own is outside this promise in 2.0.** That is
 an object of a class derived from one of these classes (`class
@@ -553,6 +567,8 @@ error is written or an input is read (nothing of it reaches a result):
   that was given it is running, and a change to msoaxon's own classes, are
   outside all of this.
 
+### How a membrane and a morphology are checked
+
 **The fields of a `Membrane` and of a `Morphology` are checked as plain
 values** (#487), in an object of one of these two classes itself: when it is
 made (by the class, by `dataclasses.replace`, by `multi.membrane()`,
@@ -669,6 +685,8 @@ text that a float cannot hold (`"1e500"`), and no `list(...)` for an argument
 that is one number. This is tested for every numeric argument of the public
 functions: each advice is applied, and the call must then do what it does for
 the plain value. For the fields of input objects it is tested by cases.
+
+### What a run costs
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
 own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
