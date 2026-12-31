@@ -10,9 +10,7 @@ graphs and the comparison with the repo's jpgs use its values.
 
 The loops are in Rust (rust/msoaxon-engine/src/searches.rs, #343), for a run
 in Rust and for a Python function alike. The functions here check the
-arguments and say what each search does. crossing alone is Python still: its
-one caller with a run in Python gives it the caller's own numbers, and an
-np.float64 among them shows in the delays it tries and in the result.
+arguments and say what each search does.
 
 Every search assumes that zero input doesn't fire, the halving one too, and
 checks it with one run at zero right after its first run, whether that one
@@ -35,8 +33,8 @@ from msoaxon import _checks
 
 Response = Callable[[float], tuple[bool, float]]
 
-# The searches' constants. Those in Rust (consts.rs) are the ones the searches
-# there use; tests/test_fast.py holds the two equal.
+# The searches' constants. The searches use those in Rust (consts.rs);
+# tests/test_fast.py holds the two equal.
 
 # after a prediction spikes, crossing probes this fraction of the bracket
 # back from it (issue #18)
@@ -47,9 +45,9 @@ PREDICT_MARGIN = 0.4
 # crossing bisects after this many probes in a row land on the same side
 # without halving the bracket
 STALL_PROBES = 3
-# _predict floors a peak [mV] here before taking log(peak / level)
+# a prediction floors a peak [mV] here before taking log(peak / level)
 PEAK_FLOOR = 1e-3
-# _predict with one point: dh/dlog(x), measured for the EPSG-pair thresholds
+# a prediction from one point: dh/dlog(x), measured for the EPSG-pair thresholds
 LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
@@ -88,23 +86,6 @@ def _core() -> Any:
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
     return _fast._ext
-
-
-def _exp(x: float) -> float:
-    """math.exp, but inf on overflow (as libm and Rust's f64::exp give)."""
-    try:
-        return math.exp(x)
-    except OverflowError:
-        return math.inf
-
-
-def _divisible(a: float, b: float) -> bool:
-    """Whether a value lies between a and b: a bracket can still narrow.
-
-    Every bisection here stops where none does, so that a tolerance below
-    the spacing of floats ends too (#337).
-    """
-    return min(a, b) < (a + b) / 2 < max(a, b)
 
 
 def smallest_firing(
@@ -156,9 +137,13 @@ def crossing(
     the upstroke of the 45-compartment and TwoCpt.m spikes) still
     converges, with ~7% more runs (issue #21).
 
-    Each step predicts the boundary from the non-spiking points
-    (_predict) and probes there, kept 0.4 tol (PREDICT_MARGIN) inside
-    the bracket so that a near-exact prediction closes it in two runs.
+    Each step predicts the boundary from the non-spiking points and
+    probes there, kept 0.4 tol (PREDICT_MARGIN) inside the bracket so
+    that a near-exact prediction closes it in two runs. The prediction
+    is an inverse quadratic interpolation (a secant with two points) of
+    x against log(peak / level), through the three points nearest the
+    level; one point alone uses, with `log`, the slope measured for the
+    EPSG-pair thresholds (LOG_SLOPE).
     It bisects instead when there is no usable prediction, when the
     prediction falls outside the bracket, or when three probes
     (STALL_PROBES) in a row landed on the same side without halving the
@@ -181,89 +166,22 @@ def crossing(
         x_yes: A value that spikes.
         tol: tol(x_no, x_yes) -> the bracket width to stop at.
         level: The peak at which a run spikes (the criterion).
-        points: Known non-spiking (x, peak) pairs to start from.
+        points: Known non-spiking (x, peak) pairs to start from, at most
+            1024.
         log: Predict in log(x) rather than x.
 
     Returns:
         The final (x_no, x_yes), once |x_yes - x_no| <= tol(x_no, x_yes).
     """
-    pts = list(points)
-    f, finv = (math.log, _exp) if log else (float, float)
-    same, last, mark = 0, None, abs(x_yes - x_no)
-    overshot = False  # the last probe was a prediction, and it spiked
-    while abs(x_yes - x_no) > tol(x_no, x_yes) and _divisible(x_no, x_yes):
-        lo, hi, t = (
-            min(x_no, x_yes),
-            max(x_no, x_yes),
-            PREDICT_MARGIN * tol(x_no, x_yes),
-        )
-        x, split, predicted = _predict(pts, level, f, finv), None, False
-        if (
-            x is None
-            or not lo < x < hi
-            or (same >= STALL_PROBES and hi - lo > mark / 2)
-        ):
-            same, mark = 0, (hi - lo) / 2
-            if overshot:  # just short of the overshoot, not the midpoint
-                x, split = x_yes - HEDGE * (x_yes - x_no), hi - lo
-            else:
-                x = (lo + hi) / 2
-        else:
-            # hi - lo > tol = t / PREDICT_MARGIN > 2 * t, so lo + t < hi - t
-            x, predicted = min(max(x, lo + t), hi - t), True
-        spiked, peak = respond(x)
-        overshot = predicted and spiked
-        if spiked:
-            x_yes = x
-        else:
-            x_no = x
-            pts.append((x, peak))
-        same = same + 1 if spiked == last else 1
-        if same == 1:
-            mark = abs(x_yes - x_no) if split is None else split
-        last = spiked
-    return x_no, x_yes
-
-
-def _predict(
-    pts: list[tuple[float, float]],
-    level: float,
-    f: Callable[[float], float],
-    finv: Callable[[float], float],
-) -> float | None:
-    """Predicts where the peak reaches `level` from the nearest points.
-
-    Inverse quadratic interpolation (secant with two points) of f(x)
-    against h = log(peak / level), through the three non-spiking points
-    with the smallest |h|; one point alone uses the slope measured for
-    the EPSG-pair thresholds, dh/dlog x ~ 6 (LOG_SLOPE; after the B4
-    experiments, scripts in the search-speed work). None if there is
-    nothing to go on.
-    """
-    near = sorted(
-        (abs(h), f(x), h)
-        for x, p in pts
-        for h in [math.log(max(p, PEAK_FLOOR) / level)]
-    )[:3]
-    xs, hs = [x for _, x, _ in near], [h for _, _, h in near]
-    if len(near) == 3 and len(set(hs)) == 3:
-        (x0, x1, x2), (h0, h1, h2) = xs, hs
-        est = (
-            x0 * h1 * h2 / ((h0 - h1) * (h0 - h2))
-            + x1 * h0 * h2 / ((h1 - h0) * (h1 - h2))
-            + x2 * h0 * h1 / ((h2 - h0) * (h2 - h1))
-        )
-    elif len(near) >= 2 and hs[0] != hs[1]:
-        est = xs[0] - hs[0] * (xs[1] - xs[0]) / (hs[1] - hs[0])
-    elif len(near) == 1 and f is math.log:
-        est = xs[0] - hs[0] / LOG_SLOPE
-    else:
-        return None
-    if not math.isfinite(est):
-        return None
-    # a nearly flat response extrapolates far past float range (exp of a
-    # log-amplitude beyond ~709): _exp gives inf, which the callers clamp
-    return finv(est)
+    return _core().crossing(
+        respond,
+        float(x_no),
+        float(x_yes),
+        tol,
+        float(level),
+        list(points),
+        log,
+    )
 
 
 def smallest_crossing(

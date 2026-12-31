@@ -99,7 +99,7 @@ fn check_quiet<E>(spiked_at_zero: bool) -> Result<(), SearchError<E>> {
     }
 }
 
-/// `_bisect._divisible`: whether a value lies between a and b.
+/// Whether a value lies between a and b: a bracket can still narrow (#337).
 fn divisible(a: f64, b: f64) -> bool {
     let middle = (a + b) / 2.0;
     a.min(b) < middle && middle < a.max(b)
@@ -143,7 +143,7 @@ fn nan_last(a: f64, b: f64) -> std::cmp::Ordering {
         .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
 }
 
-/// `_bisect._predict`: where the peak reaches `level`, by inverse quadratic
+/// Where the peak reaches `level`, by inverse quadratic
 /// interpolation (a secant with two points; `LOG_SLOPE` with one, in log
 /// x) of x against `h = ln(peak / level)` through the three points with
 /// the smallest |h|. `log` predicts in ln(x). None with nothing to go on.
@@ -298,7 +298,7 @@ pub fn search_crossing<E>(
             pts.push((x, peak));
         }
         match (lo, hi) {
-            // nothing spikes yet: go up (`_predict(...) or 2 * lo`: a
+            // nothing spikes yet: go up (Python's `predict(...) or 2 * lo`: a
             // prediction of 0.0 is falsy too)
             (Some(l), None) => {
                 let up = predict(&pts, level, true).filter(|&p| p != 0.0);
@@ -733,6 +733,9 @@ mod tests {
     fn predict_needs_something_to_go_on() {
         assert_eq!(predict(&[], 10.0, true), None);
         assert_eq!(predict(&[(1.0, 5.0)], 10.0, false), None);
+        // peaks 1e-7 apart extrapolate the log-amplitude far past exp
+        let flat = [(1.0, 5.0), (2.0, 5.0000001)];
+        assert_eq!(predict(&flat, 10.0, true), Some(f64::INFINITY));
         let one = predict(&[(1.0, 5.0)], 10.0, true).unwrap();
         assert!((one.ln() - 0.5f64.ln().abs() / LOG_SLOPE).abs() < 1e-15);
     }

@@ -81,9 +81,9 @@ pub const SCAN_NEAR: i64 = 4;
 pub const SCAN_QUIET: f64 = 0.8;
 /// `_bisect.SCAN_END`: the scan ends at a peak below this fraction.
 pub const SCAN_END: f64 = 0.6;
-/// `_bisect.PEAK_FLOOR`: `_predict` floors a peak here [mV] before its log.
+/// `_bisect.PEAK_FLOOR`: `predict` floors a peak here [mV] before its log.
 pub const PEAK_FLOOR: f64 = 1e-3;
-/// `_bisect.LOG_SLOPE`: `_predict`'s dh/dlog(x) with one point.
+/// `_bisect.LOG_SLOPE`: `predict`'s dh/dlog(x) with one point.
 pub const LOG_SLOPE: f64 = 6.0;
 /// `_bisect.MIN_STEP_UP`: `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
