@@ -4,9 +4,9 @@
   "name": "na",
   "ion": "na",
   "source": "Scott, Mathews & Golding 2010 (J Neurosci 30:2039), as msoAxon.m and TwoCpt.m of msoaxon 1.x have it (Lehnert et al. 2014, J Neurosci 34:5370).",
-  "notes": "0.7% of the channels do not inactivate: the open fraction is m^4 (0.993 h + 0.007). Both time constants are divided by 3, as the MATLAB files divide them; why is not recorded there.",
+  "notes": "0.7% of the channels do not inactivate: the open fraction is m^4 (0.993 h + 0.007). Both time constants are divided by 3, as constants.taum and tauh divide them.",
   "default": "code",
-  "why": "msoAxon.m and TwoCpt.m have an inactivation midpoint of -62.5 mV, and every published number of msoaxon was computed with it.",
+  "why": "constants.py records -62.5 mV as the inactivation midpoint of msoAxon.m and TwoCpt.m, and every default of msoaxon uses it.",
   "versions": {
     "code": {
       "gates": {
