@@ -184,3 +184,73 @@ def test_a_bad_silent_event_is_still_refused(bad, says):
             workers=1,
             events=with_event(lambda d: bad, 1),
         )
+
+
+def read_log(e, monkeypatch, g_of=None):
+    """Makes the caller's own `e` log its reads; `g_of(n)` is its nth g.
+
+    Only of this one object: the events that msoaxon makes of it are read
+    further on, as often as before.
+    """
+    reads = []
+
+    def read(self, name):
+        if self is e and name in ("t", "node", "g", "tau", "e_rev"):
+            reads.append(name)
+            if name == "g" and g_of is not None:
+                return g_of(reads.count("g"))
+        return object.__getattribute__(self, name)
+
+    monkeypatch.setattr(Theirs, "__getattribute__", read, raising=False)
+    return reads
+
+
+@pytest.mark.parametrize("g", [0.0, 3.0])
+def test_each_field_is_read_as_often_as_before(monkeypatch, g):
+    e = Theirs(5.0, 1, g)
+    reads = read_log(e, monkeypatch)
+    trials, _ = drawn(monkeypatch, lambda delay, amp: (e,))
+    # one t for the onsets' check, then _jittered. msoaxon 1.x read g after
+    # node; it is read before the draw now, since it decides on the draw
+    once = ["t", "t", "e_rev", "g", "node", "tau", "e_rev"]
+    assert reads == once * len(trials)
+
+
+@pytest.mark.parametrize("g", [0.0, 3.0])
+def test_a_conductance_that_can_be_read_once_is_enough(monkeypatch, g):
+    def g_of(n):
+        if n > 1:
+            raise RuntimeError("a second reading of g")
+        return g
+
+    e = Theirs(5.0, 1, g)
+    reads = read_log(e, monkeypatch, g_of)
+    got = coincidence.spike_probability(
+        Two(), [0.0], 6.3, events=lambda d, a: (e,), n_trials=1, workers=1
+    )
+    assert got.tolist() == [0.0]
+    assert reads.count("g") == 1
+
+
+@pytest.mark.parametrize(("first", "then"), [(0.0, 42.0), (42.0, 0.0)])
+def test_the_conductance_that_decides_is_the_one_of_the_event(
+    monkeypatch, first, then
+):
+    e = Theirs(5.0, 1, first)
+    read_log(e, monkeypatch, lambda n: first if n == 1 else then)
+    rng = np.random.default_rng(1)
+    made = coincidence._jittered(e, 0, rng, 0.05, None)
+    assert made.g == first
+    assert (made.t == 5.0) == (first == 0)
+
+
+def test_a_conductance_that_is_no_argument_of_the_class(monkeypatch):
+    # dataclasses.replace refuses such a field by name: the class sets it
+    @dataclasses.dataclass(frozen=True)
+    class Fixed0(Event):
+        g: float = dataclasses.field(init=False, default=0.0)
+
+    trials, _ = drawn(monkeypatch, lambda delay, amp: (Fixed0(5.0, 1),))
+    assert {(type(e), e.t, e.g) for t in trials for e in t} == {
+        (Fixed0, 5.0, 0.0)
+    }
