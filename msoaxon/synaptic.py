@@ -4,10 +4,16 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/Synaptic.m
 (the other MATLAB files: the same address with their name)
 """
 
+import contextlib
+import ctypes
 import dataclasses
 import functools
+import itertools
+import os
+import pathlib
+import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -1261,6 +1267,80 @@ def event_syn(
 _blas_lock = threading.RLock()
 
 
+def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
+    """The library of this file if the process has it, or None.
+
+    It never loads one. On Windows it is the one of that name, wherever it
+    came from, as that is the one that NumPy was given.
+    """
+    if sys.platform == "win32":
+        find = ctypes.WinDLL("kernel32").GetModuleHandleW
+        find.argtypes, find.restype = [ctypes.c_wchar_p], ctypes.c_void_p
+        handle = find(path.name)
+        return ctypes.CDLL(str(path), handle=handle) if handle else None
+    try:
+        return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
+    except OSError:
+        return None
+
+
+@functools.cache
+def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
+    """The thread count of the OpenBLAS in NumPy's wheel: (get, set) pairs.
+
+    For _one_blas_thread. The library is looked for in the folders where a
+    wheel keeps it, and by "openblas" anywhere in its name, whose beginning
+    can change. Empty for another BLAS (conda, MKL, Accelerate).
+    """
+    if not getattr(np, "__file__", None):  # from a loader without files
+        return ()
+    home = os.path.dirname(np.__file__)
+    found = []
+    for folder in (f"{home}.libs", os.path.join(home, ".dylibs")):
+        for path in pathlib.Path(folder).glob("*openblas*"):
+            library = _loaded(path)
+            for prefix, suffix in itertools.product(
+                ("scipy_", ""), ("64_", "_64", "")
+            ):
+                name = f"{prefix}openblas_%s_num_threads{suffix}"
+                count = getattr(library, name % "get", None)
+                limit = getattr(library, name % "set", None)
+                if count is not None and limit is not None:
+                    count.argtypes, count.restype = [], ctypes.c_int
+                    limit.argtypes, limit.restype = [ctypes.c_int], None
+                    found.append((count, limit))
+                    break
+    return tuple(found)
+
+
+@contextlib.contextmanager
+def _one_blas_thread() -> Iterator[None]:
+    """Gives NumPy's BLAS one thread, and then the number it had.
+
+    In two ways, always both. threadpoolctl knows a library by its file name
+    and says nothing when it does not know one (NumPy 2.6.0 on Windows,
+    #604), nor when another thread holds a limit of its own. The library in
+    the folder of NumPy's wheel is asked itself, but need not be the one that
+    NumPy uses in an unusual installation.
+    A count that somebody else changed meanwhile is left as it is, unless
+    they set it to one: that looks like ours (#645).
+    """
+    with _blas_lock:
+        had = [(get, limit, get()) for get, limit in _wheel_blas()]
+        left = [1] * len(had)
+        try:
+            with threadpool_limits(limits=1, user_api="blas"):
+                try:
+                    for _, limit, _ in had:
+                        limit(1)
+                    yield
+                finally:  # before threadpoolctl puts back what it found
+                    left = [get() for get, _, _ in had]
+        finally:
+            for (_, limit, before), now in zip(had, left, strict=True):
+                limit(before if now == 1 else now)
+
+
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
     given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
@@ -1348,7 +1428,7 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _blas_lock, threadpool_limits(limits=1, user_api="blas"):
+    with _one_blas_thread():
         rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
         g = np.convolve(rect_gam, epsg)[:nt]
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
