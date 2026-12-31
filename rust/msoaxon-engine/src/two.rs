@@ -313,7 +313,7 @@ impl Stim {
         Ok(())
     }
 
-    /// `applied_current` at (t, the input voltage), for every stimulus but "Events".
+    /// Non-event input current at time t and local voltage v.
     fn applied(&self, t: f64, v: f64) -> f64 {
         match *self {
             Stim::None | Stim::Events(..) => 0.0,
@@ -361,7 +361,10 @@ impl Stim {
                 ref table,
                 vsyn,
                 pair,
-            } => -on(start <= t && t <= stop) * self.synaptic_g(t, table, pair) * (v - vsyn),
+            } => {
+                let g = self.synaptic_g(t, table, pair);
+                -on(start <= t && t <= stop) * g * (v - vsyn)
+            }
             Stim::Epsg { start, amp, w } => {
                 let te = t - start;
                 amp * (0.0 - v) * on(te >= 0.0) * w.unitary(te)
