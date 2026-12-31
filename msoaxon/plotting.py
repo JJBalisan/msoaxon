@@ -35,7 +35,7 @@ import matplotlib.ticker
 import matplotlib.transforms
 import numpy as np
 
-from msoaxon import _checks, _common, _version, two
+from msoaxon import _checks, _common, _version, spiking, two
 
 STYLE = pathlib.Path(__file__).with_name("msoaxon.mplstyle")
 # figure widths for a two-column paper [in]
@@ -722,6 +722,22 @@ def input_trace(
     )
 
 
+# the graph types that do not draw `y` as a run of the default layout
+_NO_MULTI_RUN = ("TwoCompartment", "ModelComparison2", "Input")
+
+
+def _check_multi_run(kind: str, y: Any) -> None:
+    """Raises ValueError if `y` is a whole run of a shorter cell (#648).
+
+    For the graph types that read `y` by the default chain's numbers
+    (spiking._default_layout). An array with fewer than 45 columns is
+    left to the graph, as before.
+    """
+    shape = np.shape(y)
+    if kind not in _NO_MULTI_RUN and len(shape) == 2 and shape[1] > 45:
+        spiking._default_layout("y", shape[1])
+
+
 def graph_window(
     graph: dict[str, Any],
     t1: np.ndarray,
@@ -752,6 +768,7 @@ def graph_window(
         elif kind == "TwoCompartment":
             ref_t, ref_v = t1, y[:, :2]
         else:
+            _check_multi_run(kind, y)
             ref_t, ref_v = t1, y[:, :45]
         return event_window(ref_t, ref_v, t_end, graph.get("start", 0.0))
     return float(window[0]), float(window[1])
@@ -876,7 +893,9 @@ def graphing(
     compartment-by-time heat map. y must be a run of the default morphology
     with its 45 compartments: the titles and node numbers are for that one,
     and are wrong for a cell with a hillock or dendrites. The morphology
-    is not checked. Contour draws the first 45 columns of a larger run.
+    is not checked, but for one case: a whole run of a cell with fewer
+    than 45 compartments is refused by its width, since gates would be
+    drawn as voltages. Contour draws the first 45 columns of a larger run.
     Other graph types use the requested or predefined columns and retain
     their default titles.
 
@@ -897,11 +916,14 @@ def graphing(
         The matplotlib figure.
 
     Raises:
-        ValueError: For an unknown graph Type.
+        ValueError: For an unknown graph Type, and for a y of more than
+            45 and fewer than 315 columns where y is the
+            multi-compartment run (spiking.spiking has the rule).
     """
     node, kind = graph["node"], graph["Type"]
     if kind not in _GRAPH_TYPES:
         raise ValueError(f"unknown graph Type {kind!r}")
+    _check_multi_run(kind, y)
     window = graph_window(graph, t1, y, t2, x, window)
     fig = figure("double", height=5.5)
     two_title = "2-compartment model, node {}"

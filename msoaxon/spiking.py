@@ -19,6 +19,38 @@ _removed.register(__name__)  # batch's hints ask this dict
 # model name -> number of columns spiking() examines; "Two" and "Mult" are
 # the names Spiking.m's callers used, kept for the scripts that port them
 _NCOLS = {"two": 2, "Two": 2, "multi": 45, "Mult": 45}
+# the least columns of a whole run of 45 compartments: the voltages and
+# six gates for each
+_WHOLE_RUN = 7 * 45
+
+
+def _default_layout(name: str, columns: int) -> None:
+    """Raises ValueError unless a run can be one of the default layout (#648).
+
+    For the functions that read the first 45 columns of a run as the
+    voltages of the default chain. That holds for 45 columns, the
+    voltages alone, and for a whole run of a cell of 45 compartments and
+    more: _WHOLE_RUN columns at least. A whole run of a shorter cell has
+    fewer, and gates among its first 45.
+
+    The width is all that an array says. A run of a cell of 45 and more
+    compartments in another order passes, and so does a shorter cell's
+    with 315 columns and more (35 to 44 compartments with the M current
+    or the slow h gate).
+
+    Args:
+        name: The argument, for the message.
+        columns: Its number of columns, 45 at least.
+    """
+    if columns == _NCOLS["multi"] or columns >= _WHOLE_RUN:
+        return
+    raise ValueError(
+        f"{name} has {columns} columns, which is no run of the default "
+        "layout: that has 45 columns for its voltages alone, or "
+        f"{_WHOLE_RUN} and more with the gates. The first 45 columns are "
+        "read as the voltages of the default chain, and of a shorter cell "
+        "some would be gates"
+    )
 
 
 def _floats(
@@ -66,6 +98,9 @@ def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
         model: "two" for the two-compartment model (2 columns) or
             "multi" for the 45-compartment one (45 columns); "Two" and
             "Mult" are accepted as aliases, the names Spiking.m used.
+            "multi" reads the default layout only: a run of a cell of
+            45 compartments and more, or its first 45 columns. For
+            another cell, use initiation.spike_sites with its morph.
 
     Returns:
         An array like x[:, :ncols] with 1 at each marked sample.
@@ -73,7 +108,9 @@ def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
     Raises:
         ValueError: If `model` is not one of those names, x is not a 2-D
             array of finite numbers with that many columns, or criterion is
-            not finite.
+            not finite. For "multi", also if x has more than 45 and fewer
+            than 315 columns: it may be a whole run of a shorter cell,
+            whose first 45 columns hold gates.
     """
     if model not in _NCOLS:
         raise ValueError(
@@ -87,6 +124,8 @@ def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
             f"x needs at least {ncols} columns for model {model!r}, got "
             f"shape {x.shape}"
         )
+    if ncols == _NCOLS["multi"]:
+        _default_layout("x", x.shape[1])
     diff = x[:, :ncols] - x[:, [0]]
     spikes = np.zeros_like(diff)
     reset = False
