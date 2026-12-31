@@ -213,6 +213,21 @@ static READY: AtomicBool = AtomicBool::new(false);
 /// NumPy is imported here first, so that a NumPy that cannot be loaded is
 /// Python's own ImportError: the crate panics where it finds none.
 ///
+/// `get_array_module` comes before any array, so that Ctrl-C is a
+/// KeyboardInterrupt (#585). To find NumPy's C interface the crate runs
+/// Python code once (`numpy.lib.NumpyVersion`), where a signal's handler can
+/// raise. This function returns that error and leaves the crate as it was, so
+/// the next call tries again; the first array would panic on it. `msoaxon`
+/// makes one call with an array when it is imported (`_fast.py`), so there
+/// this happens in the import.
+///
+/// After it the crate only looks into modules that are loaded. Python code
+/// runs there in two cases. Where another program has put a Python function
+/// in the place of `builtins.__import__`, an error in it is still a panic. And
+/// Python may ask the module's spec for its file, for the text of the error
+/// that there is no table of borrows yet: the crate drops that error, and
+/// with it a Ctrl-C in that moment.
+///
 /// Threads: `READY` is set only after the crate's own once-locks are
 /// filled, and they stay filled. A thread that finds it unset does the
 /// work itself (it may wait there for another thread, without the GIL);
@@ -225,6 +240,7 @@ fn ready_to_borrow(py: Python<'_>) -> PyResult<()> {
         return Ok(());
     }
     py.import("numpy")?;
+    numpy::get_array_module(py)?;
     // the checks of `Arr::read` too, so each has run once
     let own = PyArray1::<f64>::zeros(py, 1, false).into_any();
     own.cast::<PyArray1<f64>>()?.try_readonly()?;

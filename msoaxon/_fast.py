@@ -136,6 +136,10 @@ def _import_error(problem: str) -> ImportError:
 
 
 _ext = _import_ext()
+# Any call with an array makes the Rust part load NumPy's C interface, once in
+# a process. Here, so that it is done when msoaxon is imported and not in the
+# first run (#585). msoaxon_core's own import does not: it needs no NumPy.
+_ext.interp(np.zeros(1), np.zeros(1), 0.0)
 
 _Got = TypeVar("_Got")
 
