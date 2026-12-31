@@ -4,14 +4,16 @@ Every variant of scripts/export_neuroml.py, with a README, the licence, the
 metadata that Zenodo and GitHub read, and a list of checksums; and the same
 files as one zip, since Zenodo takes at most 100 files in an upload.
 
-    uv run scripts/neuroml_deposit.py --doi DOI --orcid ID --affiliation NAME
+    uv run scripts/neuroml_deposit.py --doi 10.5281/zenodo.1234567
 
 The names, the papers' DOIs and the package's address are read from
-CITATION.cff, the agreement with msoaxon from docs/models.md. The ORCID iD and
-the affiliation are given here and nowhere else, and there is no default. The
-licence is LICENCE, whatever another file of the repository says. Without
---preview nothing is written unless the folder can be published as it is. It
-needs a checkout: the source package has neither of the two files.
+CITATION.cff, the agreement with msoaxon from docs/models.md. The author's
+ORCID iD and affiliation are ORCID and AFFILIATION below and nowhere else:
+they go into the folder's files, once in each, and not into the package's
+own CITATION.cff. The licence is LICENCE, whatever another file of the
+repository says. Without --preview nothing is written unless the folder can be
+published as it is. It needs a checkout: the source package has neither of
+the two files.
 
 The same version gives the same bytes on the same computer: no file holds a
 date, a path or the name of a computer. msoaxon's own curves are computed, so
@@ -80,7 +82,12 @@ from msoaxon import multi, two
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CHECKSUMS = "SHA256SUMS"
 GAP = "TO FILL IN"
-REQUIRED = ("affiliation", "orcid")  # arguments; never left out
+REQUIRED = ("affiliation", "orcid")  # never left out
+# The author's, as the owner gave them on 31 Dec 2026, for the deposit only.
+# The affiliation may change before publication: change it here, or give
+# --affiliation for one build.
+ORCID = "0000-0002-9423-9244"
+AFFILIATION = "Independent researcher"
 OPTIONAL = ("doi",)  # what --without can leave out
 # The owner's decision: version 3 only. An SPDX id, which CITATION.cff takes;
 # Zenodo's id is the same in lower case (its table has no "gpl-3.0").
@@ -125,7 +132,7 @@ SETTINGS = {  # the end of a variant's name: what it changes
 
 
 class Author(NamedTuple):
-    """An author of CITATION.cff; the rest is "" until an argument gives it."""
+    """An author of CITATION.cff; the rest is "" until the script gives it."""
 
     family: str
     given: str
@@ -616,6 +623,8 @@ def citation_file(
     """
     blocks = citation.blocks
     authors = authors_block(citation.authors)
+    # the package's entry has the names alone: one place for the rest
+    names = authors_block([Author(a.family, a.given) for a in citation.authors])
     references = blocks["references"].partition("\n")[2]
     return "".join(
         [
@@ -631,7 +640,7 @@ def citation_file(
             f"version: {version}\n",
             "references:\n",
             f"  - type: software\n    title: {citation.value('title')}\n",
-            re.sub("^", "    ", authors.rstrip(), flags=re.M),
+            re.sub("^", "    ", names.rstrip(), flags=re.M),
             f"\n    {blocks['repository-code']}    version: {version}\n",
             "    notes: The package that made these files\n",
             references,
@@ -809,14 +818,9 @@ def run(argv: list[str] | None = None) -> None:
     )
     ap.add_argument("--doi", type=_doi, help="the DOI reserved on Zenodo")
     ap.add_argument(
-        "--orcid",
-        type=_orcid,
-        help="the author's ORCID iD; needed unless --preview",
-    )
-    ap.add_argument(
         "--affiliation",
         type=_affiliation,
-        help="the author's affiliation; needed unless --preview",
+        help=f"the author's affiliation, if no longer {AFFILIATION!r}",
     )
     ap.add_argument(
         "--without",
@@ -838,9 +842,13 @@ def run(argv: list[str] | None = None) -> None:
     except FileNotFoundError:
         ap.error("needs a checkout of the repository (no CITATION.cff)")
     citation, doi = read_citation(text), args.doi or ""
-    owner, *others = citation.authors  # the arguments are the first one's
+    try:
+        orcid = _orcid(ORCID)
+    except argparse.ArgumentTypeError as err:
+        ap.error(str(err))
+    owner, *others = citation.authors  # both are the first one's
     owner = owner._replace(
-        affiliation=args.affiliation or "", orcid=args.orcid or ""
+        affiliation=args.affiliation or AFFILIATION, orcid=orcid
     )
     citation = citation._replace(authors=[owner, *others])
     problems = not_the_release(version, citation)
@@ -849,8 +857,7 @@ def run(argv: list[str] | None = None) -> None:
         ap.error(
             "not ready to publish (--preview builds it anyway):\n"
             + "\n".join(
-                [f"  {p}" for p in problems]
-                + [f"  no {g} given (--{g})" for g in gaps]
+                [f"  {p}" for p in problems] + [f"  no {g} given" for g in gaps]
             )
         )
     try:
