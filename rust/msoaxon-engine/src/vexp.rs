@@ -51,7 +51,7 @@ const ROUNDER: f64 = 6_755_399_441_056_767.0;
 /// polynomial with the least largest relative error of e^r (Remez exchange,
 /// 60 digits), 7e-19 with the coefficients rounded to floats.
 const Q: [f64; 11] = [
-    0.5,
+    1.0 / 2.0,
     0.166_666_666_666_666_82,
     0.041_666_666_666_666_095,
     0.008_333_333_333_317_034,
