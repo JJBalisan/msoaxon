@@ -2411,15 +2411,22 @@ def test_run_still_takes_what_the_cell_does_not_set(no_run):
 
 
 @pytest.mark.parametrize(
-    "morph", ["lumped", 45, {"n": 45}, multi.membrane(-68.0)]
+    ("morph", "shown"),
+    [
+        ("lumped", "'lumped'"),
+        (45, "45"),
+        ({"n": 45}, "{'n': 45}"),
+        # by its class, not by pages of arrays (#486)
+        (multi.membrane(-68.0), "a msoaxon.multi.Membrane object"),
+    ],
 )
-def test_a_multi_refuses_a_morph_that_is_none_when_it_is_made(morph):
+def test_a_multi_refuses_a_morph_that_is_none_when_it_is_made(morph, shown):
     with pytest.raises(TypeError) as e:
         Multi(morph=morph)
     text = str(e.value)
     assert text.startswith("morph must be a morphology: multi.LUMPED, or one")
     assert "multi.with_dendrites() or multi.with_axon()" in text
-    assert text.endswith(f"Got {morph!r}")
+    assert text.endswith(f"Got {shown}")
     assert "labels" not in text.split("Got", maxsplit=1)[0]
 
 
