@@ -453,9 +453,10 @@ fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
 EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
 container.
 
-`scripts/neuroml_deposit.py` builds the folder that is published: every variant,
-a README, the licence, the metadata for citing it and checksums. The steps are in
-`docs/design/neuroml-deposit.md`.
+`scripts/neuroml_deposit.py` builds the folder that is published: every variant
+with msoaxon's own voltage curves and check files for Open Source Brain's OMV, a
+README, the licence (`GPL-3.0-only`), the metadata for citing it and checksums.
+The steps of publishing are at the top of the script.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The

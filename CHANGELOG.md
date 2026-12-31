@@ -24,9 +24,6 @@ published number moves.
   shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
   old and new calls, and the main numbers that differ from 1.14.0 (#644).
 
-- `scripts/neuroml_deposit.py` builds the folder of NeuroML files that is to be
-  published, with a README, the licence, metadata and checksums (#86).
-
 ## 2.0.0rc1 (31 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
