@@ -1,0 +1,113 @@
+# Testing
+
+This page is for developers. It says what each group of tests compares, so that
+you know which one to run and what a failure means.
+[Contributing](contributing.md#running-the-tests) has the commands for setting
+up and for the normal set.
+
+## Start small
+
+Run one file while you work, in one process:
+
+```bash
+uv run pytest -q -n 0 tests/test_events.py
+```
+
+Without `-n`, pytest starts one worker for each CPU. After a change in `rust/`,
+run `uv sync` first, or the tests use the old build.
+
+| You changed | Run first |
+|---|---|
+| a channel, the leak or the rest | `test_reference.py`, `test_rest.py` |
+| a synaptic event | `test_events.py`, `test_segments.py` |
+| the solver, or how a run stops | `test_golden.py`, `test_solve.py`, `test_late_spike.py` |
+| a search | `test_bisect.py`, `test_searches.py` |
+| the check of an argument | `test_input_validation.py`, `test_messages.py` |
+| a public name | `test_forwarding.py`, `test_docs.py` |
+| a script | `test_scripts.py`, with the slow tests |
+| a number on a page | `test_text_numbers.py`, `test_check_published.py` |
+
+## What a result is compared with
+
+**The small reference.** `tests/reference/` has the equations of both models a
+second time, in numpy, with scipy's solver. `test_reference.py` compares it with
+the Rust models. The rates of change, the resting state and the leak must be the
+same to the last bit on systems where numpy and Rust round alike; traces and
+thresholds have a tolerance. The reference uses
+the same `multi.membrane` and `two.get_params` as the package, so it cannot find
+a mistake in those. A new setting needs its term in the reference and a case in
+`cases.py`.
+
+**Golden traces.** `golden_traces.json` holds the soma and the axon voltage at
+eight times for each stimulus and model type. Both the package and the reference
+must agree with it.
+
+**Fixtures.** `parity_fixtures.json` holds search results and other numbers from
+msoaxon 1.x, which solved the equations with scipy. That code is gone, so most
+of them cannot be made again. Only the workflow `parity-fixtures.yml` writes the
+file, on one system: the last digits depend on the system and on numpy.
+
+**The rules twice.** Where Python and Rust have the same function, a test calls
+both with the same input. `test_segments.py` does it for the restart times, and
+`test_searches.py` for every amplitude that a search tries.
+
+**Whole runs.** `test_random_searches.py` draws cells and inputs. It checks each
+threshold with complete runs just below and just above it. A failure prints its
+seed; set `MSOAXON_RANDOM_SEED` to that number to repeat it.
+
+**The pages.** `scripts/check_published.py` runs the scripts behind the tables
+in the docs and compares the numbers. `scripts/text_numbers.py` does it for
+numbers in sentences. Both read the pages that `scripts/manual.py` lists.
+
+## Tolerances
+
+| Quantity | Allowed difference |
+|---|---|
+| voltage of a golden trace | 1e-4 of the value, plus 0.005 mV |
+| rheobase or threshold | 2e-4 of the value |
+| width of a coincidence window (3%) | 0.5 µs |
+| height of the somatic spike | 0.06 mV |
+| input resistance and time constant | 1e-3 of the value |
+| the halving search of the MATLAB code | none |
+
+These are the values of `TOLERANCES` in `test_parity.py`. A number may move
+within them. A yes or no may not: if a trial near the threshold changes its
+answer, do not widen a tolerance. Report it, as
+[Contributing](contributing.md#numbers) says.
+
+A few comparisons run the solver at a tolerance of 1e-11. They look at a small
+difference between two runs, or at a search that ends on a grid, where the
+default of 1e-8 is too coarse.
+
+## When a comparison fails
+
+1. Compare the rates of change at one state first. If they differ, the equations
+   or the settings do. A finer solver tolerance will not help.
+2. Then compare the traces at the same times, with both at a finer `tol`. If the
+   difference goes away, it came from the solver's steps.
+3. Then look at the search: the amplitudes it tried, and the node minus the soma
+   at the last one that fired and the last one that did not.
+
+On Linux with an x86-64 processor, the tests for identical bits need numpy's
+AVX-512 functions switched off. The top of `test_reference.py` has the command.
+
+## Is the test itself any good?
+
+A new test must fail without the change. `scripts/planted_faults.py` asks the
+same of the whole suite: it puts one small fault at a time into a copy of the
+code and runs the tests. It takes hours, so it is run by hand. If you change a
+line that holds one of its faults, `test_planted_faults_script.py` fails until
+you correct `planted_faults.toml`.
+
+## What GitHub runs
+
+- **Each pull request:** the lint job, the suite on Linux (Python 3.11 to 3.14)
+  and on Windows, and the slow tests on Linux. The Macs join in if the crate,
+  the locked packages or a few other files change. The tests must reach 95% of
+  the lines and branches, and no normal test may take more than 30 seconds.
+- **Each night:** all of that, and among others the published tables, more
+  random searches and the slowest numbers in the text. A red night opens an
+  issue.
+
+Tests marked `slow` run whole scripts. Tests marked `repository` need files that
+the source package leaves out, and skip there.

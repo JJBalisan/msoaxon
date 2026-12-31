@@ -1,0 +1,120 @@
+# Architecture
+
+This page is for developers. It says which part of the code does what, and
+why it is built that way. Python describes the cell, sets up the experiment
+and reports the result. Rust evaluates the equations and advances them in time.
+
+```{code-block} text
+Multi or Two          the cell                      msoaxon/models.py
+  coincidence, ...    the question asked of it      one module per topic
+    _dispatch         one run, trial or search      msoaxon/_dispatch.py
+      mso_axon, two_cpt   checks, membrane, start   msoaxon/multi.py, two.py
+        _solve, _fast     restarts, stops, cache    msoaxon/_solve.py, _fast.py
+          msoaxon_core    the Python binding        rust/src/lib.rs
+            msoaxon-engine  equations and solver    rust/msoaxon-engine/src/
+```
+
+## One run, step by step
+
+```python
+import msoaxon
+
+cell = msoaxon.Multi()
+t, x = msoaxon.run(cell, "step", 5, 10, 4000.0, 15)
+soma, axon = x[:, 0], x[:, cell.node - 1]
+```
+
+This puts 4000 pA into the soma from 5 to 10 ms and ends at 15 ms. Each row of
+`x` is the state at one time in `t`. The first columns are the voltages [mV].
+Compartments are numbered from 1, columns from 0.
+
+1. A `Multi` or a `Two` holds what stays the same from run to run: the resting
+   voltage, the compared node, the channels, the solver's tolerance. It is
+   frozen. The stimulus and its site belong to the call.
+2. `_dispatch._run` makes every run. It resolves the cell (`models._resolve`
+   builds or looks up the membrane) and calls `multi.mso_axon` or
+   `two.two_cpt`.
+3. The model function checks its arguments, sets the start and lists the times
+   at which the input switches on or off (`_solve.breakpoints`). The solver
+   restarts at each of them, so that no step passes over an edge.
+4. `_fast.py` gives the settings to the Rust model. `_solve.integrate` makes
+   the call that runs all the segments.
+5. Back come all accepted solver steps, so `t` is not evenly spaced. To compare
+   two traces, interpolate both to the same times.
+
+## Where to look
+
+| Question | Start in |
+|---|---|
+| a channel, the leak, the rest of `Multi` | `multi.membrane`; the equations are in `core.rs` |
+| the shape of the axon or the dendrites | `multi.with_axon`, `multi.with_dendrites` |
+| a conductance of `Two` | `two.get_params`; the equations are in `two.rs` |
+| a synaptic event: onset, peak, site | `synaptic.py` |
+| a constant both languages use | `constants.py`, `_solve.py`, `consts.rs` |
+| does the cell fire? | `_solve.spike_decision`, `_dispatch.spikes` |
+| a threshold | `coincidence.py`, `somatic.py` or `resonance.py`, then `_bisect.py` |
+| a refused argument | `_checks.py`, `_common.py` |
+| many cells or many runs | `_batch.py`, `_parallel.py` |
+
+[The Python port](port.md) lists every module, and which MATLAB file it came
+from.
+
+## Python and Rust
+
+There are two crates. `rust/msoaxon-engine` has the equations, the solver and
+the searches, and must not depend on Python; the tests on GitHub check that.
+`rust/src/lib.rs` is the thin binding, built as the package `msoaxon-core`. It
+reads Python's arguments and returns arrays.
+
+These stay in Python on purpose: the builders (`multi.membrane`,
+`two.get_params`, `synaptic`), plotting and everything random. Noise is drawn
+in Python and passed to Rust as input, so a seed does not depend on the crate.
+
+`segments.rs` and `searches.rs` repeat functions of `_solve.py` and
+`_bisect.py`. Change both sides together: tests compare them bit for bit. The
+equations in `core.rs` keep the order of operations of the old numpy code.
+Reordering a sum moves the last digit, and so the solver's steps.
+
+## The solver
+
+The solver is [diffsol](https://github.com/martinjrobins/diffsol)'s BDF, a
+method for stiff equations, at one fixed version. It is pure Rust, so there is
+no C or Fortran library to build. What `integrate.rs` adds to it:
+
+- The Jacobian has few entries, at known places. The code hands over that
+  pattern and fills it from formulas. In the trial that chose diffsol, a model
+  of 315 states took 28 times less time per step with a sparse matrix than with
+  a full one.
+- diffsol has no largest step. `integrate.rs` limits the growth of the step,
+  and sets a stop time where that is not enough.
+- The step that finds an event ends after it. The state at the event is
+  interpolated, not read from the end of the step.
+- diffsol limits Newton failures over a whole solve. Here the limit is for each
+  step, so that a long run does not fail for its length.
+
+In a search the stretch before the first input is the same at each amplitude.
+`quiet.rs` keeps it, by a key that the model functions and `_fast.py` make from
+the settings. A new setting that changes the cell must be in that key. The
+cache saves time and must never change a result.
+
+## Searches
+
+A cell fires when its node rises above the soma by the criterion, 10 mV unless
+the call says otherwise. A run for a search stops there. A search returns a
+number, not the traces. To look at a strange threshold, run the cell just below
+and just above it and plot the node minus the soma.
+
+Searches for a pair of EPSGs, a current step or a sine run in Rust as a whole.
+A search over an event source of your own calls Python at each amplitude. All
+of them also check that the cell does not fire with no input
+([the spike criterion](literature.md#spike-criterion)).
+
+## Rules of the public functions
+
+- What measures a cell takes the cell first and is named after the quantity
+  (`rheobase_current`). The docstring gives the units.
+- One number comes back as a float, several as a named tuple.
+- A constant of a module cannot be changed between runs, except the few in
+  `_watch.SUPPORTED`: the others were already used when msoaxon was imported.
+- `msoaxon.batch` makes one task per cell and gives each row its own seed.
+  Pools never fork, because a fork of a process with threads can hang.
