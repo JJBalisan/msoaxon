@@ -137,6 +137,15 @@ def warning_filters() -> list[tuple[Any, ...]]:
     ]
 
 
+def _exit_with_parent() -> None:
+    """Waits once on the owner's handle or pipe, even during a long task."""
+    parent = multiprocessing.parent_process()
+    if parent is not None:
+        parent.join()
+        # No owner remains to drain the result queue during normal shutdown.
+        os._exit(1)
+
+
 def worker_init(
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
@@ -173,6 +182,7 @@ def worker_init(
             lineno,
         )
     if started is not None:
+        threading.Thread(target=_exit_with_parent, daemon=True).start()
         started.value = 1
 
 
