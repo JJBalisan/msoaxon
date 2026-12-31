@@ -43,10 +43,9 @@ instead, or that no argument replaces it. The import has put its value into a
 function's default, a preset, a derived array or the Rust side (for example
 `constants.G_NA` into the default morphology `multi.LUMPED` and into `Two`'s
 fractions, and `multi.R_AXIAL` into `with_dendrites`'s default), and a new
-value would change one part of the model only. `docs/migration-2.0.md` has the
-replacements, each run in 1.14.0 and in 2.0. A container in a constant, such as
-a dict, must not be changed in place, and `importlib.reload` of an msoaxon
-module is unsupported.
+value would change one part of the model only. A container in a constant,
+such as a dict, must not be changed in place, and `importlib.reload` of an
+msoaxon module is unsupported.
 
 ### Shared channels and gates
 
@@ -411,8 +410,8 @@ rules. With the `neuroml` dependency
 group (`uv run --group neuroml pytest tests/test_export_neuroml.py`) it also
 checks the schema and runs every file in EDEN 0.2.3, an independent simulator
 with a fixed time step, a first-order method and single precision. Largest
-difference from 1.x's `mode="exact"` over all variants and recorded compartments
-[mV]:
+difference from the numpy equations under scipy's BDF, as msoaxon 1.14.0
+ran them, over all variants and recorded compartments [mV]:
 
 | Protocol | 1 µs | 0.5 µs |
 |---|---|---|
@@ -437,7 +436,8 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of 1.x's `mode="exact"`, except for the
+by hand for every variant, is within 0.02 mV of the same scipy runs, except
+for the
 45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
 (`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
 of 1e-10 they are 0.011 and 0.009 mV.
