@@ -338,6 +338,9 @@ METHODS = {  # the method, and after a comma which call of it
     "lowest_crossing": lambda: resonance.epsg_train_threshold_conductance(
         SILENT, 300.0, ceiling=np.inf
     ),
+    "crossing": lambda: coincidence.coincidence_window_edges(
+        msoaxon.Two(), 0.2, events=_source
+    ),
     "smallest_firing": lambda: _bisect.smallest_firing(
         _fires, 100.0, np.inf, 0.1
     ),

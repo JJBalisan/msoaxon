@@ -345,6 +345,9 @@ RAISING = {
 
 # the same searches, up to amplitudes at which the solver fails
 REAL = {
+    "crossing": lambda f: _bisect.crossing(
+        f, 1e3, 1e30, lambda lo, hi: 0.1, 1e9
+    ),
     "smallest_firing": lambda f: _bisect.smallest_firing(
         lambda x: f(x)[0], 1e3, np.inf, 0.1
     ),
@@ -422,4 +425,5 @@ def test_a_real_solver_failure_ends_the_search(search, cell):
     assert own.failed(caught.value)
     assert not _bisect.Own().failed(caught.value)
     assert amps[-1] == max(amps)
-    assert len(amps) > 2 or search == "halving"  # that starts at the top
+    # these two start where it fails
+    assert len(amps) > 2 or search in ("halving", "crossing")
