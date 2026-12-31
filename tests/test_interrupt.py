@@ -297,7 +297,7 @@ def raised_as_begins(method, error):
 
 
 SILENT = msoaxon.Two(model_type="active-H", node=9)
-METHODS = {
+METHODS = {  # the method, and after a comma which call of it
     "integrator": lambda: coincidence.coincident_threshold(
         SILENT, ceiling=np.inf
     ),
@@ -306,6 +306,9 @@ METHODS = {
     ),
     "smallest_crossing": lambda: coincidence.coincident_threshold(
         SILENT, ceiling=np.inf
+    ),
+    "smallest_crossing, scan": (
+        lambda: resonance.epsg_train_threshold_conductance(SILENT, 300.0)
     ),
     "decide_segments": lambda: coincidence.coincident_threshold(
         SILENT, ceiling=np.inf, events=_source
@@ -330,8 +333,8 @@ METHODS = {
 @pytest.mark.parametrize("method", METHODS)
 def test_an_error_as_a_call_of_rust_begins_is_the_callers(method, look):
     """A search with no ceiling took it for its end and returned inf."""
-    error = LOOKALIKES[look]()
-    with pytest.raises(type(error)) as caught, raised_as_begins(method, error):
+    error, name = LOOKALIKES[look](), method.partition(",")[0]
+    with pytest.raises(type(error)) as caught, raised_as_begins(name, error):
         METHODS[method]()
     assert caught.value is error
     assert vars(error) == {}
