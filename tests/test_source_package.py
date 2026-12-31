@@ -57,3 +57,16 @@ def test_a_test_file_that_reads_what_is_left_out_is_marked():
             found[file.name] = "mark.repository(" in text
     assert found.get("test_docs.py"), "the pattern finds nothing"
     assert all(found.values()), found
+
+
+@pytest.mark.repository("the pull request workflow")
+def test_pull_requests_run_the_suite_in_the_source_package():
+    workflow = REPO / ".github" / "workflows" / "test.yml"
+    text = workflow.read_text(encoding="utf-8")
+    assert "  pull_request:" in text
+    assert '"os": "ubuntu-24.04-arm"' in text
+    build = text.index("uv build --sdist")
+    unpack = text.index("tar -xzf", build)
+    enter = text.index("cd msoaxon-*/", unpack)
+    assert 'python" -m pytest -q tests' in text[enter:]
+    assert 'pytest -q -m repository' in text
