@@ -269,6 +269,63 @@ def test_a_two_goes_by_the_rule_in_both_compartments(monkeypatch):
     assert seen == [2, 2]
 
 
+# a long last internode: at 0.5 ms the far axon has drifted up by 2.98 mV, it
+# rises by 0.39 mV more with no input, and with 1 nS there it spikes
+LONG_END = Multi(
+    v0=-63.0,
+    morph=multi.with_axon(internode_scale=np.r_[np.ones(20), 80.0]),
+)
+
+
+@pytest.mark.parametrize("criterion", [1.0, 2.0, 5.0, 10.0])
+def test_a_spike_elsewhere_that_starts_above_the_criterion_is_seen(criterion):
+    # at 1 and 2 mV compartment 45 is past the criterion when the input
+    # starts, and does not come below it before it spikes: inf was returned
+    for node, spikes in ((1, False), (45, True)):
+        events = synaptic.PairSource(start=0.5, node=node)(0.0, 1.0)
+        t, y = msoaxon.run(
+            LONG_END, "Events", 0.0, 0.0, 1.0, 20.0,
+            syn=synaptic.SynParams(t_end=20.0, events=events),
+        )  # fmt: skip
+        far = y[:, 44] - y[0, 44]
+        assert far[t <= 0.5][-1] == pytest.approx(2.98, abs=0.02)
+        assert (far[t >= 0.5].max() > 80) == spikes
+    with pytest.raises(ValueError, match="no spike at the cell's node") as e:
+        coincidence.coincident_threshold(
+            LONG_END, events=synaptic.PairSource(start=0.5, node=45),
+            criterion=criterion, guess=1.0, ceiling=1.0,
+        )  # fmt: skip
+    assert not isinstance(e.value, msoaxon.FiresWithoutInputError)
+    assert "45 rose" in str(e.value)
+
+
+@pytest.mark.parametrize("criterion", [1.0, 2.0])
+def test_a_drift_past_the_criterion_with_no_spike_after_it_is_silence(
+    criterion,
+):
+    # the same drift, and an input that only the soma gets
+    found = coincidence.coincident_threshold(
+        LONG_END, events=synaptic.PairSource(start=0.5),
+        criterion=criterion, guess=1.0, ceiling=1.0,
+    )  # fmt: skip
+    assert found == np.inf
+
+
+def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
+    rise = coincidence._new_rise
+    soma = np.array([0.0, 0.0, 20.0, 0.0])
+    drifted = np.array([0.0, 12.0, 32.0, 12.0])  # 12 mV above it all along
+    fires = np.array([0.0, 12.0, 90.0, 12.0])
+    falls = np.array([0.0, 12.0, 12.0, 11.0])
+    comes = np.array([0.0, 9.0, 31.0, 9.0])
+    v = np.column_stack([soma, drifted, fires, falls, comes])
+    during = np.array([False, True, True, True])
+    assert rise(v, during, 10.0).tolist() == [False, False, True, False, True]
+    # a soma that falls under an axon that stays is none
+    v = np.column_stack([[0.0, 0.0, -20.0, 0.0], [0.0, 12.0, 12.0, 12.0]])
+    assert rise(v, during[:4], 10.0).tolist() == [False, False]
+
+
 # --- a Two, whatever its input ------------------------------------------------
 
 SPIKED = "compartment 2 has already spiked"
