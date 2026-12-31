@@ -201,7 +201,7 @@ numpy's equations and scipy's solver that the tests compare with is in
 expression (`m**4` is `powf(4.0)`, not `powi`; `np.interp`'s fused multiply-add
 on arm64 is reproduced). On darwin-arm64, where numpy and Rust call the same
 libm, it is bit-identical to the numpy equations.
-Elsewhere it agrees to the golden tolerance ("Agreement contract").
+Elsewhere only the golden tolerance is promised ("Agreement contract").
 Everything the numpy equations handled is
 ported: every stimulus (Synaptic, SynapticPair and Events included), the
 lumped chain and `with_dendrites()` trees, `membrane()` overrides and every model type.

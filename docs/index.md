@@ -20,9 +20,9 @@ Which page answers your question?
 | You want to | Read |
 |---|---|
 | fire a first spike, find a threshold, change the cell | [Quickstart](quickstart.md) |
+| choose between the two models | [The models](models.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
 | know how the port is laid out, and the rules of the API | [The Python port](port.md) |
-| choose between the two models | [The models](models.md) |
 | know the models, every setting and their stimuli | [The models](models.md) |
 | know how the Rust engine runs them, and how close it is to the reference | [The Rust engine](rust.md) |
 | see how the port was checked, and where it differs from the MATLAB on purpose | [Validation](validation.md) |
