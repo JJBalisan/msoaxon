@@ -2012,7 +2012,8 @@ def _trial_spikes(
     model_kw = model_kw or {}
     stim, input_node, input_node2 = site
     lists = [tuple(ev) for ev in event_lists]
-    if source is None and isinstance(criterion, Relative):
+    own = source is None  # the caller's lists: a bad event is named in them
+    if own and isinstance(criterion, Relative):
         source = synaptic.Fixed(tuple(e for ev in lists for e in ev))
     factor = _resolve_criterion(
         criterion,
@@ -2026,7 +2027,7 @@ def _trial_spikes(
     )
     sent = models._handed(model_kw, executor)
     tasks = [
-        (model, lists[i : i + 16], node, v0, sent, factor)
+        (model, lists[i : i + 16], node, v0, sent, factor, i if own else None)
         for i in range(0, len(lists), 16)
     ]
     hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
@@ -2035,12 +2036,14 @@ def _trial_spikes(
 
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
     """spiking_trials' trials of one task: one Rust call."""
-    model, lists, node, v0, model_kw, factor = args
+    model, lists, node, v0, model_kw, factor, place = args
     cell = models._Resolved(model, v0, node, model_kw)
-    run = _dispatch.event_trials(cell, lists[0], T_END, factor=factor)
+    run = _dispatch.event_trials(
+        cell, lists[0], T_END, factor=factor, place=place
+    )
     if run is not None:
         return [spiked for spiked, _ in run(lists)]
-    return [_event_trial((model, ev, *args[2:])) for ev in lists]
+    return [_event_trial((model, ev, *args[2:6])) for ev in lists]
 
 
 def _event_trial(args: tuple[Any, ...]) -> bool:

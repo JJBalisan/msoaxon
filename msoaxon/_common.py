@@ -380,7 +380,7 @@ def check_stimulus(
         check_span(start, stop)
     own = type(syn) is synaptic.SynParams
     if own:
-        syn.only_plain()  # a field may have been set since it was made
+        syn.only_plain(stim_type)  # a field may have been set since
     if stim_type.startswith("EPSG"):
         # it may have been set since (of a class of the caller's: as in 1.x)
         check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
