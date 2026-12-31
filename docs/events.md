@@ -316,7 +316,9 @@ symmetric), with the excitation 3% above the lowest threshold over delay.
 Inhibition can give that threshold a second minimum, so `lowest_threshold` then
 also checks 21 delays over the ±0.5 ms, with one run each (#300).
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
-`inh_jitter` instead when that is given (0.0 holds them fixed).
+`inh_jitter` instead when that is given (0.0 holds them fixed). An event of
+0 nS is no input: it keeps its onset whatever the jitter, and uses no random
+draw, so the noise of the other events is the same with and without it (#477).
 
 `scripts/inhibition_window.py` prints width and centre against `dt_inh` for the
 45-compartment model with KLT present, with the rest balanced, and with KLT

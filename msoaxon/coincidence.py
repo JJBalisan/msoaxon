@@ -2264,8 +2264,10 @@ def _probability_trials(
         d = float(given) if two_sites else given
         for _ in range(n_trials):
             size = amp * rng.normal(1, amp_cv)
-            t1 = START + rng.normal(0, jitter)
-            t2 = START + d + rng.normal(0, jitter)
+            t1, t2 = START, START + d
+            if size != 0:  # EPSGs of 0 nS use no draw (_jittered)
+                t1 = START + rng.normal(0, jitter)
+                t2 = START + d + rng.normal(0, jitter)
             draws.append((size, t1, t2))
     sent = models._handed(model_kw or {}, executor)
     run = (node, v0, tuple(epsg_tau), site, sent, factor)
@@ -2301,11 +2303,11 @@ def _probability_events(
 
     `site`, `epsg_tau` and `named`: see _trial_spikes. A Relative
     criterion's reference follows the source, not the trials' jittered
-    events. An event of no conductance leaves that reference unchanged,
-    but the trials keep it: its onset is one more for the solver and its
-    jitter one more random draw, so a probability with noise can differ
-    (Two(), an axonal PairSource at 6.3 nS, 20 trials, seed 1: 0.45
-    without and 0.50 with a coincident IPSG of 0 nS).
+    events. An event of no conductance leaves that reference unchanged
+    and uses no random draw (_jittered), so the trials' other events are
+    the same with and without it (#477). The trials keep it, at its own
+    onset: that is one more for the solver to stop at, which can decide a
+    trial within rounding of the criterion.
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
@@ -2359,6 +2361,10 @@ def _jittered(
 ) -> Any:
     """One event of a trial, with its onset drawn (_probability_events).
 
+    An event of 0 nS (or -0.0) keeps its onset, whatever the jitter, and
+    uses no draw: the draws after it are those of a call without it
+    (#477). As any onset, one before 0 ms is moved there.
+
     An Event itself is read here, once, and checked as read: this is
     another reading than the one of the onsets' check, so its onset is
     held to be finite again.
@@ -2367,11 +2373,15 @@ def _jittered(
         t, node, g, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
         if t - t != 0.0:  # changed since the onsets were checked
             _checks.all_finite_1x("event onsets", [t])
-        width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
-        return synaptic.Event(
-            max(t + rng.normal(0, width), 0.0), node, g, tau, e_rev
-        )
-    # of a class of the caller's: as in 1.x, statement for statement
+        if g != 0:
+            width = jitter if e_rev >= 0 or inh_jitter is None else inh_jitter
+            t = t + rng.normal(0, width)
+        return synaptic.Event(max(t, 0.0), node, g, tau, e_rev)
+    # of a class of the caller's: as in 1.x, statement for statement, but
+    # for its g, which is read first (one that is no dataclass is refused
+    # below, unread)
+    if dataclasses.is_dataclass(e) and e.g == 0:
+        return dataclasses.replace(e, t=max(e.t, 0.0))
     return dataclasses.replace(
         e,
         t=max(
@@ -4093,6 +4103,10 @@ def spike_probability(
     that delay (see coincidence_window()) and amplitude, with the same noise:
     every onset moves by N(0, jitter) ms, those of inhibitory events (a
     reversal below 0 mV) by N(0, inh_jitter) instead if that is given.
+    An event of 0 nS is no input: it keeps its onset, whatever the jitter,
+    and uses no random draw, so the other events' noise is the same with
+    and without it (#477; msoaxon 2.0 used one, which moved the draws
+    after it). It is checked like any event.
     The delays are signed. An onset before 0 ms that the jitter gives, or a
     source of your own, is moved to 0 ms (see Raises).
 
@@ -4249,7 +4263,9 @@ def bilateral_spike_probability(
     events with gamma distributions, 320 us one of their half-widths,
     which is narrower). One seeded generator draws everything, so a seed
     reproduces the result whatever the worker count. A trial in which no fibre
-    releases runs without input (#301).
+    releases runs without input (#301). A fibre whose peak comes out at 0 nS
+    has used its draws, since its peak is one of them; each fibre uses the
+    same number whatever its peak, so this moves no other fibre's.
 
     Args:
         cell: The model: a models.Multi or models.Two.
