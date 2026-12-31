@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, constants as C, multi
+from msoaxon import Multi, constants as C, multi, plotting, spiking
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 FIELDS = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
@@ -168,3 +168,68 @@ def test_the_axon_s_h_curve_needs_an_axon_in_one_run_of_numbers():
     )
     # without the axon's own curve the order does not matter
     assert multi.membrane(-68.0, morph=OTHER_ORDER, rebalance_rest=True)
+
+
+# --- spiking.py and plotting.py: the default layout only ---------------------
+
+STEP = ("step", 1.0, 2.0, 4000.0, 3.0)
+GRAPH = {"node": 3, "tEnd": 3.0, "start": 1.0}
+MULTI_GRAPHS = ("Contour", "MultiCompartment", "ModelComparison")
+MULTI_GRAPHS += ("NodeComparison", "Multigraph")
+
+
+def test_spiking_refuses_a_run_of_a_shorter_cell():
+    _, x = msoaxon.run(Multi(node=3, morph=SHORT), *STEP)
+    assert x.shape[1] == 49  # 7 voltages and 42 gates
+    assert refusal(lambda: spiking.spiking(x, 10.0, "multi")) == (
+        "x has 49 columns, which is no run of the default layout: that "
+        "has 45 columns for its voltages alone, or 315 and more with the "
+        "gates. The first 45 columns are read as the voltages of the "
+        "default chain, and of a shorter cell some would be gates"
+    )
+
+
+@pytest.mark.parametrize("columns", [46, 100, 314])
+def test_spiking_refuses_what_may_hold_gates_in_its_first_45_columns(columns):
+    text = refusal(
+        lambda: spiking.spiking(np.zeros((4, columns)), 10.0, "Mult")
+    )
+    assert text.startswith(f"x has {columns} columns, which is no run of")
+
+
+@pytest.mark.parametrize("morph", [None, HILLOCK, BUILT])
+def test_spiking_takes_a_run_of_45_compartments_and_more(morph):
+    _, x = msoaxon.run(Multi(node=3, morph=morph), *STEP)
+    assert spiking.spiking(x, 10.0, "multi").shape == (len(x), 45)
+    assert spiking.spiking(x[:, :45], 10.0, "multi").shape == (len(x), 45)
+
+
+@pytest.mark.parametrize("kind", MULTI_GRAPHS)
+def test_graphing_refuses_a_run_of_a_shorter_cell(kind):
+    t, y = msoaxon.run(Multi(node=3, morph=SHORT), *STEP)
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    text = refusal(
+        lambda: plotting.graphing({**GRAPH, "Type": kind}, t, y, t2, x, t2, x)
+    )
+    assert text.startswith("y has 49 columns, which is no run of the default")
+
+
+def test_the_event_window_refuses_a_run_of_a_shorter_cell():
+    t, y = msoaxon.run(Multi(node=3, morph=SHORT), *STEP)
+    graph = {**GRAPH, "Type": "Contour"}
+    text = refusal(
+        lambda: plotting.graph_window(graph, t, y, None, None, "event")
+    )
+    assert text.startswith("y has 49 columns, which is no run of the default")
+    # a window that was given is not read from the run
+    assert plotting.graph_window(graph, t, y, None, None, (0.0, 2.0)) == (
+        0.0,
+        2.0,
+    )
+
+
+def test_a_two_compartment_graph_is_no_run_of_the_default_layout():
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    for kind in ("TwoCompartment", "ModelComparison2"):
+        fig = plotting.graphing({**GRAPH, "Type": kind}, t2, x, t2, x, t2, x)
+        plotting.plt.close(fig)
