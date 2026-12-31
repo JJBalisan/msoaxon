@@ -201,7 +201,12 @@ def refuse_handed_on(kw: dict[str, Any]) -> None:
         TypeError: Naming the keyword, as msoaxon.run does.
     """
     for name in kw:
-        if type(name) is str and name in ("I", "stim_type", "amp"):
+        if name in ("I", "stim_type", "amp"):
+            if type(name) is not str:
+                # it only equals the old name, so no hint is about it
+                raise TypeError(
+                    f"msoaxon.run() got an unexpected keyword argument {name!r}"
+                )
             _unknown_keyword(
                 TypeError(
                     f"mso_axon() got an unexpected keyword argument {name!r}"
@@ -474,21 +479,20 @@ def _removed_keyword(cell: object, kw: dict[str, Any]) -> None:
     if not isinstance(cell, models.Multi | models.Two):
         return  # _run says what a cell is
     for name in kw:
-        if type(name) is not str:
-            continue
         hint = _removed.cell_keyword(name)
         if hint is None or name in ("mem", "mode"):
             continue
+        refusal = f"msoaxon.run() got an unexpected keyword argument {name!r}"
+        if type(name) is not str:
+            # it only equals the old name, so the hint is not about it
+            raise TypeError(refusal)
         two_cell = isinstance(cell, models.Two)
         model = two.two_cpt if two_cell else multi.mso_axon
         held = ("model_type", *(dict(cell.params or ()) if two_cell else ()))
         valid = _keywords.describe(
             name, _keywords.keywords(model, (*_NOT_KEYWORDS, *held))
         )
-        raise TypeError(
-            f"msoaxon.run() got an unexpected keyword argument {name!r}. "
-            f"{hint} {valid}"
-        )
+        raise TypeError(f"{refusal}. {hint} {valid}")
 
 
 _RUN_NAMES = ("start", "stop", "amp", "t_end", "input_node", "input_node2")
