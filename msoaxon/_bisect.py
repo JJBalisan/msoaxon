@@ -317,7 +317,7 @@ def smallest_crossing(
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
     descent = float(descent)
     if not descent > 1:
-        raise ValueError(f"descent must be > 1, got {descent!r}")
+        raise ValueError(f"descent must be > 1, got {_checks.quoted(descent)}")
     pts, x = [], guess
     lo = hi = None
     while lo is None or hi is None:
@@ -659,9 +659,9 @@ def check_positive(name: str, value: float) -> None:
     """
     _checks.check_number(**{name: value})
     if not value > 0:
-        raise ValueError(f"{name} must be > 0, got {value!r}")
+        raise ValueError(f"{name} must be > 0, got {_checks.quoted(value)}")
     if value == math.inf:
-        raise ValueError(f"{name} must be finite, got {value!r}")
+        raise ValueError(f"{name} must be finite, got {_checks.quoted(value)}")
 
 
 def start(guess: float, ceiling: float) -> float:

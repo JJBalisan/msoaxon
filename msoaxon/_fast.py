@@ -1001,7 +1001,7 @@ def _build(
             t_syn=_f64(s.t_syn),
             g_syn=_f64(s.g_syn),
             vsyn=float(s.VsynE),
-            diff=float(s.diff),
+            diff=_checks.one_float("syn.diff", s.diff),
         )
     if stim_type == "Events":
         # "amp" is the run's amp, which scales every event's peak
@@ -1081,7 +1081,7 @@ def _build_two(
             t_syn=_f64(s.t_syn),
             g_syn=_f64(s.g_syn),
             vsyn=float(s.VsynE),
-            diff=float(s.diff),
+            diff=_checks.one_float("syn.diff", s.diff),
         )
     if stim_type == "Events":
         stim.update(

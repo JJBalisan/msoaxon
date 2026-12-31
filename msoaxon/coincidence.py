@@ -587,12 +587,14 @@ def _check_site(
     elif events is not None and not isinstance(criterion, Relative):
         if input_node2 is not None:
             raise ValueError(
-                f"input_node2={input_node2} does not apply with events, which "
+                f"input_node2={_checks.quoted(input_node2, str)} does not "
+                "apply with events, which "
                 "bring their own compartments"
             )
         if input_node != 1:
             raise ValueError(
-                f"input_node={input_node} does not apply with events, which "
+                f"input_node={_checks.quoted(input_node, str)} does not apply "
+                "with events, which "
                 "bring their own compartments"
             )
     elif stim not in ("EPSGpair", "EPSGbilateral"):
@@ -603,7 +605,7 @@ def _check_site(
     elif input_node2 is not None and stim != "EPSGbilateral":
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral" (or with dt_inh '
-            f"or inh), got input_node2={input_node2} with "
+            f"or inh), got input_node2={_checks.quoted(input_node2, str)} with "
             f"{_checks.quoted(stim)}"
         )
 
@@ -612,7 +614,8 @@ def _check_delay(source: synaptic.Source | None, delay: float) -> None:
     """Rejects a delay for an event list that has none."""
     if isinstance(source, synaptic.Fixed) and delay != 0.0:
         raise ValueError(
-            f"a fixed event tuple has no delay (got {delay}); pass an event "
+            f"a fixed event tuple has no delay (got "
+            f"{_checks.quoted(delay, str)}); pass an event "
             "source such as synaptic.PairSource to vary it"
         )
 
@@ -624,8 +627,10 @@ def _outside_run(i: int, t_ms: float, delay_ms: float) -> str:
     because a search tries delays that nobody gave (#505).
     """
     return (
-        f"events[{i}].t must be in [0, t_end={T_END}), got {t_ms} at "
-        f"delay={delay_ms!r} ms: every event must be inside the run at "
+        f"events[{i}].t must be in [0, t_end={T_END}), got "
+        f"{_checks.quoted(t_ms, str)} at "
+        f"delay={_checks.quoted(delay_ms)} ms: every event must be inside "
+        "the run at "
         "each delay that is given or that a search tries (a search "
         "tries negative delays too), so place the events with room "
         f"for them (the default onset is {START:g} ms)"
@@ -679,13 +684,15 @@ def _check_pair_delay(delay: float, name: str = "delay") -> None:
     """
     if delay < -START:
         raise ValueError(
-            f"{name} must be >= {-START:g} ms, got {delay!r}: the first EPSG "
+            f"{name} must be >= {-START:g} ms, got "
+            f"{_checks.quoted(delay)}: the first EPSG "
             f"starts at {START:g} ms, so the second would start before the "
             f"run, at {START + delay:g} ms"
         )
     if delay > 0 and not _checks.starts_in_run(START + delay, T_END):
         raise ValueError(
-            f"{name} must be < {T_END - START:g} ms, got {delay!r}: the first "
+            f"{name} must be < {T_END - START:g} ms, got "
+            f"{_checks.quoted(delay)}: the first "
             f"EPSG starts at {START:g} ms and the run ends at {T_END:g} ms, "
             f"so the second would start at {START + delay:g} ms, not within "
             "the run"
@@ -1274,13 +1281,16 @@ def _calibrate_gna2(
     if not ceiling > target:
         raise _checks.fault(
             ValueError,
-            f"ceiling {ceiling!r} must be above target {target!r}",
+            f"ceiling {_checks.quoted(ceiling)} must be above target "
+            f"{_checks.quoted(target)}",
             "ceiling",
         )
     lo, hi = bracket
     _checks.only_plain("bracket", (lo, hi))
     if not 0 < lo < hi:
-        raise ValueError(f"bracket needs 0 < low < high, got {bracket!r}")
+        raise ValueError(
+            f"bracket needs 0 < low < high, got {_checks.quoted(bracket)}"
+        )
     _checks.check_finite(bracket=hi, ceiling=ceiling, delay=delay)
     _check_pair_delay(delay)
     samples = _checks.count("samples", samples, 2)
@@ -1324,8 +1334,11 @@ def _calibrate_gna2(
     with _common.rest_warnings(None):
         if residual(log_lo) <= 0:
             raise ValueError(
-                f"no gNa2 in {bracket!r} nS brings the threshold down to "
-                f"{target!r} nS at node {node}, v0 {v0!r}: at the low end, "
+                f"no gNa2 in "
+                f"{_checks.quoted(bracket)} nS brings the threshold down "
+                "to "
+                f"{_checks.quoted(target)} nS at node {node}, v0 "
+                f"{_checks.quoted(v0)}: at the low end, "
                 f"gNa2 {lo!r} nS, it is {found[log_lo]!r} nS (0: fires "
                 f"with no input), already at or below the target, so a "
                 f"crossing above it would be one where more gNa2 stops the "
@@ -1343,12 +1356,14 @@ def _calibrate_gna2(
         )
         if crossing is None:
             raise ValueError(
-                f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS "
-                f"at node {node}, v0 {v0!r}: the threshold crosses it "
+                f"no gNa2 in {_checks.quoted(bracket)} nS gives threshold "
+                f"{_checks.quoted(target)} nS "
+                f"at node {node}, v0 "
+                f"{_checks.quoted(v0)}: the threshold crosses it "
                 f"between none of {samples} log-spaced samples; the "
                 f"thresholds at the ends are {found[log_lo]!r} and "
                 f"{found[log_hi]!r} (0: fires with no input; inf: none up "
-                f"to the ceiling, {ceiling!r})"
+                f"to the ceiling, {_checks.quoted(ceiling)})"
             )
         log_g = optimize.brentq(
             residual, *crossing, xtol=rel_tol / 2, rtol=1e-15
@@ -1366,13 +1381,16 @@ def _calibrate_gna2(
     miss = abs(th / target - 1.0) if 0.0 < th < math.inf else math.inf
     if not miss <= rel_tol:
         raise ValueError(
-            f"no gNa2 in {bracket!r} nS gives threshold {target!r} nS at "
-            f"node {node}, v0 {v0!r}: the threshold jumps across it near "
+            f"no gNa2 in {_checks.quoted(bracket)} nS gives threshold "
+            f"{_checks.quoted(target)} nS at "
+            f"node {node}, v0 "
+            f"{_checks.quoted(v0)}: the threshold jumps across it near "
             f"gNa2 {g!r} nS (or falls there more steeply than rel_tol "
             f"resolves), where the search converged; there it is {th!r} "
             f"nS (0: fires with no input; inf: none up to the ceiling, "
-            f"{ceiling!r}), {miss:.3g} off relative to the target, more "
-            f"than rel_tol {rel_tol!r}"
+            f"{_checks.quoted(ceiling)}), {miss:.3g} off relative to the "
+            "target, more "
+            f"than rel_tol {_checks.quoted(rel_tol)}"
         )
     return GNa2Calibration(g, th)
 
@@ -1484,7 +1502,7 @@ def _half_width(
     """
     _checks.only_plain("margin", margin)
     if not margin >= 0:
-        raise ValueError(f"margin must be >= 0, got {margin!r}")
+        raise ValueError(f"margin must be >= 0, got {_checks.quoted(margin)}")
     _checks.check_all_finite("delays", delays)
     _checks.check_curve("delays", delays, "thresholds", thresholds)
     delays, thresholds = (
@@ -1526,8 +1544,10 @@ def _check_margin(margin: float, rel_tol: float) -> None:
     if margin < rel_tol:
         raise _checks.fault(
             ValueError,
-            f"margin must be at least rel_tol, got margin={margin!r} with "
-            f"rel_tol={rel_tol!r}: the threshold that the margin is above is "
+            f"margin must be at least rel_tol, got "
+            f"margin={_checks.quoted(margin)} with "
+            f"rel_tol={_checks.quoted(rel_tol)}: the threshold that the "
+            "margin is above is "
             "found to within rel_tol only. Lower rel_tol or raise the margin",
             "margin",
         )
@@ -1541,7 +1561,9 @@ def _check_max_delay(max_delay: float) -> None:
     """
     _checks.check_finite(max_delay=max_delay)
     if max_delay < 0:
-        raise ValueError(f"max_delay must be >= 0, got {max_delay!r}")
+        raise ValueError(
+            f"max_delay must be >= 0, got {_checks.quoted(max_delay)}"
+        )
 
 
 def _window(
@@ -1615,7 +1637,9 @@ def _window(
         _bisect.check_positive("rel_tol", rel_tol)
         _check_margin(margin, rel_tol)
     elif threshold <= 0:
-        raise ValueError(f"threshold must be > 0, got {threshold!r}")
+        raise ValueError(
+            f"threshold must be > 0, got {_checks.quoted(threshold)}"
+        )
     _check_pair_delay(max_delay, "max_delay")  # the search begins at it
     site, model_kw = (stim, input_node, input_node2), model_kw or {}
     factor = _resolve_criterion(
@@ -1767,8 +1791,9 @@ def _best_delay(
     _bisect.check_positive("delay_tol", delay_tol)
     if 0 < span < delay_tol:  # the search then ends where it starts
         raise ValueError(
-            f"delay_tol must not be above span, got delay_tol={delay_tol!r} "
-            f"and span={span!r}"
+            f"delay_tol must not be above span, got "
+            f"delay_tol={_checks.quoted(delay_tol)} "
+            f"and span={_checks.quoted(span)}"
         )
     _bisect.check_positive("rel_tol", rel_tol)
     source = _source(events)
@@ -1776,7 +1801,8 @@ def _best_delay(
     _check_in_run(source, (-span, span))
     if source is None and span > START:  # the delays tried go down to -span
         raise ValueError(
-            f"span must be <= {START:g} ms for the EPSG pair, got {span!r}: "
+            f"span must be <= {START:g} ms for the EPSG pair, got "
+            f"{_checks.quoted(span)}: "
             f"the first EPSG starts at {START:g} ms, so at a delay of -span "
             "the second would start before the run"
         )
@@ -1904,7 +1930,9 @@ def _window_edges(
         _check_margin(margin, rel_tol)
     if reference is not None:
         if reference[1] <= 0:
-            raise ValueError(f"reference[1] must be > 0, got {reference[1]!r}")
+            raise ValueError(
+                f"reference[1] must be > 0, got {_checks.quoted(reference[1])}"
+            )
         if math.isfinite(reference[1]):
             # lowest_threshold gives (nan, inf) where nothing fires
             _checks.check_finite(**{"reference[0]": reference[0]})
@@ -2033,6 +2061,41 @@ def _trial_spikes(
     ]
     hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
     return np.array([hit for chunk in hits for hit in chunk], bool)
+
+
+def _in_event_lists(
+    error: Exception,
+    cell: models._Resolved,
+    lists: Sequence[tuple[synaptic.Event, ...]],
+) -> Exception | None:
+    """Returns a bad event's error with its place in event_lists (#486).
+
+    The check that found it saw one list, or all of them as one. The lists
+    are looked at again only now, so that good ones cost nothing. None if
+    the error is another one, or about an event of a class of the caller's,
+    which is not read twice.
+    """
+
+    def said(e: Exception) -> str:
+        # without the event's name before and the function's after
+        return str(e).partition(" ")[2].partition(" (events[")[0]
+
+    if not str(error).startswith("events["):
+        return None
+    n_max = _dispatch.last_event_node(cell, dict(cell.kw or {}))
+    for i, events in enumerate(lists):
+        if any(type(e) is not synaptic.Event for e in events) or not events:
+            continue
+        try:
+            synaptic.check_events(events, n_max, T_END)
+        except (TypeError, ValueError) as found:
+            if type(found) is type(error) and said(found) == said(error):
+                name = str(found).partition(" ")[0]
+                name = name.replace("events", f"event_lists[{i}]", 1)
+                return _checks.fault(
+                    type(found), f"{name} {said(found)}", name, "spiking_trials"
+                )
+    return None
 
 
 def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
@@ -3167,7 +3230,9 @@ def _prepulse_thresholds(
     _checks.check_finite(g_pre=g_pre, delay=delay)
     if not g_pre >= 0:  # as fibre_events' g (#431)
         raise _checks.fault(
-            ValueError, f"g_pre must be >= 0, got {g_pre!r}", "g_pre"
+            ValueError,
+            f"g_pre must be >= 0, got {_checks.quoted(g_pre)}",
+            "g_pre",
         )
     sources = [
         synaptic.PairSource(tau=tuple(epsg_tau), pre=((dt, g_pre),))
@@ -4220,13 +4285,19 @@ def spiking_trials(
             before it runs (with its group of 16), after
             a Relative criterion's own runs, not all beforehand.
     """
-    return _trial_spikes(
-        models._enter(cell, fn="spiking_trials", run={"max_step": max_step}),
-        event_lists,
-        workers,
-        executor,
-        criterion=criterion,
+    resolved = models._enter(
+        cell, fn="spiking_trials", run={"max_step": max_step}
     )
+    lists = [tuple(ev) for ev in event_lists]
+    try:
+        return _trial_spikes(
+            resolved, lists, workers, executor, criterion=criterion
+        )
+    except (TypeError, ValueError) as error:
+        named = _in_event_lists(error, resolved, lists)
+        if named is None:
+            raise
+        raise named from None
 
 
 @_keywords.checked
@@ -4460,7 +4531,8 @@ def itd_tuning(
     """
     if kw.get("repeats", 1) != 1:
         raise ValueError(
-            f"itd_tuning gives one sweep, not repeats={kw['repeats']!r}: it "
+            f"itd_tuning gives one sweep, not "
+            f"repeats={_checks.quoted(kw['repeats'])}: it "
             "would pay for them all and return the first. Use "
             "bilateral_spike_probability for separate repeats"
         )

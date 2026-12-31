@@ -69,7 +69,10 @@ def soma_voltage(
         _checks.check_finite(v0=v0, t0=t0, t1=t1, dt=dt)
         _bisect.check_positive("dt", dt)
         if t1 < t0:
-            raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
+            raise ValueError(
+                f"t1 must be >= t0, got t0={_checks.quoted(t0, str)}, "
+                f"t1={_checks.quoted(t1, str)}"
+            )
         _checks.check_run(t, x)
     except (TypeError, ValueError) as error:
         _checks.name_caller(error, _SOMA_VOLTAGE)
@@ -216,7 +219,7 @@ def passive_response(
         # the model's words, and then whose it is
         raise _checks.fault(
             ValueError,
-            f"amp must be finite, got {amp!r}",
+            f"amp must be finite, got {_checks.quoted(amp)}",
             "amp",
             "passive_response",
         )
@@ -224,7 +227,7 @@ def passive_response(
     if n_grid < MIN_GRID:
         raise _checks.fault(
             ValueError,
-            f"n_grid must be >= {MIN_GRID}, got {n_grid!r}",
+            f"n_grid must be >= {MIN_GRID}, got {_checks.quoted(n_grid)}",
             "n_grid",
             "passive_response",
         )
@@ -307,7 +310,9 @@ def tuning_summary(
     _checks.check_curve("x", x, "p", p)
     _checks.check_all_finite("p", p)
     if np.any((np.asarray(p, float) < 0) | (np.asarray(p, float) > 1)):
-        raise ValueError(f"p must be probabilities in [0, 1], got {p!r}")
+        raise ValueError(
+            f"p must be probabilities in [0, 1], got {_checks.quoted(p)}"
+        )
     x, p = np.asarray(x, float), np.asarray(p, float)
     i = int(np.argmax(p))
     peak = float(p[i])

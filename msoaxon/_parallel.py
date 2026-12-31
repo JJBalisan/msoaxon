@@ -500,7 +500,8 @@ def _whole(workers: Any) -> int | None:
             else "a negative number ran in this process before: pass 1"
         )
         raise ValueError(
-            f"workers must be >= 1, or None for all CPUs, got {workers!r} "
+            f"workers must be >= 1, or None for all CPUs, got "
+            f"{_checks.quoted(workers)} "
             f"({before})"
         )
     return number

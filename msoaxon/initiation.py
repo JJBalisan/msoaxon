@@ -265,7 +265,9 @@ def _lead(lead: float) -> float:
         _checks.check_finite_or_inf(lead=lead)
         _checks.check_not_negative(lead=lead)
     except ArithmeticError:  # comparing Decimal("NaN")
-        raise ValueError(f"lead must be a number, got {lead!r}") from None
+        raise ValueError(
+            f"lead must be a number, got {_checks.quoted(lead)}"
+        ) from None
     try:
         out = float(lead)
         fits = not math.isinf(out) or bool(lead == out)  # Decimal("1e999")
@@ -273,7 +275,8 @@ def _lead(lead: float) -> float:
         fits = False
     if not fits:
         raise ValueError(
-            f"lead must be a number that fits a float, got {lead!r}"
+            f"lead must be a number that fits a float, got "
+            f"{_checks.quoted(lead)}"
         )
     return out
 
@@ -343,10 +346,15 @@ def spike_sites(
         reference = _checks.whole("reference", reference)
     eligible = _sites(morph, labels)
     if len(eligible) == 0:
-        raise ValueError(f"no compartment is labelled any of {tuple(labels)}")
+        raise ValueError(
+            f"no compartment is labelled any of "
+            f"{_checks.quoted(tuple(labels), str)}"
+        )
     ref = int(eligible[-1]) if reference is None else reference - 1
     if not 0 <= ref < n:
-        raise ValueError(f"reference must be 1..{n}, got {reference}")
+        raise ValueError(
+            f"reference must be 1..{n}, got {_checks.quoted(reference, str)}"
+        )
     soma = [i for i, name in enumerate(morph.labels) if name == "soma"]
     sites, times, every = _fast._ext.find_spikes(
         # Rust copies the columns it reads, and a packed array whole
@@ -685,7 +693,8 @@ def _doubt_text(lead: float, short: int, cut: int) -> str:
         cut: How many spikes the widest window cannot hold (_doubts).
     """
     parts = [
-        f"initiation_fractions: with the look-back of lead={lead!r} ms "
+        f"initiation_fractions: with the look-back of "
+        f"lead={_checks.quoted(lead)} ms "
         "some start sites may be wrong."
     ]
     if short:

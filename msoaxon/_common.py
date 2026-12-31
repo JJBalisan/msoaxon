@@ -191,7 +191,7 @@ def check_v0(v0: float, where: str = "") -> None:
     if not low <= number <= high:
         raise _checks.fault(
             ValueError,
-            f"v0 must be from {low:g} to {high:g} mV, got {v0!r}",
+            f"v0 must be from {low:g} to {high:g} mV, got {_checks.quoted(v0)}",
             "v0",
             where,
         )
@@ -244,7 +244,8 @@ def check_args(
     )
     if stim_type in ("ramp", "ramp2") and not stop > start:
         raise ValueError(
-            f"ramp needs stop > start, got start={start}, stop={stop}"
+            f"ramp needs stop > start, got start={_checks.quoted(start, str)}, "
+            f"stop={_checks.quoted(stop, str)}"
         )
     return node, input_node
 
@@ -280,11 +281,13 @@ def check_cell(
     input_node = _checks.whole("input_node", input_node)
     if not min_node <= node <= node_max:
         raise ValueError(
-            f"node must be {min_node}..{node_max} (1-indexed), got {node}"
+            f"node must be {min_node}..{node_max} (1-indexed), got "
+            f"{_checks.quoted(node, str)}"
         )
     if not 1 <= input_node <= n_max:
         raise ValueError(
-            f"input_node must be 1..{n_max} (1-indexed), got {input_node}"
+            f"input_node must be 1..{n_max} (1-indexed), got "
+            f"{_checks.quoted(input_node, str)}"
         )
     return node, input_node
 
@@ -362,7 +365,8 @@ def check_stimulus(
         if stop_on_spike <= 0:  # -inf too
             raise _checks.fault(
                 ValueError,
-                f"stop_on_spike must be > 0, got {stop_on_spike!r}: it is "
+                f"stop_on_spike must be > 0, got "
+                f"{_checks.quoted(stop_on_spike)}: it is "
                 "how far the compared compartment must rise above the soma "
                 "[mV] to end the run. Give a positive criterion, such as 10",
                 "stop_on_spike",
@@ -370,7 +374,8 @@ def check_stimulus(
             )
         if not stop_on_spike > -math.inf:  # nan
             raise ValueError(
-                f"stop_on_spike must be finite or inf, got {stop_on_spike!r}"
+                f"stop_on_spike must be finite or inf, got "
+                f"{_checks.quoted(stop_on_spike)}"
             )
     if stim_type != "Events":
         _checks.check_finite(start=start)
@@ -407,7 +412,8 @@ def check_span(start: float, stop: float) -> None:
     """Raises ValueError for a stimulus that stops before it starts."""
     if stop < start:
         raise ValueError(
-            f"stop must be >= start, got start={start}, stop={stop}"
+            f"stop must be >= start, got start={_checks.quoted(start, str)}, "
+            f"stop={_checks.quoted(stop, str)}"
         )
 
 
@@ -455,16 +461,18 @@ def check_times(
         if tol is not None:
             _one_number(tol=tol)
     if not t_end > 0:
-        raise ValueError(f"t_end must be > 0, got {t_end!r}")
+        raise ValueError(f"t_end must be > 0, got {_checks.quoted(t_end)}")
     if not math.isfinite(t_end):
-        raise ValueError(f"t_end must be finite, got {t_end!r}")
+        raise ValueError(f"t_end must be finite, got {_checks.quoted(t_end)}")
     if max_step is not None and not max_step > 0:
-        raise ValueError(f"max_step must be > 0, got {max_step!r}")
+        raise ValueError(
+            f"max_step must be > 0, got {_checks.quoted(max_step)}"
+        )
     if tol is not None:
         if not tol > 0:
-            raise ValueError(f"tol must be > 0, got {tol!r}")
+            raise ValueError(f"tol must be > 0, got {_checks.quoted(tol)}")
         if not math.isfinite(tol):
-            raise ValueError(f"tol must be finite, got {tol!r}")
+            raise ValueError(f"tol must be finite, got {_checks.quoted(tol)}")
 
 
 def input_error(
@@ -520,11 +528,13 @@ def input_error(
         at = text.removeprefix(short)
         if max_step is None:
             return ValueError(
-                f"t_end={t_end!r} ms is too short for a run: the solver "
+                f"t_end={_checks.quoted(t_end)} ms is too short for a "
+                "run: the solver "
                 f"cannot step at {at} ms. Give a longer t_end"
             )
         return ValueError(
-            f"max_step={max_step!r} ms is too short: the solver cannot "
+            f"max_step={_checks.quoted(max_step)} ms is too short: the "
+            "solver cannot "
             f"step at {at} ms. Give a longer max_step"
         )
     return None
@@ -1329,7 +1339,7 @@ def stimulus(
         g_syn=g_syn,
         VsynE=v_syn,
         diff=diff,
-        inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau)),
+        inv_peak=synaptic._inv_peak(syn.epsg_tau, name="syn.epsg_tau"),
         slope=slope,
         t_top=t_top,
         two_pi_f=two_pi_f,

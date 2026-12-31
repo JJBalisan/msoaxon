@@ -42,7 +42,9 @@ def _floats(
         if not np.issubdtype(array.dtype, np.floating):
             array = array.astype(float)
     except (TypeError, ValueError):
-        raise ValueError(f"{name} must be numbers, got {values!r}") from None
+        raise ValueError(
+            f"{name} must be numbers, got {_checks.quoted(values)}"
+        ) from None
     if array.ndim != ndim:
         raise ValueError(
             f"{name} must be {ndim}-dimensional, got shape {array.shape}"

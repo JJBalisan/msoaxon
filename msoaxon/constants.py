@@ -295,7 +295,7 @@ def h_reversal(
     if not e_k < ih_reversal < e_na:
         raise ValueError(
             f"ih_reversal must be between E_K ({e_k:g} mV) and E_Na "
-            f"({e_na:g} mV), got {ih_reversal}"
+            f"({e_na:g} mV), got {_checks.quoted(ih_reversal, str)}"
         )
     return None if ih_reversal == E_H else float(ih_reversal)
 
@@ -330,7 +330,7 @@ def h_axon_curve(
     ):
         raise ValueError(
             "ih_axon_curve must be two finite numbers, the midpoint and the "
-            f"slope factor > 0 [mV], got {ih_axon_curve!r}"
+            f"slope factor > 0 [mV], got {_checks.quoted(ih_axon_curve)}"
         )
     return curve
 
@@ -425,7 +425,10 @@ def gate_fits(
     if tau is not None:
         _checks.check_number(kht_tau=tau)
     if not (np.isfinite(ih_slope) and ih_slope > 0 and 1 / ih_slope < np.inf):
-        raise ValueError(f"ih_slope must be finite and > 0, got {ih_slope}")
+        raise ValueError(
+            f"ih_slope must be finite and > 0, got "
+            f"{_checks.quoted(ih_slope, str)}"
+        )
     try:
         fit = _floats(ih_tau_fit, "ih_tau_fit")
     except (TypeError, OverflowError) as error:
@@ -440,16 +443,25 @@ def gate_fits(
     ):
         raise ValueError(
             "ih_tau_fit must be four finite numbers (c, a, v, w) with c and w "
-            f"> 0 and a >= 0, got {ih_tau_fit}"
+            f"> 0 and a >= 0, got {_checks.quoted(ih_tau_fit, str)}"
         )
     if not np.isfinite(vhalf):
-        raise ValueError(f"kht_vhalf must be finite, got {vhalf}")
+        raise ValueError(
+            f"kht_vhalf must be finite, got {_checks.quoted(vhalf, str)}"
+        )
     if not (np.isfinite(slope) and slope > 0):
-        raise ValueError(f"kht_slope must be finite and > 0, got {slope}")
+        raise ValueError(
+            f"kht_slope must be finite and > 0, got "
+            f"{_checks.quoted(slope, str)}"
+        )
     if power not in (1, 2):
-        raise ValueError(f"kht_power must be 1 or 2, got {power}")
+        raise ValueError(
+            f"kht_power must be 1 or 2, got {_checks.quoted(power, str)}"
+        )
     if tau is not None and not (np.isfinite(tau) and tau > 0):
-        raise ValueError(f"kht_tau must be finite and > 0, got {tau}")
+        raise ValueError(
+            f"kht_tau must be finite and > 0, got {_checks.quoted(tau, str)}"
+        )
     c, a, v, w = fit
     return GateFits(
         1.0 / float(ih_slope),
@@ -518,7 +530,7 @@ def two_gate_h(
         raise ValueError(
             "ih_two_gate must be a constants.TwoGateH (fast_share, fast, "
             "slow), fast and slow each the seven finite numbers of HTau, got "
-            f"{two_gate!r}"
+            f"{_checks.quoted(two_gate)}"
         ) from None
     if not 0.0 <= out.fast_share <= 1.0:
         raise ValueError(

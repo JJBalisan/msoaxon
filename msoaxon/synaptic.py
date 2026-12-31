@@ -224,7 +224,7 @@ def epsc_train(
     n = _checks.count("n", n)
     _checks.check_finite(freq=freq)
     if freq <= 0:
-        raise ValueError(f"freq must be > 0, got {freq!r}")
+        raise ValueError(f"freq must be > 0, got {_checks.quoted(freq)}")
     _checks.finite(amp=amp, t0=t0)
     tau = _pair("tau", tau)  # once: every pulse has the same
     return tuple(
@@ -628,7 +628,7 @@ def fibre_events(
             raise _checks.fault(
                 ValueError,
                 f"fibre_events needs n >= 0 and 0 <= release_p <= 1, got "
-                f"{n}, {release_p}",
+                f"{n}, {_checks.quoted(release_p, str)}",
                 "n" if n < 0 else "release_p",
             )
         rng = _checks.check_seed("rng", rng)
@@ -642,7 +642,8 @@ def fibre_events(
         else:
             if duration <= 0:
                 raise ValueError(
-                    f"a Poisson drive needs duration > 0, got {duration}"
+                    f"a Poisson drive needs duration > 0, got "
+                    f"{_checks.quoted(duration, str)}"
                 )
             counts = rng.poisson(rate * duration / 1000.0, n)
             times = t0 + duration * rng.random(counts.sum())
@@ -703,7 +704,9 @@ def bilateral_events(
         delay, t0 = _checks.double(delay), _checks.double(t0)
         _checks.check_finite(delay=delay)
         if np.shape(nodes) != (2,):
-            raise ValueError(f"nodes must be two compartments, got {nodes!r}")
+            raise ValueError(
+                f"nodes must be two compartments, got {_checks.quoted(nodes)}"
+            )
         nodes = [_checks.whole("nodes", node) for node in nodes]
         rng = _checks.check_seed("rng", rng)
         rng = _checks.default_rng(rng)
@@ -731,19 +734,29 @@ def _check_event(
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
-            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+            f"events[{i}].node must be 1..{n_max} (1-indexed), got "
+            f"{_checks.quoted(node, str)}"
         )
     if not _checks.starts_in_run(t, t_end):
         raise ValueError(
-            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
+            f"events[{i}].t must be in [0, "
+            f"t_end={_checks.quoted(t_end, str)}), got "
+            f"{_checks.quoted(t, str)}"
         )
     if not 0 < rise < decay:
-        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+        raise ValueError(
+            f"events[{i}].tau needs 0 < rise < decay, got "
+            f"{_checks.quoted(tau, str)}"
+        )
     if not np.isfinite(decay):
-        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+        raise ValueError(
+            f"events[{i}].tau must be finite, got {_checks.quoted(tau, str)}"
+        )
     if not (np.isfinite(g) and np.isfinite(e_rev)):
         raise ValueError(
-            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
+            f"events[{i}] needs finite g and e_rev, got "
+            f"{_checks.quoted(g, str)}, "
+            f"{_checks.quoted(e_rev, str)}"
         )
 
 
@@ -777,21 +790,30 @@ def check_events(
         rise, decay = e.tau
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
-                f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
+                f"events[{i}].node must be 1..{n_max} (1-indexed), got "
+                f"{_checks.quoted(e.node, str)}"
             )
         if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
-                f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
+                f"events[{i}].t must be in [0, "
+                f"t_end={_checks.quoted(t_end, str)}), got "
+                f"{_checks.quoted(e.t, str)}"
             )
         if not 0 < rise < decay:
             raise ValueError(
-                f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
+                f"events[{i}].tau needs 0 < rise < decay, got "
+                f"{_checks.quoted(e.tau, str)}"
             )
         if not np.isfinite(decay):
-            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
+            raise ValueError(
+                f"events[{i}].tau must be finite, got "
+                f"{_checks.quoted(e.tau, str)}"
+            )
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
-                f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
+                f"events[{i}] needs finite g and e_rev, got "
+                f"{_checks.quoted(e.g, str)}, "
+                f"{_checks.quoted(e.e_rev, str)}"
             )
 
 
@@ -968,13 +990,21 @@ def epsg_inv_peak(tau: tuple[float, float] = EPSG_TAU) -> float:
     return _inv_peak(tau, finite=True)
 
 
-def _inv_peak(tau: Any, finite: bool = False) -> float:
+def _not_a_pair(name: str, tau: Any) -> str:
+    """The error's text for time constants that are lists themselves (#486)."""
+    return (
+        f"{name} must be two numbers (rise, decay), got {_checks.quoted(tau)}"
+    )
+
+
+def _inv_peak(tau: Any, finite: bool = False, name: str = "tau") -> float:
     """epsg_inv_peak's body: tau is read as it always was, once.
 
     A run reads the time constants from its SynParams whatever its
     stimulus, and a step with kinetics that no EPSG could have still
     runs (nan is its factor). With `finite`, for the public function,
-    the two that were read must be finite.
+    the two that were read must be finite. `name` is the argument's, for the
+    error about a nested one.
     """
     # as a tuple, as a run reads them (tuple(epsg_tau)): a list or an
     # array of the default kinetics is the default kinetics
@@ -984,7 +1014,12 @@ def _inv_peak(tau: Any, finite: bool = False) -> float:
     # column of other kinetics is refused below
     if pair == EPSG_TAU and not (np.ndim(pair[0]) or np.ndim(pair[1])):
         return 1 / EPSG_NORM
-    rise, decay = map(float, pair)
+    try:
+        rise, decay = map(float, pair)
+    except TypeError:
+        if not any(map(_checks.holds_many, pair)):
+            raise
+        raise TypeError(_not_a_pair(name, tau)) from None
     if finite:
         _checks.all_finite("tau", (rise, decay))
     if _near(rise, decay):
@@ -1214,20 +1249,29 @@ def check_epsg_tau(
         return
     try:
         _checks.only_plain("epsg_tau", epsg_tau, where)
-        rise, decay = epsg_tau
+        try:
+            rise, decay = epsg_tau
+        except (TypeError, ValueError) as error:  # not two
+            raise type(error)(_not_a_pair("epsg_tau", epsg_tau)) from None
         if type(rise) is not float or type(decay) is not float:
             _checks.only_plain("epsg_tau", rise, where)
             _checks.only_plain("epsg_tau", decay, where)
     except (TypeError, ValueError) as error:
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
-    if not (rise > 0 and decay > 0 and rise != decay):
+    try:
+        good = rise > 0 and decay > 0 and rise != decay
+    except TypeError:  # one is a list or a tuple
+        raise TypeError(_not_a_pair("epsg_tau", epsg_tau)) from None
+    if not good:
         raise ValueError(
             "epsg_tau needs two different positive time constants, "
-            f"got {epsg_tau!r}"
+            f"got {_checks.quoted(epsg_tau)}"
         )
     if not np.isfinite(rise + decay):
-        raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
+        raise ValueError(
+            f"epsg_tau must be finite, got {_checks.quoted(epsg_tau)}"
+        )
 
 
 @_checks.numbers_first
@@ -1269,7 +1313,9 @@ def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     _checks.number_1x(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
-        raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
+        raise ValueError(
+            f"syn.t_end must be finite and >= 0, got {_checks.quoted(t_end)}"
+        )
     return _table(
         *map(float, given.values()),
         _checks.count_1x("syn.random_in", syn.random_in, 0),
@@ -1306,7 +1352,9 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     _checks.check_number(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
-        raise ValueError(f"syn.t_end must be finite and >= 0, got {t_end!r}")
+        raise ValueError(
+            f"syn.t_end must be finite and >= 0, got {_checks.quoted(t_end)}"
+        )
     # Python's floats: a float32 equals its double, so it finds the same entry,
     # but the table computed from it differs
     values = tuple(map(float, given.values()))
@@ -1314,7 +1362,7 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
         if value - value != 0.0:  # nan or inf: a nan gE gave a table of nan
             raise _checks.fault(
                 ValueError,
-                f"{name} must be finite, got {given[name]!r}",
+                f"{name} must be finite, got {_checks.quoted(given[name])}",
                 name,
                 "synaptic",
             )

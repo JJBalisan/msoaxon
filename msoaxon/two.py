@@ -333,7 +333,9 @@ class TwoGateParams(TwoCptParams):
 def _fraction(name: str, x: float) -> None:
     """Raises ValueError unless x is in [0, 1] (NaN fails too)."""
     if not 0.0 <= x <= 1.0:
-        raise ValueError(f"{name} must be in [0, 1], got {x}")
+        raise ValueError(
+            f"{name} must be in [0, 1], got {_checks.quoted(x, str)}"
+        )
 
 
 def _finite(name: str, x: float, low: str | None = None) -> None:
@@ -353,11 +355,11 @@ def _finite(name: str, x: float, low: str | None = None) -> None:
             positive, ">= 0" for a conductance that may be switched off.
     """
     if low == "> 0" and not x > 0.0:
-        raise ValueError(f"{name} must be > 0, got {x!r}")
+        raise ValueError(f"{name} must be > 0, got {_checks.quoted(x)}")
     if low == ">= 0" and not x >= 0.0:
-        raise ValueError(f"{name} must be >= 0, got {x!r}")
+        raise ValueError(f"{name} must be >= 0, got {_checks.quoted(x)}")
     if not math.isfinite(x):
-        raise ValueError(f"{name} must be finite, got {x!r}")
+        raise ValueError(f"{name} must be finite, got {_checks.quoted(x)}")
 
 
 def _check_knobs(
@@ -390,14 +392,18 @@ def _check_knobs(
         _finite("area_ratio", area_ratio, "> 0")
     for name, c in (("couple12", couple12), ("couple21", couple21)):
         if c is not None and not 0.0 < c < 1.0:
-            raise ValueError(f"{name} must be in (0, 1), got {c}")
+            raise ValueError(
+                f"{name} must be in (0, 1), got {_checks.quoted(c, str)}"
+            )
     if gNa2 is not None:
         _finite("gNa2", gNa2, ">= 0")
     for name, v in zip(
         ("soma_na_vhalf", "axon_na_vhalf"), na_vhalf, strict=True
     ):
         if v is None or not np.isfinite(v):
-            raise ValueError(f"{name} must be finite, got {v}")
+            raise ValueError(
+                f"{name} must be finite, got {_checks.quoted(v, str)}"
+            )
     if m is not None:
         _check_m(*m)
     if h is not None:
@@ -661,7 +667,9 @@ def _h_current(
         axon = g_rest[1] / (sum(g_rest) or 1.0)
         gh1, gh2 = gh * (1.0 - axon), gh * axon
         if not math.isfinite(gh * (Vr - Vh)):
-            raise ValueError(f"gh={gh!r} gives an infinite h current")
+            raise ValueError(
+                f"gh={_checks.quoted(gh)} gives an infinite h current"
+            )
     return {
         "Vh": Vh,
         "gh1": gh1,

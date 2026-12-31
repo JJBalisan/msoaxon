@@ -285,7 +285,9 @@ def _simulate(
             _unknown_keyword(error, multi.mso_axon)
             raise
     if model != "two":
-        raise ValueError(f'model must be "multi" or "two", got {model!r}')
+        raise ValueError(
+            f'model must be "multi" or "two", got {_checks.quoted(model)}'
+        )
     given = [
         k
         for k, v in (
@@ -1104,6 +1106,20 @@ def spikes(
 _EVENT_COLUMNS = ("t", "k", "g", "rise", "decay", "inv_peak", "e_rev")
 
 
+def last_event_node(cell: models.AnyCell, given: dict[str, Any]) -> int:
+    """Returns the last compartment an event may enter, as each run checks.
+
+    Args:
+        cell: The resolved cell.
+        given: Its run's keywords.
+    """
+    morph = multi._read_once(
+        given.get("morph")
+        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
+    )
+    return morph.n if cell.model == "multi" else two.C.N_CPT
+
+
 def event_trials(
     cell: models.AnyCell,
     first: Sequence[synaptic.Event],
@@ -1134,12 +1150,7 @@ def event_trials(
     )
     if not callable(run):
         return None
-    given = {**cell.kw, **kw}
-    morph = multi._read_once(
-        given.get("morph")
-        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
-    )
-    n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
+    n_max = last_event_node(cell, {**cell.kw, **kw})
 
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for ev in event_lists:

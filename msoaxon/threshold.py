@@ -296,8 +296,9 @@ def halving_threshold(
         _bisect.check_positive(name, value)
     if not zoom < max_amp:  # deep review B4
         raise ValueError(
-            f"zoom must be below max_amp, got zoom={zoom!r} and "
-            f"max_amp={max_amp!r}: the search's first step would be its "
+            f"zoom must be below max_amp, got zoom={_checks.quoted(zoom)} and "
+            f"max_amp={_checks.quoted(max_amp)}: the search's first step "
+            "would be its "
             "last, with no run"
         )
     n_points = _checks.count("n_points", n_points, 0)
@@ -306,7 +307,8 @@ def halving_threshold(
         onset = START + (n_points - 1) * epsg_pair_dt
         if not _checks.starts_in_run(onset, T_END):
             raise ValueError(
-                f"epsg_pair_dt={epsg_pair_dt!r} with n_points={n_points} "
+                f"epsg_pair_dt={_checks.quoted(epsg_pair_dt)} with "
+                f"n_points={n_points} "
                 f"puts the second EPSG of point {n_points} at {onset:g} ms, "
                 f"outside the run (0 to {T_END:g} ms): the first EPSG "
                 f"starts at {START:g} ms and the second of point i at "

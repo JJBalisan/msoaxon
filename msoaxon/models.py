@@ -409,7 +409,8 @@ def _runnable(cell: Any) -> None:
         top = _last_node(cell.morph) if low == 1 else constants.N_CPT
         if top is not None and not low <= node <= top:
             raise ValueError(
-                f"node must be {low}..{top} (1-indexed), got {node}"
+                f"node must be {low}..{top} (1-indexed), got "
+                f"{_checks.quoted(node, str)}"
                 f"{_checks._of('node', where)}"
             )
     plain = id(type(mode)) in _checks._PLAIN_IDS or any(
@@ -418,26 +419,30 @@ def _runnable(cell: Any) -> None:
     if plain and mode not in _common.MODEL_TYPES:
         listed = _common.MULTI_MODEL_TYPES if low == 1 else _common.MODEL_TYPES
         raise ValueError(
-            f"unknown model type {mode!r}; expected one of "
+            f"unknown model type {_checks.quoted(mode)}; expected one of "
             f"{listed}{_checks._of('model_type', where)}"
         )
     if low == 1 and type(mode) is str and mode not in multi.ACTIVE_GATES:
         # a Two's own spelling, which mso_axon refuses in these words
         raise ValueError(
-            f"unknown model type {mode!r}; did you mean 'active-sodium'?"
+            f"unknown model type "
+            f"{_checks.quoted(mode)}; did you mean 'active-sodium'?"
             f"{_checks._of('model_type', where)}"
         )
     if isinstance(tol, list | tuple | np.ndarray):  # plain_fields let it by
         raise ValueError(
-            f"tol must be one number, got {tol!r}{_checks._of('tol', where)}"
+            f"tol must be one number, got "
+            f"{_checks.quoted(tol)}{_checks._of('tol', where)}"
         )
     if tol is not None and not tol > 0:
         raise ValueError(
-            f"tol must be > 0, got {tol!r}{_checks._of('tol', where)}"
+            f"tol must be > 0, got "
+            f"{_checks.quoted(tol)}{_checks._of('tol', where)}"
         )
     if tol is not None and not math.isfinite(tol):
         raise ValueError(
-            f"tol must be finite, got {tol!r}{_checks._of('tol', where)}"
+            f"tol must be finite, got "
+            f"{_checks.quoted(tol)}{_checks._of('tol', where)}"
         )
 
 

@@ -1760,7 +1760,7 @@ def with_dendrites(
         ("dendrite_ra", dendrite_ra),
     ):
         if not value > 0:
-            raise ValueError(f"{name} must be > 0, got {value!r}")
+            raise ValueError(f"{name} must be > 0, got {_checks.quoted(value)}")
     _checks.check_finite(length=length, diameter=diameter)
     n_d = 2 * n_seg
     n = N + n_d
@@ -1867,7 +1867,9 @@ def _pairs(name: str, scale: np.ndarray | float | None) -> np.ndarray:
         return np.ones(N_PAIRS)
     out = np.broadcast_to(np.asarray(scale, dtype=float), (N_PAIRS,)).copy()
     if not (np.all(np.isfinite(out)) and np.all(out > 0)):
-        raise ValueError(f"{name} must be finite and > 0, got {scale!r}")
+        raise ValueError(
+            f"{name} must be finite and > 0, got {_checks.quoted(scale)}"
+        )
     return out
 
 
@@ -1944,14 +1946,18 @@ def with_axon(
         ("ais_length", ais_length),
     ):
         if not (math.isfinite(value) and value > 0):
-            raise ValueError(f"{name} must be finite and > 0, got {value!r}")
+            raise ValueError(
+                f"{name} must be finite and > 0, got {_checks.quoted(value)}"
+            )
     if not (math.isfinite(myelin_cap) and myelin_cap > 0):
         raise ValueError(
-            f"myelin_cap must be finite and > 0, got {myelin_cap!r}"
+            f"myelin_cap must be finite and > 0, got "
+            f"{_checks.quoted(myelin_cap)}"
         )
     if not (math.isfinite(ais_start) and ais_start >= 0):
         raise ValueError(
-            f"ais_start must be finite and >= 0, got {ais_start!r}"
+            f"ais_start must be finite and >= 0, got "
+            f"{_checks.quoted(ais_start)}"
         )
     inter_scale = _pairs("internode_scale", internode_scale)
     nd_scale = _pairs("node_scale", node_scale)
@@ -2132,11 +2138,17 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
     positive = ("ih_tau_scale", "na_act_slope", "q10", "q10_conductance")
     for name, value in knobs.items():
         if not math.isfinite(value):
-            raise ValueError(f"{name} must be finite, got {value}")
+            raise ValueError(
+                f"{name} must be finite, got {_checks.quoted(value, str)}"
+            )
         if name in nonneg and value < 0:
-            raise ValueError(f"{name} must be >= 0, got {value}")
+            raise ValueError(
+                f"{name} must be >= 0, got {_checks.quoted(value, str)}"
+            )
         if name in positive and value <= 0:
-            raise ValueError(f"{name} must be > 0, got {value}")
+            raise ValueError(
+                f"{name} must be > 0, got {_checks.quoted(value, str)}"
+            )
 
 
 def _densities(
@@ -2172,12 +2184,18 @@ def _densities(
     _checks.check_number(**dict(zip(names, m_density, strict=True)))
     for name, value in zip(names, m_density, strict=True):
         if not (math.isfinite(value) and value >= 0):
-            raise ValueError(f"{name} must be finite and >= 0, got {value}")
+            raise ValueError(
+                f"{name} must be finite and >= 0, got "
+                f"{_checks.quoted(value, str)}"
+            )
     names = ("ais_cap_scale", "ais_leak_scale")
     _checks.check_number(**dict(zip(names, ais_scales, strict=True)))
     for name, value in zip(names, ais_scales, strict=True):
         if not (math.isfinite(value) and value > 0):
-            raise ValueError(f"{name} must be finite and > 0, got {value}")
+            raise ValueError(
+                f"{name} must be finite and > 0, got "
+                f"{_checks.quoted(value, str)}"
+            )
     labels = np.asarray(morph.labels)
     ais = labels == "AIS"
     # the order of the multiplications is part of the published numbers
@@ -2541,8 +2559,10 @@ def membrane(
         conductance = math.inf
     if not (math.isfinite(conductance) and conductance > 0):
         raise ValueError(
-            f"temperature {temperature} with q10_conductance "
-            f"{q10_conductance} gives a factor {conductance} that is not "
+            f"temperature {_checks.quoted(temperature, str)} with "
+            "q10_conductance "
+            f"{_checks.quoted(q10_conductance, str)} gives a factor "
+            f"{conductance} that is not "
             "finite and positive"
         )
     d = _densities(
@@ -2563,8 +2583,10 @@ def membrane(
     ih_rate = rate / float(ih_tau_scale)
     if not (0 < rate < math.inf and 0 < ih_rate < math.inf):
         raise ValueError(
-            f"temperature {temperature} with q10 {q10} gives a rate factor "
-            f"{rate}, and {ih_rate} for h with ih_tau_scale {ih_tau_scale}, "
+            f"temperature {_checks.quoted(temperature, str)} with q10 "
+            f"{_checks.quoted(q10, str)} gives a rate factor "
+            f"{rate}, and {ih_rate} for h with ih_tau_scale "
+            f"{_checks.quoted(ih_tau_scale, str)}, "
             "that is not finite and positive"
         )
     ih_vh, fits = (
@@ -3343,12 +3365,13 @@ def mso_axon(
     ):
         raise ValueError(
             f"EPSGbilateral needs input_node2 in 1..{morph.n}, "
-            f"got {input_node2}"
+            f"got {_checks.quoted(input_node2, str)}"
         )
     if stim != "EPSGbilateral" and input_node2 is not None:
         raise ValueError(
             'input_node2 is only used by stim "EPSGbilateral", got '
-            f"input_node2={input_node2} with {_checks.quoted(stim)}"
+            f"input_node2={_checks.quoted(input_node2, str)} with "
+            f"{_checks.quoted(stim)}"
         )
     if model_type not in ACTIVE_GATES:  # TwoCpt.m's own spelling
         raise ValueError(

@@ -354,7 +354,7 @@ def only_plain(
             return
         raise fault(
             _BOOL,
-            f"{name} must be a number, not a bool, got {value!r}",
+            f"{name} must be a number, not a bool, got {quoted(value)}",
             name,
             where,
         )
@@ -418,19 +418,51 @@ def shown(value: Any) -> str:
             return f"array(..., dtype={dtype}) of shape {value.shape}"
         name = _class_name(kind)
         return f"{'an' if name[:1] in 'aeiouAEIOU' else 'a'} {name} object"
-    text = " ".join(reprlib.repr(value).split())  # an array's has lines
+    # an array's text has lines
+    text = " ".join(_printed(value, reprlib.repr).split())
     return text if len(text) <= 80 else text[:77] + "..."
 
 
-def quoted(value: Any) -> str:
+def quoted(value: Any, write: Callable[[Any], str] = repr) -> str:
     """Returns a refused value for an error's text (#486).
 
     repr(value) where that runs only Python's, NumPy's and msoaxon's code: a
     value of a plain type, a list, a tuple, a dict or a set of such values,
     one of msoaxon's own cells or inputs, a class or a function. Anything
     else as shown() gives it, "a module.Class object".
+
+    Args:
+        value: The value.
+        write: repr, or str where the text always had that.
     """
-    return repr(value) if _own_repr(value) else shown(value)
+    return _printed(value, write) if _own_repr(value) else shown(value)
+
+
+def _printed(value: Any, write: Callable[[Any], str]) -> str:
+    """Returns write(value), any array in it with NumPy's default options.
+
+    The caller's print options are not used in an error: a formatter, an
+    override_repr, or text of the caller's own class as nanstr, runs the
+    caller's code. They are as they were afterwards.
+    """
+    options = {
+        "edgeitems": 3,
+        "floatmode": "maxprec",
+        "formatter": None,
+        "infstr": "inf",
+        "legacy": False,
+        "linewidth": 75,
+        "nanstr": "nan",
+        "override_repr": None,
+        "precision": 8,
+        "sign": "-",
+        "suppress": False,
+        "threshold": 1000,
+    }
+    if "override_repr" not in np.get_printoptions():  # an older NumPy
+        del options["override_repr"]
+    with np.printoptions(**options):  # type: ignore[arg-type]
+        return write(value)
 
 
 def _own_repr(value: Any, deep: int = _DEEPEST) -> bool:
@@ -462,14 +494,7 @@ def _safely_shown(value: Any) -> bool:
     if key in _PLAIN_IDS or key in _NUMPY_SHOWN:
         return True
     if kind is np.ndarray:
-        # with a formatter of the caller's in NumPy's print options, the
-        # text of an array is that function's
-        options = np.get_printoptions()
-        return (
-            _plain_dtype(value.dtype)
-            and options.get("formatter") is None
-            and options.get("override_repr") is None
-        )
+        return _plain_dtype(value.dtype)  # _printed sets the options
     if kind is range:
         return (
             type(value.start) is int
@@ -2066,8 +2091,31 @@ def number(name: str, value: Any) -> float | None:
     except OverflowError:  # an int past any float: a number
         pass
     except TypeError:
-        raise ValueError(f"{name} must be a number, got {value!r}") from None
+        raise ValueError(
+            f"{name} must be a number, got {quoted(value)}"
+        ) from None
     return None
+
+
+def holds_many(value: Any) -> bool:
+    """Whether value is a list, a tuple or an array itself."""
+    return type(value) in (list, tuple, np.ndarray)
+
+
+def one_float(name: str, value: Any) -> float:
+    """Returns float(value); a list or an array is refused by name (#486).
+
+    Raises:
+        TypeError: Whatever float() raises it for.
+    """
+    try:
+        return float(value)
+    except TypeError:
+        if not holds_many(value):
+            raise
+        raise TypeError(
+            f"{name} must be one number, got {quoted(value)}"
+        ) from None
 
 
 def check_flags(**values: Any) -> None:
@@ -2199,13 +2247,14 @@ def check_seed(
         )
         raise fault(
             TypeError,
-            f"{name} must be {taken}, got {value!r}: a float must be whole",
+            f"{name} must be {taken}, got "
+            f"{quoted(value)}: a float must be whole",
             name,
             where,
         )
     if isinstance(held, int | np.integer) and held < 0:
         raise fault(
-            ValueError, f"{name} must be >= 0, got {value!r}", name, where
+            ValueError, f"{name} must be >= 0, got {quoted(value)}", name, where
         )
     return seed
 
@@ -2240,14 +2289,17 @@ def finite(_where: str = "", /, **values: Any) -> None:
             ):
                 raise fault(
                     TypeError,
-                    f"{name} must be a number, got {value!r}",
+                    f"{name} must be a number, got {quoted(value)}",
                     name,
                     _where,
                 )
             if _not_finite(value) is _FINE:
                 continue
         raise fault(
-            ValueError, f"{name} must be finite, got {value!r}", name, _where
+            ValueError,
+            f"{name} must be finite, got {quoted(value)}",
+            name,
+            _where,
         )
 
 
@@ -2307,7 +2359,7 @@ def check_finite(**values: float | None) -> None:
             continue
         check_number(**{name: value})
         if not math.isfinite(value):
-            raise ValueError(f"{name} must be finite, got {value!r}")
+            raise ValueError(f"{name} must be finite, got {quoted(value)}")
 
 
 def check_all_finite(name: str, values: Any) -> None:
@@ -2327,7 +2379,9 @@ def check_tau(name: str, tau: Any) -> None:
     check_all_finite(name, tau)
     rise, decay = tau
     if not 0 < rise < decay:
-        raise ValueError(f"{name} must be 0 < rise < decay, got {tuple(tau)}")
+        raise ValueError(
+            f"{name} must be 0 < rise < decay, got {quoted(tuple(tau))}"
+        )
 
 
 def check_finite_or_inf(**values: float) -> None:
@@ -2338,7 +2392,9 @@ def check_finite_or_inf(**values: float) -> None:
     check_number(**values)
     for name, value in values.items():
         if not value > -math.inf:
-            raise ValueError(f"{name} must be finite or inf, got {value!r}")
+            raise ValueError(
+                f"{name} must be finite or inf, got {quoted(value)}"
+            )
 
 
 def whole(name: str, value: Any, where: str = "") -> int:
@@ -2367,7 +2423,7 @@ def whole(name: str, value: Any, where: str = "") -> int:
     if not isinstance(number, numbers.Real) or number % 1 != 0:
         raise fault(
             ValueError,
-            f"{name} must be a whole number, got {value!r}",
+            f"{name} must be a whole number, got {quoted(value)}",
             name,
             where,
         )
@@ -2383,7 +2439,10 @@ def count(name: str, value: Any, least: int = 1, where: str = "") -> int:
     number = whole(name, value, where)
     if number < least:
         raise fault(
-            ValueError, f"{name} must be >= {least}, got {value!r}", name, where
+            ValueError,
+            f"{name} must be >= {least}, got {quoted(value)}",
+            name,
+            where,
         )
     return number
 
@@ -2397,7 +2456,7 @@ def check_not_negative(**values: float | None) -> None:
     for name, value in values.items():
         only_plain(name, value)
         if value is not None and not value >= 0:
-            raise ValueError(f"{name} must be >= 0, got {value!r}")
+            raise ValueError(f"{name} must be >= 0, got {quoted(value)}")
 
 
 def whole_array(values: Any) -> np.ndarray:

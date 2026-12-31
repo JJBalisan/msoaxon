@@ -304,13 +304,13 @@ def soma_impedance(
     _bisect.check_positive("amp", amp)
     cycles = _checks.count("cycles", cycles, MIN_CYCLES)
     if not settle > 0:
-        raise ValueError(f"settle must be > 0, got {settle!r}")
+        raise ValueError(f"settle must be > 0, got {_checks.quoted(settle)}")
     if settle == math.inf:
         # an infinite one is an infinite t_end to the model: its words
         # (stored tests hold their start), and then whose it is
         raise _checks.fault(
             ValueError,
-            f"t_end must be finite, got {settle!r}",
+            f"t_end must be finite, got {_checks.quoted(settle)}",
             "settle",
             "soma_impedance",
         )
@@ -427,13 +427,13 @@ def sine_threshold_current(
     )
     _bisect.check_positive("freq", freq)
     if not dur > 0:
-        raise ValueError(f"dur must be > 0, got {dur!r}")
+        raise ValueError(f"dur must be > 0, got {_checks.quoted(dur)}")
     if dur == math.inf:
         # an infinite one is an infinite t_end to the model: its words
         # (stored tests hold their start), and then whose it is
         raise _checks.fault(
             ValueError,
-            f"t_end must be finite, got {dur!r}",
+            f"t_end must be finite, got {_checks.quoted(dur)}",
             "dur",
             "sine_threshold_current",
         )
