@@ -12,9 +12,18 @@ from concurrent import futures
 
 import numpy as np
 import pytest
+import test_unusual_inputs as unusual
 
 import msoaxon as m
-from msoaxon import _parts, coincidence, constants, measure, multi, synaptic
+from msoaxon import (
+    _checks,
+    _parts,
+    coincidence,
+    constants,
+    measure,
+    multi,
+    synaptic,
+)
 
 
 def draw(cell, *, seed, gain=1):
@@ -147,9 +156,34 @@ def test_every_keyword_is_the_quantitys(tmp_path):
     "k,n", [(-1, 1), (1, 1), (True, 2), (0, 0), (None, 1), (0, 1.5), (0, True)]
 )
 def test_a_part_that_is_none(tmp_path, k, n):
-    with pytest.raises(ValueError, match="part"):
+    with pytest.raises((TypeError, ValueError), match="batch_part|part k"):
         m.batch_part(draw, [], tmp_path / "x", k, n)
     assert not (tmp_path / "x").exists()
+
+
+BAD = unusual.OTHER_NUMBERS | {
+    name: lambda x, holder=holder: holder([x])
+    for name, holder in unusual.OTHER_HOLDERS.items()
+}
+
+
+@pytest.mark.parametrize("arg", ["k", "n", "seed", "workers"])
+@pytest.mark.parametrize("kind", BAD)
+def test_a_number_that_is_not_plain(tmp_path, arg, kind):
+    """As every other public function's: test_unusual_inputs.py names them."""
+    given = {"k": 0, "n": 1, "seed": 0, "workers": 1}
+    given[arg] = BAD[kind](1)
+    k, n = given.pop("k"), given.pop("n")
+    with pytest.raises(_checks.NotPlainError) as e:
+        m.batch_part(value, [m.Two()], tmp_path / "x", k, n, **given)
+    assert f"({arg} of batch_part())" in str(e.value)
+    assert not (tmp_path / "x").exists()
+
+
+@pytest.mark.parametrize("whole", [1.0, np.int64(1), np.array(1)])
+def test_a_whole_number_of_another_type(tmp_path, whole):
+    assert m.batch_part(value, [m.Two()], tmp_path, whole, 2, workers=1) == []
+    assert (tmp_path / "1.json").exists()
 
 
 class SubTwo(m.Two):

@@ -37,6 +37,7 @@ from msoaxon import (
     synaptic,
 )
 
+_ATOMS = (str, int, bool)  # as they are in JSON
 _LIMIT = 64 * 1024 * 1024  # the most bytes of one row, or of one manifest
 _DTYPES = {
     np.dtype(kind).newbyteorder(order).str
@@ -90,9 +91,9 @@ def _pack(value: Any, functions: bool = False) -> Any:  # noqa: PLR0911
     """
     pack = functools.partial(_pack, functions=functions)
     kind = type(value)
-    if value is None or kind in (str, int, bool):
+    if value is None or any(kind is c for c in _ATOMS):
         return value
-    if kind in (float, synaptic.DefaultTEnd):
+    if kind is float or kind is synaptic.DefaultTEnd:
         return [kind.__name__, struct.pack(">d", value).hex()]
     if (
         (isinstance(value, np.generic) and kind is value.dtype.type)
@@ -103,7 +104,7 @@ def _pack(value: Any, functions: bool = False) -> Any:  # noqa: PLR0911
         name = "array" if kind is np.ndarray else "scalar"
         data = value.tobytes(order).hex()
         return [name, value.dtype.str, value.shape, order, data]
-    if kind in (tuple, list):
+    if kind is tuple or kind is list:
         return [kind.__name__, [pack(x) for x in value]]
     if kind is dict:
         return ["dict", [[pack(k), pack(v)] for k, v in value.items()]]
@@ -128,7 +129,7 @@ def _pack(value: Any, functions: bool = False) -> Any:  # noqa: PLR0911
 
 def _unpack(value: Any) -> Any:  # noqa: PLR0911
     """Returns what _pack was given."""
-    if value is None or type(value) in (str, int, bool):
+    if value is None or any(type(value) is c for c in _ATOMS):
         return value
     match value:
         case ["float", str(bits)]:
@@ -241,8 +242,10 @@ def _part_of(row: int, n: int) -> int:
     return (row + row // n) % n
 
 
-def _seal(key: bytes, *data: bytes) -> bytes:
-    return hashlib.blake2b(b"".join(data), digest_size=_SEAL, key=key).digest()
+def _seal(secret: bytes, *data: bytes) -> bytes:
+    return hashlib.blake2b(
+        b"".join(data), digest_size=_SEAL, key=secret
+    ).digest()
 
 
 def _open(path: pathlib.Path) -> Any:
@@ -275,11 +278,12 @@ class _Part:
     shapes: dict[str, Any] = dataclasses.field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        self.key = hashlib.sha256(self.body).digest()
+        self.secret = hashlib.sha256(self.body).digest()
 
     @classmethod
-    def read(cls, path: pathlib.Path) -> "_Part":
-        """Reads a manifest, or raises ValueError with its path."""
+    def read(cls, folder: pathlib.Path, k: int) -> "_Part":
+        """Reads a part's manifest, or raises ValueError with its path."""
+        path = folder / f"{k}.json"
         with _open(path) as f:
             data = f.read(_LIMIT + 1)
         digest, _, body = data.partition(b"\n")
@@ -289,10 +293,10 @@ class _Part:
         ):
             raise _damaged(path)
         says = json.loads(body)
-        if says.get("format") != 1 or f"{says['part']}.json" != path.name:
+        if says.get("format") != 1 or says["part"] != k:
             raise _damaged(path)
         shapes = {k: _unpack(v) for k, v in says["shapes"].items()}
-        return cls(path.parent, body, says, shapes)
+        return cls(folder, body, says, shapes)
 
     def publish(self) -> None:
         """Writes the manifest, whole or not at all, or checks the one there.
@@ -314,7 +318,7 @@ class _Part:
                 os.replace(draft, path)
             finally:
                 draft.unlink(missing_ok=True)
-        _same(self.says, _Part.read(path).says, path)
+        _same(self.says, _Part.read(self.folder, self.says["part"]).says, path)
 
     def load(self, names: Iterable[str], rows: list, seals: list) -> None:
         """Puts the saved rows into rows, and their seals into seals."""
@@ -352,7 +356,7 @@ class _Part:
         size = _HEAD.size + _SEAL
         with _open(path) as f:
             while len(head := f.read(size)) == size:
-                if _seal(self.key, head[: _HEAD.size]) != head[_HEAD.size :]:
+                if _seal(self.secret, head[: _HEAD.size]) != head[_HEAD.size :]:
                     raise _damaged(path)
                 i, length = _HEAD.unpack_from(head)
                 if (
@@ -364,7 +368,7 @@ class _Part:
                 payload, seal = f.read(length), f.read(_SEAL)
                 if len(seal) < _SEAL:
                     return
-                if _seal(self.key, head, payload) != seal:
+                if _seal(self.secret, head, payload) != seal:
                     raise _damaged(path)
                 yield i, seal, payload
 
@@ -396,8 +400,8 @@ class _Journal:
             name = f"{self.part.says['part']}-{secrets.token_hex(8)}.rows"
             self.file = (self.part.folder / name).open("xb")
         head = _HEAD.pack(i, len(payload))
-        head += _seal(self.part.key, head)
-        self.file.write(head + payload + _seal(self.part.key, head, payload))
+        head += _seal(self.part.secret, head)
+        self.file.write(head + payload + _seal(self.part.secret, head, payload))
         self.file.flush()
 
     def close(self) -> None:
@@ -422,24 +426,26 @@ def _row(task: tuple[int, tuple]) -> tuple[int, dict[str, Any]]:
 
 
 def _described(
+    folder: pathlib.Path,
     quantity: Callable[..., Any],
     cells: Sequence[models.Cell],
     k: int,
     n: int,
     seed: Any,
     kw: dict[str, Any],
-) -> tuple[dict[str, Any], dict[int, str]]:
-    """A part's manifest as a dict, and the digest of each row's morphology.
+) -> tuple[_Part, dict[int, str]]:
+    """A part of a new batch, and the digest of each row's morphology.
 
     A morphology is far larger than a row and shared by many, so it is saved
     once, in the manifest.
     """
     digest = hashlib.sha256()
     known: dict[int, tuple[str, Any]] = {}  # by id: packing one is slow
+    made: dict[str, Any] = {}
     shapes: dict[str, Any] = {}
     of: dict[int, str] = {}
     for i, cell in enumerate(cells):
-        if type(cell) not in (models.Multi, models.Two):
+        if type(cell) is not models.Multi and type(cell) is not models.Two:
             raise TypeError(
                 f"cells of batch_part must be Multi or Two itself, "
                 f"not a subclass, got {type(cell).__name__}"
@@ -456,7 +462,7 @@ def _described(
             row["morph"] = name
             if _part_of(i, n) == k:
                 of[i] = name
-                shapes[name] = packed
+                made[name], shapes[name] = shape, packed
         digest.update(_json(_pack(row)) + b"\n")
     says = {
         "format": 1,
@@ -470,7 +476,8 @@ def _described(
         "part": k,
         "shapes": shapes,
     }
-    return json.loads(_json(says)), of  # as it is read back
+    body = _json(says)
+    return _Part(folder, body, json.loads(body), made), of
 
 
 def _names(folder: pathlib.Path) -> dict[int, list[str]]:
@@ -553,10 +560,10 @@ def batch_part(
         ValueError: As batch does, for k and n that are no part, and for a
             folder that holds another batch or a damaged file.
     """
-    if not (type(k) is int and type(n) is int and 0 <= k < n <= 2**32):
-        raise ValueError(
-            f"a part needs whole k and n, 0 <= k < n, got {k!r} and {n!r}"
-        )
+    k = _checks.whole("k", k, "batch_part")
+    n = _checks.whole("n", n, "batch_part")
+    if not 0 <= k < n <= 2**32:
+        raise ValueError(f"part k of n needs 0 <= k < n, got {k} of {n}")
     folder = pathlib.Path(folder)
     cells, seed, seeded = _batch.checked(
         "batch_part", quantity, cells, seed, workers, kw
@@ -567,9 +574,7 @@ def batch_part(
     _checks.check_environment()
     if not isinstance(executor, futures.Executor | None):
         raise TypeError(f"executor must be an Executor, got {executor!r}")
-    says, shapes = _described(quantity, cells, k, n, seed, kw)
-    part = _Part(folder, _json(says), says)
-    part.shapes = {shapes[i]: cells[i].morph for i in shapes}
+    part, shapes = _described(folder, quantity, cells, k, n, seed, kw)
     # before the manifest: nothing is added to a folder of other files
     names = _names(folder).get(k, []) if folder.exists() else []
     part.publish()
@@ -618,7 +623,7 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
     folder = pathlib.Path(folder)
     found = _names(folder)
     parts = {
-        k: _Part.read(folder / f"{k}.json")
+        k: _Part.read(folder, k)
         for k, names in sorted(found.items())
         if f"{k}.json" in names
     }
