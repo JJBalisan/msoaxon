@@ -41,8 +41,8 @@
 //! that must be copied, runs before them). Code that runs for a later
 //! argument and changes the array gets it read as it left it, or TypeError
 //! if it is no longer such an array. (2) The callbacks of the
-//! search hooks (`smallest_firing`, `crossing`, `smallest_crossing`,
-//! `lowest_crossing`): only floats and the search's own vectors are held,
+//! searches over a Python function (`smallest_firing`, `crossing`,
+//! `smallest_crossing`, `lowest_crossing`, `halving`): only floats and the search's own vectors are held,
 //! no lock and no array. (3) A signal's handler during a run
 //! (`interrupted`): the run holds its integrators' locks, its own copies of
 //! the state and edges, and at most a `bytes` key, which cannot change; the
@@ -77,7 +77,7 @@ use std::time::{Duration, Instant};
 
 /// The number of this interface with Python; `_fast._INTERFACE` must equal it
 /// and says when to raise both.
-const INTERFACE: u32 = 1;
+const INTERFACE: u32 = 2;
 
 // Building a problem used to raise ValueError. Running it raises RuntimeError.
 pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
@@ -2027,7 +2027,7 @@ fn py_respond<'py>(
     }
 }
 
-/// `searches::smallest_firing` over a Python fires(x), for P7.
+/// `searches::smallest_firing` over a Python fires(x).
 #[pyfunction]
 fn smallest_firing(
     py: Python<'_>,
@@ -2084,9 +2084,11 @@ fn matlab_round(x: f64, digits: i32) -> PyResult<f64> {
     Ok(searches::matlab_round(x, digits))
 }
 
-/// `searches::smallest_crossing` over a Python respond(x), for P7.
+/// `searches::smallest_crossing` over a Python respond(x); without `below`
+/// it does not look below a guess that fires nowhere up to the ceiling.
 #[pyfunction]
-#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=1.25))]
+#[pyo3(signature = (respond, guess, ceiling, rel_tol, level, *, descent=searches::DESCENT, below=true))]
+#[allow(clippy::too_many_arguments)]
 fn smallest_crossing(
     py: Python<'_>,
     respond: &Bound<'_, PyAny>,
@@ -2095,12 +2097,21 @@ fn smallest_crossing(
     rel_tol: f64,
     level: f64,
     descent: f64,
+    below: bool,
 ) -> PyResult<f64> {
-    searches::smallest_crossing(py_respond(respond), guess, ceiling, rel_tol, level, descent)
+    let respond = py_respond(respond);
+    searches::search_crossing(respond, guess, ceiling, rel_tol, level, descent, below)
         .map_err(|e| search_err(py, e))
 }
 
-/// `searches::lowest_crossing` over a Python respond(x), for P7.
+/// `searches::halving` over a Python fires(x).
+#[pyfunction]
+fn halving(py: Python<'_>, fires: &Bound<'_, PyAny>, max_i: f64, zoom: f64) -> PyResult<f64> {
+    let fires = |x: f64| fires.call1((x,))?.is_truthy();
+    searches::halving(fires, max_i, zoom).map_err(|e| search_err(py, e))
+}
+
+/// `searches::lowest_crossing` over a Python respond(x).
 #[pyfunction]
 fn lowest_crossing(
     py: Python<'_>,
@@ -2163,6 +2174,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crossing, m)?)?;
     m.add_function(wrap_pyfunction!(smallest_crossing, m)?)?;
     m.add_function(wrap_pyfunction!(lowest_crossing, m)?)?;
+    m.add_function(wrap_pyfunction!(halving, m)?)?;
     m.add_function(wrap_pyfunction!(matlab_round, m)?)?;
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;

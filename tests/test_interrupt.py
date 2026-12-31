@@ -21,6 +21,8 @@ import pytest
 
 import msoaxon
 from msoaxon import (
+    _bisect,
+    _dispatch,
     _solve,
     coincidence,
     models,
@@ -326,7 +328,27 @@ METHODS = {  # the method, and after a comma which call of it
     "event_trials": lambda: coincidence.spiking_trials(
         SILENT, [(synaptic.Event(5.0, 1, 40.0),)], workers=1
     ),
+    # the searches over a function in Python
+    "smallest_crossing, of a function": (
+        lambda: coincidence.coincident_threshold(
+            SILENT, ceiling=np.inf, events=_source
+        )
+    ),
+    # after the solver's failure that ends the search in Rust
+    "lowest_crossing": lambda: resonance.epsg_train_threshold_conductance(
+        SILENT, 300.0, ceiling=np.inf
+    ),
+    "smallest_firing": lambda: _bisect.smallest_firing(
+        _fires, 100.0, np.inf, 0.1
+    ),
+    "halving, of a function": lambda: threshold._search(
+        lambda *a: _fires(a[3]), "step", 1, 10.0, 4096.0, 1.0, 0.0
+    ),
 }
+
+
+def _fires(amp):
+    return _dispatch.spikes(SILENT, "step", 5.0, 10.0, amp, 12.0, factor=10.0)
 
 
 @pytest.mark.parametrize("look", LOOKALIKES)

@@ -1,6 +1,7 @@
-//! The threshold searches (#28, PR 8), generic over the response: each is
-//! `msoaxon/_bisect.py`'s function of the same name, probing the same x
-//! sequence (P7: `tests/test_searches.py` runs both on the same responses).
+//! The threshold searches (#28, PR 8), generic over the response: a run in
+//! Rust, or a Python function through the binding, which is how
+//! `msoaxon/_bisect.py`'s functions of the same names run them (#343).
+//! Those say what each search does and what it can miss.
 //!
 //! A response is a closure that may fail with the caller's error `E` (a
 //! Python exception through the binding, a solver error from the crate);
@@ -136,6 +137,12 @@ pub fn smallest_firing<E>(
     Ok(hi)
 }
 
+/// The order of two numbers, with NaN after every other.
+fn nan_last(a: f64, b: f64) -> std::cmp::Ordering {
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
 /// `_bisect._predict`: where the peak reaches `level`, by inverse quadratic
 /// interpolation (a secant with two points; `LOG_SLOPE` with one, in log
 /// x) of x against `h = ln(peak / level)` through the three points with
@@ -149,13 +156,12 @@ pub fn predict(pts: &[(f64, f64)], level: f64, log: bool) -> Option<f64> {
             (h.abs(), f(x), h)
         })
         .collect();
-    // Python's tuple sort, for peaks that are not NaN (a NaN peak, from a
-    // run that blew up, is a precondition failure: neither sort orders it,
-    // and the two searches may then probe differently); `level` > 0
+    // Python's tuple sort, with a NaN last (a NaN peak would be a run that
+    // blew up: Python's sort had no order for it); `level` > 0
     near.sort_by(|a, b| {
-        (a.0, a.1, a.2)
-            .partial_cmp(&(b.0, b.1, b.2))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        nan_last(a.0, b.0)
+            .then(nan_last(a.1, b.1))
+            .then(nan_last(a.2, b.2))
     });
     near.truncate(3);
     let est = match near[..] {
@@ -251,7 +257,7 @@ pub fn smallest_crossing<E>(
 /// [`smallest_crossing`] with `below` as `_bisect.smallest_crossing`'s:
 /// [`lowest_crossing`] does not look below the guess, it scans down itself.
 #[allow(clippy::too_many_arguments)]
-fn search_crossing<E>(
+pub fn search_crossing<E>(
     mut respond: impl FnMut(f64) -> Result<(bool, f64), E>,
     guess: f64,
     ceiling: f64,
@@ -310,7 +316,7 @@ fn search_crossing<E>(
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
 }
 
-/// `_bisect._below`: [`smallest_crossing`] below a guess that fires nowhere
+/// [`smallest_crossing`] below a guess that fires nowhere
 /// up to the ceiling. Halves from the guess `BELOW_STEPS` times (inf where
 /// none spikes), then on from the last value while it spikes, and closes the
 /// bracket under the lowest value that spikes with [`crossing`].
@@ -414,7 +420,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
     }
 }
 
-/// `_bisect._scan`: a scan down from `top`, which is silent, over the points
+/// The scan down from `top`, which is silent, over the points
 /// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
 /// last coarse one that can lie below `top`; `edge` is whether a value fires
 /// just above that point.
@@ -729,6 +735,21 @@ mod tests {
         assert_eq!(predict(&[(1.0, 5.0)], 10.0, false), None);
         let one = predict(&[(1.0, 5.0)], 10.0, true).unwrap();
         assert!((one.ln() - 0.5f64.ln().abs() / LOG_SLOPE).abs() < 1e-15);
+    }
+
+    #[test]
+    fn a_nan_peak_does_not_stop_a_search() {
+        // the sort panicked: with NaN equal to every peak it had no order
+        let mut n = 0;
+        let respond = |x: f64| -> R {
+            n += 1;
+            let peak = if n % 3 == 0 { f64::NAN } else { 9.0 - x % 7.0 };
+            Ok((false, peak))
+        };
+        let got = smallest_crossing(respond, 1.0, 1e30, 1e-4, 10.0, DESCENT);
+        assert_eq!(got, Ok(f64::INFINITY));
+        let pts = [(1.0, f64::NAN), (2.0, 5.0), (3.0, 6.0)];
+        assert_eq!(predict(&pts, 10.0, true), None); // as Python
     }
 
     #[test]

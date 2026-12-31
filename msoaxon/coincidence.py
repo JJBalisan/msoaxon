@@ -133,7 +133,8 @@ class Relative:
     site through events only.
 
     The reference is measured with the values given, as doubles: a
-    float16 timing counts as the double of the same value.
+    float16 timing counts as the double of the same value, and so does
+    the fraction.
 
     Relative.of(obj) makes one from an object of a class of your own.
 
@@ -2921,6 +2922,23 @@ def _fraction(criterion: Relative) -> float:
     return fraction
 
 
+def _double(fraction: Any) -> Any:
+    """A NumPy number, or a 0-d array of one, as a float; else as it is.
+
+    A float16 would round the criterion, and the search would compute with
+    it in that type (#343). What an object of a caller's class holds may be
+    no number, and a masked array may hide its own: they do what they did in
+    1.x. Unlike _checks.double, also for a float64: the result is a float.
+    """
+    if _checks.is_a(fraction, np.floating) or (
+        type(fraction) is np.ndarray
+        and fraction.ndim == 0
+        and issubclass(fraction.dtype.type, np.floating)
+    ):
+        return float(fraction)
+    return fraction
+
+
 def _resolve_criterion(
     criterion: Criterion,
     cell: models._Resolved,
@@ -2951,10 +2969,10 @@ def _resolve_criterion(
     fraction = _fraction(criterion) if own else None
     ref = _reference(model, source, epsg_tau, stim, input_node, input_node2)
     if ref.source is not None:
-        return (fraction if own else criterion.fraction) * _source_height(
-            cell, ref.source, named
-        )
-    return (fraction if own else criterion.fraction) * _spike_height(
+        return _double(
+            fraction if own else criterion.fraction
+        ) * _source_height(cell, ref.source, named)
+    return _double(fraction if own else criterion.fraction) * _spike_height(
         cell,
         epsg_tau=ref.tau,
         stim=ref.stim,
@@ -3323,7 +3341,7 @@ def coincident_threshold(
     Returns:
         The threshold amplitude, to rel_tol, or inf if none is found: the
         search steps up from `guess` to `ceiling`, then halves down from
-        `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
+        `guess` (up to ten times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
         reference fired at. inf means that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
