@@ -47,7 +47,12 @@ def _json(value: Any) -> bytes:
 
 def _pack(value: Any) -> Any:
     """Preserves float bits, array shapes and container types."""
-    if value is None or type(value) in (str, int, bool):
+    if (
+        value is None
+        or type(value) is str
+        or type(value) is int
+        or type(value) is bool
+    ):
         return value
     if type(value) is float:
         return ["float", struct.pack(">d", value).hex()]
@@ -60,7 +65,7 @@ def _pack(value: Any) -> Any:
     ):
         kind = "scalar" if isinstance(value, np.generic) else "array"
         return [kind, value.dtype.str, value.shape, value.tobytes().hex()]
-    if type(value) in (tuple, list):
+    if type(value) is tuple or type(value) is list:
         return [type(value).__name__, [_pack(x) for x in value]]
     if type(value) is dict:
         return ["dict", [[_pack(k), _pack(v)] for k, v in value.items()]]
@@ -68,7 +73,12 @@ def _pack(value: Any) -> Any:
 
 
 def _unpack(value: Any) -> Any:
-    if value is None or type(value) in (str, int, bool):
+    if (
+        value is None
+        or type(value) is str
+        or type(value) is int
+        or type(value) is bool
+    ):
         return value
     match value:
         case ["float", str(bits)]:
@@ -127,7 +137,7 @@ def _write(path: pathlib.Path, data: bytes) -> None:
     if len(data) > _LIMIT:
         raise ValueError("batch part row exceeds 64 MiB")
     with tempfile.NamedTemporaryFile(
-        dir=path.parent, prefix=".tmp-", delete=False
+        dir=os.path.dirname(path), prefix=".tmp-", delete=False
     ) as f:
         f.write(data)
     os.replace(f.name, path)
