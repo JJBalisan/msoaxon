@@ -330,6 +330,129 @@ def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
     assert rise(v, during[:4], 10.0).tolist() == [False, False]
 
 
+# --- the run without the input that a spike elsewhere is compared with --------
+
+BY_ITSELF = Multi(v0=-60.0)  # its far axon spikes at 0.4 ms, and once
+
+
+def elsewhere(cell, events, criterion=10.0, ceiling=1.0):
+    return coincidence.coincident_threshold(
+        cell, events=events, criterion=criterion, guess=ceiling, ceiling=ceiling
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "criterion"),
+    [
+        (LONG_END, 0.3), (LONG_END, 1.0), (LONG_END, 3.0),
+        (DRIFTS, 0.3), (DRIFTS, 1.0), (DRIFTS, 3.0), (DRIFTS, 6.0),
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("g", [1e-12, 1.0])
+def test_a_drift_still_under_way_at_the_onset_is_silence(cell, criterion, g):
+    events = synaptic.PairSource(start=0.5)
+    assert elsewhere(cell, events, criterion, g) == np.inf
+
+
+@pytest.mark.parametrize("start", [0.1, 0.3])
+@pytest.mark.parametrize("criterion", [6.0, 10.0])
+def test_a_spike_that_the_input_only_moves_is_not_its_own(start, criterion):
+    # the axon spikes by itself after the onset, whatever the input is
+    for g in (1e-12, 0.3):
+        events = synaptic.PairSource(start=start)
+        assert elsewhere(BY_ITSELF, events, criterion, g) == np.inf
+
+
+@pytest.mark.parametrize("criterion", [6.0, 10.0])
+def test_a_further_spike_that_the_input_adds_is_seen(criterion):
+    # one by itself, and one that the events at 10 ms fire
+    events = (synaptic.Event(0.1, 1, 1e-9), synaptic.Event(10.0, 45, 1.0))
+    with pytest.raises(ValueError, match="no spike at the cell's node"):
+        elsewhere(BY_ITSELF, events, criterion, 5.0)
+
+
+def test_the_run_without_input_is_made_once_and_only_before_the_error(
+    monkeypatch,
+):
+    made, real = [], _dispatch._run
+
+    def run(*args, **kw):
+        if "_decide" not in kw:
+            made.append((args, kw))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(_dispatch, "_run", run)
+    assert coincidence.coincident_threshold(Multi()) < np.inf
+    assert made == []  # a threshold is found
+    assert coincidence.coincident_threshold(Multi(), ceiling=1.0) == np.inf
+    assert len(made) == 1  # nothing rose
+    made.clear()
+    with pytest.raises(ValueError, match="no spike at the cell's node"):
+        coincidence.coincident_threshold(Multi(), input_node=4)
+    assert [args[4] for args, _ in made] == [2000.0, 0.0]
+    made.clear()
+    # events of a fixed size are input too
+    source = synaptic.PairSource(node=45, pre=((-1.0, 50.0),))
+    with pytest.raises(ValueError, match="no spike at the cell's node"):
+        coincidence.coincident_threshold(Multi(), events=source, ceiling=5.0)
+    (_, driven), (_, quiet) = made
+    assert [e.g for e in driven["syn"].events] == [50.0, 5.0, 5.0]
+    assert [e.g for e in quiet["syn"].events] == [0.0] * 3
+    onsets = [[e.t for e in kw["syn"].events] for kw in (driven, quiet)]
+    assert onsets[0] == onsets[1]
+
+
+def test_the_error_stays_where_the_run_without_input_fails(monkeypatch):
+    real = _dispatch._run
+
+    def run(*args, **kw):
+        if "_decide" in kw or args[4]:
+            return real(*args, **kw)
+        error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: no")
+        error.from_solver = True  # as _fast._solver marks its own
+        raise error
+
+    monkeypatch.setattr(_dispatch, "_run", run)
+    with pytest.raises(ValueError, match="no spike at the cell's node"):
+        coincidence.coincident_threshold(Multi(), input_node=4)
+
+
+def hump(t, at, height, width=0.5):
+    return height * np.exp(-(((t - at) / width) ** 2))
+
+
+def test_the_two_runs_are_compared_at_equal_times():
+    fine, coarse = np.linspace(0, 20, 4001), np.linspace(0, 20, 1501)
+
+    def judge(driven, quiet, factor=10.0):
+        a, b = (
+            np.column_stack([0 * t, f(t)])
+            for f, t in ((driven, fine), (quiet, coarse))
+        )
+        return coincidence._by_input(fine, a, coarse, b, 2.0, factor).tolist()[
+            1
+        ]
+
+    def drift(t):
+        return hump(t, 4.0, 25.0, 2.0)
+
+    assert not judge(drift, drift, 1.0)  # other steps, the same drift
+    assert judge(lambda t: drift(t) + hump(t, 6.0, 80.0), drift)
+    assert judge(lambda t: drift(t) + hump(t, 12.0, 15.0), drift)
+    assert not judge(lambda t: drift(t) + hump(t, 12.0, 9.0), drift)
+    # a hump and a spike that only come earlier
+    assert not judge(lambda t: hump(t, 4.0, 25.0), lambda t: hump(t, 6.0, 25.0))
+    assert not judge(
+        lambda t: hump(t, 4.0, 111.0), lambda t: hump(t, 6.0, 109.0), 1.0
+    )
+    # two spikes for one, on a drift that never falls below the criterion
+    assert judge(
+        lambda t: 5 + hump(t, 4.0, 90.0) + hump(t, 12.0, 90.0) - 5 * (t == 0),
+        lambda t: 5 + hump(t, 4.0, 90.0) - 5 * (t == 0),
+        1.0,
+    )
+
+
 # --- a Two, whatever its input ------------------------------------------------
 
 SPIKED = "compartment 2 has already spiked"
