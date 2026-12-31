@@ -538,6 +538,20 @@ list, a tuple, a dict or a set that holds only these. Of anything else it shows
 the class: `cell must be a Multi or a Two, got a mypackage.Cell object`, and `a
 list object` for a list that holds such an object.
 
+How an array is shown depends on its kind:
+
+- An ordinary one (`numpy.ndarray` itself, of bools, whole, real or complex
+  numbers, text or bytes of a fixed length, dates or time spans) as NumPy writes
+  it with NumPy's default print options. Your own print options (`nanstr`,
+  `infstr`, `formatter`, `override_repr` and the others) do not apply to an
+  error's text, and are as they were afterwards.
+- One of Python objects by its dtype and shape alone: `array(..., dtype=object)
+  of shape (1,)`.
+- A structured one, and one of NumPy's `StringDType`, by the class of its dtype
+  and its shape. The names of the fields are not shown.
+- A masked array, and one of any other class derived from `numpy.ndarray`, by
+  its class alone: `a numpy.ma.MaskedArray object`.
+
 The known limits of this, where code of your own can still run while a value is
 checked or an input is read (nothing of it reaches a result):
 
@@ -557,9 +571,12 @@ checked or an input is read (nothing of it reaches a result):
   raised there comes out as it is, without the argument's name. So does that
   of an object among the events that is no event (`events=[object()]`: Python's
   `AttributeError`): only reading its fields shows that it is none.
-- An array of bools, complex numbers or text is shown as NumPy writes it,
-  unless NumPy's print options name a `formatter` or an `override_repr`: then
-  only its dtype and shape are shown.
+- A NumPy that keeps its print options for the whole process (2.0 does) sets
+  yours back by checking them again, which can call a method of an option that
+  is an object of a class of your own. Another thread that prints an array at
+  that moment gets the default options.
+- An error that Python or NumPy raises itself, where msoaxon has no check of
+  its own, has their text.
 - A list or an array that your own function changes in place while a search
   that was given it is running, and a change to msoaxon's own classes, are
   outside all of this.
