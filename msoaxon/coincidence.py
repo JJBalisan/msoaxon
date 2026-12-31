@@ -2433,17 +2433,12 @@ _HEIGHTS_SIZE = 256  # oldest dropped first: the keys hold whole cells
 def _frozen(name: str, value: object) -> object:
     """Returns a hashable stand-in for one model keyword's value.
 
-    A morphology or membrane stands in as its contents, a morphology
-    also as whether it is a Morphology itself: one of a class of the
-    caller's with the same contents has 2.0's node range, so a height
-    kept for the one is not the other's (#606).
+    A morphology or membrane stands in as its contents.
 
     Raises:
         TypeError: If the value is neither of them nor hashable.
     """
-    if isinstance(value, multi.Morphology):
-        return type(value) is multi.Morphology, multi._contents(value)
-    if isinstance(value, multi.Membrane):
+    if isinstance(value, multi.Morphology | multi.Membrane):
         return multi._contents(value)
     try:
         hash(value)
@@ -2465,7 +2460,18 @@ def _height_key(
     input_node: int = 1,
     input_node2: int | None = None,
 ) -> tuple[Any, ...]:
-    """Names everything that shapes axon_spike_height()'s runs, hashably."""
+    """Names everything that shapes axon_spike_height()'s runs, hashably.
+
+    Also which morphologies are of a class of the caller's: one with a
+    Morphology's contents has 2.0's node range, not the cell's own, so
+    a height kept for the one is not the other's (#606).
+    """
+    callers = sorted(
+        name
+        for name, value in model_kw.items()
+        if isinstance(value, multi.Morphology)
+        and type(value) is not multi.Morphology
+    )
     return (
         model,
         int(node),
@@ -2475,6 +2481,7 @@ def _height_key(
         int(input_node),
         input_node2,
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
+        tuple(callers),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
         tuple(_fast._gating().items()),  # multi's and constants' own (#321)
         _watch.key(),  # every other constant: the height is of that model (C2)

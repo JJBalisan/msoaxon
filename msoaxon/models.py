@@ -378,8 +378,10 @@ def _last_node(shape: Any) -> int | None:
         n = n[()]  # NumPy's own scalar
     if _checks.is_numpy_integer(type(n)):
         n = int(n)  # a count that NumPy made, as np.sum gives it
-    elif type(n) not in (int, type(None)) and (
-        id(type(n)) in _checks._PLAIN_IDS
+    elif (
+        type(n) is not int
+        and n is not None
+        and id(type(n)) in _checks._PLAIN_IDS
     ):  # a float: a Morphology takes a whole one, any other is the use's
         n = int(n) if math.isfinite(n) and n == int(n) else None
     if type(n) is not int:
