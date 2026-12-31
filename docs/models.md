@@ -543,7 +543,8 @@ input.
 
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
-the axon stood the criterion above the soma and above its own start (#506). It
+the axon came to stand the criterion above the soma and above its own start,
+once the input had started (#506; a drift before it does not count, #476). It
 can also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the

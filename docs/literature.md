@@ -289,7 +289,7 @@ this way, with the offset in the margin, and every published number keeps it.
 The default −68 mV cell, which starts flat and drifts about 0.9 mV, carries an
 offset of the same kind; the soma-only rebalance did not change it.
 
-A cell that does not start at rest can pass the criterion before its input
+A cell that does not start at rest can spike before its input
 starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
@@ -297,18 +297,19 @@ onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
 In the 45-compartment model they look at every compartment there, not only at
 the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
-5 mV high at the default node (#430). A compartment has crossed the
-criterion before the input if at one moment it stands more than the criterion
-above its own starting voltage, and its voltage less the soma's has grown by
-more than the criterion since the start. Both are needed: a cell that rests
-with its far axon above its soma (one rebalanced at −80 mV, 11.8 mV) is
-searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
-−60 mV, where no compartment rises and no spike is fired). This is a
-criterion on voltages, not a test for a spike: it can refuse a cell in which
-a compartment drifts up by more than the criterion without a spike, and it
-can miss a spike where the soma rises with the axon (a test for the spike
-itself is #476). The stretch that is read
-ends at the first event with a conductance, as the events are given: events
+5 mV high at the default node (#430). A spike before the input is one
+compartment, the soma and the `node` included, that rises by at least 30 mV
+above its own starting voltage and has an upstroke of at least 100 mV/ms, the
+largest between two steps of the solver (#476). The two need not come at the
+same time, and the search's criterion does not matter. On 821 cells, 228 of
+them with a spike before the input (told by a run without sodium), this rule
+refused no cell without a spike and missed no spike. A slow drift is no spike
+and is searched, with a `NotAtRestWarning`: the far axon of
+`Multi(v0=-62.64)` drifts up by 7 mV, and that of `Multi(v0=-62.63)` spikes.
+A cell that rests with its far axon above its soma (one rebalanced at −80 mV,
+11.8 mV) is searched too, also with that axon as its `node`, and so is one
+whose soma only falls (`klt_to_leak="chord"` from −60 mV). The stretch that is
+read ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
 is read to the end of the run. Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
@@ -332,11 +333,11 @@ same events are treated alike; a source that moves its onsets with the
 amplitude is checked up to the first input of each amplitude tried. A cell
 that crosses the criterion at its `node` with no input, later than the input
 starts, is refused whatever the guess is. The
-stretch is read whenever there is one, and it may end before the crossing:
-the default cell started at −60 mV has passed the criterion by 0.27 ms
-(11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
-started higher crosses sooner (from −55 mV an input at 0.15 ms is refused,
-from −50 mV one at 0.1 ms).
+stretch is read whenever there is one, and it may end before the spike: the
+far axon of the default cell started at −60 mV has risen 33.4 mV by 0.32 ms
+(refused) and 25.0 mV by 0.31 ms (that input is searched); a cell started
+higher spikes sooner (from −55 mV an input at 0.15 ms is refused, from −50 mV
+one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
 from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
