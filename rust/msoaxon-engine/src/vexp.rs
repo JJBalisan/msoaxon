@@ -38,14 +38,80 @@ impl Math for Libm {
 /// This file's own, for loops over compartments.
 pub(crate) struct Lanes;
 
+/// ln 2 in two parts (fdlibm's): the first has 32 zero bits at its end, so
+/// its product with an exponent of a float is exact.
+const LN2_HI: f64 = 6.931_471_803_691_238e-1;
+const LN2_LO: f64 = 1.908_214_929_270_587_7e-10;
+
+/// 1.5 * 2^52 + 1023: a small number added to it is rounded to an integer,
+/// and the sum's last bits are that integer plus 1023.
+const ROUNDER: f64 = 6_755_399_441_056_767.0;
+
+/// q of e^r = 1 + r + r^2 q(r) on |r| <= ln(2) / 2, lowest power first: the
+/// polynomial with the least largest relative error of e^r (Remez exchange,
+/// 60 digits), 7e-19 with the coefficients rounded to floats.
+const Q: [f64; 11] = [
+    0.5,
+    0.166_666_666_666_666_82,
+    0.041_666_666_666_666_095,
+    0.008_333_333_333_317_034,
+    0.001_388_888_888_911_559_4,
+    0.000_198_412_698_963_833_07,
+    2.480_158_692_669_296e-5,
+    2.755_723_486_238_809e-6,
+    2.755_758_180_063_203_6e-7,
+    2.511_203_668_838_777_8e-8,
+    2.082_664_103_005_651e-9,
+];
+
+/// `x` cut to [low, high]; NaN stays NaN (`f64::max` would drop it).
+#[inline(always)]
+fn within(x: f64, low: f64, high: f64) -> f64 {
+    let x = if x < low { low } else { x };
+    if x > high {
+        high
+    } else {
+        x
+    }
+}
+
+/// (2^k, e^r - 1) with x = k ln 2 + r, k an integer and |r| <= ln(2) / 2,
+/// for a k from -1022 to 1023.
+#[inline(always)]
+fn reduced(x: f64) -> (f64, f64) {
+    // the sum's last bits are k + 1023, a float's exponent field for 2^k
+    let sum = x * std::f64::consts::LOG2_E + ROUNDER;
+    let power = f64::from_bits(sum.to_bits() << 52);
+    let k = sum - ROUNDER;
+    let high = x - k * LN2_HI;
+    let low = k * LN2_LO;
+    let r = high - low;
+    // Estrin's order: fewer steps wait for each other than in Horner's
+    let (r2, two) = (r * r, |i: usize| Q[i] + Q[i + 1] * r);
+    let r4 = r2 * r2;
+    let q = (two(0) + two(2) * r2) + r4 * ((two(4) + two(6) * r2) + r4 * (two(8) + Q[10] * r2));
+    (power, high + (r2 * q - low))
+}
+
 impl Math for Lanes {
+    /// Stays at e^709 (8.2e307) above 709 and at e^-708 (3.3e-308) below
+    /// -708, where the library goes on to inf and to 0: the powers of two
+    /// need no second factor then. NaN for NaN.
+    ///
+    /// The gates are flat there: each exponential stands beside a 1, or in a
+    /// time constant's sum whose other terms are not that small.
     #[inline(always)]
     fn exp(x: f64) -> f64 {
-        x.exp()
+        let (power, p) = reduced(within(x, -708.0, 709.0));
+        (1.0 + p) * power
     }
+
+    /// Stays at e^709 above 709, as [`exp`](Self::exp).
     #[inline(always)]
     fn exp_m1(x: f64) -> f64 {
-        x.exp_m1()
+        // -1 to the last bit below -40
+        let (power, p) = reduced(within(x, -60.0, 709.0));
+        p * power + (power - 1.0)
     }
 }
 
@@ -153,14 +219,13 @@ mod tests {
     }
 
     /// Over the exponents the gates have between -200 and 200 mV (below 40),
-    /// over every finite result, and over the subnormal ones.
+    /// and to the ends.
     #[test]
     fn exp_is_within_one_unit_in_the_last_place() {
         for (low, high, n) in [
             (-0.35, 0.35, 100_000),
             (-40.0, 40.0, 200_000),
-            (-708.0, 709.78, 200_000),
-            (-745.13, -708.0, 50_000),
+            (-708.0, 709.0, 200_000),
         ] {
             let (error, x) = worst(Lanes::exp, 0.0, points(low, high, n));
             println!("exp on {low}..{high}: {error:.3} units at {x}");
@@ -182,22 +247,24 @@ mod tests {
     }
 
     #[test]
-    fn the_ends_and_nan_are_the_librarys() {
+    fn it_stays_at_its_ends_and_keeps_nan() {
         let inf = f64::INFINITY;
-        for x in [0.0, -0.0, 709.79, 710.0, 1e3, 1e300, inf, -745.14, -746.0] {
-            assert_eq!(Lanes::exp(x), x.exp(), "{x}");
+        let (least, most) = (Lanes::exp(-708.0), Lanes::exp(709.0));
+        assert!(least > f64::MIN_POSITIVE && least < 3.31e-308, "{least:e}");
+        assert!(most > 8.2e307 && most.is_finite(), "{most:e}");
+        for x in [709.79, 1e3, 1e300, inf] {
+            assert_eq!((Lanes::exp(x), Lanes::exp(-x)), (most, least), "{x}");
+            assert_eq!((Lanes::exp_m1(x), Lanes::exp_m1(-x)), (most, -1.0), "{x}");
         }
-        for x in [0.0, 1e-300, -1e-300, -60.0, -1e300, -inf, 1e3, inf] {
+        for x in [0.0, 1e-300, -1e-300, -45.0] {
+            assert_eq!(Lanes::exp(x), x.exp(), "{x}");
             assert_eq!(Lanes::exp_m1(x), x.exp_m1(), "{x}");
         }
-        for x in [-1e3, -1e300, -inf] {
-            assert_eq!(Lanes::exp(x).to_bits(), 0, "{x}");
+        // any NaN, whatever its other bits
+        for bits in [0x7ff8_0000_0000_0000, 0xfff8_0000_0000_0fff, u64::MAX] {
+            let nan = f64::from_bits(bits);
+            assert!(Lanes::exp(nan).is_nan() && Lanes::exp_m1(nan).is_nan());
         }
-        // the last float below overflow, and the least positive result
-        assert!(Lanes::exp(709.782_712_893_384) > 1.797e308);
-        assert_eq!(Lanes::exp(-745.133), 5e-324);
-        assert!(Lanes::exp(f64::NAN).is_nan());
-        assert!(Lanes::exp_m1(f64::NAN).is_nan());
     }
 
     /// The same bits on every computer: these are not all the correctly
@@ -205,13 +272,13 @@ mod tests {
     #[test]
     fn exp_keeps_its_bits() {
         let fold = |f: fn(f64) -> f64| {
-            points(-745.0, 709.0, 5000)
+            points(-720.0, 720.0, 5000)
                 .chain(points(-9.0, 9.0, 5000))
                 .fold(0xcbf2_9ce4_8422_2325_u64, |h, x| {
                     (h ^ f(x).to_bits()).wrapping_mul(0x0100_0000_01b3)
                 })
         };
-        assert_eq!(fold(Lanes::exp), 17972137985299213154);
-        assert_eq!(fold(Lanes::exp_m1), 3899406944140094283);
+        assert_eq!(fold(Lanes::exp), 13647178422106507730);
+        assert_eq!(fold(Lanes::exp_m1), 8435814192359006693);
     }
 }

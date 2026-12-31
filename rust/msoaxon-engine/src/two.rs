@@ -33,6 +33,7 @@ use crate::core::{
     rate_u, rate_w, CoreError, Epsg, EventInputs, EventTable, Gating, StepBound, Table,
 };
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
+use crate::vexp::Libm;
 
 /// The number of states without the M current.
 pub const NSTATES: usize = 11;
@@ -703,29 +704,29 @@ impl TwoCptRhs {
         self.eval_v(t, x, &mut out[..2]);
         let [v1, v2, w1, h1, w2, m1, m2, h2, kp, a1, a2] =
             <[f64; NSTATES]>::try_from(&x[..NSTATES]).unwrap();
-        out[2] = rate_w(c, v1, w1);
-        out[3] = rate_h(c, v1, p.na_vhalf1, h1);
-        out[4] = rate_w(c, v2, w2);
-        out[5] = rate_m(c, v1, m1);
-        out[6] = rate_m(c, v2, m2);
-        out[7] = rate_h(c, v2, p.na_vhalf2, h2);
-        out[8] = rate_p(c, v1, kp);
+        out[2] = rate_w::<Libm>(c, v1, w1);
+        out[3] = rate_h::<Libm>(c, v1, p.na_vhalf1, h1);
+        out[4] = rate_w::<Libm>(c, v2, w2);
+        out[5] = rate_m::<Libm>(c, v1, m1);
+        out[6] = rate_m::<Libm>(c, v2, m2);
+        out[7] = rate_h::<Libm>(c, v2, p.na_vhalf2, h2);
+        out[8] = rate_p::<Libm>(c, v1, kp);
         if let Some(h) = &self.two_gate_h {
             let b1 = self.one_gate_nstates();
-            out[9] = rate_b(c, &h.fast, v1, a1);
-            out[10] = rate_b(c2, &h.fast, v2, a2);
-            out[b1] = rate_b(c, &h.slow, v1, x[b1]);
-            out[b1 + 1] = rate_b(c2, &h.slow, v2, x[b1 + 1]);
+            out[9] = rate_b::<Libm>(c, &h.fast, v1, a1);
+            out[10] = rate_b::<Libm>(c2, &h.fast, v2, a2);
+            out[b1] = rate_b::<Libm>(c, &h.slow, v1, x[b1]);
+            out[b1 + 1] = rate_b::<Libm>(c2, &h.slow, v2, x[b1 + 1]);
         } else {
             out[9] = rate_a(c, v1, a1);
             out[10] = rate_a(c2, v2, a2);
         }
         if self.m_on {
-            out[11] = rate_u(c, v1, x[11]);
-            out[12] = rate_u(c, v2, x[12]);
+            out[11] = rate_u::<Libm>(c, v1, x[11]);
+            out[12] = rate_u::<Libm>(c, v2, x[12]);
         }
         if self.kht2_on {
-            out[13] = rate_p(c, v2, x[13]);
+            out[13] = rate_p::<Libm>(c, v2, x[13]);
         }
     }
 
@@ -862,15 +863,15 @@ impl TwoCptRhs {
 
         // the gate rows, in state order
         let rows = [
-            jac_w(c, v1, w1),
-            jac_h(c, v1, p.na_vhalf1, h1),
-            jac_w(c, v2, w2),
-            jac_m(c, v1, m1),
-            jac_m(c, v2, m2),
-            jac_h(c, v2, p.na_vhalf2, h2),
-            jac_p(c, v1, kp),
-            jac_a(c, v1, a1),
-            jac_a(&self.axon_gating, v2, a2),
+            jac_w::<Libm>(c, v1, w1),
+            jac_h::<Libm>(c, v1, p.na_vhalf1, h1),
+            jac_w::<Libm>(c, v2, w2),
+            jac_m::<Libm>(c, v1, m1),
+            jac_m::<Libm>(c, v2, m2),
+            jac_h::<Libm>(c, v2, p.na_vhalf2, h2),
+            jac_p::<Libm>(c, v1, kp),
+            jac_a::<Libm>(c, v1, a1),
+            jac_a::<Libm>(&self.axon_gating, v2, a2),
         ];
         for ((g, k), (dv, dx)) in GATES.into_iter().zip(rows) {
             j[g][k] = dv;
@@ -880,7 +881,7 @@ impl TwoCptRhs {
             j[0][11] = -(p.g_m1 * e_k1) / p.cap1;
             j[1][12] = -(p.g_m2 * e_k2) / p.cap2;
             for ((g, k), (v, x)) in M_GATES.into_iter().zip([(v1, u1), (v2, u2)]) {
-                let (dv, dx) = jac_u(c, v, x);
+                let (dv, dx) = jac_u::<Libm>(c, v, x);
                 j[g][k] = dv;
                 j[g][g] = dx;
             }
@@ -888,7 +889,7 @@ impl TwoCptRhs {
         if self.kht2_on {
             j[1][13] = -(p.g_kht2 * d_open_p(c, p2) * (v2 - p.v_k)) / p.cap2;
             let (g, k) = P2_GATE;
-            let (dv, dx) = jac_p(c, v2, p2);
+            let (dv, dx) = jac_p::<Libm>(c, v2, p2);
             j[g][k] = dv;
             j[g][g] = dx;
         }
@@ -899,8 +900,8 @@ impl TwoCptRhs {
                 let slow = b1 + k;
                 j[k][slow] = (1.0 - h.fast_share) * j[k][fast];
                 j[k][fast] *= h.fast_share;
-                (j[fast][k], j[fast][fast]) = jac_b(c, &h.fast, v, x[fast]);
-                (j[slow][k], j[slow][slow]) = jac_b(c, &h.slow, v, x[slow]);
+                (j[fast][k], j[fast][fast]) = jac_b::<Libm>(c, &h.fast, v, x[fast]);
+                (j[slow][k], j[slow][slow]) = jac_b::<Libm>(c, &h.slow, v, x[slow]);
             }
         }
         for (e, (&r, &col)) in self.rows.iter().zip(&self.cols).enumerate() {
@@ -1248,8 +1249,8 @@ pub(crate) mod tests {
         let im2 = p.g_m2 * 0.4 * (x[1] - p.e_k) - p.im0_2;
         assert!((a[0] - b[0] - im1 / p.cap1).abs() < 1e-9 * a[0].abs().max(1.0));
         assert!((a[1] - b[1] - im2 / p.cap2).abs() < 1e-9 * a[1].abs().max(1.0));
-        assert_eq!(b[11], rate_u(&c, x[0], 0.05));
-        assert_eq!(b[12], rate_u(&c, x[1], 0.4));
+        assert_eq!(b[11], rate_u::<Libm>(&c, x[0], 0.05));
+        assert_eq!(b[12], rate_u::<Libm>(&c, x[1], 0.4));
     }
 
     #[test]
@@ -1275,7 +1276,7 @@ pub(crate) mod tests {
         let (p, c) = (kht2_params(1.0, true), gating());
         let ikht2 = p.g_kht2 * 0.2 * (x[1] - p.v_k) - p.ikht0_2;
         assert!((a[1] - b[1] - ikht2 / p.cap2).abs() < 1e-9 * a[1].abs().max(1.0));
-        assert_eq!(b[13], rate_p(&c, x[1], 0.2));
+        assert_eq!(b[13], rate_p::<Libm>(&c, x[1], 0.2));
         // without M its u gates run but carry no current
         let mut y = [0.0; NSTATES_KHT2];
         alone.eval(6.0, &x, &mut y);

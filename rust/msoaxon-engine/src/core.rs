@@ -12,14 +12,17 @@
 //!
 //! A port of the numpy equations of msoaxon 1.x, which `tests/reference`
 //! repeats and the tests hold it to (the gating functions are also in
-//! `msoaxon.constants`). Every expression
-//! keeps numpy's floating-point evaluation order, operation for operation, so
-//! that on a platform where numpy and Rust call the same libm the result is
-//! bit-identical. Two details matter:
+//! `msoaxon.constants`). Every expression keeps numpy's floating-point
+//! evaluation order, but the results are not numpy's to the last bit (#589):
 //!
-//! * `m**4` is `powf(4.0)` (numpy calls libm `pow`); `powi(4)` drifts.
+//! * the gates' exponentials are `vexp::Lanes`, not the system's `exp`, and
+//!   `m**4` is two squarings (`fourth`), not libm's `pow`. Both let the
+//!   compiler compute several compartments at once.
 //! * Nothing is reordered, and nothing is fused except where numpy's own
 //!   compiled code is (`np.interp`'s line on arm64, see `line`).
+//!
+//! `eval` and `jacobian` are built twice on x86-64, for its baseline and for
+//! AVX2, and pick one as they run. Both give the same bits.
 //!
 //! This file has no model number of its own: the reversal potentials and the
 //! gating kinetics' constants come from the caller (see `Gating`; Python
@@ -32,8 +35,10 @@ use crate::consts::{
 };
 use crate::integrate;
 use crate::two_gate_h::{jac_b, rate_b, TwoGateH};
+use crate::vexp::{Lanes, Math};
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Declares `Gating`, one `f64` per name, and its constructor from the dict
@@ -116,31 +121,34 @@ gating! {
 // `rate_*` is a gate's (x_inf(V) - x) / tau(V) in numpy's float order (bit-
 // pinned); each `jac_*` its derivatives (d/dV, d/dx), which are not.
 
-pub(crate) fn rate_m(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + c.minf_v) / c.minf_k).exp());
-    let tau = (c.taum_a + (c.taum_b / (1.0 + ((c.taum_v - v) / c.taum_k).exp()))) / c.taum_div;
+#[inline(always)]
+pub(crate) fn rate_m<E: Math>(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp((v + c.minf_v) / c.minf_k));
+    let tau = (c.taum_a + (c.taum_b / (1.0 + E::exp((c.taum_v - v) / c.taum_k)))) / c.taum_div;
     (inf - x) / tau
 }
 
 /// `vhalf` is the compartment's own inactivation midpoint.
-pub(crate) fn rate_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + vhalf) / c.hinf_k).exp());
-    let tau = (c.tauh_a + (c.tauh_b / (1.0 + ((c.tauh_v - v) / c.tauh_k).exp()))) / c.tauh_div;
+#[inline(always)]
+pub(crate) fn rate_h<E: Math>(c: &Gating, v: f64, vhalf: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp((v + vhalf) / c.hinf_k));
+    let tau = (c.tauh_a + (c.tauh_b / (1.0 + E::exp((c.tauh_v - v) / c.tauh_k)))) / c.tauh_div;
     (inf - x) / tau
 }
 
-pub(crate) fn rate_p(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + (-(v + c.pinf_v) / c.pinf_k).exp());
+#[inline(always)]
+pub(crate) fn rate_p<E: Math>(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp(-(v + c.pinf_v) / c.pinf_k));
     let tau = c.taup_temp
         * (c.taup_num
-            / (c.taup_a * ((v + c.taup_v) / c.taup_ka).exp()
-                + c.taup_b * (-(v + c.taup_v) / c.taup_kb).exp())
+            / (c.taup_a * E::exp((v + c.taup_v) / c.taup_ka)
+                + c.taup_b * E::exp(-(v + c.taup_v) / c.taup_kb))
             + c.taup_c);
     (inf - x) / tau
 }
 
 /// `constants.p_open`: the KHT open fraction, p or p * p.
-#[inline]
+#[inline(always)]
 pub(crate) fn open_p(c: &Gating, p: f64) -> f64 {
     if c.kht_power == 2.0 {
         p * p
@@ -150,7 +158,7 @@ pub(crate) fn open_p(c: &Gating, p: f64) -> f64 {
 }
 
 /// The derivative of [`open_p`] with respect to p.
-#[inline]
+#[inline(always)]
 pub(crate) fn d_open_p(c: &Gating, p: f64) -> f64 {
     if c.kht_power == 2.0 {
         2.0 * p
@@ -159,41 +167,46 @@ pub(crate) fn d_open_p(c: &Gating, p: f64) -> f64 {
     }
 }
 
-pub(crate) fn rate_w(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + ((v + c.winf_v) / c.winf_k).exp());
+#[inline(always)]
+pub(crate) fn rate_w<E: Math>(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp((v + c.winf_v) / c.winf_k));
     let tau = c.tauw_num
-        / (c.tauw_a * ((v + c.tauw_v) / c.tauw_ka).exp()
-            + c.tauw_b * (-(v + c.tauw_v) / c.tauw_kb).exp())
+        / (c.tauw_a * E::exp((v + c.tauw_v) / c.tauw_ka)
+            + c.tauw_b * E::exp(-(v + c.tauw_v) / c.tauw_kb))
         + c.tauw_c;
     (inf - x) / tau
 }
 
-fn rate_z(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = (1.0 - c.zinf_floor) / (1.0 + ((v + c.zinf_v) / c.zinf_k).exp()) + c.zinf_floor;
+#[inline(always)]
+fn rate_z<E: Math>(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = (1.0 - c.zinf_floor) / (1.0 + E::exp((v + c.zinf_v) / c.zinf_k)) + c.zinf_floor;
     let tau = c.tauz_num
-        / (c.tauz_a * ((v + c.tauz_va) / c.tauz_ka).exp() + (-(v + c.tauz_vb) / c.tauz_kb).exp())
+        / (c.tauz_a * E::exp((v + c.tauz_va) / c.tauz_ka) + E::exp(-(v + c.tauz_vb) / c.tauz_kb))
         + c.tauz_c;
     (inf - x) / tau
 }
 
 /// `(V + 61.5) ** 2` on numpy's arrays is s * s; `two.rs` has the scalar
 /// (libm pow) form.
-fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
+#[inline(always)]
+fn rate_a<E: Math>(c: &Gating, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp(c.ainf_k * (v + c.ainf_v)));
     let s = v + c.taua_v;
-    let tau = c.taua_temp * (c.taua_c + c.taua_a * (-(s * s) / c.taua_k).exp());
+    let tau = c.taua_temp * (c.taua_c + c.taua_a * E::exp(-(s * s) / c.taua_k));
     (inf - x) / tau
 }
 
 /// The M gate (#85); it moves with KLT's w.
-pub(crate) fn rate_u(c: &Gating, v: f64, u: f64) -> f64 {
-    let inf = 1.0 / (1.0 + (-(v + c.uinf_v) / c.uinf_k).exp());
-    (inf - u) / tau_u(c, v)
+#[inline(always)]
+pub(crate) fn rate_u<E: Math>(c: &Gating, v: f64, u: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp(-(v + c.uinf_v) / c.uinf_k));
+    (inf - u) / tau_u::<E>(c, v)
 }
 
-fn tau_u(c: &Gating, v: f64) -> f64 {
+#[inline(always)]
+fn tau_u<E: Math>(c: &Gating, v: f64) -> f64 {
     let x = (v + c.tauu_v).abs();
-    let d = -(-x / c.tauu_k).exp_m1();
+    let d = -E::exp_m1(-x / c.tauu_k);
     if x == 0.0 {
         c.tauu_temp / (2.0 * c.tauu_r * c.tauu_k)
     } else {
@@ -201,26 +214,29 @@ fn tau_u(c: &Gating, v: f64) -> f64 {
     }
 }
 
-pub(crate) fn jac_m(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + c.minf_v) / c.minf_k);
-    let (q, dq) = logistic((c.taum_v - v) / c.taum_k);
+#[inline(always)]
+pub(crate) fn jac_m<E: Math>(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>((v + c.minf_v) / c.minf_k);
+    let (q, dq) = logistic::<E>((c.taum_v - v) / c.taum_k);
     let tau = (c.taum_a + c.taum_b * q) / c.taum_div;
     let d_tau = c.taum_b * (-dq / c.taum_k) / c.taum_div;
     relax(inf, ds / c.minf_k, x, tau, d_tau)
 }
 
-pub(crate) fn jac_h(c: &Gating, v: f64, vhalf: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + vhalf) / c.hinf_k);
-    let (q, dq) = logistic((c.tauh_v - v) / c.tauh_k);
+#[inline(always)]
+pub(crate) fn jac_h<E: Math>(c: &Gating, v: f64, vhalf: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>((v + vhalf) / c.hinf_k);
+    let (q, dq) = logistic::<E>((c.tauh_v - v) / c.tauh_k);
     let tau = (c.tauh_a + c.tauh_b * q) / c.tauh_div;
     let d_tau = c.tauh_b * (-dq / c.tauh_k) / c.tauh_div;
     relax(inf, ds / c.hinf_k, x, tau, d_tau)
 }
 
-pub(crate) fn jac_p(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(-(v + c.pinf_v) / c.pinf_k);
+#[inline(always)]
+pub(crate) fn jac_p<E: Math>(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>(-(v + c.pinf_v) / c.pinf_k);
     let s = v + c.taup_v;
-    let (e1, e2) = ((s / c.taup_ka).exp(), (-s / c.taup_kb).exp());
+    let (e1, e2) = (E::exp(s / c.taup_ka), E::exp(-s / c.taup_kb));
     let d = c.taup_a * e1 + c.taup_b * e2;
     let d_d = c.taup_a * e1 / c.taup_ka - c.taup_b * e2 / c.taup_kb;
     let tau = c.taup_temp * (c.taup_num / d + c.taup_c);
@@ -228,10 +244,11 @@ pub(crate) fn jac_p(c: &Gating, v: f64, x: f64) -> (f64, f64) {
     relax(inf, -ds / c.pinf_k, x, tau, d_tau)
 }
 
-pub(crate) fn jac_w(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic((v + c.winf_v) / c.winf_k);
+#[inline(always)]
+pub(crate) fn jac_w<E: Math>(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>((v + c.winf_v) / c.winf_k);
     let s = v + c.tauw_v;
-    let (e1, e2) = ((s / c.tauw_ka).exp(), (-s / c.tauw_kb).exp());
+    let (e1, e2) = (E::exp(s / c.tauw_ka), E::exp(-s / c.tauw_kb));
     let d = c.tauw_a * e1 + c.tauw_b * e2;
     let d_d = c.tauw_a * e1 / c.tauw_ka - c.tauw_b * e2 / c.tauw_kb;
     let tau = c.tauw_num / d + c.tauw_c;
@@ -244,22 +261,24 @@ pub(crate) fn jac_w(c: &Gating, v: f64, x: f64) -> (f64, f64) {
     )
 }
 
-fn jac_z(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (s, ds) = logistic((v + c.zinf_v) / c.zinf_k);
+#[inline(always)]
+fn jac_z<E: Math>(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (s, ds) = logistic::<E>((v + c.zinf_v) / c.zinf_k);
     let inf = (1.0 - c.zinf_floor) * s + c.zinf_floor;
     let d_inf = (1.0 - c.zinf_floor) * ds / c.zinf_k;
-    let e1 = ((v + c.tauz_va) / c.tauz_ka).exp();
-    let e2 = (-(v + c.tauz_vb) / c.tauz_kb).exp();
+    let e1 = E::exp((v + c.tauz_va) / c.tauz_ka);
+    let e2 = E::exp(-(v + c.tauz_vb) / c.tauz_kb);
     let d = c.tauz_a * e1 + e2;
     let d_d = c.tauz_a * e1 / c.tauz_ka - e2 / c.tauz_kb;
     let tau = c.tauz_num / d + c.tauz_c;
     relax(inf, d_inf, x, tau, finite_over(-c.tauz_num * d_d, d))
 }
 
-pub(crate) fn jac_a(c: &Gating, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
+#[inline(always)]
+pub(crate) fn jac_a<E: Math>(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>(c.ainf_k * (v + c.ainf_v));
     let s = v + c.taua_v;
-    let bump = c.taua_a * (-(s * s) / c.taua_k).exp();
+    let bump = c.taua_a * E::exp(-(s * s) / c.taua_k);
     let tau = c.taua_temp * (c.taua_c + bump);
     let d_tau = c.taua_temp * bump * (-2.0 * s / c.taua_k);
     relax(inf, ds * c.ainf_k, x, tau, d_tau)
@@ -269,15 +288,16 @@ pub(crate) fn jac_a(c: &Gating, v: f64, x: f64) -> (f64, f64) {
 /// so d tau_u / dV = temp / r * f'(|s|) sign(s), with f'(x) = (2 x e /
 /// (k (1 + e)^2) - (1 - e) / (1 + e)) / x^2; f is even and smooth, so the
 /// derivative is 0 at s = 0.
-pub(crate) fn jac_u(c: &Gating, v: f64, u: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(-(v + c.uinf_v) / c.uinf_k);
+#[inline(always)]
+pub(crate) fn jac_u<E: Math>(c: &Gating, v: f64, u: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>(-(v + c.uinf_v) / c.uinf_k);
     let s = v + c.tauu_v;
     let x = s.abs();
-    let tau = tau_u(c, v);
+    let tau = tau_u::<E>(c, v);
     let d_tau = if x == 0.0 {
         0.0
     } else {
-        let d = -(-x / c.tauu_k).exp_m1();
+        let d = -E::exp_m1(-x / c.tauu_k);
         let (e, sum) = (1.0 - d, 2.0 - d);
         let df = (2.0 * x * e / (c.tauu_k * sum * sum) - d / sum) / (x * x);
         c.tauu_temp / c.tauu_r * df * s.signum()
@@ -1202,6 +1222,34 @@ fn index(name: &str, i: i64, n: usize) -> Result<usize, CoreError> {
         .ok_or_else(|| CoreError::new(format!("{name}={i} is not in 0..{n}")))
 }
 
+// Loops over the compartments as macros, not functions that take a closure:
+// a closure is compiled once, for the baseline, and the AVX2 build of the
+// loop would call that for each number.
+
+/// Writes `$rate`, of each compartment's `$v` and `$x`, into `$d`; or 0
+/// everywhere for a frozen gate.
+macro_rules! fill {
+    ($active:expr, $d:expr, ($vs:expr, $xs:expr), |$v:ident, $x:ident| $rate:expr) => {
+        if $active {
+            for ((d, &$v), &$x) in $d.iter_mut().zip($vs).zip($xs) {
+                *d = $rate;
+            }
+        } else {
+            $d.fill(0.0);
+        }
+    };
+}
+
+/// Writes `$slope`, the pair (d/dV, d/d(gate)) of each compartment's `$v` and
+/// `$x`, into `$d_v` and `$d_x`.
+macro_rules! slopes {
+    (($d_v:expr, $d_x:expr), ($vs:expr, $xs:expr), |$v:ident, $x:ident| $slope:expr) => {
+        for (((d_v, d_x), &$v), &$x) in $d_v.iter_mut().zip(&mut *$d_x).zip($vs).zip($xs) {
+            (*d_v, *d_x) = $slope;
+        }
+    };
+}
+
 /// The right-hand side of one `mso_axon` run: f(t, x) -> dx/dt.
 #[derive(Clone, Debug)]
 pub struct MultiRhs {
@@ -1239,6 +1287,9 @@ impl Stim {
         })
     }
 }
+
+/// The work space of dV/dt: (total, axial, density).
+type Work<'w> = (&'w mut [f64], &'w mut [f64], &'w mut [f64]);
 
 impl MultiRhs {
     /// A copy, or `no_memory`'s error where `clone` would end the process
@@ -1485,12 +1536,19 @@ impl MultiRhs {
         self
     }
 
-    /// The constants of compartment `i`'s h gates.
-    fn h_gating(&self, i: usize) -> &Gating {
-        match &self.axon_h {
-            Some((stop, gating)) if (1..*stop).contains(&i) => gating,
-            _ => &self.gating,
-        }
+    /// The constants of the h gates, by compartments: the soma, the axon and
+    /// the rest where the axon has a curve of its own, else all at once.
+    fn h_ranges(&self) -> [(Range<usize>, &Gating); 3] {
+        let (stop, axon) = match &self.axon_h {
+            Some((stop, gating)) => ((*stop).clamp(1, self.n), gating),
+            None => (self.n, &self.gating),
+        };
+        let soma = if self.axon_h.is_some() { 1 } else { 0 };
+        [
+            (0..soma, &self.gating),
+            (soma..stop, axon),
+            (stop..self.n, &self.gating),
+        ]
     }
 
     /// The number of compartments; the state has 7n entries, and n more for
@@ -1574,8 +1632,26 @@ impl MultiRhs {
 
     /// The gates' rates, every entry of [`eval`](Self::eval) after dV/dt.
     fn gate_rates(&self, x: &[f64], out: &mut [f64]) {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has AVX2
+            return unsafe { self.gate_rates_avx2(x, out) };
+        }
+        self.gate_rates_any(x, out);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn gate_rates_avx2(&self, x: &[f64], out: &mut [f64]) {
+        self.gate_rates_any(x, out);
+    }
+
+    #[inline(always)]
+    fn gate_rates_any(&self, x: &[f64], out: &mut [f64]) {
         let n = self.n;
-        let c = &self.gating;
+        // a copy: the compiler then knows that no output overlaps it, which
+        // it needs to make vectors of the loops
+        let c = &self.gating.clone();
         let (_, rest) = out.split_at_mut(n);
         let (v, rest_x) = x.split_at(n);
         let (m, rest_x) = rest_x.split_at(n);
@@ -1594,18 +1670,30 @@ impl MultiRhs {
         let (du, db) = rest.split_at_mut(u.len());
         // a frozen gate's rate is 0; the M gate moves with KLT's w
         let [act_m, act_h, act_p, act_w, act_z, act_a] = self.active;
-        fill_rate(act_m, dm, |i| rate_m(c, v[i], m[i]));
-        fill_rate(act_h, dh, |i| rate_h(c, v[i], self.na_vhalf[i], h[i]));
-        fill_rate(act_p, dp, |i| rate_p(c, v[i], p[i]));
-        fill_rate(act_w, dw, |i| rate_w(c, v[i], w[i]));
-        fill_rate(act_z, dz, |i| rate_z(c, v[i], z[i]));
-        if let Some(h) = &self.two_gate_h {
-            fill_rate(act_a, da, |i| rate_b(self.h_gating(i), &h.fast, v[i], a[i]));
-            fill_rate(act_a, db, |i| rate_b(self.h_gating(i), &h.slow, v[i], b[i]));
+        fill!(act_m, dm, (v, m), |v, m| rate_m::<Lanes>(c, v, m));
+        if act_h {
+            let at = v.iter().zip(h).zip(&self.na_vhalf);
+            for (d, ((&v, &h), &vhalf)) in dh.iter_mut().zip(at) {
+                *d = rate_h::<Lanes>(c, v, vhalf, h);
+            }
         } else {
-            fill_rate(act_a, da, |i| rate_a(self.h_gating(i), v[i], a[i]));
+            dh.fill(0.0);
         }
-        fill_rate(act_w, du, |i| rate_u(c, v[i], u[i]));
+        fill!(act_p, dp, (v, p), |v, p| rate_p::<Lanes>(c, v, p));
+        fill!(act_w, dw, (v, w), |v, w| rate_w::<Lanes>(c, v, w));
+        fill!(act_z, dz, (v, z), |v, z| rate_z::<Lanes>(c, v, z));
+        for (r, c) in self.h_ranges() {
+            let c = &c.clone();
+            let (v, da, a) = (&v[r.clone()], &mut da[r.clone()], &a[r.clone()]);
+            if let Some(h) = self.two_gate_h {
+                fill!(act_a, da, (v, a), |v, a| rate_b::<Lanes>(c, &h.fast, v, a));
+                let (db, b) = (&mut db[r.clone()], &b[r]);
+                fill!(act_a, db, (v, b), |v, b| rate_b::<Lanes>(c, &h.slow, v, b));
+            } else {
+                fill!(act_a, da, (v, a), |v, a| rate_a::<Lanes>(c, v, a));
+            }
+        }
+        fill!(act_w, du, (v, u), |v, u| rate_u::<Lanes>(c, v, u));
     }
 
     /// Writes dV/dt, the leading [`n`](Self::n) entries of
@@ -1623,15 +1711,27 @@ impl MultiRhs {
     /// [`eval_v`](Self::eval_v) in the caller's work space `(total, axial,
     /// density)`: a zero per compartment each (`density` only for an
     /// "Events" stimulus, else empty).
-    fn eval_v_in(
-        &self,
-        t: f64,
-        x: &[f64],
-        dv: &mut [f64],
-        (total, axial, density): (&mut [f64], &mut [f64], &mut [f64]),
-    ) {
+    fn eval_v_in(&self, t: f64, x: &[f64], dv: &mut [f64], work: Work<'_>) {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has AVX2
+            return unsafe { self.eval_v_avx2(t, x, dv, work) };
+        }
+        self.eval_v_any(t, x, dv, work);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn eval_v_avx2(&self, t: f64, x: &[f64], dv: &mut [f64], work: Work<'_>) {
+        self.eval_v_any(t, x, dv, work);
+    }
+
+    #[inline(always)]
+    fn eval_v_any(&self, t: f64, x: &[f64], dv: &mut [f64], (total, axial, density): Work<'_>) {
         let n = self.n;
-        let c = &self.gating;
+        // a copy: the compiler then knows that no output overlaps it, which
+        // it needs to make vectors of the loops
+        let c = &self.gating.clone();
         let (v, rest) = x.split_at(n);
         let (m, rest) = rest.split_at(n);
         let (h, rest) = rest.split_at(n);
@@ -1641,20 +1741,28 @@ impl MultiRhs {
         let (a, tail) = rest.split_at(n);
         let (u, b) = self.split_tail(tail);
 
+        // one length for the compiler to see: no check inside the loop
+        let [g_na, g_kht, g_klt, g_h, g_lk, vlk] = [
+            &self.g_na[..n],
+            &self.g_kht[..n],
+            &self.g_klt[..n],
+            &self.g_h[..n],
+            &self.g_lk[..n],
+            &self.vlk[..n],
+        ];
+        let (total, axial, dv) = (&mut total[..n], &mut axial[..n], &mut dv[..n]);
         for i in 0..n {
             let vi = v[i];
-            let ina = self.g_na[i]
-                * m[i].powf(4.0)
-                * (c.na_open_h * h[i] + c.na_open_floor)
-                * (vi - c.v_na);
-            let ikht = self.g_kht[i] * open_p(c, p[i]) * (vi - c.v_k);
-            let iklt = self.g_klt[i] * w[i].powf(4.0) * z[i] * (vi - c.v_k);
-            let a_open = match &self.two_gate_h {
+            let ina =
+                g_na[i] * fourth(m[i]) * (c.na_open_h * h[i] + c.na_open_floor) * (vi - c.v_na);
+            let ikht = g_kht[i] * open_p(c, p[i]) * (vi - c.v_k);
+            let iklt = g_klt[i] * fourth(w[i]) * z[i] * (vi - c.v_k);
+            let a_open = match self.two_gate_h {
                 Some(h) => h.open(a[i], b[i]),
                 None => a[i],
             };
-            let ih = self.g_h[i] * a_open * (vi - c.v_h);
-            let ilk = self.g_lk[i] * (vi - self.vlk[i]);
+            let ih = g_h[i] * a_open * (vi - c.v_h);
+            let ilk = g_lk[i] * (vi - vlk[i]);
             total[i] = ina + ikht + iklt + ih + ilk;
         }
         if let Some(g_m) = &self.g_m {
@@ -1673,9 +1781,10 @@ impl MultiRhs {
         for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
             axial[ch] += self.g_ax[e] * (v[pa] - v[ch]);
         }
+        let (sa, cap) = (&self.sa[..n], &self.cap[..n]);
         for i in 0..n {
-            let ax = -axial[i] * 1e9 / self.sa[i];
-            dv[i] = -(total[i] + ax) / self.cap[i];
+            let ax = -axial[i] * 1e9 / sa[i];
+            dv[i] = -(total[i] + ax) / cap[i];
         }
     }
 
@@ -1696,10 +1805,28 @@ impl MultiRhs {
     /// fraction's derivative times the driving force. A gate row is
     /// (x_inf'(V) - (x_inf - x) tau'(V) / tau) / tau and -1 / tau, or zero
     /// where that gate is frozen. The values are those of `eval`'s
-    /// expressions, not its float order: only `eval` is bit-pinned.
+    /// expressions, not its float order.
     pub fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has AVX2
+            return unsafe { self.jacobian_avx2(t, x, out) };
+        }
+        self.jacobian_any(t, x, out);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn jacobian_avx2(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        self.jacobian_any(t, x, out);
+    }
+
+    #[inline(always)]
+    fn jacobian_any(&self, t: f64, x: &[f64], out: &mut [f64]) {
         let n = self.n;
-        let c = &self.gating;
+        // a copy: the compiler then knows that no output overlaps it, which
+        // it needs to make vectors of the loops
+        let c = &self.gating.clone();
         let (v, rest) = x.split_at(n);
         let (m, rest) = rest.split_at(n);
         let (h, rest) = rest.split_at(n);
@@ -1741,7 +1868,7 @@ impl MultiRhs {
             let g_klt = self.g_klt[i] * w3 * w[i] * z[i];
             let g_m = self.g_m.as_ref().map_or(0.0, |g| g[i]);
             let g_m_open = if has[1] { g_m * u[i] } else { 0.0 };
-            let (a_open, fast, slow) = match &self.two_gate_h {
+            let (a_open, fast, slow) = match self.two_gate_h {
                 Some(h) => (h.open(a[i], b[i]), h.fast_share, 1.0 - h.fast_share),
                 None => (a[i], 1.0, 0.0),
             };
@@ -1753,8 +1880,7 @@ impl MultiRhs {
                 + g_m_open;
             out[at(i, i)] -= g / cap;
 
-            // d I_i / d(gate), and d(gate)/dV, d(gate)/d(gate) of the
-            // gate's relaxation, gate by gate in state order
+            // d I_i / d(gate), gate by gate in state order
             let (e_na, e_k, e_h) = (vi - c.v_na, vi - c.v_k, vi - c.v_h);
             let di = [
                 self.g_na[i] * 4.0 * m3 * na_h * e_na,
@@ -1766,33 +1892,71 @@ impl MultiRhs {
                 g_m * e_k,
                 self.g_h[i] * e_h * slow,
             ];
-            let rows = [
-                act_m.then(|| jac_m(c, vi, m[i])),
-                act_h.then(|| jac_h(c, vi, self.na_vhalf[i], h[i])),
-                act_p.then(|| jac_p(c, vi, p[i])),
-                act_w.then(|| jac_w(c, vi, w[i])),
-                act_z.then(|| jac_z(c, vi, z[i])),
-                act_a.then(|| match &self.two_gate_h {
-                    Some(h) => jac_b(self.h_gating(i), &h.fast, vi, a[i]),
-                    None => jac_a(self.h_gating(i), vi, a[i]),
-                }),
-                (has[1] && act_w).then(|| jac_u(c, vi, u[i])),
-                self.two_gate_h
-                    .as_ref()
-                    .filter(|_| act_a)
-                    .map(|h| jac_b(self.h_gating(i), &h.slow, vi, b[i])),
-            ];
-            let gate_rows = start[i] + nbrs[i].len();
-            let gates_here = di.into_iter().zip(rows).enumerate();
+            let col = |g: usize| gates + 2 * (g * n + i);
+            let gates_here = di.into_iter().enumerate();
             let gates_here = gates_here.filter(|&(k, _)| has[k.saturating_sub(5)]);
-            for (g, (_, (di, row))) in gates_here.enumerate() {
-                let col = gates + 2 * (g * n + i);
-                out[col] = -di / cap;
-                if let Some((dv, dx)) = row {
-                    out[gate_rows + g] = dv;
-                    out[col + 1] = dx;
+            for (g, (_, di)) in gates_here.enumerate() {
+                out[col(g)] = -di / cap;
+            }
+        }
+
+        // the moving gates' rows, a gate at a time: (d/dV, d/d(gate)) of its
+        // rate in each compartment, then to their places
+        let (mut d_v, mut d_x) = (vec![0.0; n], vec![0.0; n]);
+        let (d_v, d_x) = (&mut d_v[..], &mut d_x[..]);
+        let mut put = |g: usize, d_v: &[f64], d_x: &[f64]| {
+            for i in 0..n {
+                out[start[i] + nbrs[i].len() + g] = d_v[i];
+                out[gates + 2 * (g * n + i) + 1] = d_x[i];
+            }
+        };
+        if act_m {
+            slopes!((d_v, d_x), (v, m), |v, m| jac_m::<Lanes>(c, v, m));
+            put(0, d_v, d_x);
+        }
+        if act_h {
+            let at = v.iter().zip(h).zip(&self.na_vhalf);
+            for ((d_v, d_x), ((&v, &h), &vhalf)) in d_v.iter_mut().zip(&mut *d_x).zip(at) {
+                (*d_v, *d_x) = jac_h::<Lanes>(c, v, vhalf, h);
+            }
+            put(1, d_v, d_x);
+        }
+        if act_p {
+            slopes!((d_v, d_x), (v, p), |v, p| jac_p::<Lanes>(c, v, p));
+            put(2, d_v, d_x);
+        }
+        if act_w {
+            slopes!((d_v, d_x), (v, w), |v, w| jac_w::<Lanes>(c, v, w));
+            put(3, d_v, d_x);
+        }
+        if act_z {
+            slopes!((d_v, d_x), (v, z), |v, z| jac_z::<Lanes>(c, v, z));
+            put(4, d_v, d_x);
+        }
+        if act_a {
+            for (r, c) in self.h_ranges() {
+                let c = &c.clone();
+                let (d_v, d_x) = (&mut d_v[r.clone()], &mut d_x[r.clone()]);
+                let (v, a) = (&v[r.clone()], &a[r]);
+                match self.two_gate_h {
+                    Some(h) => slopes!((d_v, d_x), (v, a), |v, a| jac_b::<Lanes>(c, &h.fast, v, a)),
+                    None => slopes!((d_v, d_x), (v, a), |v, a| jac_a::<Lanes>(c, v, a)),
                 }
             }
+            put(5, d_v, d_x);
+        }
+        if has[1] && act_w {
+            slopes!((d_v, d_x), (v, u), |v, u| jac_u::<Lanes>(c, v, u));
+            put(6, d_v, d_x);
+        }
+        if let Some(h) = self.two_gate_h.as_ref().filter(|_| act_a) {
+            for (r, c) in self.h_ranges() {
+                let c = &c.clone();
+                let (d_v, d_x) = (&mut d_v[r.clone()], &mut d_x[r.clone()]);
+                let (v, b) = (&v[r.clone()], &b[r]);
+                slopes!((d_v, d_x), (v, b), |v, b| jac_b::<Lanes>(c, &h.slow, v, b));
+            }
+            put(ng - 1, d_v, d_x);
         }
         self.stim
             .slopes(t, &self.sa, |k, s| out[at(k, k)] -= s / self.cap[k]);
@@ -1923,16 +2087,12 @@ fn tree_neighbours(
     Ok(nbrs)
 }
 
-/// Writes `rate(i)` into each `d[i]`, or 0 everywhere for a frozen gate.
-#[inline]
-fn fill_rate(active: bool, d: &mut [f64], rate: impl Fn(usize) -> f64) {
-    if active {
-        for (i, d) in d.iter_mut().enumerate() {
-            *d = rate(i);
-        }
-    } else {
-        d.fill(0.0);
-    }
+/// x^4. numpy's `x**4` is libm's `pow`, a call per number; this is within
+/// 1.5 units in the last place of it.
+#[inline(always)]
+fn fourth(x: f64) -> f64 {
+    let square = x * x;
+    square * square
 }
 
 /// A logistic 1 / (1 + exp(u)) and its derivative with respect to u.
@@ -1940,9 +2100,9 @@ fn fill_rate(active: bool, d: &mut [f64], rate: impl Fn(usize) -> f64) {
 /// The derivative is -1 / (2 + e + 1 / e) with e = exp(u): no 1 - s to
 /// cancel and no inf * 0, so it is accurate (and -0.0, not NaN) at both
 /// saturated ends.
-#[inline]
-pub(crate) fn logistic(u: f64) -> (f64, f64) {
-    let e = u.exp();
+#[inline(always)]
+pub(crate) fn logistic<E: Math>(u: f64) -> (f64, f64) {
+    let e = E::exp(u);
     (1.0 / (1.0 + e), -1.0 / (2.0 + e + 1.0 / e))
 }
 
@@ -1950,7 +2110,7 @@ pub(crate) fn logistic(u: f64) -> (f64, f64) {
 /// -k d'), or 0 where either has overflowed: `eval`'s tau is then flat at c,
 /// while the quotient would be inf / inf = NaN. `num` can overflow first:
 /// for tau_w between 4888 and 4896 mV (#339).
-#[inline]
+#[inline(always)]
 pub(crate) fn finite_over(num: f64, d: f64) -> f64 {
     if num.is_finite() && d.is_finite() {
         num / (d * d)
@@ -1964,7 +2124,7 @@ pub(crate) fn finite_over(num: f64, d: f64) -> f64 {
 ///
 /// Without tau's part where d_tau is past a float's range, which was
 /// 0 * inf = NaN (#339): tau is then so long that the gate stands still.
-#[inline]
+#[inline(always)]
 pub(crate) fn relax(inf: f64, d_inf: f64, x: f64, tau: f64, d_tau: f64) -> (f64, f64) {
     let slide = if d_tau.is_finite() {
         (inf - x) / tau * d_tau
@@ -1978,6 +2138,7 @@ pub(crate) fn relax(inf: f64, d_inf: f64, x: f64, tau: f64, d_tau: f64) -> (f64,
 pub(crate) mod tests {
     use super::*;
     use crate::two_gate_h::{jac_b, rate_b, HTau};
+    use crate::vexp::Libm;
 
     #[test]
     fn a_step_bound_holds_onsets_and_sines_in_their_segment() {
@@ -2338,7 +2499,7 @@ pub(crate) mod tests {
         assert_eq!((open_p(&one, 0.3), d_open_p(&one, 0.3)), (0.3, 1.0));
         assert_eq!((open_p(&two, 0.3), d_open_p(&two, 0.3)), (0.3 * 0.3, 0.6));
         // the constant time constant: half way to p_inf(-44.9) = 0.5
-        assert_eq!(rate_p(&two, -44.9, 0.1), 0.4 / 0.8);
+        assert_eq!(rate_p::<Lanes>(&two, -44.9, 0.1), 0.4 / 0.8);
     }
 
     /// V from -75 mV in 0.7 mV steps, the six gates a fixed pattern in
@@ -2524,22 +2685,22 @@ pub(crate) mod tests {
             }};
         }
         vec![
-            gate!("m", rate_m, jac_m),
+            gate!("m", rate_m::<Lanes>, jac_m::<Lanes>),
             gate!(
                 "h",
-                |c: &Gating, v, x| rate_h(c, v, 62.5, x),
-                |c: &Gating, v, x| jac_h(c, v, 62.5, x)
+                |c: &Gating, v, x| rate_h::<Lanes>(c, v, 62.5, x),
+                |c: &Gating, v, x| jac_h::<Lanes>(c, v, 62.5, x)
             ),
-            gate!("p", rate_p, jac_p),
-            gate!("w", rate_w, jac_w),
-            gate!("z", rate_z, jac_z),
-            gate!("a", rate_a, jac_a),
-            gate!("two's a", crate::two::rate_a, jac_a),
-            gate!("u", rate_u, jac_u),
+            gate!("p", rate_p::<Lanes>, jac_p::<Lanes>),
+            gate!("w", rate_w::<Lanes>, jac_w::<Lanes>),
+            gate!("z", rate_z::<Lanes>, jac_z::<Lanes>),
+            gate!("a", rate_a::<Lanes>, jac_a::<Lanes>),
+            gate!("two's a", crate::two::rate_a, jac_a::<Lanes>),
+            gate!("u", rate_u::<Lanes>, jac_u::<Lanes>),
             gate!(
                 "two-gate a",
-                |c: &Gating, v, x| rate_b(c, &h, v, x),
-                |c: &Gating, v, x| jac_b(c, &h, v, x)
+                |c: &Gating, v, x| rate_b::<Lanes>(c, &h, v, x),
+                |c: &Gating, v, x| jac_b::<Lanes>(c, &h, v, x)
             ),
         ]
     }
@@ -2625,7 +2786,7 @@ pub(crate) mod tests {
                 let mut c = gating();
                 c.ainf_v = 1e9; // a_inf = 0, so the rate at x = 1 is -1 / tau
                 let fits = |v: i32| {
-                    let tau = -1.0 / rate_b(&c, &h, f64::from(v), 1.0);
+                    let tau = -1.0 / rate_b::<Lanes>(&c, &h, f64::from(v), 1.0);
                     (1e-9..=1e12).contains(&tau)
                 };
                 if fits(-200) && fits(100) && (-199..100).all(fits) {
@@ -2724,13 +2885,13 @@ pub(crate) mod tests {
         for i in -60_000..=60_000 {
             let v = 0.5 * f64::from(i);
             for (gate, (dv, dx)) in [
-                ("m", jac_m(&c, v, 0.3)),
-                ("h", jac_h(&c, v, 62.5, 0.3)),
-                ("p", jac_p(&c, v, 0.3)),
-                ("w", jac_w(&c, v, 0.3)),
-                ("z", jac_z(&c, v, 0.3)),
-                ("a", jac_a(&c, v, 0.3)),
-                ("u", jac_u(&c, v, 0.3)),
+                ("m", jac_m::<Lanes>(&c, v, 0.3)),
+                ("h", jac_h::<Lanes>(&c, v, 62.5, 0.3)),
+                ("p", jac_p::<Lanes>(&c, v, 0.3)),
+                ("w", jac_w::<Lanes>(&c, v, 0.3)),
+                ("z", jac_z::<Lanes>(&c, v, 0.3)),
+                ("a", jac_a::<Lanes>(&c, v, 0.3)),
+                ("u", jac_u::<Lanes>(&c, v, 0.3)),
             ] {
                 assert!(dv.is_finite() && dx.is_finite(), "{gate} at {v}: {dv} {dx}");
             }
@@ -2740,7 +2901,7 @@ pub(crate) mod tests {
     #[test]
     fn logistic_is_finite_and_exact_at_both_saturated_ends() {
         for u in [-800.0, -40.0, 0.0, 40.0, 800.0] {
-            let (s, ds) = logistic(u);
+            let (s, ds) = logistic::<Lanes>(u);
             assert!(
                 s.is_finite() && ds.is_finite() && ds <= 0.0,
                 "u={u}: {s} {ds}"
@@ -2750,7 +2911,7 @@ pub(crate) mod tests {
                 assert!((ds + s * (1.0 - s)).abs() <= 1e-15, "u={u}");
             }
         }
-        assert_eq!(logistic(0.0), (0.5, -0.25));
+        assert_eq!(logistic::<Lanes>(0.0), (0.5, -0.25));
     }
 
     #[test]
@@ -2766,6 +2927,167 @@ pub(crate) mod tests {
             assert!(f.iter().all(|y| y.is_finite()), "eval at V = {v}");
             model().jacobian(5.1, &x, &mut jac);
             assert!(jac.iter().all(|y| y.is_finite()), "jacobian at V = {v}");
+        }
+    }
+
+    /// The equations as they were before #589, one compartment at a time with
+    /// the system's `exp` and `pow`: `eval` without the stimulus.
+    fn eval_by_the_library(rhs: &MultiRhs, x: &[f64]) -> Vec<f64> {
+        let (n, c) = (rhs.n, &rhs.gating);
+        let mut out = vec![0.0; x.len()];
+        let mut axial = vec![0.0; n];
+        for (e, (&pa, &ch)) in rhs.parent.iter().zip(&rhs.child).enumerate() {
+            let flow = rhs.g_ax[e] * (x[pa] - x[ch]);
+            axial[pa] -= flow;
+            axial[ch] += flow;
+        }
+        for i in 0..n {
+            let at = |block: usize| x[block * n + i];
+            let [v, m, h, p, w, z, a] = [0, 1, 2, 3, 4, 5, 6].map(at);
+            let total =
+                rhs.g_na[i] * m.powf(4.0) * (c.na_open_h * h + c.na_open_floor) * (v - c.v_na)
+                    + rhs.g_kht[i] * open_p(c, p) * (v - c.v_k)
+                    + rhs.g_klt[i] * w.powf(4.0) * z * (v - c.v_k)
+                    + rhs.g_h[i] * a * (v - c.v_h)
+                    + rhs.g_lk[i] * (v - rhs.vlk[i])
+                    + rhs.g_m.as_ref().map_or(0.0, |g| g[i] * at(7) * (v - c.v_k));
+            out[i] = -(total - axial[i] * 1e9 / rhs.sa[i]) / rhs.cap[i];
+            let mut rates = vec![
+                rate_m::<Libm>(c, v, m),
+                rate_h::<Libm>(c, v, rhs.na_vhalf[i], h),
+                rate_p::<Libm>(c, v, p),
+                rate_w::<Libm>(c, v, w),
+                rate_z::<Libm>(c, v, z),
+                rate_a::<Libm>(c, v, a),
+            ];
+            if rhs.g_m.is_some() {
+                rates.push(rate_u::<Libm>(c, v, at(7)));
+            }
+            for (g, rate) in rates.into_iter().enumerate() {
+                out[(g + 1) * n + i] = rate;
+            }
+        }
+        out
+    }
+
+    /// States with every voltage from -200 to 200 mV and gates in 0..1.
+    fn wide_states(nstates: usize, n: usize, count: usize) -> Vec<Vec<f64>> {
+        let mut seed = 589u64;
+        let mut unit = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let one = |unit: &mut dyn FnMut() -> f64| {
+            (0..nstates)
+                .map(|j| {
+                    if j < n {
+                        400.0 * unit() - 200.0
+                    } else {
+                        unit()
+                    }
+                })
+                .collect()
+        };
+        (0..count).map(|_| one(&mut unit)).collect()
+    }
+
+    /// Each rate within 1e-13 of the old one, relative to the terms it is a
+    /// difference of (#589).
+    #[test]
+    fn eval_is_the_librarys_to_thirteen_digits() {
+        let none = |p: Params| MultiRhs::new(p, &StimSpec::default()).unwrap();
+        let mut worst = (0.0, 0);
+        for rhs in [none(model_params()), none(m_params(false))] {
+            let (n, ns) = (rhs.n, rhs.nstates());
+            let mut out = vec![0.0; ns];
+            for x in wide_states(ns, n, 400) {
+                rhs.eval(0.0, &x, &mut out);
+                let want = eval_by_the_library(&rhs, &x);
+                // a gate's rate is (inf - x) / tau: its terms are inf / tau
+                // and x / tau, both read off the rates at x = 0
+                let mut zero = x.clone();
+                zero[n..].fill(0.0);
+                let still = eval_by_the_library(&rhs, &zero);
+                let most = want[..n].iter().fold(0.0, |a: f64, b| a.max(b.abs()));
+                for j in 0..ns {
+                    let scale = if j < n { most } else { still[j].abs() };
+                    let scale = scale.max(want[j].abs());
+                    let error = (out[j] - want[j]).abs() / scale;
+                    if error > worst.0 {
+                        worst = (error, j);
+                    }
+                }
+            }
+        }
+        println!("largest difference {:.1e}, state {}", worst.0, worst.1);
+        assert!(worst.0 < 1e-13, "{worst:?}");
+    }
+
+    /// Every gate's slopes with this crate's `exp` and with the system's.
+    #[test]
+    fn the_gates_slopes_are_the_librarys_to_twelve_digits() {
+        let c = gating();
+        let h: HTau = [1e4, 7.4, -60.0, 0.8, 65.0, -56.0, 23.0].into();
+        macro_rules! both {
+            ($jac:ident, $($arg:expr),+) => {
+                (stringify!($jac), $jac::<Lanes>($($arg),+), $jac::<Libm>($($arg),+))
+            };
+        }
+        for i in 0..4000 {
+            let v = -200.0 + 0.1003 * f64::from(i);
+            for (name, got, want) in [
+                both!(jac_m, &c, v, 0.3),
+                both!(jac_h, &c, v, 62.5, 0.3),
+                both!(jac_p, &c, v, 0.3),
+                both!(jac_w, &c, v, 0.3),
+                both!(jac_z, &c, v, 0.3),
+                both!(jac_a, &c, v, 0.3),
+                both!(jac_u, &c, v, 0.3),
+                both!(jac_b, &c, &h, v, 0.3),
+            ] {
+                // 1 / tau per mV: the size of the terms of d/dV
+                let near = |a: f64, b: f64, scale: f64| (a - b).abs() <= 1e-12 * scale;
+                let fine = near(got.0, want.0, want.1.abs()) && near(got.1, want.1, want.1.abs());
+                assert!(fine, "{name} at {v}: {got:?} vs {want:?}");
+            }
+        }
+    }
+
+    /// Results must not depend on the processor: the AVX2 build and the
+    /// baseline one give the same bits (#589).
+    #[test]
+    fn every_build_of_the_equations_gives_the_same_bits() {
+        #[cfg(target_arch = "x86_64")]
+        if !is_x86_feature_detected!("avx2") {
+            return; // one build here
+        }
+        let mut models: Vec<MultiRhs> = stim_models().into_iter().map(|(_, m, _)| m).collect();
+        models.extend(m_models().into_iter().map(|(_, m, _)| m));
+        for (_, p, _) in crate::two_gate_h::tests::multi_cells() {
+            let rhs = MultiRhs::new(p, &StimSpec::default()).unwrap();
+            let h = Some(crate::two_gate_h::tests::khurana());
+            models.push(rhs.with_two_gate_h(h).with_axon_h(Some((20, 75.0, 0.12))));
+        }
+        let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits());
+        for (k, rhs) in models.iter().enumerate() {
+            let (n, ns) = (rhs.n, rhs.nstates());
+            let nnz = rhs.pattern().unwrap().0.len();
+            let (mut out, mut any) = (vec![0.0; ns], vec![0.0; ns]);
+            let (mut jac, mut jac_any) = (vec![0.0; nnz], vec![0.0; nnz]);
+            for x in wide_states(ns, n, 20) {
+                rhs.eval(5.3, &x, &mut out);
+                let (mut total, mut axial, mut density) =
+                    (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let work = (&mut total[..], &mut axial[..], &mut density[..]);
+                rhs.eval_v_any(5.3, &x, &mut any[..n], work);
+                rhs.gate_rates_any(&x, &mut any);
+                assert!(same(&out, &any), "model {k}: eval");
+                rhs.jacobian(5.3, &x, &mut jac);
+                rhs.jacobian_any(5.3, &x, &mut jac_any);
+                assert!(same(&jac, &jac_any), "model {k}: jacobian");
+            }
         }
     }
 
@@ -2970,9 +3292,9 @@ pub(crate) mod tests {
         // Jing et al 2025's tau_u = 0.36 / (a + b): 11.76 ms at their -58 mV
         // rest, their "12 ms"
         assert!(
-            (tau_u(&c, -58.0) - 11.76).abs() < 0.01,
+            (tau_u::<Lanes>(&c, -58.0) - 11.76).abs() < 0.01,
             "{}",
-            tau_u(&c, -58.0)
+            tau_u::<Lanes>(&c, -58.0)
         );
         // 0.36 / (a + b) of the rates directly (km.mod's), away from V = -30
         for v in [-90.0, -58.0, -45.0, 0.0, 20.0] {
@@ -2980,17 +3302,17 @@ pub(crate) mod tests {
             let a = 0.001 * x / (1.0 - (-x / 9.0).exp());
             let b = -0.001 * x / (1.0 - (x / 9.0).exp());
             let want = c.tauu_temp / (a + b);
-            assert!((tau_u(&c, v) - want).abs() < 1e-12 * want, "{v}");
+            assert!((tau_u::<Lanes>(&c, v) - want).abs() < 1e-12 * want, "{v}");
         }
         // the limit at V = -30 is where the curve goes on either side
-        let at = tau_u(&c, -30.0);
-        assert!(at.is_finite() && (at - tau_u(&c, -30.0 + 1e-6)).abs() < 1e-9);
-        assert!(rate_u(&c, -30.0, 0.2).is_finite());
-        assert_eq!(jac_u(&c, -30.0, 0.2).1, -1.0 / at);
+        let at = tau_u::<Lanes>(&c, -30.0);
+        assert!(at.is_finite() && (at - tau_u::<Lanes>(&c, -30.0 + 1e-6)).abs() < 1e-9);
+        assert!(rate_u::<Lanes>(&c, -30.0, 0.2).is_finite());
+        assert_eq!(jac_u::<Lanes>(&c, -30.0, 0.2).1, -1.0 / at);
         // far from -30 nothing overflows
         for v in [-1e4, 1e4] {
-            assert!(rate_u(&c, v, 0.5).is_finite());
-            let (dv, dx) = jac_u(&c, v, 0.5);
+            assert!(rate_u::<Lanes>(&c, v, 0.5).is_finite());
+            let (dv, dx) = jac_u::<Lanes>(&c, v, 0.5);
             assert!(dv.is_finite() && dx.is_finite(), "{v}");
         }
     }
@@ -3025,7 +3347,7 @@ pub(crate) mod tests {
         for i in 0..45 {
             let im = g_m[i] * x[7 * 45 + i] * (x[i] - c.v_k);
             assert!((a[i] - b[i] - im / plain.cap[i]).abs() < 1e-9 * (1.0 + a[i].abs()));
-            assert_eq!(b[7 * 45 + i], rate_u(&c, x[i], x[7 * 45 + i]));
+            assert_eq!(b[7 * 45 + i], rate_u::<Lanes>(&c, x[i], x[7 * 45 + i]));
         }
         let frozen = MultiRhs::new(m_params(true), &spec).unwrap();
         frozen.eval(1.0, &x, &mut b);

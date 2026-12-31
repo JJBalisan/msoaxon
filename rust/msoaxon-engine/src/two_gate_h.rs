@@ -2,6 +2,7 @@
 //! state, shared by both models, as `constants.TwoGateH`.
 
 use crate::core::{logistic, relax, Gating};
+use crate::vexp::Math;
 
 /// One time constant of the two-gate h current (`constants.HTau`, #248):
 /// num / (a (V - v_a) / (1 - exp(-(V - v_a) / k_a)) + b exp(-(V - v_b) / k_b)),
@@ -47,6 +48,7 @@ pub struct TwoGateH {
 impl TwoGateH {
     /// f a + (1 - f) b, and exactly a when b is a (Python's
     /// `constants.h_open` was the same; removed, #438).
+    #[inline(always)]
     pub(crate) fn open(&self, a: f64, b: f64) -> f64 {
         b + self.fast_share * (a - b)
     }
@@ -58,46 +60,50 @@ impl TwoGateH {
 const MAX_EXP: f64 = 650.0;
 
 /// `constants._linoid`: x / (1 - exp(-x)), 1 at x = 0, without overflow.
-fn linoid(x: f64) -> f64 {
+#[inline(always)]
+fn linoid<E: Math>(x: f64) -> f64 {
     let y = x.abs();
     if y == 0.0 {
         1.0
     } else {
-        y * x.clamp(-MAX_EXP, 0.0).exp() / -(-y).exp_m1()
+        y * E::exp(x.clamp(-MAX_EXP, 0.0)) / -E::exp_m1(-y)
     }
 }
 
 /// d log(`linoid`) / dx, 1/x - 1/(exp(x) - 1): near 1 far below 0, 1/x far
 /// above, and its series 1/2 - x/12 + x^3/720 near 0, where the two terms
 /// cancel. Below -`MAX_EXP` the exponential is constant, which leaves 1/x.
-fn dlog_linoid(x: f64) -> f64 {
+#[inline(always)]
+fn dlog_linoid<E: Math>(x: f64) -> f64 {
     if x < -MAX_EXP {
         1.0 / x
     } else if x.abs() < 1e-2 {
         (1.0 - x / 12.0 * (2.0 - x * x / 30.0)) / 2.0
     } else {
-        1.0 / x - 1.0 / x.exp_m1()
+        1.0 / x - 1.0 / E::exp_m1(x)
     }
 }
 
 /// A gate of the two-gate h current, in numpy's float order; both models'.
-pub(crate) fn rate_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> f64 {
-    let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
-    let d = tau.a * tau.k_a * linoid((v - tau.v_a) / tau.k_a)
-        + tau.b * (-(v - tau.v_b) / tau.k_b).min(MAX_EXP).exp();
+#[inline(always)]
+pub(crate) fn rate_b<E: Math>(c: &Gating, tau: &HTau, v: f64, x: f64) -> f64 {
+    let inf = 1.0 / (1.0 + E::exp(c.ainf_k * (v + c.ainf_v)));
+    let d = tau.a * tau.k_a * linoid::<E>((v - tau.v_a) / tau.k_a)
+        + tau.b * E::exp((-(v - tau.v_b) / tau.k_b).min(MAX_EXP));
     (inf - x) / (tau.num / d)
 }
 
-pub(crate) fn jac_b(c: &Gating, tau: &HTau, v: f64, x: f64) -> (f64, f64) {
-    let (inf, ds) = logistic(c.ainf_k * (v + c.ainf_v));
+#[inline(always)]
+pub(crate) fn jac_b<E: Math>(c: &Gating, tau: &HTau, v: f64, x: f64) -> (f64, f64) {
+    let (inf, ds) = logistic::<E>(c.ainf_k * (v + c.ainf_v));
     let s = (v - tau.v_a) / tau.k_a;
-    let a = tau.a * tau.k_a * linoid(s);
+    let a = tau.a * tau.k_a * linoid::<E>(s);
     let e = -(v - tau.v_b) / tau.k_b;
-    let b = tau.b * e.min(MAX_EXP).exp();
+    let b = tau.b * E::exp(e.min(MAX_EXP));
     let d = a + b;
     // d log(d) / dV from the terms' shares of d, which hold whatever the
     // scale of num, a and b; d^2 and a difference of slopes would not
-    let mut dlog = a / d * dlog_linoid(s) / tau.k_a;
+    let mut dlog = a / d * dlog_linoid::<E>(s) / tau.k_a;
     if e <= MAX_EXP {
         dlog -= b / d / tau.k_b; // beyond it, b is constant
     }
@@ -112,6 +118,7 @@ pub(crate) mod tests {
     use crate::core::{tree_jac_sparsity, MultiRhs, Params, StimSpec};
     use crate::two::tests::{kht2_params, m_params as two_m_params, params, spec};
     use crate::two::TwoCptRhs;
+    use crate::vexp::Lanes;
 
     /// Khurana et al 2011's numbers (`constants.IH_TWO_GATE_KHURANA_2011`).
     pub(crate) fn khurana() -> TwoGateH {
@@ -125,7 +132,7 @@ pub(crate) mod tests {
     fn tau(h: &HTau, v: f64) -> f64 {
         // (x_inf - x) / tau is -1 / tau per unit of x
         let c = gating();
-        1.0 / (rate_b(&c, h, v, 0.0) - rate_b(&c, h, v, 1.0))
+        1.0 / (rate_b::<Lanes>(&c, h, v, 0.0) - rate_b::<Lanes>(&c, h, v, 1.0))
     }
 
     #[test]
@@ -144,12 +151,12 @@ pub(crate) mod tests {
             let mean = 0.5 * (tau(t, v - 1e-4) + tau(t, v + 1e-4));
             assert!((tau(t, v) - mean).abs() < 1e-5, "{v}");
         }
-        assert_eq!(linoid(0.0), 1.0);
-        assert_eq!(linoid(1e4), 1e4);
-        assert!(linoid(-1e4) > 0.0);
+        assert_eq!(linoid::<Lanes>(0.0), 1.0);
+        assert_eq!(linoid::<Lanes>(1e4), 1e4);
+        assert!(linoid::<Lanes>(-1e4) > 0.0);
         for v in [-1e3, 1e3] {
             for t in [&h.fast, &h.slow] {
-                let (dv, dx) = jac_b(&gating(), t, v, 0.5);
+                let (dv, dx) = jac_b::<Lanes>(&gating(), t, v, 0.5);
                 assert!(dv.is_finite() && dx.is_finite(), "{v}");
             }
         }
@@ -166,8 +173,8 @@ pub(crate) mod tests {
         assert!((tau(&off_b, -256.0) - 2757.97).abs() < 0.01);
         for h in [off_b, off_a, steep] {
             for v in [-5e3, -700.0, -256.0, 300.0, 5e3] {
-                let (dv, dx) = jac_b(&c, &h, v, 0.3);
-                let rate = rate_b(&c, &h, v, 0.3);
+                let (dv, dx) = jac_b::<Lanes>(&c, &h, v, 0.3);
+                let rate = rate_b::<Lanes>(&c, &h, v, 0.3);
                 let finite = rate.is_finite() && dv.is_finite() && dx.is_finite();
                 assert!(finite, "{h:?} at {v}: {rate} {dv} {dx}");
             }
@@ -180,16 +187,16 @@ pub(crate) mod tests {
         for x in [2e-3, 5e-3, 9.9e-3, 1.1e-2, 0.3, 2.0, 40.0_f64] {
             let want = 1.0 / x - (-x).exp() / (1.0 - (-x).exp());
             let tol = 1e-13 + 1e-15 / (x * x);
-            assert!((dlog_linoid(x) - want).abs() < tol, "{x}");
-            assert!((dlog_linoid(-x) - 1.0 + want).abs() < tol, "{x}");
+            assert!((dlog_linoid::<Lanes>(x) - want).abs() < tol, "{x}");
+            assert!((dlog_linoid::<Lanes>(-x) - 1.0 + want).abs() < tol, "{x}");
         }
-        assert_eq!(2.0 * dlog_linoid(0.0), 1.0);
+        assert_eq!(2.0 * dlog_linoid::<Lanes>(0.0), 1.0);
         assert_eq!(
-            (dlog_linoid(-600.0), dlog_linoid(1e300)),
+            (dlog_linoid::<Lanes>(-600.0), dlog_linoid::<Lanes>(1e300)),
             (1.0 - 1.0 / 600.0, 1e-300)
         );
         // the exponential stops growing, |x| does not
-        assert_eq!(dlog_linoid(-1e300), -1e-300);
+        assert_eq!(dlog_linoid::<Lanes>(-1e300), -1e-300);
     }
 
     /// Where an exponent is capped, its term's slope is the capped term's.
@@ -203,9 +210,9 @@ pub(crate) mod tests {
             // the caps are at -525 mV
             for v in [-5e3, -700.0, -530.0, -526.0, -524.0, -500.0] {
                 let d = 1e-4;
-                let up = rate_b(&c, &h, v + d, 0.3);
-                let down = rate_b(&c, &h, v - d, 0.3);
-                let dv = jac_b(&c, &h, v, 0.3).0;
+                let up = rate_b::<Lanes>(&c, &h, v + d, 0.3);
+                let down = rate_b::<Lanes>(&c, &h, v - d, 0.3);
+                let dv = jac_b::<Lanes>(&c, &h, v, 0.3).0;
                 // against the uncapped slope's size, 1 / (k tau)
                 let err = (dv - (up - down) / (2.0 * d)).abs() * tau(&h, v) * 0.5;
                 assert!(err < 1e-7, "{h:?} at {v}: {dv} ({err:e})");
@@ -222,7 +229,7 @@ pub(crate) mod tests {
         let h = khurana().fast;
         let slope = |t: &HTau, v: f64| {
             let d = 1e-4;
-            (rate_b(&c, t, v + d, 0.3) - rate_b(&c, t, v - d, 0.3)) / (2.0 * d)
+            (rate_b::<Lanes>(&c, t, v + d, 0.3) - rate_b::<Lanes>(&c, t, v - d, 0.3)) / (2.0 * d)
         };
         let steep = HTau {
             a: 7.4e22,
@@ -230,7 +237,7 @@ pub(crate) mod tests {
             ..h
         };
         for v in [-100.0, -61.0, -59.9] {
-            let (dv, want) = (jac_b(&c, &steep, v, 0.3).0, slope(&steep, v));
+            let (dv, want) = (jac_b::<Lanes>(&c, &steep, v, 0.3).0, slope(&steep, v));
             assert!((dv - want).abs() < 1e-6 * want.abs(), "{v}: {dv} vs {want}");
         }
         for scale in [1e-160, 1e160] {
@@ -241,7 +248,10 @@ pub(crate) mod tests {
                 ..h
             };
             for v in [-100.0, -68.0, -60.0, 20.0] {
-                let (got, want) = (jac_b(&c, &scaled, v, 0.3), jac_b(&c, &h, v, 0.3));
+                let (got, want) = (
+                    jac_b::<Lanes>(&c, &scaled, v, 0.3),
+                    jac_b::<Lanes>(&c, &h, v, 0.3),
+                );
                 assert!((got.0 - want.0).abs() < 1e-12 * want.0.abs(), "{v}");
                 assert!((got.1 - want.1).abs() < 1e-12 * want.1.abs(), "{v}");
                 assert!((want.0 - slope(&h, v)).abs() < 1e-7 * want.0.abs(), "{v}");
@@ -271,9 +281,9 @@ pub(crate) mod tests {
             }
             taken += 1;
             let d = 1e-4;
-            let up = rate_b(&c, &h, v + d, 0.3);
-            let down = rate_b(&c, &h, v - d, 0.3);
-            let (dv, dx) = jac_b(&c, &h, v, 0.3);
+            let up = rate_b::<Lanes>(&c, &h, v + d, 0.3);
+            let down = rate_b::<Lanes>(&c, &h, v - d, 0.3);
+            let (dv, dx) = jac_b::<Lanes>(&c, &h, v, 0.3);
             // the size of the terms the slope is a sum of
             let scale = (c.ainf_k.abs() + 1.0 / k_a + 1.0 / k_b) / t;
             let err = (dv - (up - down) / (2.0 * d)).abs() / scale;
@@ -361,8 +371,14 @@ pub(crate) mod tests {
                 mixed[6 * 45 + i] = h.open(a, b);
                 assert!((h.open(a, b) - 0.65 * a - 0.35 * b).abs() < 1e-15);
                 let moves = if name == "b frozen" { 0.0 } else { 1.0 };
-                assert_eq!(dx[6 * 45 + i], moves * rate_b(&c, &h.fast, x[i], a));
-                assert_eq!(dx[ns - 45 + i], moves * rate_b(&c, &h.slow, x[i], b));
+                assert_eq!(
+                    dx[6 * 45 + i],
+                    moves * rate_b::<Lanes>(&c, &h.fast, x[i], a)
+                );
+                assert_eq!(
+                    dx[ns - 45 + i],
+                    moves * rate_b::<Lanes>(&c, &h.slow, x[i], b)
+                );
             }
             let mut want = vec![0.0; ns - 45];
             one.eval(1.0, &mixed, &mut want);
@@ -407,8 +423,8 @@ pub(crate) mod tests {
                 for k in 0..2 {
                     let (a, b) = (x[9 + k], x[ns - 2 + k]);
                     mixed[9 + k] = h.open(a, b);
-                    assert_eq!(dx[9 + k], rate_b(&c, &h.fast, x[k], a));
-                    assert_eq!(dx[ns - 2 + k], rate_b(&c, &h.slow, x[k], b));
+                    assert_eq!(dx[9 + k], rate_b::<Lanes>(&c, &h.fast, x[k], a));
+                    assert_eq!(dx[ns - 2 + k], rate_b::<Lanes>(&c, &h.slow, x[k], b));
                 }
                 let mut want = vec![0.0; ns - 2];
                 one.eval(t, &mixed, &mut want);
@@ -470,7 +486,7 @@ pub(crate) mod tests {
                         assert_eq!(got[i], old[i], "{name}: {i}");
                     } else if let Some(h) = &h {
                         let tau = if slow { &h.slow } else { &h.fast };
-                        assert_eq!(got[i], moves * rate_b(&axon, tau, x[k], x[i]));
+                        assert_eq!(got[i], moves * rate_b::<Lanes>(&axon, tau, x[k], x[i]));
                         assert!(moves == 0.0 || got[i] != old[i], "{name}: {i}");
                     } else {
                         assert!(moves == 0.0 || got[i] != old[i], "{name}: {i}");
