@@ -687,7 +687,9 @@ class Native:
                 problem, on the first), naming the segment; the message
                 keeps diffsol's.
         """
-        return self._run(edges, y, rtol, atol, max_step, events, own=own)
+        return self._run(
+            edges, y, rtol, atol, max_step, events, "run_segments", own
+        )
 
     def _run(
         self,
