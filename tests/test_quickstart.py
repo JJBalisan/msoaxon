@@ -47,16 +47,21 @@ def prints(node):
 
 # One result per test: without Rust a whole example takes 20 s or more, and a
 # test may take 30 (check_durations.py).
+PRINTS = {quickstart: 5, readme: 4}  # the results that each one prints
+
+
 @pytest.mark.repository("docs/")
-@pytest.mark.parametrize("number", range(4))
-@pytest.mark.parametrize("example", [quickstart, readme])
+@pytest.mark.parametrize(
+    ("example", "number"),
+    [(example, n) for example, count in PRINTS.items() for n in range(count)],
+)
 def test_an_example_prints_what_its_page_shows(
     example, number, capsys, monkeypatch
 ):
     code, shown = example()
     tree = ast.parse(code)
     results = [node for node in tree.body if prints(node)]
-    assert len(results) == len(shown) == 4
+    assert len(results) == len(shown) == PRINTS[example]
     results.remove(results[number])  # leave out the others
     tree.body = [node for node in tree.body if node not in results]
     drawn = []
