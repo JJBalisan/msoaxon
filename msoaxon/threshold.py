@@ -13,7 +13,6 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
-    _fast,
     _keywords,
     _parallel,
     _removed,
@@ -131,7 +130,7 @@ def _search(
         stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
         return spiked_at(stim_type, START, stop, I, syn, factor)
 
-    return _fast._ext.halving(fires, max_I, zoom)
+    return _bisect.in_rust("halving", fires, max_I, zoom)
 
 
 def _point(
