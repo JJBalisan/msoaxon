@@ -1,6 +1,7 @@
 """map_tasks and batch: their rules for workers, tasks and functions (#434),
 and the pools and limits that threads share (#433)."""
 
+import contextlib
 import functools
 import json
 import multiprocessing
@@ -644,6 +645,29 @@ def test_a_table_that_fails_gives_the_limit_and_the_lock_back(monkeypatch):
     with futures.ThreadPoolExecutor(1) as pool:  # another thread gets it
         assert pool.submit(synaptic._blas_lock.acquire, timeout=WAIT).result()
         pool.submit(synaptic._blas_lock.release).result()
+
+
+@pytest.mark.parametrize("error", [None, MemoryError])
+def test_the_wheels_library_is_limited_besides_threadpoolctls(
+    monkeypatch, error
+):
+    """The one in the wheel's folder need not be the one NumPy uses (#604)."""
+    limits, count, seen = Limits(), [4], []
+
+    def hook():
+        seen.append((count[0], [what for _, what in limits.log]))
+        if error:
+            raise error
+
+    pair = (lambda: count[0], lambda n: count.__setitem__(0, n))
+    monkeypatch.setattr(synaptic, "_wheel_blas", lambda: (pair,))
+    monkeypatch.setattr(synaptic, "threadpool_limits", limits.limit)
+    monkeypatch.setattr(synaptic, "np", Numpy(hook))
+    with pytest.raises(error) if error else contextlib.nullcontext():
+        synaptic._table.__wrapped__(2.0, 350.0, 1.0, 604001)
+    assert seen and all(state == (1, ["in"]) for state in seen)
+    assert count == [4]
+    assert [what for _, what in limits.log] == ["in", "out"]
 
 
 def test_a_table_inside_a_table_of_the_same_thread_does_not_wait():
