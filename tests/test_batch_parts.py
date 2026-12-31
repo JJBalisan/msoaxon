@@ -413,7 +413,10 @@ def test_foreign_and_swapped_files(saved):
 def test_no_link_is_followed(saved, name):
     (path,) = saved.glob(name)
     path.rename(saved.parent / "elsewhere")
-    path.symlink_to(saved.parent / "elsewhere")
+    try:
+        path.symlink_to(saved.parent / "elsewhere")
+    except OSError:
+        pytest.skip("no right to make a link here")
     with pytest.raises(ValueError, match="no file of a batch part"):
         m.join_batch(saved)
 
