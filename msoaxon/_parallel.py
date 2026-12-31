@@ -526,33 +526,6 @@ class _Carry:
             return self.fn(*args, **kw)
 
 
-class _Future(futures.Future):  # type: ignore[type-arg]
-    """A future of msoaxon's pool, which says when no worker could start.
-
-    As map_tasks does, for a script that calls submit() or map() itself.
-    """
-
-    _pool: futures.Executor
-
-    def exception(self, timeout: float | None = None) -> BaseException | None:
-        """Returns the task's error, the pool's one explained."""
-        e = super().exception(timeout)
-        if isinstance(e, BrokenProcessPool) and _no_worker(self._pool, e):
-            told = BrokenProcessPool(_NO_WORKER)
-            told.__cause__ = e
-            return told
-        return e
-
-    def result(self, timeout: float | None = None) -> Any:
-        """Returns the task's result, or raises as exception() says."""
-        try:
-            return super().result(timeout)
-        except BrokenProcessPool as e:
-            if _no_worker(self._pool, e):
-                raise BrokenProcessPool(_NO_WORKER) from e
-            raise
-
-
 class _Pool(futures.ProcessPoolExecutor):
     """A process pool whose every task carries the constants it was sent with.
 
@@ -573,30 +546,10 @@ class _Pool(futures.ProcessPoolExecutor):
     Python without them has a pool that works as its own does.
     """
 
-    def __init__(self, *args: Any, **kw: Any) -> None:
-        super().__init__(*args, **kw)
-        self._unanswered: set[futures.Future[Any]] = set()
-
     def submit(  # type: ignore[override]
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
     ) -> futures.Future[Any]:
         """Returns the future of fn(*args, **kw), run under the constants."""
-        try:
-            future = self._send(fn, *args, **kw)
-        except (RuntimeError, ConnectionError, EOFError) as e:
-            if _no_worker(self, e):
-                raise BrokenProcessPool(_NO_WORKER) from e
-            raise
-        future.__class__ = _Future
-        future._pool = self  # type: ignore[attr-defined]
-        self._unanswered.add(future)
-        future.add_done_callback(self._unanswered.discard)
-        return future
-
-    def _send(
-        self, fn: Callable[..., Any], /, *args: Any, **kw: Any
-    ) -> futures.Future[Any]:
-        """submit(), with a pool that breaks meanwhile as one that had."""
         call = _Carry(fn, _sendable(), _here())
         try:
             future = super().submit(call, *args, **kw)
@@ -620,23 +573,16 @@ class _Pool(futures.ProcessPoolExecutor):
     def shutdown(
         self, wait: bool = True, *, cancel_futures: bool = False
     ) -> None:
-        """Ends the pool, also while its own thread closes a broken one.
-
-        The cancelling is done here. The standard library's forgets a task
-        that cannot be sent just then, and waits for it without end.
-        """
-        if cancel_futures:
-            for future in list(self._unanswered):
-                future.cancel()
+        """Ends the pool, also while its own thread closes a broken one."""
         try:
-            super().shutdown(wait)
+            super().shutdown(wait, cancel_futures=cancel_futures)
         except (OSError, TypeError):
             if not getattr(self, "_broken", False):
                 raise
             # 3.11: the pipe closed between the look at it and its use: an
             # OSError, or a TypeError once its number is None. The second
             # look finds it closed
-            super().shutdown(wait)
+            super().shutdown(wait, cancel_futures=cancel_futures)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -880,26 +826,6 @@ def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
     )
 
 
-def _no_worker(pool: futures.Executor, e: BaseException) -> bool:
-    """Whether e says that no worker of msoaxon's own pool could start.
-
-    For a BrokenProcessPool, another RuntimeError, a ConnectionError or an
-    EOFError. The last two: Python 3.14's forkserver loads the script
-    itself, and when it dies of that, the pool cannot reach it to start a
-    worker. 3.13's does too, and on macOS the error is then a RuntimeError.
-    """
-    if isinstance(e, BrokenProcessPool):
-        if e.args == (_NO_WORKER,):
-            return False  # said already
-    elif e.__cause__ is not None:
-        return False  # from a task that could not be sent, not from the start
-    elif isinstance(e, RuntimeError) and not _server_died(e, pool):
-        return False  # any other one: the caller's or the task's own
-    started = getattr(pool, "_msoaxon_started", None)
-    # else not our pool, or a worker was ready: another cause
-    return started is not None and not started.value
-
-
 def _map(
     pool: futures.Executor,
     fn: Callable[[Any], Any],
@@ -931,9 +857,21 @@ def _map(
     try:
         done = list(pool.map(call, tasks, chunksize=chunksize))
     except (RuntimeError, ConnectionError, EOFError) as e:
-        if _no_worker(pool, e):
-            raise BrokenProcessPool(_NO_WORKER) from e
-        raise
+        # the last two: Python 3.14's forkserver loads the script itself, and
+        # when it dies of that, the pool cannot reach it to start a worker.
+        # 3.13's does too, and on macOS the error is then a RuntimeError
+        if (
+            isinstance(e, RuntimeError)
+            and not isinstance(e, BrokenProcessPool)
+            and not _server_died(e, pool)
+        ):
+            raise  # any other one: the caller's or the task's own
+        started = getattr(pool, "_msoaxon_started", None)
+        if started is None or started.value:
+            raise  # not our pool, or a worker was ready: another cause
+        if not isinstance(e, BrokenProcessPool) and e.__cause__ is not None:
+            raise  # from a task that could not be sent, not from the start
+        raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
     for _, noted in done:
         due += [w for w in noted if w not in due]

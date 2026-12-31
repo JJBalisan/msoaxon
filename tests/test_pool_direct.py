@@ -1,9 +1,10 @@
-"""Calls on msoaxon's own pool itself, and tasks that cannot be sent (#607).
+"""msoaxon's pool beside the standard library's, and unsendable tasks (#607).
 
-A script without the main guard that calls submit() or map() of a
-process_pool() gets the message that map_tasks gives, once. Two tasks that
-cannot be sent end the call with their error: the standard library's own
-cancelling at a shutdown could wait for the second without end.
+Two tasks that cannot be sent end the call with their error: the standard
+pool's cancelling at a shutdown could wait for the second without end. The
+futures and the shutdown of a process_pool() are the standard library's
+own, so a script without the main guard is told so by map_tasks and the
+calls built on it, and not by a submit() or map() of its own.
 """
 
 import ctypes
@@ -37,11 +38,11 @@ NO_GUARD = """
 """
 
 CALLS = {
-    "submit": "pool.submit(abs, -1).result()",
-    "submit, exception": "raise pool.submit(abs, -1).exception()",
-    "map": "list(pool.map(abs, [-1, -2]))",
-    "map in chunks": "list(pool.map(abs, [-1, -2, -3, -4], chunksize=2))",
     "map_tasks": "msoaxon.map_tasks(abs, [-1, -2], executor=pool)",
+    "batch": (
+        "msoaxon.batch(msoaxon.somatic.rheobase_current, "
+        "[msoaxon.Two(), msoaxon.Two()], executor=pool)"
+    ),
 }
 
 
@@ -60,7 +61,7 @@ def run(tmp_path, code, timeout=300):
 
 @pytest.mark.parametrize("method", multiprocessing.get_all_start_methods())
 @pytest.mark.parametrize("call", CALLS)
-def test_a_direct_call_without_the_guard_is_told_so_once(
+def test_a_call_on_ones_own_pool_without_the_guard_is_told_so_once(
     tmp_path, call, method
 ):
     done = run(tmp_path, NO_GUARD.format(method=method, call=CALLS[call]))
@@ -69,100 +70,11 @@ def test_a_direct_call_without_the_guard_is_told_so_once(
     assert 'has no `if __name__ == "__main__":` guard' in done.stderr
 
 
-def _answers(monkeypatch, future):
-    """Makes the standard library's submit() return this future."""
-    monkeypatch.setattr(
-        futures.ProcessPoolExecutor, "submit", lambda *args, **kw: future
-    )
-
-
-def test_a_future_of_a_pool_without_a_worker_names_the_cause(monkeypatch):
-    future, error = futures.Future(), BrokenProcessPool("ended abruptly")
-    _answers(monkeypatch, future)
-    with _parallel.process_pool(2) as pool:
-        assert pool.submit(abs, -1) is future
-        future.set_exception(error)
-        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
-            future.result()
-        assert e.value.__cause__ is error
-        found = future.exception()
-        assert "usual cause" in str(found) and found.__cause__ is error
-        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
-            list(pool.map(abs, [-1]))
-        assert e.value.__cause__ is error
-        # once, also through map_tasks
-        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
-            _parallel.map_tasks(abs, [-1], executor=pool)
-        assert e.value.__cause__ is error
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        ValueError("the task's own"),
-        RuntimeError("the task's own"),
-        EOFError("the task's own"),
-        ConnectionResetError("the task's own"),
-        KeyboardInterrupt(),
-    ],
-    ids=repr,
-)
-def test_a_future_keeps_every_other_error(monkeypatch, error):
-    future = futures.Future()
-    _answers(monkeypatch, future)
-    with _parallel.process_pool(2) as pool:
-        assert pool.submit(abs, -1) is future
-        future.set_exception(error)
-        with pytest.raises(type(error)) as e:
-            future.result()
-        assert e.value is error
-        assert future.exception() is error
-
-
-def test_a_future_of_a_pool_whose_worker_was_ready_gets_no_advice(
-    monkeypatch,
-):
-    future, error = futures.Future(), BrokenProcessPool("ended abruptly")
-    _answers(monkeypatch, future)
-    with _parallel.process_pool(2) as pool:
-        pool._msoaxon_started.value = 1  # what a worker sets when ready
-        assert pool.submit(abs, -1) is future
-        future.set_exception(error)
-        with pytest.raises(BrokenProcessPool) as e:
-            future.result()
-        assert e.value is error
-        assert future.exception() is error
-
-
-def test_a_future_still_gives_its_result_and_can_be_cancelled(monkeypatch):
+def test_a_future_is_the_standard_librarys_own():
     with _parallel.process_pool(1) as pool:
         future = pool.submit(abs, -1)
+        assert type(future) is futures.Future
         assert future.result() == 1
-        assert future.exception() is None
-        assert not future.cancel()
-        assert futures.wait([future]).done == {future}
-    pending = futures.Future()
-    _answers(monkeypatch, pending)
-    with _parallel.process_pool(1) as pool:
-        assert pool.submit(abs, -1).cancel()
-        with pytest.raises(futures.CancelledError):
-            pending.result()
-
-
-def test_a_direct_submit_that_cannot_start_a_worker_names_the_cause(
-    monkeypatch,
-):
-    error = OSError("handle is closed")
-
-    def start():
-        pool._broken = "a worker ended"
-        raise error
-
-    with _parallel.process_pool(2) as pool:
-        monkeypatch.setattr(pool, "_spawn_process", start)
-        with pytest.raises(BrokenProcessPool, match="usual cause") as e:
-            pool.submit(abs, -1)
-        assert e.value.__cause__.__cause__ is error
 
 
 TWO_UNSENDABLE = """

@@ -876,7 +876,6 @@ def test_a_dead_fork_server_of_the_callers_own_pool_is_not_ours(monkeypatch):
             monkeypatch.setattr(
                 other, "_spawn_process", lambda: _no_reply(monkeypatch)
             )
-            other._msoaxon_started.value = 1  # a worker was ready
             yield other.submit(abs, 1)
 
     with _parallel.process_pool(1) as pool:
@@ -920,7 +919,6 @@ def test_an_error_whose_frames_were_cleared_stays(monkeypatch):
     def tasks():
         with _parallel.process_pool(1) as other:
             monkeypatch.setattr(other, "_spawn_process", start)
-            other._msoaxon_started.value = 1  # a worker was ready
             try:
                 yield other.submit(abs, 1)
             except RuntimeError as error:
@@ -1055,7 +1053,6 @@ def test_a_task_sent_as_the_pool_breaks_is_answered_or_refused(
     _submit_breaks(monkeypatch, future)
     with _parallel.process_pool(2) as pool:
         pool._processes[1] = worker
-        pool._msoaxon_started.value = 1  # a worker was ready
         if answered:
             assert pool.submit(abs, -1) is future
         else:
@@ -1157,7 +1154,6 @@ def test_a_broken_pool_without_a_list_of_workers_refuses_the_task(monkeypatch):
     _submit_breaks(monkeypatch, futures.Future())
     with _parallel.process_pool(1) as pool, monkeypatch.context() as patch:
         _without(patch, pool, "_processes")
-        pool._msoaxon_started.value = 1  # a worker was ready
         with pytest.raises(BrokenProcessPool, match="a worker ended"):
             pool.submit(abs, -1)
 
@@ -1207,8 +1203,7 @@ def test_a_broken_pools_shutdown_is_tried_again_for_a_closed_pipe_only(
         with pytest.raises(type(error)) as e:
             pool.shutdown(False, cancel_futures=True)
     assert e.value is error
-    # msoaxon's pool cancels the tasks itself (#607)
-    assert calls == [(False, False)] * times
+    assert calls == [(False, True)] * times
     pool.shutdown()
 
 
