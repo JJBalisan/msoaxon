@@ -2,7 +2,7 @@
 
 The files of the models themselves are tested in test_export_neuroml.py. The
 run in NEURON at the end needs NEURON, Java and jNeuroML's jar, and is skipped
-unless JNEUROML_JAR names the jar; docs/design/neuroml-deposit.md says how.
+unless JNEUROML_JAR names the jar; the script's docstring says how.
 """
 
 import hashlib
@@ -30,6 +30,10 @@ OWN = {
     "README.md",
     "SHA256SUMS",
 }
+# ORCID's own example number, https://orcid.org/0000-0002-1825-0097
+WHO = ["--orcid", "0000-0002-1825-0097", "--affiliation", "A University"]
+# what a variant's folder has besides its NeuroML files
+ADDED = r"[\w.]+/(msoaxon_\w+\.tsv|\.test\.mep|\.test\.\w+\.jnmlnrn\.omt)"
 
 
 @pytest.fixture
@@ -39,21 +43,7 @@ def deposit(load_script):
 
 @pytest.fixture
 def ready(deposit, monkeypatch):
-    """The script at a release whose CITATION.cff has no gap."""
-    read = deposit.read_citation
-
-    def complete(text):
-        name = "    family-names: Balisanyuka-Smith\n"
-        assert text.count(name) == 1
-        return read(
-            text.replace(
-                name,
-                f"{name}    affiliation: A University\n"
-                '    orcid: "https://orcid.org/0000-0002-1825-0097"\n',
-            )
-        )
-
-    monkeypatch.setattr(deposit, "read_citation", complete)
+    """The script at a release; WHO fills what CITATION.cff lacks."""
     monkeypatch.setattr(deposit, "not_the_release", lambda *_: [])
     return deposit
 
@@ -70,13 +60,15 @@ DOI = "10.5281/zenodo.1234567"
 
 
 def test_the_folder_is_complete(ready, load_script, tmp_path):
-    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
     found = files(tmp_path / "d")
     ex = load_script("export_neuroml")
     ex.run(["--out-dir", str(tmp_path / "models")])
     models = files(tmp_path / "models")
-    assert {n: found[n] for n in found if n not in OWN} == models
-    assert set(found) == OWN | set(models)
+    assert {n: found[n] for n in models} == models
+    added = set(found) - OWN - set(models)
+    assert added
+    assert not [n for n in added if not re.fullmatch(ADDED, n)]
     sums = dict(
         reversed(line.split("  "))
         for line in found["SHA256SUMS"].decode().splitlines()
@@ -102,7 +94,7 @@ def test_the_folder_is_complete(ready, load_script, tmp_path):
     for text in (
         f"`v{msoaxon.__version__}`",
         f"https://doi.org/{DOI}",
-        "GPL-3.0",
+        "GPL-3.0-only",
         ready.CVODE,
         "https://doi.org/10.1371/journal.pcbi.1006476",
         "https://doi.org/10.1523/JNEUROSCI.4038-13.2014",
@@ -120,14 +112,14 @@ def test_the_readme_says_what_a_variant_changes(deposit, load_script):
 
 def test_the_same_version_gives_the_same_bytes(ready, tmp_path):
     for folder in ("one", "two/other"):
-        ready.run(["--out-dir", str(tmp_path / folder), "--doi", DOI])
+        ready.run(["--out-dir", str(tmp_path / folder), "--doi", DOI, *WHO])
     assert files(tmp_path / "one") == files(tmp_path / "two/other")
     one = (tmp_path / "one.zip").read_bytes()
     assert one == (tmp_path / "two/other.zip").read_bytes()
 
 
 def test_the_zip_holds_the_folder(ready, tmp_path):
-    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
     top = f"msoaxon-neuroml-{msoaxon.__version__}/"
     with zipfile.ZipFile(tmp_path / "d.zip") as z:
         packed = {i.filename: z.read(i) for i in z.infolist()}
@@ -138,18 +130,20 @@ def test_the_zip_holds_the_folder(ready, tmp_path):
 
 
 def test_zenodos_metadata(ready, tmp_path):
-    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
     record = json.loads((tmp_path / "d/.zenodo.json").read_text("utf-8"))
     assert record["creators"] == [
         {
-            "name": "Balisanyuka-Smith, JJ",
+            "name": "Balisanyuka-Smith, Julius John",
             "affiliation": "A University",
             "orcid": "0000-0002-1825-0097",
         }
     ]
     assert record["version"] == msoaxon.__version__
-    # one of the ids in Zenodo's own table of licences (31 Dec 2026)
-    assert record["license"] == "gpl-3.0"
+    # an id of Zenodo's table of licences, which has no "gpl-3.0":
+    # https://zenodo.org/api/vocabularies/licenses/gpl-3.0-only (31 Dec 2026)
+    assert record["license"] == "gpl-3.0-only"
+    assert "contributors" not in record
     assert record["upload_type"] == "software"
     assert record["access_right"] == "open"
     for related in record["related_identifiers"]:
@@ -158,12 +152,14 @@ def test_zenodos_metadata(ready, tmp_path):
 
 def test_the_deposits_citation_file(ready, tmp_path):
     yaml = pytest.importorskip("yaml")
-    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI, *WHO])
     own = yaml.safe_load((ROOT / "CITATION.cff").read_text("utf-8"))
     new = yaml.safe_load((tmp_path / "d/CITATION.cff").read_text("utf-8"))
     assert new["doi"] == DOI
     assert new["version"] == msoaxon.__version__
-    assert new["license"] == own["license"]
+    assert new["license"] == "GPL-3.0-only"
+    assert [a["given-names"] for a in new["authors"]] == ["Julius John"]
+    assert new["authors"][0]["affiliation"] == "A University"
     assert new["authors"][0]["orcid"].endswith("0000-0002-1825-0097")
     package, *papers = new["references"]
     assert package["repository-code"] == own["repository-code"]
@@ -196,20 +192,24 @@ def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     assert files(tmp_path) == before
 
 
-def test_a_gap_can_be_left_on_purpose(ready, monkeypatch, tmp_path):
+def test_a_gap_can_be_left_on_purpose(ready, tmp_path):
     text = (ROOT / "CITATION.cff").read_text("utf-8")
     bare = ready.read_citation(text)
     bare = bare._replace(
         authors=[a._replace(affiliation="", orcid="") for a in bare.authors]
     )
     assert ready.missing(bare, "", ()) == ["affiliation", "orcid", "doi"]
-    assert ready.missing(bare, DOI, ("orcid",)) == ["affiliation"]
-    monkeypatch.setattr(ready, "read_citation", lambda _: bare)
-    ready.run(["--out-dir", str(tmp_path / "d"), "--without", *ready.OPTIONAL])
+    # only the DOI: the ORCID iD and the affiliation are never left out
+    assert ready.OPTIONAL == ("doi",)
+    assert ready.missing(bare, "", ("doi",)) == ["affiliation", "orcid"]
+    ready.run(["--out-dir", str(tmp_path / "d"), "--without", "doi", *WHO])
     for name, data in files(tmp_path / "d").items():
         assert ready.GAP.encode() not in data, name
-    record = json.loads((tmp_path / "d/.zenodo.json").read_text("utf-8"))
-    assert record["creators"] == [{"name": "Balisanyuka-Smith, JJ"}]
+    # the deposit's own: the papers keep theirs
+    assert "\ndoi:" not in (tmp_path / "d/CITATION.cff").read_text("utf-8")
+    with pytest.raises(SystemExit):
+        ready.run(["--out-dir", str(tmp_path / "e"), "--without", "orcid"])
+    assert not (tmp_path / "e").exists()
 
 
 def test_only_a_clean_checkout_of_the_tag_is_the_release(deposit, monkeypatch):
