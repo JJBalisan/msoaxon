@@ -14,7 +14,7 @@ uv run pytest -q -n 0 tests/test_events.py
 ```
 
 Without `-n`, pytest starts one worker for each CPU. After a change in `rust/`,
-run `uv sync` first, or the tests use the old build.
+`uv run` builds the Rust part again by itself before the tests start.
 
 | You changed | Run first |
 |---|---|
@@ -81,9 +81,10 @@ within them. A yes or no may not: if a trial near the threshold changes its
 answer, do not widen a tolerance. Report it, as
 [Contributing](contributing.md#numbers) says.
 
-A few comparisons run the solver at a tolerance of 1e-10 or 1e-11. They look at
+A few comparisons run the solver at a tolerance of 1e-10 or 1e-11. Some look at
 a small difference between two runs, or at a search that ends on a grid, where
-the default of 1e-8 is too coarse.
+the default of 1e-8 is too coarse. Others check that a result at the default
+hardly changes at a finer tolerance (`test_finer_tolerance.py`).
 
 ## When a comparison fails
 
@@ -94,8 +95,9 @@ the default of 1e-8 is too coarse.
 3. Then look at the search: the amplitudes it tried, and the node minus the soma
    at the last one that fired and the last one that did not.
 
-On Linux with an x86-64 processor, the tests for identical bits need numpy's
-AVX-512 functions switched off. The top of `test_reference.py` has the command.
+On Linux with an x86-64 processor that has AVX-512, the tests for identical bits
+need numpy's functions for it switched off. The top of `test_reference.py` has
+the command.
 
 ## Is the test itself any good?
 
@@ -110,14 +112,20 @@ fails until you correct `planted_faults.toml`.
 - **Each pull request:** the workflow `test.yml`: the lint job, the suite on
   Linux (Python 3.11 to 3.14) and on Windows, and the slow tests on Linux. The
   Macs join in if the crate, the locked packages or a few other files change.
-  The tests must reach 95% of the lines and branches together, and no normal
-  test may take more than 30 seconds. Some files start more: a change in `docs/`
-  or `msoaxon/` builds the website, and one in `rust/` the wheels.
+  The tests must reach 95% of the lines and branches together. A normal test
+  that takes more than 30 seconds is run again alone, up to twice, and only its
+  best time counts: if that is over 30 seconds too, the job fails
+  (`tests/check_durations.py`). Some files start more: a change in `docs/` or
+  `msoaxon/` builds the website, and one in `rust/` the wheels.
 - **Each night:** all of `test.yml`, with the Macs, and among others the
   published tables, more random searches and the slowest numbers in the text. A
   red night opens an issue, or adds a comment to the one that is open.
 
-Tests marked `slow` are the longer ones: they run whole scripts, or make
-expensive comparisons, such as the fixtures in `test_parity.py`. Tests marked
-`repository` need files that the source package leaves out, or the git history,
-and skip there.
+Tests marked `slow` are the longer ones. Most run whole scripts or make
+expensive comparisons, such as the fixtures in `test_parity.py`.
+
+The mark `repository("docs/")` is for a test that cannot run from msoaxon's
+source package, which has the tests but not the whole repository. Its text says
+what the test needs, such as `docs/`, `.github`, `rust/` or the git history.
+`conftest.py` skips these tests if it finds the file `PKG-INFO`, which only an
+unpacked source package has. In a clone the mark skips nothing.
