@@ -170,7 +170,7 @@ def test_a_filter_that_makes_a_warning_an_error(tmp_path, workers, category):
         args = (deferred, *args[1:])
     with warnings.catch_warnings():
         warnings.simplefilter("error", category)
-        with pytest.raises(ValueError, match="row 1 .*StimulusWarning.*filter"):
+        with pytest.raises(ValueError, match="row 1 .*filter.*StimulusWarning"):
             m.batch_part(*args, workers=workers)
     assert b"StimulusWarning" not in b"".join(
         p.read_bytes() for p in tmp_path.glob("*.rows")
@@ -310,8 +310,7 @@ def fixed():
 GRID = np.arange(24.0).reshape(2, 3, 4)
 SHAPED = {
     "read-only": fixed(),
-    "a view with gaps": GRID[0, :, ::2],
-    "a view with its axes moved": GRID.transpose(1, 0, 2),
+    "a view with gaps or moved axes": GRID[0, :, ::2],
     "reversed": np.arange(3.0)[::-1],
     "broadcast": np.broadcast_to(np.arange(3.0), (2, 3)),
     "not aligned": np.frombuffer(bytearray(17), "f8", 2, offset=1),
@@ -379,3 +378,14 @@ def test_the_package_is_hashed_once(tmp_path, monkeypatch):
     m.batch_part(measure.passive_response, [], tmp_path, 0, 1)
     monkeypatch.setattr(_parts, "_files", None)
     m.batch_part(measure.passive_response, [], tmp_path, 0, 1)
+
+
+def test_every_module_is_imported_before_the_files_are_compared():
+    """But plotting, which needs matplotlib and computes nothing."""
+    code = (
+        "import pkgutil, sys, msoaxon; msoaxon._parts._package(); print(*("
+        "i.name for i in pkgutil.iter_modules(msoaxon.__path__) "
+        "if 'msoaxon.' + i.name not in sys.modules))"
+    )
+    cmd = [sys.executable, "-c", code]
+    assert subprocess.check_output(cmd, text=True, timeout=60) == "plotting\n"

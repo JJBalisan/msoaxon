@@ -249,7 +249,7 @@ def odd_default(cell, x=object()):  # noqa: B008
         ({"quantity": cached}, "top level"),
         ({"quantity": functools.partial(value, value=nested())}, "top level"),
         ({"quantity": functools.partial(value, value={1})}, "set"),
-        ({"quantity": odd_default}, "default argument of odd_default"),
+        ({"quantity": odd_default}, r"odd_default\.__defaults__\[0\]: "),
         ({"value": [nested()]}, "top level"),
         ({"value": object()}, "object"),
         ({"value": np.array([None])}, "ndarray"),
@@ -453,7 +453,7 @@ def test_wrong_data_under_a_good_seal(tmp_path, bad):
     payload = json.dumps(row).encode()
     head = _parts._HEAD.pack(0, len(payload))
     head += _parts._seal(key, head)
-    path.write_bytes(head + payload + _parts._seal(key, head, payload))
+    path.write_bytes(head + payload + _parts._seal(key, head + payload))
     with pytest.raises(ValueError, match="is damaged"):
         m.join_batch(tmp_path)
 

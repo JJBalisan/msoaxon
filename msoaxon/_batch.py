@@ -20,8 +20,12 @@ from msoaxon import _checks, _parallel, _removed, models
 
 def _row(
     task: tuple[Callable[..., Any], models.Cell, int | None, dict],
+    fatal: tuple[type[Exception], ...] = (),
 ) -> dict:
-    """One cell's row: quantity(cell, **kw) and seed=, or the error."""
+    """One cell's row: quantity(cell, **kw) and seed=, or the error.
+
+    An error of a `fatal` type is raised instead: batch_part's.
+    """
     quantity, cell, seed, kw = task
     row: dict[str, Any] = {
         "model": "multi" if isinstance(cell, models.Multi) else "two"
@@ -35,6 +39,8 @@ def _row(
             else quantity(cell, seed=seed, **kw)
         )
     except Exception as e:  # noqa: BLE001  (one failed run must not lose the rest)
+        if isinstance(e, fatal):
+            raise
         return {**row, "error": f"{type(e).__name__}: {e}"}
     fields = r._asdict() if hasattr(r, "_asdict") else {"value": r}
     if fields.keys() & {*row, "error"}:  # one would replace the other

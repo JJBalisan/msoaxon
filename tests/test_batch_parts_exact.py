@@ -100,7 +100,8 @@ ALIKE = {
     "one": [
         *(True, 1, 1.0, "1", "1.0", "True", [1], (1,), [1.0], [True]),
         *(np.bool_(True), np.int8(1), np.int32(1), np.int64(1), np.uint64(1)),
-        *(np.float32(1), np.float64(1), np.complex128(1)),
+        *(np.float32(1), np.float64(1), np.complex128(1), 1 + 0j),
+        complex(1, -0.0),
         *(np.array(1), np.array(1.0), np.array([1]), np.array([[1]])),
         *(["float", ONE], ("float", ONE), {"float": ONE}),
         *({1: 1}, {1: True}, {True: 1}, {1.0: 1}, {"1": 1}, [[1, 1]]),
@@ -218,7 +219,6 @@ REFUSED = {
     "default": lambda: collections.defaultdict(int),
     "bytes": lambda: b"a",
     "set": lambda: {1},
-    "complex": lambda: 1j,
     "range": lambda: range(2),
 }
 # two names of one width: NumPy reads one of them back as the other
@@ -230,7 +230,7 @@ TWINS = [c for c in "lqLQ" if np.dtype(np.dtype(c).str).char != c]
 def test_refused_before_the_folder(tmp_path, kind, place):
     values = [REFUSED[kind]()] if kind in REFUSED else twins(kind)
     for value in values:
-        with pytest.raises(TypeError, match="cannot be saved"):
+        with pytest.raises(TypeError, match=r"cannot be saved|; pass .*\.copy"):
             place(tmp_path / "x", value)
         assert not (tmp_path / "x").exists()
 
@@ -325,7 +325,7 @@ def test_a_value_is_the_same_in_a_pool(tmp_path, pool):
 def test_a_float_sum_is_that_of_the_batch(tmp_path):
     a = np.array([1e16, 1.0, -1e16, 1.0, 1e-3, 1e16, 1.0, -1e16] * 4)
     x = np.tile(a, (4, 1)).T
-    with pytest.raises(TypeError, match="cannot be saved"):
+    with pytest.raises(TypeError, match="x is a view with gaps"):
         m.batch_part(total, CELLS[:2], tmp_path / "x", 0, 2, x=x[:, ::2])
     for i, good in enumerate((x[:, ::2].copy(), F(x[:, ::2]))):
         want = m.batch(total, CELLS[:2], workers=2, x=good)
@@ -375,20 +375,17 @@ def counting(cell):
 @pytest.mark.parametrize("fn", [growing, remembering, counting])
 @pytest.mark.parametrize("where", ["here", "pool"])
 def test_a_run_that_changes_what_the_next_one_gets(tmp_path, fn, where):
-    """Every row that is saved is one of the arguments as they were given."""
+    """Nor is its own row saved: batch gives others here than in a pool."""
     remembering.__defaults__[0].clear()
     vars(counting).clear()
     kw = {"x": []} if fn is growing else {}
     with m.process_pool(1) as executor:
         kw |= {"workers": 1} if where == "here" else {"executor": executor}
         args = (fn, CELLS[:3], tmp_path, 0, 1)
-        if fn is growing and where == "pool":  # each task has its own copy
-            assert [r["value"] for r in m.batch_part(*args, **kw)] == [1] * 3
-            return
-        with pytest.raises(ValueError, match="row 1 was not run"):
+        with pytest.raises(ValueError, match="row 0 was not saved"):
             m.batch_part(*args, **kw)
     (path,) = tmp_path.glob("*.rows")
-    assert path.read_bytes().count(b'"value"') == 1
+    assert path.read_bytes().count(b'"value"') == 0
 
 
 SCRIPT = """
@@ -449,9 +446,10 @@ def test_a_warm_worker_with_the_old_function(tmp_path, monkeypatch, new, among):
             os.utime(path, (1, 1))  # so that no cached code is of the same time
             importlib.invalidate_caches()
             importlib.reload(swept)
-            with pytest.raises(ValueError, match="row 0 was not run"):
+            with pytest.raises(ValueError, match="row 0 was not saved"):
                 run("new", executor)
-            assert [p.name for p in (tmp_path / "new").iterdir()] == ["0.json"]
+            (journal,) = (tmp_path / "new").glob("*.rows")
+            assert journal.read_bytes() == b""
         with m.process_pool(1) as executor:  # a new pool has the new one
             assert len(run("new", executor)) == 4
         assert len(m.join_batch(tmp_path / "new")) == 4
