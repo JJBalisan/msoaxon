@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import Multi, constants as C, multi, plotting, spiking
+from msoaxon import Multi, constants as C, initiation, multi, plotting, spiking
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 FIELDS = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
@@ -233,3 +233,31 @@ def test_a_two_compartment_graph_is_no_run_of_the_default_layout():
     for kind in ("TwoCompartment", "ModelComparison2"):
         fig = plotting.graphing({**GRAPH, "Type": kind}, t2, x, t2, x, t2, x)
         plotting.plt.close(fig)
+
+
+# --- initiation.py: spikes of another cell -----------------------------------
+
+
+def test_site_fractions_refuses_the_spikes_of_another_cell():
+    t, x = msoaxon.run(Multi(node=4, morph=HILLOCK), "step", 1.0, 2.0, 6e3, 6.0)
+    spikes = initiation.spike_sites(t, x, HILLOCK)
+    assert len(spikes) == 1
+    assert spikes[0].times.shape == (46,)
+    assert refusal(lambda: initiation.site_fractions(spikes)) == (
+        "spikes[0] is of a run of a cell of 46 compartments, and morph has "
+        "45: pass the morph that the run used (spikes of site_fractions())"
+    )
+    assert initiation.site_fractions(spikes, HILLOCK).n_spikes == 1
+
+
+@pytest.mark.parametrize("morph", [SHORT, BUILT])
+def test_site_fractions_names_the_number_of_the_given_morph(morph):
+    spike = initiation.Spike(3, 1.0, np.full(45, 1.0))
+    text = refusal(lambda: initiation.site_fractions([spike], morph))
+    assert f"of 45 compartments, and morph has {morph.n}" in text
+
+
+def test_site_fractions_takes_the_spikes_of_its_own_cell():
+    spike = initiation.Spike(3, 1.0, np.full(45, 1.0))
+    assert initiation.site_fractions([spike]).ais == 1.0
+    assert initiation.site_fractions([]).n_spikes == 0
