@@ -248,8 +248,9 @@ of events or a cell class that you wrote, and every `process_pool()`. For less
 memory there, ask for it:
 
 ```python
-with msoaxon.process_pool(8, one_blas_thread=True) as pool:
-    results = msoaxon.map_tasks(my_function, tasks, executor=pool)
+if __name__ == "__main__":
+    with msoaxon.process_pool(2, one_blas_thread=True) as pool:
+        rows = msoaxon.batch(somatic.rheobase_current, cells, executor=pool)
 ```
 
 `map_tasks(..., one_blas_thread=True)` does it for the pool that the call makes.
