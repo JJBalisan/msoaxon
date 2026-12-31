@@ -357,7 +357,10 @@ READS = {
     "models.py::_check_calibrated": (RESOLVED, ["cell.node"]),
     # of a Morphology itself, as a cell is made with a node outside 1 to
     # 45 (#438); the use reads its own copy
-    "models.py::_last_node": (SELF_CHECK, ["shape.labels"]),
+    "models.py::_last_node": (
+        SELF_CHECK,
+        ["shape.lateral", "shape.medial", "shape.n"],
+    ),
     "models.py::_membrane": (OTHER, ["_watch.key"]),
     "models.py::_resolve": (
         CELL,
@@ -407,6 +410,10 @@ READS = {
     ),
     "multi.py::moves_klt": (BUNDLE, ["mem.settings"]),
     "multi.py::_warns.wrapper": (MADE, ["mem.y0_gates"]),
+    "multi.py::_last_node": (
+        BUNDLE,
+        ["morph.lateral", "morph.medial", "morph.n"],
+    ),
     "multi.py::_morphology": (BUNDLE, ["mem.morph"]),
     "multi.py::_membrane_for": (BUNDLE, ["mem.morph"]),
     "multi.py::membrane": (
