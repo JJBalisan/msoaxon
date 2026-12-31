@@ -495,13 +495,17 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
 
 
 def test_predict_from_a_flat_response_overflows_quietly():
-    # peaks 1e-7 apart extrapolate the log-amplitude to ~5e7, past exp
+    # peaks 1e-7 apart extrapolate the log-amplitude to ~5e7, past exp: the
+    # prediction is inf (searches.rs tests it), so the first probe bisects
+    fake = Fake(30.0, peak=lambda _: 5.0)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        got = _bisect._predict(
-            [(1.0, 5.0), (2.0, 5.0000001)], LEVEL, math.log, _bisect._exp
+        _bisect.crossing(
+            *(fake.respond, 2.0, 100.0, lambda *_: 90.0, LEVEL),
+            [(1.0, 5.0), (2.0, 5.0000001)],
+            log=True,
         )
-    assert got == np.inf
+    assert fake.calls == [51.0]
 
 
 def test_smallest_crossing_climbs_a_flat_response_to_the_ceiling_quietly():
