@@ -129,6 +129,13 @@ def way_up_ends():
     return tuple(_ENDS)
 
 
+def rusts_failure():
+    """The solver's failure as lib.rs makes it, on no search's run yet."""
+    e = _fast._ext.SolverError(FAILED)
+    e.from_solver = True
+    return e
+
+
 def solver_fails_at(monkeypatch, amps):
     """Makes the solver fail on every run at one of these amplitudes.
 
@@ -154,7 +161,7 @@ def solver_fails_at(monkeypatch, amps):
 
         def rust(*b, **more):
             if with_input and now and now[-1] in amps:
-                raise _fast._ext.SolverError(FAILED)
+                raise rusts_failure()
             return call(*b, **more)
 
         return solver(rust, *a, **kw)
@@ -1385,7 +1392,7 @@ def test_a_failure_is_claimed_in_the_solvers_call_and_nowhere_else():
     own = _bisect.Own()
 
     def solver():
-        raise _fast._ext.SolverError(FAILED)
+        raise rusts_failure()
 
     def argument():
         raise failure(own=None)  # the solver's, from a caller's code
