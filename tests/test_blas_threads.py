@@ -17,16 +17,29 @@ import numpy as np
 import pytest
 
 CHILD = """
-    import ctypes, hashlib, json, pathlib, sys, threading
+    import ctypes, hashlib, importlib.util, json, pathlib, shutil, sys
+    import tempfile, threading
+
+    home = pathlib.Path(importlib.util.find_spec("numpy").origin).parent
+    folders = [home.parent / "numpy.libs", home / ".dylibs"]
+    if sys.argv[1] == "a copy first":
+        # Windows gives NumPy the library of that name that is there already
+        copy = pathlib.Path(tempfile.mkdtemp())
+        for path in folders[0].glob("*openblas*.dll"):
+            shutil.copy(path, copy)
+            ctypes.CDLL(str(copy / path.name))
+        folders = [copy]
     import numpy as np
     from threadpoolctl import threadpool_limits
     from msoaxon import synaptic
 
-    home = pathlib.Path(np.__file__).parent
     getters = []
-    for folder in (home.parent / "numpy.libs", home / ".dylibs"):
+    for folder in folders:
         for path in folder.glob("*openblas*"):
-            library = ctypes.CDLL(str(path))
+            try:
+                library = ctypes.CDLL(str(path))
+            except OSError:  # another file, such as a licence
+                continue
             getters += [
                 getattr(library, name)
                 for p in ("", "scipy_")
@@ -43,12 +56,18 @@ CHILD = """
         inside.append(counts())
         if sys.argv[1] == "fails":
             raise MemoryError
+        if sys.argv[1] == "a limit ends":
+            at_work.set()
+            ended.wait(60)
         return real(*args)
 
     def table():
         return synaptic._table.__wrapped__(150.0, 350.0, 1.0, 604)[1]
 
     np.convolve = convolve
+    at_work, ended = threading.Event(), threading.Event()
+    if sys.argv[1] == "no file":
+        del np.__file__
     out = {"before": counts()}
     if sys.argv[1] == "fails":
         try:
@@ -66,6 +85,13 @@ CHILD = """
             other.join()
             out["after"] = counts()
         out["table"] = hashlib.sha256(found[0].tobytes()).hexdigest()
+    elif sys.argv[1] == "a limit ends":
+        with threadpool_limits(limits=2, user_api="blas"):
+            other = threading.Thread(target=table)
+            other.start()
+            at_work.wait(60)
+        ended.set()
+        other.join()
     else:
         out["table"] = hashlib.sha256(table().tobytes()).hexdigest()
     out.setdefault("after", counts())
@@ -91,7 +117,8 @@ def child(how, threads):
 
 @pytest.fixture(scope="module", autouse=True)
 def _a_wheel_with_openblas():
-    blas = np.show_config(mode="dicts")["Build Dependencies"]["blas"]["name"]
+    built = np.show_config(mode="dicts")["Build Dependencies"]
+    blas = built.get("blas", {}).get("name", "unknown")
     if blas != "scipy-openblas":
         pytest.skip(f"not the OpenBLAS of a NumPy wheel: {blas}")
 
@@ -106,6 +133,27 @@ def test_a_table_runs_on_one_thread_of_numpys_library(how):
         pytest.skip("one CPU only")
     assert out["inside"] and all(n == [1] for n in out["inside"])
     assert out["after"] == out["before"]
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="Windows finds a library by its name"
+)
+def test_the_library_that_numpy_uses_is_limited():
+    out = child("a copy first", 3)
+    assert out["inside"] and all(n == [1] for n in out["inside"])
+    assert out["after"] == out["before"] == [3]
+
+
+def test_a_callers_limit_that_ends_meanwhile_stays_ended():
+    out = child("a limit ends", 3)
+    if out["before"][0] < 3:
+        pytest.skip("fewer than three CPUs")
+    assert out["inside"][0] == [1]
+    assert out["after"] == out["before"]
+
+
+def test_a_numpy_without_a_file_is_no_error():
+    assert child("no file", 1)["table"] == child("alone", 1)["table"]
 
 
 def test_a_table_has_the_same_bits_with_any_number_of_threads():
