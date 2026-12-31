@@ -343,9 +343,11 @@ READS = {
         ["np.diff", "s.time", "s.times"],
     ),
     "initiation.py::initiation_fractions": (BUNDLE, ["mem.morph"]),
+    # and, once, the number of compartments of msoaxon's copy of the
+    # morphology, against each Spike's times (#648)
     "initiation.py::site_fractions": (
         ONCE,
-        ["s.compartment", "s.time", "s.times"],
+        ["morph.n", "s.compartment", "s.time", "s.times"],
     ),
     "initiation.py::spike_sites": (BUNDLE, ["morph.labels", "morph.n"]),
     "measure.py::train_resistance": (RESOLVED, ["cell.node", "cell.v0"]),
