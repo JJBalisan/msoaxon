@@ -53,15 +53,22 @@ events that start earlier.
 ### Events from the searches and the protocols (#78)
 
 See [Search for a threshold](inputs.md#search-for-a-threshold) for the
-choice between a tuple and a source. Both work with `coincident_threshold`,
-`coincident_threshold_curve`, `coincidence_window`, `spike_probability` and
-the somatic protocols `step_fires`, `step_response` and `rheobase_current`.
-The stimulus becomes `"Events"`. A tuple with nonzero delay is rejected by
-`coincident_threshold`, `coincident_threshold_curve` and `spike_probability`.
+choice between a tuple and a source. With `events=` the stimulus becomes
+`"Events"`.
+
+- An event source works with `coincident_threshold`,
+  `coincident_threshold_curve`, `coincidence_window`, `spike_probability` and
+  the somatic protocols `step_fires`, `step_response` and `rheobase_current`.
+- A fixed tuple has no delay to vary. `coincidence_window` always varies the
+  delay, so it raises a `ValueError` for a tuple. `coincident_threshold`,
+  `coincident_threshold_curve` and `spike_probability` take a tuple only when
+  every requested delay is zero. The somatic protocols have no delay and take
+  a tuple as it is.
+
 Two events of 1 nS at 5 ms give 47.757 for `Two()`, and two of 50 nS give
 0.95512, which is 47.756 nS each. A custom source with peaks of `50 * amp`
-also gives a threshold in multiples of 50 nS. Use `PairSource.pre` for fixed pre-pulses
-and `node2` for a second compartment.
+also gives a threshold in multiples of 50 nS. Use `PairSource.pre` for fixed
+pre-pulses and `node2` for a second compartment.
 
 The search runs a source with `amp = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and

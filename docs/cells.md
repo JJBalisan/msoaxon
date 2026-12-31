@@ -15,9 +15,21 @@ for cell in (Multi(), Two()):
 ## Choose what to change
 
 Both cells default to `v0=-68.0` mV, `node=3`, `model_type="active-full"`
-and `tol=1e-8`. The node is where you look for a spike. The
-[input site](inputs.md) is a separate choice. The solver uses `tol` for
-both relative and absolute error.
+and `tol=1e-8`. The solver uses `tol` for both relative and absolute
+error. The [input site](inputs.md) is a separate choice.
+
+`node` does not mean the same thing in the two models:
+
+- In `Multi`, it is the compartment where a spike is read. It does not
+  change the cell.
+- In `Two`, it chooses the compartment of the 45-compartment axon whose
+  properties make the second compartment. Another `node` is another cell.
+  The rheobase is 3851 pA at node 3 and 3536 pA at node 5.
+
+For `Two`, only nodes 3 and 5 come with their own axonal sodium
+conductance. At any other node from 2 to 45, a model type with axonal
+sodium, such as the default, needs `gNa2` in `params`. Node 1 is the soma
+and is refused.
 
 A cell keeps its settings. Make a new cell for each condition so you can
 run it alongside the original.
@@ -54,8 +66,11 @@ to choose the coupling or membrane settings.
 ## Use a published preset
 
 The `multi` and `two` modules each supply dictionaries of settings. Use
-the dictionary for your model. Here the h current follows Khurana et al.
-2012 in both cells.
+the dictionary for your model. `KHURANA_2012_H` changes the h current and
+has two sources. The activation curve, the conductance and the reversal
+potential are from Khurana et al. 2012. That paper does not say how the
+time constants depend on voltage, so the two gates and their time
+constants are from Khurana et al. 2011.
 
 ```python
 from msoaxon import Multi, Two, multi, two, somatic
@@ -80,8 +95,8 @@ their steady state at -68 mV. The cell can still be settling when the
 input arrives. Changing the initial voltage alone can even produce a spike
 without input. See [initial state and rest](models.md#45-compartment-model-multimso_axon-msoaxonm).
 
-With `rebalance_rest=True`, the gates start at steady state and the leak
-reversals are set so the soma rests at `v0`. The axon rests at `axon_rest`,
+With `rebalance_rest=True`, the cell starts at rest and the soma rests at
+`v0`. The leak of the internodes and nodes is balanced for `axon_rest`,
 which defaults to -68 mV. The whole-cell h and KHT presets for `Multi`
 already request this. To set somatic rest, leave `axon_rest`
 unchanged and set `v0` on the cell.
@@ -94,6 +109,17 @@ cell = Multi(
 )
 print(somatic.rheobase_current(cell), "pA")
 ```
+
+If `v0` and `axon_rest` differ, as here, current flows along the axon at
+rest and the resting voltage varies along it. In this cell the soma rests
+at -58.0 mV, the first internode at -59.3 mV, the first node at -60.3 mV
+and the last node at -67.9 mV.
+
+This matters when you look for a spike. By default a spike counts once the
+voltage at `node` is 10 mV above the soma. A compartment that rests below
+the soma must first make up that difference. In this cell it is 0.17 mV at
+the default `node=3`, but 9.9 mV at `node=45`. See the
+[spike criterion](literature.md#spike-criterion).
 
 For the effect of changing the onset time on each model, see
 [the paired inputs](events.md#event-list-input).

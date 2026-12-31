@@ -92,8 +92,9 @@ morphologies are equal when their contents are, whatever their `key` (#322).
 A list or array among `membrane` or `params` is kept as a tuple, so editing it
 later does not change the cell, and what a cell cannot keep unchanged (a dict,
 a set) is a `ValueError`.
-These two calls check the default rheobase and the peak input resistance
-at a tighter tolerance. The solver uses `tol` in place of patching `multi.RTOL`.
+The first call below gives the rheobase of the default `Two`. The second gives
+the peak input resistance of a `Multi` at a tighter tolerance. `tol` sets the
+solver's tolerance for that cell, in place of patching `multi.RTOL`.
 
 ```python
 from msoaxon import Multi, Two, measure, somatic
