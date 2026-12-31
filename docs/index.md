@@ -23,6 +23,7 @@ Which page answers your question?
 | choose between the two models | [The models](models.md) |
 | choose a model, set its shape, channels or rest | [Choose a cell](cells.md) |
 | apply a current or search with synaptic inputs | [Choose an input](inputs.md) |
+| know what a word means here: node, EPSG, rheobase, 3% window | [Glossary](glossary.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
 | know how the port is laid out, and the rules of the API | [The Python port](port.md) |
 | know the models, every setting and their stimuli | [The models](models.md) |
@@ -49,6 +50,7 @@ built from `docs/` and the docstrings of the package.
 quickstart
 cells
 inputs
+glossary
 port
 models
 rust

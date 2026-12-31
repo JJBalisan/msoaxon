@@ -100,6 +100,13 @@ channel has conductance 0 (`two.get_params`).
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
 | Input | Current density [pA/µm²] into `input_node`; see "Stimuli" below | `msoAxon.m` |
 
+![Schematic, not to scale. The Multi is a chain: soma (1), axon initial segment (2, 3), first internode (4), first node of Ranvier (5), then internode-node pairs up to 45. Inputs enter compartment 1 and spikes are read in compartment 3 by default. With with_dendrites() a lateral dendrite (46 to 50) and a medial dendrite (51 to 55) join the soma. The Two has a soma (1) and one axon compartment (2).](images/cell.svg)
+
+*The compartments of the two models. A schematic, not to scale: an internode is
+100 times as long as a node of Ranvier. The dendrites are there only with
+`multi.with_dendrites()` (below). `docs/cell_drawing.py` draws it from the
+package's own numbers. The [Glossary](glossary.md) explains "node".*
+
 Per-compartment geometry and densities (`constants.py`, `multi.py`). Channel
 densities are in nS/µm²:
 
