@@ -316,9 +316,12 @@ read ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
 is read to the end of the run. The `node` is watched from the end of the
 stretch on: a drift that meets the criterion there before it is no answer to
-the input, also after an event of zero conductance. (Not so in the trials of
-`spike_probability`, and not in a list with no conductance at all: they are
-watched from the first event listed.) Each run of a search at an amplitude that is
+the input, also after an event of zero conductance. The trials
+(`spiking_trials`, `spike_probability`, `bilateral_spike_probability`,
+`fibre_window`, `itd_tuning`) go by the same rule: a trial is run without its
+events of zero conductance, so they change no trial's result
+([#649](https://github.com/JJBalisan/msoaxon/issues/649)). (Not so in a list
+with no conductance at all: it is watched from the first event listed.) Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
 zero, which every search makes (#477), has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at

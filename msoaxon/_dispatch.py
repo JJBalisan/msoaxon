@@ -1127,7 +1127,8 @@ def event_trials(
     """spikes() of "Events" runs at I = 1, one per event list, in one call.
 
     f(event_lists): each list's (spiked, t_last) in Rust
-    (_fast.Native.event_trials), every list checked first. Under a
+    (_fast.Native.event_trials), every list checked first, and then run
+    with its events that have a conductance (synaptic._is_input). Under a
     _run stand-in, None.
     """
     cell, _ = _bind(
@@ -1156,7 +1157,11 @@ def event_trials(
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for ev in event_lists:
             synaptic.check_events(tuple(ev), n_max, t_end)
-        arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
+        # each trial without its events of zero conductance (#649)
+        arrays = [
+            synaptic._input_alone(synaptic.event_arrays(tuple(ev)))
+            for ev in event_lists
+        ]
         return run(
             STOP_WHEN_SETTLED,
             [tuple(a[name] for name in _EVENT_COLUMNS) for a in arrays],

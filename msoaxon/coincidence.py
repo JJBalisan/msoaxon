@@ -2201,7 +2201,15 @@ def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
 
 
 def _event_trial(args: tuple[Any, ...]) -> bool:
+    """One trial as a run of its own, as _dispatch.event_trials runs it."""
     model, events, node, v0, model_kw, factor = args
+    # checked as listed, then without the events of zero conductance
+    # (#649). The run checks the nodes, of the events it still has: this
+    # run, under a stand-in for _dispatch._run, misses the node of a
+    # dropped event, which the call in Rust refuses
+    synaptic.check_events(events, None, T_END)
+    keep = synaptic._is_input(synaptic.event_arrays(events))
+    events = tuple(e for e, k in zip(events, keep, strict=True) if k)
     return _dispatch.spikes(
         models._Resolved(model, v0, node, model_kw),
         "Events",
@@ -4347,8 +4355,10 @@ def spiking_trials(
 
     The events are run as given (I = 1): the caller draws each trial's
     onsets, peaks and compartments (see synaptic.fibre_events and
-    bilateral_events). Scripts that call this in parallel need a __main__
-    guard.
+    bilateral_events). An event of zero conductance changes no trial's
+    result: a trial is run without them, unless it has no other event
+    (it is then watched for a spike from the first one listed). Scripts
+    that call this in parallel need a __main__ guard.
 
     Args:
         cell: The model: a models.Multi or models.Two.
