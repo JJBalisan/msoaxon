@@ -2,29 +2,9 @@
 
 ## Event-list input
 
-`stim="Events"` drives either model with any number of synaptic
-conductance events, each an `msoaxon.Event(t, node, g, tau, e_rev)`: an
-EPSG-shaped conductance (`epsg_unitary`, peak `g` nS) from onset `t`,
-entering compartment `node` with reversal `e_rev` and its own `(rise, decay)`.
-Events add, never end, and may share a compartment or an onset. The run's `amp`
-scales every peak, so `amp=1.0` uses them as given; `start`, `stop` and
-`input_node` are ignored. Pass them in `SynParams(events=(...))`, and run them
-with `msoaxon.run`:
-
-```python
-import msoaxon
-from msoaxon import Two
-
-syn = msoaxon.SynParams(
-    t_end=20.0,
-    events=(
-        msoaxon.Event(4.7, 1, 30.0, (0.28, 1.5), -80.0),  # a leading IPSG
-        msoaxon.Event(5.0, 1, 50.0),  # the EPSG pair
-        msoaxon.Event(5.2, 1, 50.0),
-    ),
-)
-t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
-```
+See [Choose an input](inputs.md) for a run with an IPSG and two EPSGs.
+An `Event(t, node, g, tau, e_rev)` uses the `epsg_unitary` waveform with
+its own rise and decay times and reversal potential. Events never end.
 
 What it shares with the other stimuli: every onset is a breakpoint, the
 stimulus-free prefix before the first onset is cached, the settled stop (off by
@@ -72,24 +52,16 @@ events that start earlier.
 
 ### Events from the searches and the protocols (#78)
 
-`coincidence.coincident_threshold`, `coincident_threshold_curve`,
-`coincidence_window`, `spike_probability` and `somatic.step_fires`,
-`step_response` and `rheobase_current` take `events=`, and then drive the
-cell with the `"Events"` stimulus instead of a pair or a step. `events` is
-either
-
-- a tuple of `Event`s, whose peaks the search scales. The searched amplitude
-  plays the role of `amp`: it is a multiplier, not a conductance, and `amp=1` uses
-  the peaks as given. Two events of 1 nS at 5 ms give 47.757 for `Two()`, and
-  two of 50 nS give 0.95512, which is 47.756 nS each. A tuple has no delay, so
-  `coincident_threshold`, `coincident_threshold_curve` and `spike_probability`
-  reject a delay other than 0 for it; or
-- an *event source*, a callable `(delay, amp) -> tuple[Event, ...]`, which can
-  hold some events fixed (a pre-pulse, an IPSG) and scale only the rest.
-  The callable gives `amp` its unit: with peaks of `amp` it is nS per event,
-  with peaks of `50 * amp` a multiplier of 50 nS.
-  `synaptic.PairSource(start, tau, node, node2, pre)` is the EPSG pair with
-  its delay, a second compartment and fixed-peak pre-pulses.
+See [Search for a threshold](inputs.md#search-for-a-threshold) for the
+choice between a tuple and a source. Both work with `coincident_threshold`,
+`coincident_threshold_curve`, `coincidence_window`, `spike_probability` and
+the somatic protocols `step_fires`, `step_response` and `rheobase_current`.
+The stimulus becomes `"Events"`. A tuple with nonzero delay is rejected by
+`coincident_threshold`, `coincident_threshold_curve` and `spike_probability`.
+Two events of 1 nS at 5 ms give 47.757 for `Two()`, and two of 50 nS give
+0.95512, which is 47.756 nS each. A custom source with peaks of `50 * amp`
+also gives a threshold in multiples of 50 nS. Use `PairSource.pre` for fixed pre-pulses
+and `node2` for a second compartment.
 
 The search runs a source with `amp = 1` and the amplitude it is looking for, so
 calls without `events` are untouched (the golden traces, the benchmark and

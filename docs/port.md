@@ -85,27 +85,20 @@ Code that isn't a port of a MATLAB file:
 For code written for 1.x, [the migration guide](migration-2.0.md) gives
 each old call with its new one.
 
-Plan row 15 replaces the `model="multi"` string, `v0`, `node`, `mem=` and
-`model_kw` with one model object, `msoaxon.Multi(v0, node, model_type,
-morph, membrane, tol)` or `msoaxon.Two(v0, node, model_type, params, tol)`.
+[Choose a cell](cells.md) explains how to set up a `Multi` or `Two`.
+
 Both are frozen and hashable, and equal when their settings are; two
 morphologies are equal when their contents are, whatever their `key` (#322).
 A list or array among `membrane` or `params` is kept as a tuple, so editing it
 later does not change the cell, and what a cell cannot keep unchanged (a dict,
 a set) is a `ValueError`.
-Their defaults are today's (-68 mV, node 3, `"active-full"`, tolerance 1e-8).
-`Multi.membrane` holds the keywords of
-`multi.membrane`, which is built at the object's `v0`; `Two.params` holds
-`two.get_params` keywords (`r1`, `gC`, `couple12`, ...). `tol` is the
-solver's rtol = atol for that call, in place of patching `multi.RTOL`.
+These two calls check the default rheobase and the peak input resistance
+at a tighter tolerance. The solver uses `tol` in place of patching `multi.RTOL`.
 
 ```python
 from msoaxon import Multi, Two, measure, somatic
 
 somatic.rheobase_current(Two())  # 3851 pA
-somatic.rheobase_current(
-    Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
-)
 measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
 ```
 
