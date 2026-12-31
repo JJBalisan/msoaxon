@@ -4,10 +4,11 @@ A sweep that is too long for one computer can run as a job array of a cluster's
 queue. Each job computes one part with `batch_part` and saves every row as it
 ends; `join_batch` then gives the rows of one plain `batch`.
 
-**Not tried on a real cluster.** Everything on this page ran on one computer
-without Slurm, as several processes with Slurm's variables set by hand, one of
-them killed and started again. Your cluster may also need an account, a
-partition or a memory limit, and a network file system was not tried.
+**Not tried on a real cluster.** The job scripts ran on one computer without
+Slurm, as several processes with Slurm's variables set by hand, one of them
+killed and started again; `dask.sh` only with Dask on the address 127.0.0.1.
+Your cluster may also need an account, a partition or a memory limit, and a
+network file system was not tried.
 
 ## What to copy
 
@@ -33,24 +34,21 @@ python cluster_sweep.py part "$SLURM_ARRAY_TASK_ID" "$parts" \
 
 ## Start it
 
-Load the Python environment that has msoaxon, then, in that folder:
+Load the Python environment that has msoaxon (by default `sbatch` hands it to
+the jobs), then, in that folder:
 
 ```bash
 sbatch parts.sh
 ```
 
-By default `sbatch` hands your environment to the jobs. `--time` must be longer
-than one row: a job that reaches it loses the rows in flight.
+`--time` must be longer than one row: a job that reaches it loses the rows in
+flight.
 
 ## Join
 
-When the jobs have ended:
-
 ```bash
-python cluster_sweep.py join --folder sweep
+python cluster_sweep.py join --folder sweep  # when the jobs have ended
 ```
-
-In your own code, `msoaxon.join_batch("sweep")` returns the rows.
 
 ## When a job was stopped
 
@@ -79,8 +77,7 @@ A part that starts again computes only the rows that are not saved.
 - **Try a failed row again.** A row whose run raised is saved with its
   `error`. For another try, use a new folder.
 
-[A batch on a queue](api.md#a-batch-on-a-queue) has the rest: what a row can
-hold, and what is saved.
+[A batch on a queue](api.md#a-batch-on-a-queue) has the rest.
 
 ## With Dask, if you have it
 
@@ -92,8 +89,7 @@ different times. On your own computer, with two worker processes:
 python cluster_sweep.py dask --folder sweep-dask --workers 2
 ```
 
-Started again after a stop, it computes only the rows that are not saved. In
-your own code, give Dask's executor to `batch_part`, or to `batch`:
+In your own code, give Dask's executor to `batch_part`, or to `batch`:
 
 ```python
 from dask import distributed
@@ -113,13 +109,12 @@ if __name__ == "__main__":
   it sets the BLAS libraries to one thread), and do not give the function
   `workers` above 1.
 - Your own function must be in a file of its own that the workers can import,
-  such as `my_quantity.py` next to the script. One in the script that is run
-  is refused as not at the top level of a module.
+  such as `my_quantity.py` next to the script: one in the script that is run
+  is refused.
 - If a worker process dies, Dask tries its rows on others, and raises
   `KilledWorker` when it gives up. Then, and after an edit of msoaxon, start
   the program and the workers again.
-- Dask's connections are neither encrypted nor authenticated by default. On a
-  shared cluster, ask its administrators or set up
+- Dask's connections are not encrypted by default: on a shared cluster, set up
   [TLS](https://distributed.dask.org/en/stable/tls.html).
 
 On a cluster, one job can hold the scheduler, the workers and the script.
@@ -146,6 +141,6 @@ wait
 exit "$status"
 ```
 
-At its end the workers print errors about a closed connection: the scheduler
-was stopped, which ends them. Not tried with Dask: several computers, more
-than two worker processes, more than one thread for each, and Windows.
+The workers end with errors about a closed connection, when the scheduler
+stops. Not tried with Dask: several computers, more than two worker
+processes, more than one thread for each, and Windows.

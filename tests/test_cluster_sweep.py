@@ -49,8 +49,8 @@ def job(name, folder, **slurm):
     """Runs a job script of the page in a folder as Slurm would, in bash.
 
     srun is replaced by a function that starts the command once, and dask by
-    one that keeps to 127.0.0.1: all is on this computer, and a firewall
-    can hold a connection to its other addresses for ever.
+    one that keeps to 127.0.0.1: all is on this computer, and on a Mac with
+    a firewall a connection to its other address was never answered.
     """
     page = (REPO / "docs" / "cluster.md").read_text(encoding="utf-8")
     text = re.search(rf"`{name}`:\n\n```bash\n(.*?)```", page, re.S)[1]
@@ -58,7 +58,7 @@ def job(name, folder, **slurm):
     (folder / name).write_text(text, encoding="utf-8")
     shims = (
         'srun() { while [[ $1 == --* ]]; do shift; done; "$@"; }\n'
-        'dask() { command dask "$@" --host 127.0.0.1; }\n'
+        'dask() { exec dask "$@" --host 127.0.0.1; }\n'  # $! is dask
     )
     (folder / "shims.sh").write_text(shims, encoding="utf-8")
     path = f"{pathlib.Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
