@@ -77,7 +77,9 @@ def edit(path, old, new):
 def test_an_edit_of_the_package_is_another_batch(copied):
     folder, run = copied
     assert run("0").returncode == 0
-    (folder / "msoaxon" / ".DS_Store").touch()  # not of the package
+    # files of an editor and of the system, not of the package
+    (folder / "msoaxon" / ".#measure.py").symlink_to("nowhere")
+    (folder / "msoaxon" / "._measure.py").write_text("x")
     (folder / "saved" / "0.json").rename(folder / "0.json")
     text = (folder / "0.json").read_bytes()
     for path in (folder / "saved").iterdir():

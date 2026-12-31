@@ -439,6 +439,8 @@ def test_a_row_too_large(tmp_path, monkeypatch):
         ["array", "<f8", [True], "C", "00" * 8],
         ["scalar", "<f8", [1], "C", "00" * 8],
         ["float", "zz"],
+        ["float", "00"],
+        ["complex", "00"],
         ["os.system", ["true"]],
         ["msoaxon.synaptic.Event", [1]],
         ["unknown", []],
