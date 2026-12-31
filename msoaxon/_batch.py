@@ -9,7 +9,7 @@ import dataclasses
 import functools
 import inspect
 import types
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent import futures
 from typing import Any
 
@@ -20,8 +20,12 @@ from msoaxon import _checks, _parallel, _removed, models
 
 def _row(
     task: tuple[Callable[..., Any], models.Cell, int | None, dict],
+    fatal: tuple[type[Exception], ...] = (),
 ) -> dict:
-    """One cell's row: quantity(cell, **kw) and seed=, or the error."""
+    """One cell's row: quantity(cell, **kw) and seed=, or the error.
+
+    An error of a `fatal` type is raised instead: batch_part's.
+    """
     quantity, cell, seed, kw = task
     row: dict[str, Any] = {
         "model": "multi" if isinstance(cell, models.Multi) else "two"
@@ -35,6 +39,8 @@ def _row(
             else quantity(cell, seed=seed, **kw)
         )
     except Exception as e:  # noqa: BLE001  (one failed run must not lose the rest)
+        if isinstance(e, fatal):
+            raise
         return {**row, "error": f"{type(e).__name__}: {e}"}
     fields = r._asdict() if hasattr(r, "_asdict") else {"value": r}
     if fields.keys() & {*row, "error"}:  # one would replace the other
@@ -177,6 +183,47 @@ def _hint(
     return None
 
 
+def checked(
+    where: str,
+    quantity: Callable[..., Any],
+    cells: Iterable[models.Cell],
+    seed: Any,
+    workers: Any,
+    kw: dict[str, Any],
+) -> tuple[list[models.Cell], Any, bool]:
+    """Checks the arguments of batch, or of batch_part (`where`).
+
+    Returns:
+        The cells as a list, the seed as NumPy takes it, and whether
+        quantity takes a seed.
+    """
+    cells = list(cells)  # a generator has no length, and is read once
+    for cell in cells:
+        if not isinstance(cell, models.Multi | models.Two):
+            raise TypeError(f"cells must be Multi or Two, got {cell!r}")
+    if _checks.internal(getattr(quantity, "__module__", None) or ""):
+        # a quantity of the caller's own may have a `mode` of its own
+        _checks.refuse_mode(kw)
+    seed = _checks.check_seed("seed", seed, where, generator=False)
+    _checks.only_plain("workers", workers, where, whole=True, single=True)
+    if isinstance(workers, float | np.floating):
+        _checks.finite(where, workers=workers)  # as map_tasks
+    try:
+        # ValueError: a partial that holds a keyword its function lacks
+        sig = inspect.signature(quantity)
+        seeded = "seed" in sig.parameters
+        sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
+    except (TypeError, ValueError):
+        hint = _hint(quantity, kw)
+        if hint is None:
+            raise  # Python's own refusal, as for any quantity not msoaxon's
+        raise hint from None
+    refused = _hint(quantity, kw, bound=True)
+    if refused is not None:
+        raise refused
+    return cells, seed, seeded
+
+
 def batch(
     quantity: Callable[..., Any],
     cells: Sequence[models.Cell],
@@ -228,30 +275,7 @@ def batch(
             (stop_on_spike of resonance.subthreshold_resonance_scan).
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
-    cells = list(cells)  # a generator has no length, and is read once
-    for cell in cells:
-        if not isinstance(cell, models.Multi | models.Two):
-            raise TypeError(f"cells must be Multi or Two, got {cell!r}")
-    if _checks.internal(getattr(quantity, "__module__", None) or ""):
-        # a quantity of the caller's own may have a `mode` of its own
-        _checks.refuse_mode(kw)
-    seed = _checks.check_seed("seed", seed, "batch", generator=False)
-    _checks.only_plain("workers", workers, "batch", whole=True, single=True)
-    if isinstance(workers, float | np.floating):
-        _checks.finite("batch", workers=workers)  # as map_tasks
-    try:
-        # ValueError: a partial that holds a keyword its function lacks
-        sig = inspect.signature(quantity)
-        seeded = "seed" in sig.parameters
-        sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
-    except (TypeError, ValueError):
-        hint = _hint(quantity, kw)
-        if hint is None:
-            raise  # Python's own refusal, as for any quantity not msoaxon's
-        raise hint from None
-    refused = _hint(quantity, kw, bound=True)
-    if refused is not None:
-        raise refused
+    cells, seed, seeded = checked("batch", quantity, cells, seed, workers, kw)
     spawned = np.random.SeedSequence(seed).spawn(len(cells))
     tasks = [
         (quantity, cell, int(s.generate_state(1)[0]) if seeded else None, kw)

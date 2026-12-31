@@ -330,6 +330,7 @@ OUTSIDE = {
     "DefaultTEnd": "a float that marks SynParams' default t_end",
     "map_tasks": "tried below: it needs a pool",
     "process_pool": "tried below: it needs a pool",
+    "batch_part": "tried in test_batch_parts.py: positional arguments",
 }
 
 
