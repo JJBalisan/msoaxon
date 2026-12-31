@@ -72,7 +72,7 @@ def _digest(value: Any) -> str:
 def _classes() -> dict[str, type]:
     """The package's own named tuples and dataclasses, by their full names."""
     # what the package's import leaves out: these three import the others
-    for name in ("resonance", "somatic", "threshold", "trains"):
+    for name in ("resonance", "somatic", "threshold", "trains", "chains"):
         importlib.import_module(f"msoaxon.{name}")
     return {
         f"{c.__module__}.{c.__qualname__}": c

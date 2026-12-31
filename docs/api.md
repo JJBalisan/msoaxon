@@ -166,6 +166,14 @@ Spike times with their source, and their files. See
 ```{public-api} msoaxon.trains
 ```
 
+## msoaxon.chains
+
+Cells that drive each other in one direction. See
+[Spikes, chains and populations](networks.md#a-chain-of-cells).
+
+```{public-api} msoaxon.chains
+```
+
 ## Builders
 
 These make the settings of a cell or the input of a search. The keywords of
