@@ -34,16 +34,13 @@ from msoaxon import (
     _removed,
     _version,
     models,
+    multi,
     synaptic,
 )
 
 _ATOMS = (str, int, bool)  # as they are in JSON
 _LIMIT = 64 * 1024 * 1024  # the most bytes of one row, or of one manifest
-_DTYPES = {
-    np.dtype(kind).newbyteorder(order).str
-    for order in "<>"
-    for kind in np.typecodes["AllInteger"] + "?efdFD"
-}
+_DTYPES = {np.dtype(kind).str for kind in np.typecodes["AllInteger"] + "?efdFD"}
 _NAME = re.compile(r"(0|[1-9][0-9]*)(\.json|-[0-9a-f]{16}\.rows)")
 # A record: the row's number, the payload's length and a seal of these two;
 # the payload; a seal of it all. The first seal tells a wrong length from a
@@ -53,14 +50,23 @@ _SEAL = 16
 
 _PLAIN = (
     "must be a function at the top level of a module, or functools.partial "
-    "of one. A bound method, an object with __call__, a lambda, and a nested "
-    "or decorated function can hold values that a saved batch cannot check: "
-    "give those as keywords of a top level function"
+    "of one. A bound method, an object with __call__, a lambda, a nested "
+    "function and what a decorator puts in a function's place can hold values "
+    "that a saved batch cannot check: give those as keywords of a top level "
+    "function"
 )
 
 
 def _json(value: Any) -> bytes:
-    return json.dumps(value, allow_nan=False, separators=(",", ":")).encode()
+    text = json.dumps(
+        value, allow_nan=False, ensure_ascii=False, separators=(",", ":")
+    )
+    # escaped, two halves of a character would be the same as the whole
+    return text.encode("utf-8", "surrogatepass")
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_json(value)).hexdigest()
 
 
 @functools.cache
@@ -78,32 +84,49 @@ def _classes() -> dict[str, type]:
     }
 
 
-def _pack(value: Any, functions: bool = False) -> Any:  # noqa: PLR0911
+def _pack(value: Any, given: bool = False) -> Any:  # noqa: PLR0911
     """Returns a value as JSON data that keeps its type and every bit.
 
     Args:
         value: Plain data, NumPy numbers or arrays, or msoaxon's own classes.
-        functions: Whether to take functions too, by what identifies them:
-            for a fingerprint, since they cannot be read back.
+        given: Whether it is an argument of the batch and not a result. It
+            is only compared then, never read back: functions are taken too,
+            by what identifies them, and an array by its digest.
 
     Raises:
-        TypeError: For anything else, a subclass of these too.
+        TypeError: For anything else, a subclass of these too, and for an
+            array or number that a worker process or a file would change.
     """
-    pack = functools.partial(_pack, functions=functions)
+    pack = functools.partial(_pack, given=given)
     kind = type(value)
     if value is None or any(kind is c for c in _ATOMS):
         return value
     if kind is float or kind is synaptic.DefaultTEnd:
         return [kind.__name__, struct.pack(">d", value).hex()]
-    if (
-        (isinstance(value, np.generic) and kind is value.dtype.type)
-        or kind is np.ndarray
-    ) and value.dtype.str in _DTYPES:
+    if kind is np.ndarray or (
+        isinstance(value, np.generic) and kind is value.dtype.type
+    ):
+        array = kind is np.ndarray
+        code, flags = value.dtype.str, value.flags
+        if (
+            code not in _DTYPES
+            or np.dtype(code).char != value.dtype.char
+            or value.dtype.metadata
+            or (array and given and not (flags.forc and flags.behaved))
+        ):
+            raise TypeError(
+                f"a numpy.{kind.__name__} of {value.dtype!r} cannot be saved "
+                "exactly, or a worker process would get another one. It must "
+                "be numeric, of the usual byte order and no second name of a "
+                "type (numpy.longlong); an array among the arguments must be "
+                "writeable and have no gaps: give a copy, x.copy() or "
+                "x.astype(float)"
+            )
         # a sum depends on the order in memory, so that is kept too
-        order = "F" if kind is np.ndarray and value.flags.fnc else "C"
-        name = "array" if kind is np.ndarray else "scalar"
-        data = value.tobytes(order).hex()
-        return [name, value.dtype.str, value.shape, order, data]
+        order = "F" if array and flags.fnc else "C"
+        data = value.tobytes(order)
+        bits = hashlib.sha256(data).hexdigest() if given else data.hex()
+        return ["array" if array else "scalar", code, value.shape, order, bits]
     if kind is tuple or kind is list:
         return [kind.__name__, [pack(x) for x in value]]
     if kind is dict:
@@ -115,11 +138,13 @@ def _pack(value: Any, functions: bool = False) -> Any:  # noqa: PLR0911
     if _classes().get(name) is kind:
         if issubclass(kind, tuple):
             return [name, [pack(x) for x in value]]
+        if issubclass(kind, multi._Bundle):  # made its arrays read-only
+            pack = _pack
         fields = dataclasses.fields(value)
         return [name, [pack(getattr(value, f.name)) for f in fields]]
-    if functions and kind is functools.partial:
+    if given and kind is functools.partial:
         return ["partial", pack((value.func, value.args, value.keywords))]
-    if functions and callable(value):
+    if given and callable(value):
         return _function(value)
     raise TypeError(
         f"a {name} cannot be saved: only numbers, text, None, tuples, lists, "
@@ -182,7 +207,9 @@ def _made(kind: type, values: list) -> Any:
 
 
 def _function(fn: Any) -> list:
-    """What identifies a function: its name, and a digest of its own code.
+    """What identifies a function: its name, and a digest of what is in it.
+
+    Its own code, defaults and attributes.
 
     msoaxon's own are closures (its argument checks) around the function
     they name with __wrapped__; the package's version stands for the rest.
@@ -207,17 +234,22 @@ def _function(fn: Any) -> list:
     defaults = None
     if not own:
         try:
-            defaults = _pack((fn.__defaults__, fn.__kwdefaults__), True)
+            held = (fn.__defaults__, fn.__kwdefaults__, vars(fn))
+            defaults = _pack(held, True)
         except TypeError as e:
-            raise TypeError(f"a default argument of {where}: {e}") from e
-    digest = hashlib.sha256(_json([layers, defaults])).hexdigest()
-    return ["function", fn.__module__, fn.__qualname__, digest]
+            raise TypeError(
+                f"a default argument of {where}, or an attribute: {e}"
+            ) from e
+    # a worker process imports the script itself under another name
+    module = fn.__module__.replace("__mp_main__", "__main__")
+    return ["function", module, fn.__qualname__, _digest([layers, defaults])]
 
 
-def _code(code: types.CodeType) -> list:
-    """A function's compiled code as data, without its file and lines."""
+@functools.cache  # asked for again before every row
+def _code(code: types.CodeType) -> str:
+    """The digest of a function's compiled code, not of its file and lines."""
 
-    def constant(value: Any) -> list:
+    def constant(value: Any) -> Any:
         if isinstance(value, types.CodeType):
             return _code(value)
         if isinstance(value, tuple):
@@ -226,15 +258,18 @@ def _code(code: types.CodeType) -> list:
             return ["frozenset", *sorted(map(constant, value), key=_json)]
         return [type(value).__name__, repr(value)]
 
-    return [
-        code.co_name,
-        code.co_code.hex(),
-        code.co_exceptiontable.hex(),
-        [code.co_argcount, code.co_posonlyargcount, code.co_kwonlyargcount],
-        code.co_flags,
-        [code.co_names, code.co_varnames, code.co_freevars, code.co_cellvars],
-        list(map(constant, code.co_consts)),
-    ]
+    return _digest(
+        [
+            code.co_name,
+            code.co_code.hex(),
+            code.co_exceptiontable.hex(),
+            [code.co_argcount, code.co_posonlyargcount, code.co_kwonlyargcount],
+            code.co_flags,
+            [code.co_names, code.co_varnames],
+            [code.co_freevars, code.co_cellvars],
+            list(map(constant, code.co_consts)),
+        ]
+    )
 
 
 def _part_of(row: int, n: int) -> int:
@@ -293,7 +328,7 @@ class _Part:
         ):
             raise _damaged(path)
         says = json.loads(body)
-        if says.get("format") != 1 or says["part"] != k:
+        if says.get("format") != 1 or not k == says["part"] < says["count"]:
             raise _damaged(path)
         shapes = {k: _unpack(v) for k, v in says["shapes"].items()}
         return cls(folder, body, says, shapes)
@@ -380,10 +415,12 @@ class _Journal:
         part: The run's part.
         shapes: The digest of each row's morphology, by the row's number.
         file: The journal, made with the first row.
+        names: Its name, if it is made.
     """
 
     def __init__(self, part: _Part, shapes: dict[int, str]) -> None:
         self.part, self.shapes, self.file = part, shapes, None
+        self.names: list[str] = []
 
     def save(self, result: tuple[int, dict[str, Any]]) -> None:
         """Appends a row, and hands it to the system before it returns."""
@@ -399,6 +436,7 @@ class _Journal:
         if self.file is None:
             name = f"{self.part.says['part']}-{secrets.token_hex(8)}.rows"
             self.file = (self.part.folder / name).open("xb")
+            self.names.append(name)
         head = _HEAD.pack(i, len(payload))
         head += _seal(self.part.secret, head)
         self.file.write(head + payload + _seal(self.part.secret, head, payload))
@@ -412,7 +450,8 @@ class _Journal:
 
 def _same(mine: dict, theirs: dict, path: pathlib.Path) -> None:
     """Raises ValueError unless two manifests are of the same batch."""
-    names = [k for k in mine if mine[k] != theirs.get(k)]
+    # as text: 1, 1.0 and True are equal in Python
+    names = [k for k in mine if _json(mine[k]) != _json(theirs.get(k))]
     if names:
         raise ValueError(
             f"{path} was saved with different inputs or by different code "
@@ -420,9 +459,34 @@ def _same(mine: dict, theirs: dict, path: pathlib.Path) -> None:
         )
 
 
-def _row(task: tuple[int, tuple]) -> tuple[int, dict[str, Any]]:
-    """A row of batch with its number, since rows end in any order."""
-    return task[0], _batch._row(task[1])
+def _asked(quantity: Any, seed: Any, kw: dict[str, Any]) -> dict[str, Any]:
+    """What is asked of every cell, and by which code, for the manifest."""
+    return {
+        "version": _version.__version__,
+        "python": "{}.{}".format(*sys.version_info),
+        "quantity": _pack(quantity, given=True),
+        "arguments": _digest(_pack((seed, kw), given=True)),
+    }
+
+
+def _row(task: tuple[int, tuple, Any, str]) -> tuple[int, dict[str, Any]]:
+    """A row of batch with its number, since rows end in any order.
+
+    Raises:
+        ValueError: If the function or its arguments, as they are here and
+            now, are not those of the manifest.
+    """
+    i, given, seed, asked = task
+    quantity, _, _, kw = given
+    if _digest(_asked(quantity, seed, kw)) != asked:
+        raise ValueError(
+            f"row {i} was not run: the function or its arguments are not "
+            "those that this part began with. Either a worker process holds "
+            "an older version of the function (make a new pool), or a run "
+            "changed a default, an attribute or a keyword, which the next "
+            "run would get (copy it in the function)"
+        )
+    return i, _batch._row(given)
 
 
 def _described(
@@ -456,20 +520,16 @@ def _described(
         if shape is not None:
             if id(shape) not in known:
                 packed = _pack(shape)
-                name = hashlib.sha256(_json(packed)).hexdigest()
-                known[id(shape)] = name, packed
+                known[id(shape)] = _digest(packed), packed
             name, packed = known[id(shape)]
             row["morph"] = name
             if _part_of(i, n) == k:
                 of[i] = name
                 made[name], shapes[name] = shape, packed
-        digest.update(_json(_pack(row)) + b"\n")
+        digest.update(_json(_pack(row, given=True)) + b"\n")
     says = {
         "format": 1,
-        "version": _version.__version__,
-        "python": "{}.{}".format(*sys.version_info),
-        "quantity": _pack(quantity, functions=True),
-        "arguments": hashlib.sha256(_json(_pack((seed, kw), True))).hexdigest(),
+        **_asked(quantity, seed, kw),
         "cells": digest.hexdigest(),
         "rows": len(cells),
         "count": n,
@@ -501,8 +561,15 @@ def _names(folder: pathlib.Path) -> dict[int, list[str]]:
     return found
 
 
-def _journals(names: Iterable[str]) -> list[str]:
-    return [name for name in names if name.endswith(".rows")]
+def _journals(folder: pathlib.Path, k: int, names: list[str]) -> list[str]:
+    """The journals of part k, which its first run makes after its manifest."""
+    journals = [name for name in names if name.endswith(".rows")]
+    if journals and not (folder / f"{k}.json").exists():
+        raise ValueError(
+            f"{folder / journals[0]} has rows of part {k}, but {k}.json is "
+            "missing: copy that too, or move the rows away"
+        )
+    return journals
 
 
 def batch_part(
@@ -531,6 +598,11 @@ def batch_part(
     cut or a crash of the computer can lose more. A row whose run raised is
     saved with its "error", and is not tried again.
 
+    What cannot be saved and compared exactly is refused, and so is what a
+    worker process would get as another value (docs/api.md has the list).
+    The function, its defaults and its keywords are compared again before
+    every row, where it runs.
+
     The saved part is refused with other cells, seed, keywords, version of
     msoaxon or minor version of Python, or when the code of quantity itself
     was edited. Not seen: a change of the functions it calls, of globals
@@ -540,7 +612,8 @@ def batch_part(
     Args:
         quantity: As for batch, but a function at the top level of a module,
             or functools.partial of one: nothing else can be recognized in
-            the next job. So is a function among the keywords.
+            the next job. So is a function among the keywords. A decorator
+            must return the function itself, not one around it.
         cells: All cells of the batch, the same for every part.
         folder: A folder for this batch alone, which all jobs can reach. It
             is made if it is not there.
@@ -559,8 +632,9 @@ def batch_part(
             result that cannot be saved. All but the last, and a constant of
             msoaxon that was rebound to what no worker can be sent, are
             refused before the folder is touched.
-        ValueError: As batch does, for k and n that are no part, and for a
-            folder that holds another batch or a damaged file.
+        ValueError: As batch does, for k and n that are no part, for a
+            folder that holds another batch or a damaged file, and before a
+            row whose function or arguments are not those of the first.
     """
     k = _checks.whole("k", k, "batch_part")
     n = _checks.whole("n", n, "batch_part")
@@ -576,34 +650,38 @@ def batch_part(
     _checks.check_environment()
     if not isinstance(executor, futures.Executor | None):
         raise TypeError(f"executor must be an Executor, got {executor!r}")
+    np.random.SeedSequence(seed)  # refuses what is no seed, with no row too
     mine = [i for i in range(len(cells)) if _part_of(i, n) == k]
     if executor is not None or (count != 1 and len(mine) > 1):
         _parallel._sendable()  # refuses a rebound constant that cannot be sent
     part, shapes = _described(folder, quantity, cells, k, n, seed, kw)
     # before the manifest: nothing is added to a folder of other files
     names = _names(folder).get(k, []) if folder.exists() else []
+    names = _journals(folder, k, names)
     part.publish()
     rows: list[Any] = [None] * len(cells)
-    part.load(_journals(names), rows, [None] * len(cells))
+    seals: list[Any] = [None] * len(cells)
+    part.load(names, rows, seals)
+    asked = _digest(_asked(quantity, seed, kw))
     tasks = []
     for i in mine:
         if rows[i] is None:
             # spawn(len(cells))[i], without making the other parts' seeds
             child = np.random.SeedSequence(seed, spawn_key=(i,))
             drawn = int(child.generate_state(1)[0]) if seeded else None
-            tasks.append((i, (quantity, cells[i], drawn, kw)))
+            tasks.append((i, (quantity, cells[i], drawn, kw), seed, asked))
     journal = _Journal(part, shapes)
     try:
-        for i, row in _parallel._map_tasks(
+        _parallel._map_tasks(
             _parallel.About(_row, "quantity", quantity),
             tasks,
             workers,
             executor,
             each=journal.save,
-        ):
-            rows[i] = row
+        )
     finally:
         journal.close()
+    part.load(journal.names, rows, seals)  # so that a later call gives the same
     return [rows[i] for i in mine]
 
 
@@ -621,16 +699,15 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
     Raises:
         ValueError: If a part is missing or not finished (the error names
             it), the parts are not of one batch, a file is damaged or does
-            not belong there, or two runs saved different results of a row.
+            not belong there, or two runs saved different good results of a
+            row (a good one replaces a failed one, and of two failed ones
+            the first that is read is kept).
         FileNotFoundError: If there is no such folder.
     """
     folder = pathlib.Path(folder)
-    found = _names(folder)
-    parts = {
-        k: _Part.read(folder, k)
-        for k, names in sorted(found.items())
-        if f"{k}.json" in names
-    }
+    found = sorted(_names(folder).items())
+    journals = {k: _journals(folder, k, names) for k, names in found}
+    parts = {k: _Part.read(folder, k) for k in journals}
     if not parts:
         raise ValueError(f"no part of a batch in {folder}")
     first = next(iter(parts.values())).says
@@ -647,7 +724,7 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
     seals: list[Any] = [None] * first["rows"]
     if len(parts) == n:
         for k, part in parts.items():
-            part.load(_journals(found[k]), rows, seals)
+            part.load(journals[k], rows, seals)
         left = sorted({_part_of(i, n) for i, r in enumerate(rows) if r is None})
         lacking = len(left)
     else:

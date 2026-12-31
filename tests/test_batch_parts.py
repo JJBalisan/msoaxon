@@ -115,7 +115,7 @@ def test_cells_and_results_of_every_kind(tmp_path):
     given = {
         "a": (np.int32(-1), [True, None, -0.0, float("nan"), 2**80, "\ud800"]),
         "b": np.asfortranarray(np.arange(6.0).reshape(2, 3)),
-        "c": [np.empty((0, 3)), np.array(1 + 2j), np.zeros((2, 0), ">i2")],
+        "c": [np.empty((0, 3)), np.array(1 + 2j), np.zeros((2, 0), "i2")],
         3: [window, synaptic.Event(1.0), synaptic.SynParams()],
     }
     kw = {"workers": 1, "value": given}

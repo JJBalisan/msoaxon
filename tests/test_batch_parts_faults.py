@@ -38,7 +38,7 @@ def times(cell, *, by):
 
 
 def odd_array(cell):
-    return np.arange(12.0).astype(">f8").reshape(3, 4)[:, ::2]
+    return np.arange(12.0).reshape(3, 4)[:, ::2]
 
 
 def node(cell):

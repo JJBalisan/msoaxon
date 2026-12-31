@@ -1,11 +1,13 @@
 """Running independent simulations across worker processes."""
 
+import collections
 import contextlib
 import contextvars
 import dataclasses
 import multiprocessing
 import os
 import pickle
+import queue
 import secrets
 import signal
 import sys
@@ -600,30 +602,52 @@ def _as_they_end(
     tasks: Iterable[Any],
     each: Callable[[Any], None],
 ) -> list[Any]:
-    """list(pool.map(fn, tasks)) for a _Deferred fn, with each(result).
+    """Runs a _Deferred fn on a pool, with each(result) as every task ends.
 
-    each is called here, in the caller's thread, once for each result and as
-    soon as it is there, in any order. When a task fails (a worker that was
-    killed), it still gets those that had ended by then.
+    each is called here, in the caller's thread. A task is sent only once
+    every one that has ended is handed over, and few are in flight, so a
+    kill of this process loses few results. When a task fails, no more are
+    sent, and those that run by then still end and are handed over.
+
+    Returns:
+        (None, noted) of each task, in the order in which they ended.
     """
-    sent: list[futures.Future[Any]] = []
+    most = 4 * getattr(pool, "_max_workers", 64)  # of an unknown pool: many
+    waiting, done = collections.deque(tasks), []
+    sent: set[futures.Future[Any]] = set()
+    ended: queue.SimpleQueue[futures.Future[Any]] = queue.SimpleQueue()
+    failed: BaseException | None = None
     try:
-        for task in tasks:
-            sent.append(pool.submit(fn, task))
-        left = set(sent)
-        for future in futures.as_completed(sent):
-            left.discard(future)
-            if future.exception() is not None:
-                for other in left:
-                    if other.cancel() or not other.done():
-                        continue
-                    if not other.cancelled() and other.exception() is None:
-                        each(other.result()[0])
-            each(future.result()[0])  # raises what the task did
+        while sent or waiting:
+            if waiting and len(sent) < most and ended.empty():
+                try:
+                    future = pool.submit(fn, waiting.popleft())
+                except Exception as e:  # noqa: BLE001  (raised below)
+                    failed = e
+                    waiting.clear()
+                    continue
+                sent.add(future)
+                future.add_done_callback(ended.put)
+                continue
+            future = ended.get()
+            sent.remove(future)
+            gone = future.cancelled()
+            error = futures.CancelledError() if gone else future.exception()
+            if error is None:
+                result, noted = future.result()
+                each(result)
+                done.append((None, noted))
+            elif failed is None:
+                failed = error
+                waiting.clear()
+                for other in sent:
+                    other.cancel()
     finally:
         for future in sent:
             future.cancel()
-    return [future.result() for future in sent]
+    if failed is not None:
+        raise failed
+    return done
 
 
 def _map(
@@ -685,11 +709,9 @@ def _in_turn(
     """Runs map_tasks in this process, reading each task at its turn."""
     if each is None:
         return [fn(t) for t in tasks]
-    done = []
     for task in tasks:
-        done.append(fn(task))
-        each(done[-1])
-    return done
+        each(fn(task))
+    return []
 
 
 def map_tasks(
@@ -762,7 +784,7 @@ def _map_tasks(
     chunksize: int = 1,
     each: Callable[[Any], None] | None = None,
 ) -> list[Any]:
-    """map_tasks, which also calls each(result) as every task ends.
+    """map_tasks, or each(result) as every task ends, and no result returned.
 
     In this process and thread, so that batch_part can save a row before the
     others are there. Tasks go to a pool one at a time then.

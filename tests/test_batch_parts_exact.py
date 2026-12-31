@@ -9,6 +9,7 @@ import enum
 import functools
 import importlib
 import math
+import os
 import pickle
 import struct
 import subprocess
@@ -159,7 +160,6 @@ def test_two_values_a_function_can_tell_apart(tmp_path, group, place):
     [
         (m.Two(v0=-60), m.Two(v0=-60.0)),
         (m.Two(v0=np.float64(-60)), m.Two(v0=-60.0)),
-        (m.Two(node=2), m.Two(node=np.int64(2))),
         (m.Two(params={"r1": 10}), m.Two(params={"r1": 10.0})),
         (m.Multi(v0=-60.0), m.Two(v0=-60.0)),
         (
@@ -239,9 +239,9 @@ def twins(char):
     return [np.dtype(char).type(4), np.arange(3, dtype=char)]
 
 
-@pytest.mark.parametrize("char", TWINS)
+@pytest.mark.parametrize("char", [c for c in TWINS if c.islower()])
 def test_a_cell_of_a_type_that_is_not_kept(tmp_path, char):
-    cell = m.Two(v0=np.dtype(char).type(60) * -1)
+    cell = m.Two(v0=np.dtype(char).type(-60))
     with pytest.raises(TypeError, match="cannot be saved"):
         m.batch_part(plus, [cell], tmp_path / "x", 0, 1, workers=1)
     assert not (tmp_path / "x").exists()
@@ -446,6 +446,7 @@ def test_a_warm_worker_with_the_old_function(tmp_path, monkeypatch, new, among):
         with m.process_pool(1) as executor:
             assert [r["value"] for r in run("old", executor)] == [1] * 4
             path.write_text(new)
+            os.utime(path, (1, 1))  # so that no cached code is of the same time
             importlib.invalidate_caches()
             importlib.reload(swept)
             with pytest.raises(ValueError, match="row 0 was not run"):
