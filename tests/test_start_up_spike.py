@@ -12,6 +12,8 @@ A default cell's start fires from a v0 of -62.63499 mV up. The cells here stay
 agree there.
 """
 
+import collections
+
 import numpy as np
 import pytest
 
@@ -311,23 +313,37 @@ def test_a_drift_past_the_criterion_with_no_spike_after_it_is_silence(
     assert found == np.inf
 
 
-def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
-    rise = coincidence._new_rise
+def test_which_compartments_the_other_run_is_made_for():
+    stands = coincidence._stands
     soma = np.array([0.0, 0.0, 20.0, 0.0])
-    drifted = np.array([0.0, 12.0, 32.0, 12.0])  # 12 mV above it all along
-    fires = np.array([0.0, 12.0, 90.0, 12.0])
-    # the input lifts the soma past it for a moment
-    passed = np.array([0.0, 12.0, 12.0, 11.0])
-    comes = np.array([0.0, 9.0, 41.0, 9.0])
     during = np.array([False, True, True, True])
-    recovers = np.array([0.0, -12.0, 1.0, 1.0])  # to its own start
-    v = np.column_stack([soma * 0, recovers])
-    assert rise(v, during, 10.0).tolist() == [False, False]
-    v = np.column_stack([soma, drifted, fires, passed, comes])
-    assert rise(v, during, 10.0).tolist() == [False, False, True, False, True]
+    v = np.column_stack(
+        [
+            soma,
+            [0.0, 12.0, 32.0, 12.0],  # it stands high all along: compared
+            [0.0, 0.0, 29.0, 9.0],  # never by 10 mV on both
+            [0.0, 9.0, 31.0, 9.0],
+            [12.0, 12.0, 32.0, 12.0],
+            [0.0, -12.0, 1.0, 1.0],  # only to its own start
+        ]
+    )
+    want = [False, True, False, True, True, False]
+    assert stands(v, during, 10.0).tolist() == want
+    before = np.column_stack([soma * 0, [0.0, 12.0, 9.0, 9.0]])
+    late = np.array([False, False, True, True])
+    assert stands(before, late, 10.0).tolist() == [False, False]
+
+
+def test_an_axon_that_rises_with_its_soma_is_no_spike_elsewhere():
+    t = np.linspace(0.0, 20.0, 2001)
+    drift, epsp = hump(t, 6.0, 25.0, 4.0), hump(t, 8.0, 20.0)
+    alone = np.column_stack([0 * t, drift, drift, drift])
+    v = np.column_stack([epsp, drift + epsp, drift, drift + hump(t, 8.0, 90.0)])
+    found = coincidence._by_input(t, v, t, alone, 5.0, 10.0)
+    assert found.tolist() == [False, False, False, True]
     # a soma that falls under an axon that stays is none
-    v = np.column_stack([[0.0, 0.0, -20.0, 0.0], [0.0, 12.0, 12.0, 12.0]])
-    assert rise(v, during[:4], 10.0).tolist() == [False, False]
+    falls = np.column_stack([-epsp, 0 * t])
+    assert not coincidence._by_input(t, falls, t, 0 * falls, 5.0, 10.0).any()
 
 
 # --- the run without the input that a spike elsewhere is compared with --------
@@ -410,11 +426,12 @@ def test_the_run_without_input_is_made_once_and_only_before_the_error(
 
 
 def test_the_error_stays_where_the_run_without_input_fails(monkeypatch):
-    real = _dispatch._run
+    failed, real = [], _dispatch._run
 
     def run(*args, **kw):
         if "_decide" in kw or args[4]:
             return real(*args, **kw)
+        failed.append(args)
         error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: no")
         error.from_solver = True  # as _fast._solver marks its own
         raise error
@@ -422,6 +439,68 @@ def test_the_error_stays_where_the_run_without_input_fails(monkeypatch):
     monkeypatch.setattr(_dispatch, "_run", run)
     with pytest.raises(ValueError, match="no spike at the cell's node"):
         coincidence.coincident_threshold(Multi(), input_node=4)
+    assert len(failed) == 1
+
+
+@pytest.mark.parametrize(
+    ("cell", "delay", "kw"),
+    [
+        # an IPSG of the source moves the axon between the first onset, where
+        # a drift has it high, and the spike
+        (
+            Multi(v0=-62.64, node=2),
+            0.0,
+            {
+                "events": (
+                    synaptic.Event(1.0, 1, 0.001),
+                    synaptic.Event(10.0, 1, 20000.0, (0.05, 3.0), 30.0),
+                    synaptic.Event(10.0, 45, 0.3),
+                ),
+                "criterion": 30.0,
+                "ceiling": 1.0,
+            },
+        ),
+        (
+            Multi(v0=-62.6351),
+            9.2,
+            {
+                "events": synaptic.PairSource(start=0.8, node2=45),
+                "guess": 0.12215,
+                "ceiling": 0.12215,
+            },
+        ),
+    ],
+    ids=["fixed list", "PairSource"],
+)
+def test_a_rise_is_judged_by_the_other_run_and_not_from_the_onset(
+    cell, delay, kw
+):
+    # at the first onset the axon stands high, by a drift that then ends
+    with pytest.raises(ValueError, match="no spike at the cell's node"):
+        coincidence.coincident_threshold(cell, delay, **kw)
+
+
+class OwnInit(synaptic.Event):
+    """An event whose constructor is not Event's."""
+
+    def __init__(self, amp):
+        super().__init__(5.0, 4, amp)
+
+
+Named = collections.namedtuple("Named", "t node g tau e_rev")
+
+
+@pytest.mark.parametrize(
+    "make",
+    [OwnInit, lambda amp: Named(5.0, 4, amp, synaptic.EPSG_TAU, 0.0)],
+    ids=["own __init__", "named tuple"],
+)
+def test_events_of_the_callers_own_class_are_compared_too(make):
+    def source(delay, amp):  # noqa: ARG001
+        return (make(amp), make(amp))
+
+    with pytest.raises(ValueError, match="compartments 4 to 45 rose"):
+        coincidence.coincident_threshold(Multi(), events=source)
 
 
 def hump(t, at, height, width=0.5):
@@ -489,6 +568,57 @@ def test_a_peak_is_the_inputs_own_if_it_beats_its_match():
     assert not own(
         np.array([0.0, 10.1, 0]), np.array([0.0, 9.9, 0]), True, 10.0
     )
+
+
+# --- an event of no conductance before the input ------------------------------
+
+HIGH_NODE = Multi(v0=-63.0, node=45)  # it drifts 6.9 mV above the soma
+
+
+@pytest.mark.parametrize("before", [5.0, 4.6, 3.0], ids="{} ms before".format)
+@pytest.mark.parametrize("in_python", [False, True], ids=["Rust", "Python"])
+@pytest.mark.parametrize(
+    "name", ["threshold", "rheobase", "lowest", "window", "edges"]
+)
+def test_a_silent_event_does_not_make_a_drift_a_spike(name, before, in_python):
+    # the search's spike event watched from the silent event on
+    silent = synaptic.PairSource(pre=((-before, 0.0),))
+
+    def called(delay, g):
+        return silent(delay, g)
+
+    def search(events):
+        kw = {"events": events, "criterion": 5.0}
+        if name == "threshold":
+            return coincidence.coincident_threshold(HIGH_NODE, **kw)
+        if name == "rheobase":
+            return somatic.rheobase_current(HIGH_NODE, **kw)
+        if name == "lowest":
+            return coincidence.lowest_threshold(HIGH_NODE, **kw).threshold
+        if name == "window":
+            return coincidence.coincidence_window(HIGH_NODE, 0.03, **kw).width
+        found = coincidence.coincidence_window_edges(HIGH_NODE, 0.03, **kw)
+        return found.hi - found.lo
+
+    assert search(called if in_python else silent) == pytest.approx(
+        search(PAIR), rel=2e-3
+    )
+
+
+@pytest.mark.parametrize("cell", [FIRES, SHORT], ids=["fires", "short axon"])
+def test_a_spike_after_a_silent_event_is_still_refused(cell):
+    for before in (5.0, 4.9):
+        silent = synaptic.PairSource(pre=((-before, 0.0),))
+        with pytest.raises(msoaxon.FiresWithoutInputError, match="at t = 5 ms"):
+            coincidence.coincident_threshold(cell, events=silent)
+
+
+def test_a_search_is_the_same_to_the_bit_with_its_stop_armed_late(monkeypatch):
+    # only when it watches is changed: the steps are those of before
+    silent = synaptic.PairSource(pre=((-3.0, 0.0),))
+    late = coincidence.coincident_threshold(Multi(), events=silent)
+    monkeypatch.setattr(_solve, "_unwatched", lambda *a, **kw: None)
+    assert coincidence.coincident_threshold(Multi(), events=silent) == late
 
 
 # --- a Two, whatever its input ------------------------------------------------
