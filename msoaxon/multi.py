@@ -3046,7 +3046,7 @@ def _first_input(
     """Up to when a search's run has no input [ms]: the stretch it checks.
 
     Events of no conductance are no input: the check for a cell that
-    crosses the criterion before its input (_solve.integrate's `lead`)
+    spikes before its input (_solve.integrate's `lead`)
     reads up to the first event that has one, and the whole run if none
     has (synaptic.first_input). `until`, given, is that stretch as the
     search gives it for this probe (_dispatch.Stretch): this run's own

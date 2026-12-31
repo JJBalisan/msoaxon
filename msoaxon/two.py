@@ -1750,6 +1750,7 @@ def two_cpt(
         quiet=quiet,
         stop_event=_common._stops(1, stop_on_spike, stop_when_settled, stim, s),
         decide=_decide,
+        n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
         own=_own,
     )
 

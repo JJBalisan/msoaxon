@@ -244,9 +244,10 @@ def _check_elsewhere(
     further down answers, can fire the axon without a spike at the node:
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
-    A compartment counts if at one moment it stands `factor` above the
-    soma and above its own start, as before the input (#430): a soma that
-    falls below an axon at rest is no spike.
+    A compartment counts if, once the input has started, it comes to stand
+    `factor` above both the soma and its own start: a soma that falls below
+    an axon at rest is no spike, and nor is a drift from a start away from
+    rest that came before the input (#476).
 
     Left out, and inf is then the answer: a cell with no sodium current
     (_has_sodium), which cannot fire; the dendrites, which an input there
@@ -265,10 +266,10 @@ def _check_elsewhere(
     if models._kind(cell) != "multi" or not _has_sodium(cell):
         return
     try:
-        _, x = _dispatch._run(
-            cell, stim, start, stop, amp, T_END, input_node=input_node, syn=syn,
-            stop_on_spike=factor,
-            stop_when_settled=_dispatch.STOP_WHEN_SETTLED,
+        # no stop: the node does not spike, but it can drift past the
+        # criterion before the input, and a stop there would end the run
+        t, x = _dispatch._run(
+            cell, stim, start, stop, amp, T_END, input_node=input_node, syn=syn
         )  # fmt: skip
     except RuntimeError as e:
         if _bisect.solver_failed(e):
@@ -279,7 +280,10 @@ def _check_elsewhere(
     v = x[:, : morph.n]
     above_soma = v - v[:, :1]
     node = _dispatch.axon_column(cell)
-    met = ((above_soma >= factor) & (v - v[0] >= factor)).any(axis=0)
+    # each onset is a time of the run
+    during = t >= (_first_event(syn) if stim == "Events" else min(start, stop))
+    met = ((above_soma >= factor) & (v - v[0] >= factor))[during]
+    met = (met[1:] & ~met[:-1]).any(axis=0)
     met[[0, node]] = False
     for dendrite in (morph.lateral, morph.medial):
         if dendrite is not None:
@@ -287,7 +291,7 @@ def _check_elsewhere(
     if not met.any():
         return
     # rounded down: a rise just short of the criterion does not show as it
-    own = math.floor(above_soma[:, node].max() * 100) / 100
+    own = math.floor(above_soma[during, node].max() * 100) / 100
     raise error(
         f"the search found no spike at the cell's node, compartment "
         f"{node + 1}, but the axon met the spike criterion at another "
@@ -295,6 +299,11 @@ def _check_elsewhere(
         f"ran, {_compartments(np.flatnonzero(met) + 1)} rose {factor:g} mV or "
         f"more above the soma, while compartment {node + 1} rose {own:g} mV"
     )
+
+
+def _first_event(syn: synaptic.SynParams) -> float:
+    """When a run's first event with a conductance starts [ms]."""
+    return synaptic.first_input(synaptic.event_arrays(tuple(syn.events)), T_END)
 
 
 def _has_sodium(cell: models._Resolved) -> bool:

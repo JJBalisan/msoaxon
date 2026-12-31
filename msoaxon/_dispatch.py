@@ -921,13 +921,13 @@ def response(
             ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
-        check_quiet: For a search's probe: raise if the cell fires before
-            this run's first onset (#280). The run has the peak of that
-            stretch at hand, so the check costs nothing. A float (from a
-            Stretch): the end of the stretch to check [ms], whatever
-            this run's own events are (a Multi's "Events" run; else as
-            True). A Kept, for the probe at zero: that run also has the
-            protocol's events, at no conductance (Stretch).
+        check_quiet: For a search's probe: raise if the cell spikes before
+            this run's first onset (#280, _solve.start_up_spike). The run
+            has that stretch at hand, so the check costs next to nothing.
+            A float (from a Stretch): the end of the stretch to check [ms],
+            whatever this run's own events are (a Multi's "Events" run;
+            else as True). A Kept, for the probe at zero: that run also has
+            the protocol's events, at no conductance (Stretch).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
 
@@ -937,8 +937,8 @@ def response(
         axon - soma of the run [mV].
 
     Raises:
-        _bisect.FiresWithoutInputError: With check_quiet, if axon - soma
-            reaches `factor` before the first onset.
+        _bisect.FiresWithoutInputError: With check_quiet, if a
+            compartment spikes before the first onset.
     """
     cell, a = _bind(
         cell,
@@ -1001,7 +1001,7 @@ def search(
     Every search whose first onset stays put calls this first, because it
     also checks the cell once: in the stretch before the
     input starts, which the probes share and no probe's spike test sees,
-    axon - soma must stay below `factor` (#280). Only that stretch is run
+    no compartment may spike (#280, #476). Only that stretch is run
     here, and it is cached for the probes. A search whose first onset may
     move asks response() to check each probe instead. `decide` is
     "search", or "pairs" for the Search without the check, for trials.
