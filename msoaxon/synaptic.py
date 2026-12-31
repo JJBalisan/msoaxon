@@ -734,6 +734,8 @@ def _check_event(
 ) -> None:
     """check_events for one Event itself, as _event_read returned it."""
     t, node, g, tau, e_rev = read
+    if isinstance(tau, list | tuple) and len(tau) != 2:
+        raise ValueError(f"{name}.tau needs (rise, decay), got {tau}")
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
@@ -1153,7 +1155,7 @@ class SynParams:
         if (
             stim in ("Synaptic", "SynapticPair")
             and isinstance(self.diff, nested)
-            and np.shape(self.diff) != ()
+            and (not isinstance(self.diff, np.ndarray) or self.diff.ndim)
         ):
             text = f"syn.diff must be a number, got {_checks.shown(self.diff)}"
             raise TypeError(text)

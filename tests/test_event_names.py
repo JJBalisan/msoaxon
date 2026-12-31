@@ -31,6 +31,7 @@ def _refusal(lists, cell=None, workers=1, **kw):
         (Event(25.0), ".t must be in [0, t_end=20.0), got 25.0"),
         (Event(5.0, 99), ".node must be 1..45 (1-indexed), got 99"),
         (Event(5.0, tau=(2.0, 1.0)), ".tau needs 0 < rise < decay"),
+        (_with(Event(5.0), tau=(0.2,)), ".tau needs (rise, decay), got (0.2,)"),
         (Event(5.0, g=float("nan")), " needs finite g and e_rev"),
         (_with(Event(5.0), g=True), ".g must be a number, not a bool"),
     ],
@@ -107,6 +108,7 @@ def test_an_epsg_tau_of_a_wrong_shape_is_named(tau):
     ("diff", "stim", "kind"),
     [
         ([[1.0]], "Synaptic", TypeError),
+        ([1.0, [2.0]], "Synaptic", TypeError),
         (SQUARE, "Synaptic", TypeError),
         (SQUARE, "SynapticPair", TypeError),
         ([[1.0]], "SynapticPair", ValueError),  # as it was
