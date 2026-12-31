@@ -114,9 +114,14 @@ the cell does not fire with no input
 
 - What measures a cell takes the cell first and is named after the quantity
   (`rheobase_current`). The docstring gives the units.
-- One number comes back as a float, several as a named tuple.
+- One number comes back as a float, and different numbers of one result mostly
+  as a named tuple. One value for each delay or trial comes back as an array
+  (`spike_probability`), and `msoaxon.batch` gives a list of rows, each a dict.
 - A constant of a module cannot be changed between runs, except the few in
   `_watch.SUPPORTED`: the others were already used when msoaxon was imported.
 - `msoaxon.batch` makes one task per cell, and gives each row its own seed if
-  the quantity takes one. Pools never fork, because a fork of a process with
-  threads can hang.
+  the quantity takes one.
+- A pool that msoaxon makes never forks the process that called it, because a
+  fork of a process with threads can hang. Where the system's default is to
+  fork, msoaxon uses `forkserver`: a separate server process, without other
+  threads, forks the workers (`pool_context` in `_parallel.py`).
