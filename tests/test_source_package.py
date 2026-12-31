@@ -66,11 +66,23 @@ def _check_package_run(text: str) -> None:
     """Asserts that the workflow runs every test on a pull request."""
     assert "  pull_request:" in text
     assert '"os": "ubuntu-24.04-arm"' in text
-    build = text.index("uv build --sdist")
-    unpack = text.index("tar -xzf", build)
-    enter = text.index("cd msoaxon-*/", unpack)
-    assert 'python" -m pytest -q tests' in text[enter:]
-    assert "pytest -q -m repository" in text
+    # options that every pytest call gets: none may leave tests out
+    assert re.findall("PYTEST_ADDOPTS.*", text) == [
+        "PYTEST_ADDOPTS: --durations=25"
+    ]
+    # Whole lines, to the end of the step: an option, a second line or a
+    # variable added to a call can leave tests out without an error.
+    step = text[text.index("- name: Test the unpacked source package") :]
+    lines = [line.strip() for line in step.split("\n      - ")[0].splitlines()]
+    assert "uv run pytest -q -m repository" in lines
+    build = lines.index('uv build --sdist --out-dir "$folder"')
+    unpack = lines.index("tar -xzf msoaxon-*.tar.gz", build)
+    enter = lines.index("cd msoaxon-*/", unpack)
+    assert lines[enter + 1 :] == [
+        '"$python" -m pytest -q tests',
+        "env:",
+        "MPLBACKEND: Agg",
+    ]
 
 
 @pytest.mark.repository("the pull request workflow")
@@ -87,6 +99,7 @@ def test_pull_requests_run_the_suite_in_the_source_package():
         ("-m pytest -q tests\n", "-m pytest -q tests/test_docs.py\n"),
         ("-m pytest -q tests\n", "-m pytest -q tests || true\n"),
         ("pytest -q -m repository\n", "pytest -q -m repository -k docs\n"),
+        ("--durations=25\n", "--durations=25 -m 'not slow'\n"),
     ],
 )
 def test_a_call_that_leaves_tests_out_is_found(call, less):
