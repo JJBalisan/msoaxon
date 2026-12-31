@@ -1135,7 +1135,8 @@ fn segment_err(py: Python<'_>, a: f64, b: f64, e: core::CoreError) -> PyErr {
 /// `amplitude` (`_dispatch.untested` names it, #477).
 fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
     let err = segment_err(py, a, b, e);
-    if err.is_instance_of::<PyRuntimeError>(py) {
+    // not on what a signal's handler raised: that is the caller's object
+    if err.value(py).is_exact_instance_of::<SolverError>() {
         if let Err(other) = err.value(py).setattr("amplitude", at) {
             return other;
         }
