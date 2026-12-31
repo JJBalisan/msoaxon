@@ -99,7 +99,7 @@ cells run at any node without it, as in 1.x. `two.two_cpt` and
 `two.get_params` are as they were.
 
 A cell is checked where it is written. `Multi(...)` and `Two(...)` refuse a
-`node` outside the model's range (1 to 45 for a `Multi`, to 46 on a morphology
+`node` outside the model's range (1 to 45 for a `Multi`, in 2.1 up to the cell's own number of compartments, so to 46 on a morphology
 with a hillock; 2 to 45 for a `Two`), an unknown `model_type` and a `tol` that
 is not > 0, with a `ValueError` that ends in `(node of Multi())`. The ranges
 of the values in `membrane` and `params` are checked at the first use, where

@@ -355,8 +355,9 @@ READS = {
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
     "models.py::_check_calibrated": (RESOLVED, ["cell.node"]),
-    # of a Morphology itself, as a cell is made with a node outside 1 to
-    # 45 (#438); the use reads its own copy
+    # of a Morphology itself, as a cell is made: its compartment count and
+    # dendrite numbers, for its last node (#438, #606); the use reads its
+    # own copy
     "models.py::_last_node": (
         SELF_CHECK,
         ["shape.lateral", "shape.medial", "shape.n"],
