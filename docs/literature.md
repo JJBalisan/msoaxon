@@ -301,9 +301,12 @@ started above about −62 mV without `rebalance_rest` fires in its far axon,
 compartment, the soma and the `node` included, that rises by at least 30 mV
 above its own starting voltage and has an upstroke of at least 100 mV/ms, the
 largest between two steps of the solver (#476). The two need not come at the
-same time, and the search's criterion does not matter. On 821 cells, 228 of
-them with a spike before the input (told by a run without sodium), this rule
-refused no cell without a spike and missed no spike. A slow drift is no spike
+same time, and the search's criterion does not matter. The maintainer
+tried this rule on 821 cells, 228 of them with a spike before the input (told by
+a run without sodium): it refused no cell without a spike and missed no spike.
+These figures are the maintainer's own measurement, not from a paper
+([#476](https://github.com/JJBalisan/msoaxon/issues/476)). A `Two` is checked by
+the same rule in both its compartments. A slow drift is no spike
 and is searched, with a `NotAtRestWarning`: the far axon of
 `Multi(v0=-62.64)` drifts up by 7 mV, and that of `Multi(v0=-62.63)` spikes.
 A cell that rests with its far axon above its soma (one rebalanced at −80 mV,
@@ -340,9 +343,12 @@ higher spikes sooner (from −55 mV an input at 0.15 ms is refused, from −50 m
 one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
-from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
-above the criterion with `spiked` False shows an early spike. With a `Relative`
-criterion they first measure the spike height, a search, and that may raise.
+from the onset on, and `step_response`'s `peak` covers the whole run. A peak
+above the criterion with `spiked` False is a peak above the criterion without a
+later crossing: an early spike gives one, and so does a node that rests above
+the criterion and never spikes:
+`Multi(v0=-80, node=45, membrane={"rebalance_rest": True})` with 0 pA has a peak
+of 11.82 mV. With a `Relative` criterion they first measure the spike height, a search, and that may raise.
 
 The criterion is an option (issue #21). `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and

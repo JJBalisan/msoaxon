@@ -844,3 +844,17 @@ took the same settings as `model_kw=`:
   Without that stop, a search of such a cell can also end on another value
   inside its `rel_tol`, with no late spike in it: the rheobase of
   `Multi(node=5)` goes from 3565.01 to 3564.83 pA.
+
+## From 2.0 to 2.1
+
+A search refuses a cell that spikes before its input
+(`msoaxon.FiresWithoutInputError`). In 2.1 a spike there is a rise of at least
+30 mV with an upstroke of at least 100 mV/ms in one compartment
+([#476](https://github.com/JJBalisan/msoaxon/issues/476)). So:
+
+- changing `criterion` no longer changes whether a cell is refused for what it
+  does before its input (the run with no input at all still goes by the
+  criterion);
+- some cells that drift before their input, and were refused for it, can now be
+  searched. `msoaxon.NotAtRestWarning` still says that they drift;
+- some cells that spike before their input, and were searched, are now refused.
