@@ -47,13 +47,13 @@ pub const SETTLED_BELOW: f64 = -50.0;
 /// above this fraction of the criterion.
 pub const SPIKE_TEST_FRACTION: f64 = 0.75;
 
-/// `_bisect.HEDGE`: after a prediction spikes, `crossing` probes this
+/// After a prediction spikes, `crossing` probes this
 /// fraction of the bracket back from it.
 pub const HEDGE: f64 = 0.25;
-/// `_bisect.PREDICT_MARGIN`: `crossing` keeps a prediction this fraction of
+/// `crossing` keeps a prediction this fraction of
 /// the tolerance inside the bracket.
 pub const PREDICT_MARGIN: f64 = 0.4;
-/// `_bisect.STALL_PROBES`: `crossing` bisects after this many probes in a
+/// `crossing` bisects after this many probes in a
 /// row land on one side without halving the bracket.
 pub const STALL_PROBES: usize = 3;
 
@@ -82,9 +82,9 @@ pub const SCAN_NEAR: i64 = 4;
 pub const SCAN_QUIET: f64 = 0.8;
 /// The scan ends at a peak below this fraction.
 pub const SCAN_END: f64 = 0.6;
-/// `_bisect.PEAK_FLOOR`: `predict` floors a peak here [mV] before its log.
+/// `predict` floors a peak here [mV] before its log.
 pub const PEAK_FLOOR: f64 = 1e-3;
-/// `_bisect.LOG_SLOPE`: `predict`'s dh/dlog(x) with one point.
+/// `predict`'s dh/dlog(x) with one point.
 pub const LOG_SLOPE: f64 = 6.0;
 /// `smallest_crossing` steps up by at least this
 /// ratio while nothing spikes.
@@ -131,9 +131,9 @@ pub const ALL: [(&str, f64); 28] = [
     ("_solve.SETTLED_FRACTION", SETTLED_FRACTION),
     ("_solve.SETTLED_BELOW", SETTLED_BELOW),
     ("_solve.SPIKE_TEST_FRACTION", SPIKE_TEST_FRACTION),
-    ("_bisect.HEDGE", HEDGE),
-    ("_bisect.PREDICT_MARGIN", PREDICT_MARGIN),
-    ("_bisect.STALL_PROBES", STALL_PROBES as f64),
+    ("python_searches.HEDGE", HEDGE),
+    ("python_searches.PREDICT_MARGIN", PREDICT_MARGIN),
+    ("python_searches.STALL_PROBES", STALL_PROBES as f64),
     ("_bisect.LEAST", LEAST),
     ("_bisect.MOST", MOST),
     ("_bisect.MIN_WIDTH", MIN_WIDTH),
@@ -145,8 +145,8 @@ pub const ALL: [(&str, f64); 28] = [
     ("python_searches.SCAN_NEAR", SCAN_NEAR as f64),
     ("python_searches.SCAN_QUIET", SCAN_QUIET),
     ("python_searches.SCAN_END", SCAN_END),
-    ("_bisect.PEAK_FLOOR", PEAK_FLOOR),
-    ("_bisect.LOG_SLOPE", LOG_SLOPE),
+    ("python_searches.PEAK_FLOOR", PEAK_FLOOR),
+    ("python_searches.LOG_SLOPE", LOG_SLOPE),
     ("python_searches.MIN_STEP_UP", MIN_STEP_UP),
     ("python_searches.BELOW_STEPS", BELOW_STEPS as f64),
     ("_solve._QUIET_CACHE_SIZE", QUIET_CACHE_SIZE as f64),

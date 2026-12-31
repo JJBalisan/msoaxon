@@ -37,19 +37,6 @@ Response = Callable[[float], tuple[bool, float]]
 # below name are in consts.rs, whose values the searches in Rust use;
 # tests/test_fast.py holds these, and those of the tests' own searches, equal.
 
-# after a prediction spikes, crossing probes this fraction of the bracket
-# back from it (issue #18)
-HEDGE = 0.25
-# crossing keeps a prediction this fraction of the tolerance inside the
-# bracket, so that a near-exact prediction closes it in two runs
-PREDICT_MARGIN = 0.4
-# crossing bisects after this many probes in a row land on the same side
-# without halving the bracket
-STALL_PROBES = 3
-# a prediction floors a peak [mV] here before taking log(peak / level)
-PEAK_FLOOR = 1e-3
-# a prediction from one point: dh/dlog(x), measured for the EPSG-pair thresholds
-LOG_SLOPE = 6.0
 # the searches try no input outside this range (by more than a few percent):
 # in it no step, sum or product of theirs overflows or underflows
 LEAST = 1e-300
@@ -66,6 +53,8 @@ def in_rust(search: str, *args: object, **kw: object) -> Any:
     run that failed is claimed for its search where it called the solver, so
     no owner is named here. Only a SolverError that the extension made, which
     is for msoaxon's own code, becomes a RuntimeError (_fast._plain).
+
+    The function returns a tuple (bool, float); for a yes/no search, a bool.
     """
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 

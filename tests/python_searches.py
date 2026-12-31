@@ -11,13 +11,8 @@ import math
 from collections.abc import Callable, Iterable
 
 from msoaxon._bisect import (
-    HEDGE,
     LEAST,
-    LOG_SLOPE,
     MIN_WIDTH,
-    PEAK_FLOOR,
-    PREDICT_MARGIN,
-    STALL_PROBES,
     Response,
     _check_quiet,
     _limits,
@@ -25,6 +20,19 @@ from msoaxon._bisect import (
 
 # The constants of these searches alone. Rust's are held to them (test_fast.py).
 
+# after a prediction spikes, crossing probes this fraction of the bracket
+# back from it (issue #18)
+HEDGE = 0.25
+# crossing keeps a prediction this fraction of the tolerance inside the
+# bracket, so that a near-exact prediction closes it in two runs
+PREDICT_MARGIN = 0.4
+# crossing bisects after this many probes in a row land on the same side
+# without halving the bracket
+STALL_PROBES = 3
+# a prediction floors a peak [mV] here before taking log(peak / level)
+PEAK_FLOOR = 1e-3
+# a prediction from one point: dh/dlog(x), measured for the EPSG-pair thresholds
+LOG_SLOPE = 6.0
 # smallest_crossing steps up by at least this ratio while nothing spikes
 MIN_STEP_UP = 1.01
 # where nothing spikes from its guess up to the ceiling, smallest_crossing

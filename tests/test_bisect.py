@@ -383,7 +383,9 @@ def test_smallest_crossing_after_an_overshoot_probes_just_short_of_it():
     # first prediction inside the bracket, 94.47, overshoots
     assert spiked[:7] == [False, False, True, True, False, False, True]
     no, over = fake.calls[5], fake.calls[6]
-    assert fake.calls[7] == pytest.approx(over - _bisect.HEDGE * (over - no))
+    assert fake.calls[7] == pytest.approx(
+        over - python_searches.HEDGE * (over - no)
+    )
     assert not spiked[7]  # just short of the threshold, not the midpoint
     bisection = Fake(94.24, peak=_steepening(94.24))
     _bisect.smallest_firing(bisection.fires, 50.0, 2000.0, 1e-4)
