@@ -84,8 +84,10 @@ SCAN_END = 0.6
 def in_rust(search: str, *args: object, **kw: object) -> Any:
     """Runs a search of msoaxon_core (searches.rs) over a Python function.
 
-    An error of the function leaves it as it is, but for a SolverError, which
-    is for msoaxon's own code: that becomes a RuntimeError (_fast._plain).
+    An error of the function leaves it as it is, with the marks that it has: a
+    run that failed is claimed for its search where it called the solver, so
+    no owner is named here. Only a SolverError that the extension made, which
+    is for msoaxon's own code, becomes a RuntimeError (_fast._plain).
     """
     from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
 
@@ -258,30 +260,32 @@ def smallest_crossing(
     )
 
 
-def raised_by_solver(e: BaseException) -> bool:
-    """Whether `e` is the extension's own SolverError, by its type alone.
+def marked(e: BaseException, kind: type, mark: str = "from_solver") -> object:
+    """The `mark` of an error made by msoaxon or its extension, or None.
 
-    A signal handler's error can end any run. Nothing of such an error is
-    read: its attributes may be code of the caller's.
+    A signal handler's error can end any run, and may be of any class and
+    say anything. The extension marks what it makes itself and nothing else
+    (lib.rs, `noted`). The mark is looked for on the exact class `kind`
+    only, and with dict's own get, so no code of a caller's can answer.
     """
+    return dict.get(vars(e), mark) if type(e) is kind else None
+
+
+def raised_by_solver(e: BaseException) -> bool:
+    """Whether `e` is a SolverError that the extension made for a run."""
     from msoaxon import _fast  # noqa: PLC0415  (it imports this module)
 
-    return type(e) is _fast._ext.SolverError
+    return marked(e, _fast._ext.SolverError) is True
 
 
 def solver_failed(e: BaseException) -> bool:
     """Whether `e` is a failure of the solver itself on one run.
 
     That is the extension's SolverError, or the RuntimeError msoaxon made
-    of one. The mark is set where the solver is called (_fast._solver),
-    not read from the text: a RuntimeError from anywhere else, such as a
-    caller's own event source, is not one, whatever it says. The mark is
-    looked for only on these two exact types, where no code of a caller's
-    class can answer.
+    of one. Both have a mark (marked): a RuntimeError from anywhere else,
+    such as a caller's own event source, is not one, whatever it says.
     """
-    return (type(e) is RuntimeError or raised_by_solver(e)) and (
-        vars(e).get("from_solver") is True
-    )
+    return marked(e, RuntimeError) is True or raised_by_solver(e)
 
 
 @_checks.own

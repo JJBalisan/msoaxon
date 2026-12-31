@@ -14,7 +14,15 @@ import numpy as np
 import pytest
 
 import msoaxon
-from msoaxon import _dispatch, coincidence, models, multi, somatic, synaptic
+from msoaxon import (
+    _dispatch,
+    _fast,
+    coincidence,
+    models,
+    multi,
+    somatic,
+    synaptic,
+)
 
 Multi, Two = models.Multi, models.Two
 AT_4 = (synaptic.Event(5.0, 4, 1.0), synaptic.Event(5.0, 4, 1.0))
@@ -318,6 +326,28 @@ def test_the_extra_run_is_the_searchs_largest(runs):
     assert [e.g for e in kw["syn"].events] == [321.0, 321.0]
 
 
+def test_a_failure_in_rust_on_the_extra_run_leaves_inf(monkeypatch):
+    """As below, but the run is real down to the call into the extension."""
+    solver, failed = _fast._solver, []
+
+    def fails(call, *args, **kw):
+        if getattr(call, "__name__", "") != "run_segments":
+            return solver(call, *args, **kw)
+
+        def rust(*args, **kw):  # noqa: ARG001
+            error = _fast._ext.SolverError("integration failed on [5.0, 20.0]")
+            error.from_solver = True  # as lib.rs marks what it makes
+            failed.append(error)
+            raise error
+
+        return solver(rust, *args, **kw)
+
+    monkeypatch.setattr(_fast, "_solver", fails)
+    got = coincidence.coincident_threshold(Multi(), input_node=4)
+    assert got == math.inf
+    assert len(failed) == 1
+
+
 def test_a_solver_that_fails_on_the_extra_run_leaves_inf(monkeypatch):
     real = _dispatch._run
 
@@ -325,7 +355,9 @@ def test_a_solver_that_fails_on_the_extra_run_leaves_inf(monkeypatch):
         if "_decide" in kw:
             return real(*args, **kw)
         error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: no")
-        error.from_solver = True  # as _fast._solver marks its own
+        error.from_solver = True  # as the solver's is, claimed for its run
+        if kw.get("_own") is not None:
+            kw["_own"].claim(error)
         raise error
 
     monkeypatch.setattr(_dispatch, "_run", run)

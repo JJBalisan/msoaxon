@@ -343,6 +343,22 @@ RAISING = {
     ),
 }
 
+# the same searches, up to amplitudes at which the solver fails
+REAL = {
+    "smallest_firing": lambda f: _bisect.smallest_firing(
+        lambda x: f(x)[0], 1e3, np.inf, 0.1
+    ),
+    "smallest_crossing": lambda f: _bisect.smallest_crossing(
+        f, 1e3, np.inf, 0.1, 1e9
+    ),
+    "lowest_crossing": lambda f: _bisect.lowest_crossing(
+        f, 1e3, np.inf, 0.1, 1e9
+    ),
+    "halving": lambda f: threshold._search(
+        lambda *a: f(a[3])[0], "step", 1, 1e9, 1e30, 1.0, 0.0
+    ),
+}
+
 
 def ended_at(search, error):
     """What the search raises when its first run raises `error`."""
@@ -358,7 +374,9 @@ def ended_at(search, error):
 @pytest.mark.parametrize("search", RAISING)
 def test_a_solver_failure_of_a_run_leaves_the_search_plain(search):
     """SolverError is for msoaxon's own code, never for the user (#343)."""
-    got = ended_at(search, ext().SolverError("diffsol: x"))
+    error = ext().SolverError("diffsol: x")
+    error.from_solver = True  # as lib.rs marks what it makes
+    got = ended_at(search, error)
     assert type(got) is RuntimeError and got.args == ("diffsol: x",)
     assert _bisect.solver_failed(got)
     assert got.__cause__ is None and got.__context__ is None
@@ -366,10 +384,42 @@ def test_a_solver_failure_of_a_run_leaves_the_search_plain(search):
 
 @pytest.mark.parametrize("search", RAISING)
 @pytest.mark.parametrize(
-    "error", [RuntimeError("diffsol: x"), KeyError(1), KeyboardInterrupt()]
+    "error",
+    [
+        RuntimeError("diffsol: x"),
+        ext().SolverError("not marked, so a caller's"),
+        KeyError(1),
+        KeyboardInterrupt(),
+    ],
 )
 def test_any_other_error_of_a_run_leaves_the_search_as_it_is(search, error):
     got = ended_at(search, error)
     assert got is error
     assert not _bisect.solver_failed(got)
     assert got.__cause__ is None and got.__context__ is None
+
+
+@pytest.mark.parametrize("cell", [models.Two(), models.Multi()])
+@pytest.mark.parametrize("search", REAL)
+def test_a_real_solver_failure_ends_the_search(search, cell):
+    """Neither inf nor nan comes out, and the failure is still its run's."""
+    own, amps, raised = _bisect.Own(), [], []
+
+    def respond(amp):
+        amps.append(amp)
+        try:
+            return _dispatch.response(
+                *(cell, "step", 5.0, 10.0, amp, 12.0), factor=1e9, _own=own
+            )
+        except RuntimeError as e:
+            raised.append(e)
+            raise
+
+    with pytest.raises(RuntimeError, match="diffsol: ") as caught:
+        REAL[search](respond)
+    assert raised == [caught.value]
+    assert type(caught.value) is RuntimeError
+    assert own.failed(caught.value)
+    assert not _bisect.Own().failed(caught.value)
+    assert amps[-1] == max(amps)
+    assert len(amps) > 2 or search == "halving"  # that starts at the top
