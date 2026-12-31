@@ -144,7 +144,8 @@ def test_a_node_set_behind_the_cell_is_refused_at_its_use():
 
 def test_a_batch_gives_each_cell_its_own_range():
     cells = [Multi(node=90, morph=NINETY), Multi(node=3, morph=FIVE)]
-    assert pickle.loads(pickle.dumps(cells))  # noqa: S301 == cells
+    copies = pickle.loads(pickle.dumps(cells))  # noqa: S301
+    assert copies == cells
     bad = Multi(node=3, morph=FIVE)
     object.__setattr__(bad, "node", 9)
     rows = msoaxon.batch(somatic.rheobase_current, [*cells, bad], workers=2)
@@ -243,5 +244,142 @@ def test_a_dendrite_that_the_cell_does_not_have_leaves_its_range(numbers):
     morph = dataclasses.replace(FIVE, medial=np.array(numbers))
     assert msoaxon.run(Multi(node=5, morph=morph), *STEP)[1].shape[1] == 35
     assert refusal(lambda: Multi(node=6, morph=morph)) == (
+        "node must be 1..5 (1-indexed), got 6 (node of Multi())"
+    )
+
+
+# --- a morphology of a class of the caller's keeps 2.0's range ---------------
+
+
+class Annotated(multi.Morphology):
+    """A Morphology of a class of the caller's."""
+
+
+def annotated(morph):
+    fields = dataclasses.fields(morph)
+    return Annotated(**{f.name: getattr(morph, f.name) for f in fields})
+
+
+def renumbered(first):
+    """with_dendrites(n_seg=1), its lateral dendrite as compartment `first`."""
+    built = multi.with_dendrites(n_seg=1)
+    order = np.r_[0 : first - 1, 45, first - 1 : 45, 46]  # new -> old
+    new = np.argsort(order)
+    parent, child = new[built.parent], new[built.child]
+    return multi.Morphology(
+        key=("renumbered", first),
+        n=built.n,
+        **{name: getattr(built, name)[order] for name in FIELDS},
+        parent=parent,
+        child=child,
+        g_ax=built.g_ax,
+        chain=False,
+        jac=multi._tree_jac_sparsity(built.n, parent, child),
+        labels=tuple(built.labels[i] for i in order),
+        lateral=np.array([first]),
+        medial=np.array([47]),
+    )
+
+
+def at_node(node, morph):
+    cell = Multi(morph=morph)
+    object.__setattr__(cell, "node", node)  # as an old pickle could hold it
+    return cell
+
+
+@pytest.mark.parametrize("plain_first", [False, True])
+def test_a_kept_spike_height_is_of_a_cell_with_the_same_range(plain_first):
+    plain, own = Multi(node=90, morph=NINETY), at_node(90, annotated(NINETY))
+    coincidence._HEIGHTS.clear()
+    if plain_first:
+        height = coincidence.axon_spike_height(plain)
+    with pytest.raises(ValueError, match=r"node must be 1\.\.45 .*got 90"):
+        coincidence.axon_spike_height(own)
+    if not plain_first:
+        height = coincidence.axon_spike_height(plain)
+    assert 100.0 < height < 150.0
+    assert coincidence.axon_spike_height(plain) == height  # and is kept
+
+
+@pytest.mark.parametrize("plain_first", [False, True])
+def test_a_kept_height_at_a_dendrite_is_not_a_plain_cell_s(plain_first):
+    morph = renumbered(4)
+    plain, own = at_node(4, morph), at_node(4, annotated(morph))
+    coincidence._HEIGHTS.clear()
+    if not plain_first:  # 2.0 reads compartment 4 of a class of the caller's
+        assert coincidence.axon_spike_height(own) > 0.0
+    with pytest.raises(ValueError, match=r"node must be 1\.\.3 .*got 4"):
+        coincidence.axon_spike_height(plain)
+    assert coincidence.axon_spike_height(own) > 0.0
+
+
+# --- the advice where the axon fired at another compartment ------------------
+
+FOUND = (
+    "the search found no spike at the cell's node, compartment 3, but the "
+    "axon met the spike criterion at another compartment: at 2000 nS, the "
+    "largest amplitude that ran, "
+)
+GIVE = "Give the cell a node that met the criterion, Multi(node=...) with "
+
+
+def test_no_node_is_advised_where_none_that_fired_can_be_read():
+    cell = Multi(node=3, morph=renumbered(4))
+    text = refusal(lambda: coincidence.coincident_threshold(cell, input_node=6))
+    assert text == (
+        f"{FOUND}compartments 5 to 46 rose 10 mV or more above the soma, "
+        "while compartment 3 rose 5.01 mV. A threshold of inf would read "
+        "as no spike anywhere. The compartments that fired lie beyond the "
+        "nodes that can be read, 1 to 3. Give a lower criterion"
+    )
+    text = refusal(lambda: coincidence.axon_spike_height(cell, input_node=6))
+    assert text.endswith(
+        "while compartment 3 rose 5.01 mV. So there is no spike height at "
+        "that node. The compartments that fired lie beyond the nodes that "
+        "can be read, 1 to 3"
+    )
+
+
+def test_only_the_nodes_that_can_be_read_are_advised():
+    cell = Multi(node=3, morph=renumbered(20))
+    text = refusal(
+        lambda: coincidence.coincident_threshold(cell, input_node=30)
+    )
+    assert FOUND in text and " to 46 rose 10 mV" in text
+    assert "one of those compartments" not in text
+    give = text[text.index(GIVE) + len(GIVE) :]
+    assert give.endswith(
+        " to 19 (the cell's nodes are 1 to 19), or give a lower criterion"
+    )
+    first = int(give.split()[3])  # "one of compartments <first> to 19"
+    assert Multi(node=first, morph=cell.morph).node == first
+    text = refusal(lambda: coincidence.axon_spike_height(cell, input_node=30))
+    assert text.endswith(" to 19 (the cell's nodes are 1 to 19)")
+
+
+def test_the_advice_for_a_cell_that_reads_them_all_is_as_it_was():
+    cell = Multi(node=3, morph=NINETY)
+    text = refusal(
+        lambda: coincidence.coincident_threshold(cell, input_node=60)
+    )
+    assert text.endswith(
+        "A threshold of inf would read as no spike anywhere. Give the cell "
+        "a node that met the criterion, Multi(node=...) with one of those "
+        "compartments, or give a lower criterion"
+    )
+
+
+# --- a compartment count that is a NumPy whole number ------------------------
+
+
+@pytest.mark.parametrize("n", [np.sum([1, 2, 2]), np.array(5), np.uint8(5)])
+def test_a_numpy_count_is_checked_where_the_cell_is_made(n):
+    morph = dataclasses.replace(FIVE, n=n)
+    assert Multi(node=5, morph=morph).node == 5
+    assert refusal(lambda: Multi(node=46, morph=morph)) == (
+        "node must be 1..5 (1-indexed), got 46 (node of Multi())"
+    )
+    cell = Multi(node=3, morph=morph)
+    assert refusal(lambda: dataclasses.replace(cell, node=6)) == (
         "node must be 1..5 (1-indexed), got 6 (node of Multi())"
     )
