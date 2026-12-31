@@ -17,13 +17,13 @@ two-compartment model's.
 | Coincidence window, Myoga's EPSG, inputs 3% above threshold | 219 µs, 217 µs | 221 µs (Myoga et al. 2014) | [Coincidence window](#coincidence-window) |
 | Rise of the threshold after a pre-pulse (3 mV EPSP) 1.0 ms earlier | +15.8 nS, +16.1 nS | +7.2 ± 1.0 nS (Franken et al. 2015) | [Pre-pulse](#pre-pulse-franken-et-al-2015-in-their-protocol) |
 | The same, 0.75 ms earlier | +15.3 nS, +15.5 nS | +6.6 ± 1.3 nS (Franken et al. 2015) | [Pre-pulse](#pre-pulse-franken-et-al-2015-in-their-protocol) |
-| Threshold of each EPSG of a pair, without inhibition | 42.66 nS, 42.68 nS | 43 ± 2 nS (Myoga et al. 2014) | [Inhibition](#inhibition-at-myoga-et-al-2014s-60-ns) |
+| Threshold of each EPSG of a pair, Myoga's EPSG (0.3 ms decay), without inhibition | 42.66 nS, 42.68 nS | 43 ± 2 nS (Myoga et al. 2014) | [Inhibition](#inhibition-at-myoga-et-al-2014s-60-ns) |
 | Shift of the window, 60 nS IPSG lagging by 0.1 ms, reversal −80 mV | −70 µs, −69 µs | best delay −73 ± 2 µs (Myoga et al. 2014) | [Inhibition](#inhibition-at-myoga-et-al-2014s-60-ns) |
 | The same, IPSG leading by 0.6 ms | +32 µs, +31 µs | best delay 41 ± 2 µs (Myoga et al. 2014) | [Inhibition](#inhibition-at-myoga-et-al-2014s-60-ns) |
 | Both shifts with the paper's reversal, −90 mV | −94 and +51 µs, −92 and +50 µs | best delays −73 ± 2 and 41 ± 2 µs (Myoga et al. 2014) | [Inhibition](#inhibition-at-myoga-et-al-2014s-60-ns) |
 | EPSP half-width at the soma, EPSG pair at half the coincident threshold | 521 µs, 528 µs | 0.55 ms at 3 weeks (Scott et al. 2005), 0.62 ms at P28–34 (Mathews et al. 2010) | [Other benchmarks](#other-benchmarks) |
-| Input resistance at rest, 45-compartment model, leak rebalanced | 2.4 MΩ steady, ~4.7 MΩ peak | ~7 MΩ | [Other benchmarks](#other-benchmarks) |
-| Somatic spike from its inflection, at 1.5×, 2× and 3× rheobase, 45-compartment model | 7.4, 13.3 and 18.0 mV | 17 ± 2 mV mature, 5–15 mV near threshold | [Other benchmarks](#other-benchmarks) |
+| Input resistance at rest, 45-compartment model, leak rebalanced | 2.4 MΩ steady, ~4.7 MΩ peak | ~7 MΩ measured (the source is not recorded) | [Other benchmarks](#other-benchmarks) |
+| Somatic spike from its inflection, at 1.5×, 2× and 3× rheobase, 45-compartment model | 7.4, 13.3 and 18.0 mV | 17 ± 2 mV mature, 5–15 mV near threshold (Scott et al. 2005) | [Other benchmarks](#other-benchmarks) |
 
 The shift of the model's window and the paper's best delay are not the same
 quantity; the section says how to compare them. Comparisons with other

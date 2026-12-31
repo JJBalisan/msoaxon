@@ -660,7 +660,7 @@ reference spike is measured with the pair at those sites. Without them a
 time constants and compartments, with its pre-pulses and inhibition; for a
 tuple of events the pair read from its excitatory events; a source that is a
 function of your own keeps the call's pair (#428; the table in
-[literature.md](literature.md)).
+[The reference spike of a relative criterion](spike-criterion.md#the-reference-spike-of-a-relative-criterion)).
 
 A spike is counted at the cell's `node`, compared with the soma. An input that
 enters the axon beyond that compartment can fire the axon further down without

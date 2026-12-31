@@ -349,7 +349,7 @@ for it, so the noise of the other events is the same with and without it (#477).
 The draw of the trial's amplitude stays, one per trial. The rule also holds when
 that amplitude, or a scaling in your own source, makes the conductance exactly
 0. Such an event is checked at its own onset: at 20 ms, the end of the run, it is
-always refused, and at 19.999 ms always accepted. Before, the jitter decided. A
+always refused, and at 19.999 ms always accepted. A
 pair of EPSGs without events follows the same rule at an amplitude of 0. An event
 of a class of your own always draws its onset.
 
