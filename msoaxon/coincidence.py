@@ -3375,7 +3375,8 @@ def coincident_threshold(
             run at the largest amplitude that ran, it stood the criterion
             above the soma and above its own start at one moment, and had
             risen by as much on both since the input started (a drift from
-            before the input does not count, #476). The message names the
+            before the input does not count, but one still under way when
+            the input starts can, #476). The message names the
             compartments. Give the cell one of them as
             its node, or a lower criterion. (A compartment close to the
             input can meet it by the input alone, with no spike.) Only

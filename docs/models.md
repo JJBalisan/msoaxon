@@ -545,8 +545,10 @@ input.
 `node`, but in a run at the largest amplitude that ran another compartment of
 the axon stood the criterion above the soma and above its own start at one
 moment, and had risen by as much on both since the input started (#506; a
-drift before the input does not count, #476). It can also come from an input
-at the soma: with a short AIS (`multi.with_axon(ais_length=5.0)`), or with a
+drift before the input does not count, #476). A drift that is still under way
+when the input starts can raise it with no spike: that takes a cell started off
+its rest and an input in about the first millisecond, or a criterion of a few
+tenths of a mV. It can also come from an input at the soma: with a short AIS (`multi.with_axon(ais_length=5.0)`), or with a
 `ceiling` just below the threshold at the `node`. A compartment close to the
 input can meet the criterion by the input alone, with no spike. `inf` stays
 the answer where no compartment met the criterion, and for a cell with no
