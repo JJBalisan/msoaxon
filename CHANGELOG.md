@@ -7,7 +7,24 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
-## 2.0.0rc1 (23 Dec 2026)
+## 2.0.0rc2 (4 Jan 2027)
+
+A second trial version of 2.0.0, with two repairs and shorter documentation. No
+published number moves.
+
+- With NumPy 2.6 on Windows, an input with synaptic noise is made as fast as
+  with earlier versions, and has the same last digits. In 2.0.0rc1 a new noise
+  input took up to 60 times longer there. The repair also works with
+  threadpoolctl 3.1.0 and while another thread of the program holds its own
+  thread limit (#604).
+- On macOS with Python 3.13, a script that starts a pool without
+  `if __name__ == "__main__":` gets the message that explains it, not Python's
+  own error about its fork server (#584).
+- The README and the main documentation describe the current API directly. The
+  shorter [migration guide](docs/migration-2.0.md) gives the steps, a table of
+  old and new calls, and the main numbers that differ from 1.14.0 (#644).
+
+## 2.0.0rc1 (31 Dec 2026)
 
 A trial version of 2.0.0. The Rust solver ("native mode") is now the only one:
 exact and fast mode are gone, and msoaxon needs its compiled part,
@@ -668,20 +685,19 @@ tables; the nightly check accepts either set as a whole (#318).
   pillow 13.0.0. No result changes. A weekly job (`audit.yml`) checks both lock
   files for security advisories, and the Rust crates for withdrawn versions
   too; a red scheduled run opens an issue. Both parts are green. The Python
-  part passes over seven listed advisories in four packages that `uv.lock`
+  part passes over six listed advisories in three packages that `uv.lock`
   cannot renew yet: two in docutils 0.22.4 (locked for Python 3.11 and 3.12
   only, where Sphinx needs `docutils<0.23`), three in soupsieve 2.10 (for
-  Python below 3.11.5 only), and one each in pillow 13.0.0 and tables 3.11.1,
-  which have no repaired version yet. Docutils and soupsieve are for the
-  documentation, and tables is for the optional NeuroML tests. Pillow also
+  Python below 3.11.5 only), and one in pillow 13.0.0, which has no repaired
+  version yet. Docutils and soupsieve are for the documentation. Pillow also
   comes with Matplotlib, which msoaxon requires; msoaxon's wheel does not fix
   its version, so your own installation decides it.
   `.github/audit-ignores.toml` lists each advisory by its id, with the reason
   and a day to look again, 31 January 2027: after that day the job is red
   until the list is looked at. Any other advisory is red at once, also a new
-  one in the same four packages, and so is a listed package whose locked
-  version has changed. For pillow and tables the job is red again as soon as a
-  repaired version exists (#445, #473).
+  one in the same three packages, and so is a listed package whose locked
+  version has changed. For pillow the job is red again as soon as a repaired
+  version exists (#445, #473).
 - A `Relative` criterion's reference spike follows the call. `Relative(f)` is
   a fraction of the spike of an EPSG pair at twice its 10 mV threshold. That
   pair is now the pair of the call itself; it was the plain pair with the

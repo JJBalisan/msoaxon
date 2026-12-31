@@ -101,7 +101,7 @@ def test_every_replacement_is_for_a_refused_constant():
 
 
 def test_the_replacements_the_page_gives_work():
-    """The 2.0 column of docs/migration-2.0.md, "Constants that a script sets".
+    """The replacements that the errors name (_watch.USE).
 
     The numbers are what 1.14.0 gave for the 1.x line (the constant set, then
     the fresh builder with_axon()); the first six, to the last bit.
