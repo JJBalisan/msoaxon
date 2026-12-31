@@ -732,7 +732,7 @@ class FiresWithoutInputError(ValueError):
     (msoaxon.NotAtRestWarning says that it drifts); nor is a node that
     rests above the soma.
 
-    Its scope: only the stretch before the input is read. In a Multi's
+    Its scope: only the stretch before the input is read. In a
     search over events that is the stretch up to the first event with a
     conductance, as the events are given (events of zero conductance do
     not shorten it, wherever they are listed; a list with no conductance

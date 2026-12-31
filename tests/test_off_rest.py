@@ -30,6 +30,7 @@ from msoaxon import (
     run,
     somatic,
     synaptic,
+    two,
 )
 
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
@@ -501,6 +502,11 @@ def test_the_models_refuse_an_until_that_is_no_float():
     for bad in (True, 1, "1.0", np.float32(1.0), np.nan, np.inf, -1.0):
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             multi.mso_axon(
+                "step", 5.0, 105.0, 0.0, 3, "active-H", 110.0, -68.0, 1,
+                _until=bad,
+            )  # fmt: skip
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            two.two_cpt(
                 "step", 5.0, 105.0, 0.0, 3, "active-H", 110.0, -68.0, 1,
                 _until=bad,
             )  # fmt: skip

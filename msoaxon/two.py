@@ -1467,6 +1467,7 @@ def two_cpt(
     tol: float | None = None,
     _decide: bool | str = False,
     _own: Any = None,
+    _until: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
 
@@ -1606,6 +1607,8 @@ def two_cpt(
             (_bisect.Own): handed to _solve.integrate, whose calls of
             the solver are then that search's own. Nothing else is
             taken: any other value is refused as an unknown keyword.
+        _until: Private, for a search over an event source's amplitude, as
+            mso_axon's.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
@@ -1643,6 +1646,7 @@ def two_cpt(
             "two_cpt",
         )
     _own = _bisect.own_or_none("two_cpt", _own)  # nothing of a caller's
+    multi._check_until("two_cpt", _until)
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
         stim,
@@ -1709,35 +1713,33 @@ def two_cpt(
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
-    cuts = _solve.breakpoints(
-        stim,
-        start,
-        stop,
-        t_end,
-        onsets=() if s.events is None else s.events["t"],
+    until = multi._first_input(stim, _decide, s, t_end, _until)
+    onsets, start = multi._cut_at_stretch(
+        () if s.events is None else s.events["t"], start, until, t_end
+    )
+    cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
+    key = (
+        "two",
+        node,
+        model_type,
+        float(v0),
+        input_node,
+        r1,
+        tau_est,
+        dataclasses.astuple(P),  # every knob, as resolved
     )
     quiet = None
+    before = _solve.pre_stimulus_is_quiet(cuts, start, stop)
     # step and the synaptic inputs are already on at t == start (TwoCptODE uses
     # t >= start), and the first segment's last step evaluates there, so sharing
     # a stimulus-free prefix would change their results slightly. They skip the
-    # cache.
+    # cache; a search's check then reads a stretch solved for it alone (#476).
     if _decide == "trials" or (
-        stim not in ("step", "Synaptic", "SynapticPair")
-        and _solve.pre_stimulus_is_quiet(cuts, start, stop)
+        stim not in ("step", "Synaptic", "SynapticPair") and before
     ):
-        quiet = (
-            (
-                "two",
-                node,
-                model_type,
-                float(v0),
-                input_node,
-                r1,
-                tau_est,
-                dataclasses.astuple(P),  # every knob, as resolved
-            ),
-            quiet_rhs,
-        )
+        quiet = key, quiet_rhs
+    elif until is None and before and _decide in ("search", "checked"):
+        until = cuts[0]
     return _common.integrate(
         (stim, amp, max_step, syn),
         rhs,
@@ -1752,6 +1754,7 @@ def two_cpt(
         decide=_decide,
         n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
         own=_own,
+        lead=None if until is None else (key, quiet_rhs, until),
     )
 
 

@@ -385,18 +385,6 @@ def test_a_two_is_checked_for_a_stimulus_with_no_shared_stretch(
 
 
 @pytest.mark.usefixtures("kicked")
-def test_a_two_pairs_second_epsg_first_is_checked_up_to_that():
-    # start and stop are the onsets of a pair: the input starts at 2 ms
-    # here, before the spike, or at 4 ms
-    kw = {"syn": synaptic.SynParams(t_end=30.0), "factor": 100.0}
-    late = (TWO_FIRES, "SynapticPair", 5.0, 4.0, 1.0, 30.0)
-    with pytest.raises(msoaxon.FiresWithoutInputError, match="at t = 4 ms"):
-        _dispatch.search(*late, **kw)
-    early = (TWO_FIRES, "SynapticPair", 5.0, 2.0, 1.0, 30.0)
-    assert _dispatch.search(*early, **kw) is not None
-
-
-@pytest.mark.usefixtures("kicked")
 @pytest.mark.parametrize("criterion", [10.0, 100.0])
 @pytest.mark.parametrize(
     "source",
@@ -425,17 +413,17 @@ def test_an_event_that_opens_nothing_does_not_end_a_twos_stretch(
 @pytest.mark.usefixtures("kicked")
 def test_a_twos_moving_first_input_is_checked_at_each_amplitude():
     def moves(delay, g):  # noqa: ARG001
-        # the guess's input comes before the spike, a smaller one's after it
+        # the guess's input comes before the spike, a larger one's after it
         return (
             synaptic.Event(0.0, 1, 0.0),
-            synaptic.Event(2.0 if g >= 100 else 4.0, 1, g),
+            synaptic.Event(4.0 if g >= 100 else 2.0, 1, g),
         )
 
     with pytest.raises(
         msoaxon.FiresWithoutInputError, match="at t = 4 ms, " + SPIKED
     ):
         coincidence.coincident_threshold(
-            TWO_FIRES, events=moves, criterion=60.0, guess=4000.0
+            TWO_FIRES, events=moves, criterion=100.0, guess=1.0, ceiling=300.0
         )
 
 

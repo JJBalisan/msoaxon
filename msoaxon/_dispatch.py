@@ -774,7 +774,8 @@ class Stretch:
     with every event of the protocol added at a conductance of zero
     (`inert`, through response()): such an event adds an exact zero to
     the equations, and the list's onsets and decays are those of the
-    protocol whether or not the source lists its silent events.
+    protocol whether or not the source lists its silent events. A Two's
+    run is as its source lists it: with no event at all it is refused.
 
     Attributes:
         until: The protocol's stretch [ms], once a probe has set it.
@@ -925,8 +926,8 @@ def response(
             this run's first onset (#280, _solve.start_up_spike). The run
             has that stretch at hand, so the check costs next to nothing.
             A float (from a Stretch): the end of the stretch to check [ms],
-            whatever this run's own events are (a Multi's "Events" run;
-            else as True). A Kept, for the probe at zero: that run also has
+            whatever this run's own events are (an "Events" run; else as
+            True). A Kept, for the probe at zero: a Multi's run also has
             the protocol's events, at no conductance (Stretch).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
@@ -954,12 +955,13 @@ def response(
     # A stretch that is no time of the run (before 0 ms, nan) came from an
     # onset outside it: the run refuses such events itself, by their
     # index. Handed on, mso_axon would refuse the private _until by that
-    # name first (#505); so it is not, and the run is checked as a Two's
+    # name first (#505); so it is not, and the run finds its own stretch
     held = fixed and 0 <= float(quiet) < float("inf")
-    if held and stim == "Events" and models._kind(cell) == "multi":
+    if held and stim == "Events":
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())
-        if inert and syn is not None:
+        # a Two's list with no event is refused, as in 1.x
+        if inert and syn is not None and models._kind(cell) == "multi":
             syn = dataclasses.replace(syn, events=(*syn.events, *inert))
     return _margin_run(
         cell,

@@ -327,7 +327,9 @@ def integrate(
         n_volt: The number of compartments, whose voltages are the first
             states: the check of the prefix looks at every one of them
             (start_up_spike). None: no check.
-        lead: (key, rhs_without_stimulus, until) of an "Events" run,
+        lead: (key, rhs_without_stimulus, until) of an "Events" run, or
+            of a run that shares no quiet prefix although it has one (a
+            Two's step and synaptic inputs, #476),
             the first two as in `quiet`: the check of decide="search"
             and "checked" reads the stretch from 0 to `until` [ms], and
             that alone, whatever this run lists. It is the time before
@@ -339,7 +341,7 @@ def integrate(
             Where it is not the quiet prefix it is solved here with no
             stimulus, for the check alone; the run itself is as without
             `lead`. `until` is never before the quiet prefix's end: the
-            caller makes it a breakpoint of the run (multi.mso_axon), so
+            caller makes it a breakpoint of the run (multi._cut_at_stretch), so
             the run's own spike event watches from there on. None: the
             check reads the quiet prefix.
         own: The search this run is a probe of, if that search ends at
