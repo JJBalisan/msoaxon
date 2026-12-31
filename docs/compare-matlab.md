@@ -1,8 +1,20 @@
 # msoaxon against the original MATLAB code
 
+In this one run, on one machine, msoaxon took less time for every single run
+and delay sweep. For single runs the median speed ratios were 32.6× for 45
+compartments and 19.7× for two. The codes were timed as shipped and
+[do not do the same work per call](#how-it-was-measured). For the sweep of five
+delays msoaxon took less time on one core than on all cores. In the
+45-compartment model MATLAB's solver was the more accurate at the same nominal
+tolerance.
+
+The two codes also differ in how they search for spikes and how they handle
+KHT in the two-compartment model. Read the [causes](#every-difference-and-its-cause)
+alongside the [timings](#headline-numbers).
+
 msoaxon 2.0.0 beside the MATLAB code of 2020 that it was ported from, on
 one machine: the results of the same inputs, the speed, the accuracy for the
-time spent, start-up and memory, and the two projects themselves (#329).
+time spent, start-up and memory, and the two projects themselves.
 The MATLAB files are the unchanged ones at the tag
 [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0); msoaxon is
 2.0.0rc1: the run was made on commit `10176f3d`, which holds `main` as it
@@ -16,7 +28,7 @@ figures for msoaxon at tolerances of 1e-12 and 1e-13, and those with
 `TwoCptODE.m`'s resting KHT put back. They are from a later check on
 another machine (Windows), which ran msoaxon again beside MATLAB's runs of
 that run's files. [The run's page](compare-matlab-run.md) is what
-`scripts/compare_matlab/report.py` wrote from that run's files, unchanged:
+`scripts/compare_matlab/report.py` writes from that run's files:
 every table of it, with how each number was measured. This page gives its
 headline numbers, the cause of each difference, and what the script cannot
 measure: what each code can do and what it costs.
@@ -235,7 +247,8 @@ What each comparison allows:
   page, by the later check on the other machine: with `TwoCptODE.m`'s way put back in memory, msoaxon at 1e-11
   drifts by the same −3.26094e-7 mV as MATLAB's tight run and is within
   5.4e-10 mV of it over the whole rest run, and within 1.2e-7 mV for the
-  eight inputs.
+  eight inputs. The gap to MATLAB's tight run gets smaller for the rest run and
+  for each of the eight inputs.
 - *`Synaptic`:* 0.72 mV. Cause: **the same departure**, `gKHT` (0.72 mV
   between the tight runs too). With `TwoCpt.m`'s `gKHT`: 0.0034 mV at the
   codes' own tolerances (MATLAB's own error is 0.0075 mV and msoaxon's
@@ -338,7 +351,7 @@ disk are in MB (10^6 bytes), memory in MiB (2^20 bytes).
 
 - One machine, one operating system (Linux), one run. GitHub's machines are
   shared, which the ranges show; another processor gives other times. The
-  three machines of #329's first measurement, for msoaxon 1.13.0, were not
+  three machines of the first measurement, for msoaxon 1.13.0, were not
   used again.
 - The times compare two whole stacks: MATLAB's `ode15s` running MATLAB code,
   and a BDF integrator in Rust running compiled right-hand sides. They do

@@ -1,5 +1,20 @@
 # Comparison with the literature: lineage and benchmarks
 
+With Myoga's EPSG waveform and inputs 3% above threshold, both models come
+close to the measured coincidence window. In Franken's protocol they
+overestimate the effect of a preceding EPSG. Each comparison depends on what
+you measure and how you drive the cell, so read the conditions in the table.
+
+| Paper | What agrees | What differs or limits the comparison |
+|---|---|---|
+| [Lehnert et al. 2014](#other-benchmarks) | A pair of EPSGs at 1.25 to 3 times threshold starts the spike in the axon initial segment. Under sustained input some spikes start farther along the axon. | At 1.03–1.05 times threshold the first node leads by 3–15 µs, too little to tell the two apart. Under sustained input, 0–36% of spikes start at the first two nodes, against 5–60% in the paper. That range is for the default geometry and for conditions with at least 50 spikes. At 500 Hz and the default drive only ten spikes fired, and 50% of them started there. |
+| [Goldwyn et al. 2019](#lineage) | The two-compartment model uses their coupling framework. | Matching their passive targets leaves other differences. The coupling sweep compares trends because the paper gives no window or threshold in nS over that plane. |
+| [Myoga et al. 2014](#coincidence-window) | With their EPSG decay and inputs 3% above threshold, the windows are 219 and 217 µs. The measured full width at half maximum is 221 µs. | The model widths are deterministic and the measured one is from spike probability. At 0.5% above threshold, the same two models with Myoga's EPSG give windows of 91 and 90 µs. The margin used in the paper is ambiguous. With [inhibition](#inhibition-at-myoga-et-al-2014s-60-ns), the centre of the model's window is compared with the paper's fitted best delay, which is a different quantity. It is close at −80 mV but moves too far at their −90 mV reversal. |
+| [Franken et al. 2015](#pre-pulse-franken-et-al-2015-in-their-protocol) | A small preceding EPSG raises the threshold. | When it comes 1.00 or 0.75 ms before the main EPSG, both models give about twice the measured rise. At 0.50 ms the paper's rise is not significant and has no value to compare. |
+| [Scott et al. 2005](spike-and-resonance.md#somatic-spike) | The somatic spike grows with current. | Compare at the same drive. Near threshold the recorded spikes are smaller than the mature-cell mean. |
+| [Mikiel-Hunter et al. 2016](spike-and-resonance.md#resonance) | Resonance depends on low-threshold potassium current. | Both models give higher frequencies. The train comparison uses conductance here and current in the paper. |
+| [Jing et al. 2025](events.md#jing-et-al-2025s-deprivation-scenario) | The control fires phasically. | This cell disagrees with the paper. The paper's deprived cell becomes tonic, but this cell stays phasic with either reading of the KHT change. The control here also needs almost four times the current. Only the paper's deprivation changes were applied, not its whole model. |
+
 ## Comparison with the literature
 
 `uv run scripts/coincidence_window.py` reproduces the numbers below;
@@ -26,7 +41,7 @@ The old values survive as comments beside the new ones (`%8.5`, `%-58`).
 KHT; `TwoCpt.m`'s comes from Lehnert et al. 2014. The preset is those targets and
 no KHT, not Goldwyn's whole model: everything else stays `TwoCpt.m`'s, so its
 results, labelled "`TwoCpt.m` at Goldwyn's passive targets" or `GOLDWYN_2019`
-on this page, are that model at those targets, not Goldwyn's model (#162). What
+on this page, are that model at those targets, not Goldwyn's model. What
 differs, from the Materials and methods of the PLOS text (the Na kinetics have
 not been compared):
 
@@ -46,7 +61,7 @@ other differences have not been measured, and E_K and the h conductance both
 set the resting state. No number here moved for this: the rows were relabelled.
 
 `GOLDWYN_2019` keeps `gNa2` at 119 nS at −58 mV, so that it reproduces
-`TwoCpt.m` as published (JJ, 6 Dec 2026, #163). It is not calibrated there:
+`TwoCpt.m` as published (6 Dec 2026). It is not calibrated there:
 `coincidence.calibrated_gna2` to the rebalanced 45-compartment threshold at
 −58 mV (66.59 nS) gives about 62.8 nS for `TwoCpt.m` at −58 mV (62.76 nS,
 "Quirks kept on purpose"), and 66.5 nS with `GOLDWYN_2019`'s own passive
@@ -68,7 +83,7 @@ same bits as before.
 | `gNa2` | axonal Na conductance [nS] | ≥ 0 |
 | `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
 | `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
-| `gh` | fixed maximal h conductance [nS] of both compartments together, in place of the one `h1` and `h2` give (passing both is an error), split between them as that is; default `None`. Its resting current is subtracted and the leak keeps its value, so rest stays at v0 and the resting conductance does not stay at the calibrated total (#246) | ≥ 0 |
+| `gh` | fixed maximal h conductance [nS] of both compartments together, in place of the one `h1` and `h2` give (passing both is an error), split between them as that is; default `None`. Its resting current is subtracted and the leak keeps its value, so rest stays at v0 and the resting conductance does not stay at the calibrated total | ≥ 0 |
 | `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see "Somatic spike" | finite |
 | `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See "Resonance" and "Inhibition" | `None`, `"chord"`, `"slope"` |
 
@@ -80,7 +95,7 @@ AIS by an axial conductance g_ax of 56.4 nS, which multiplies the voltage
 difference as `gC` does here. On node 3's constants that is
 `two_cpt(..., 3, "active-full", ..., gC=56.4)`.
 
-`uv run scripts/coupling_plane.py` runs that sweep (#84);
+`uv run scripts/coupling_plane.py` runs that sweep;
 `figures/coupling_plane/` gets the figure and a JSON, and `--quick` is a smoke
 test with a coarse grid. This sweep holds g_Na at node 3's value, and its results
 are not published here: the published row, further down, sets g_Na anew at every
@@ -111,8 +126,7 @@ point. The sweep's protocol:
   plane (their Fig 5 is a firing-rate difference at re-referenced g_Na, their
   Fig 10F a refractory period), so the row compares trends, not numbers.
 
-**Published row (#84, decided 6 Dec 2026): g_Na re-referenced.** JJ's
-decision: re-reference the axonal Na at each point the way Goldwyn et al. do,
+**Published row (6 Dec 2026): g_Na re-referenced.** Re-reference the axonal Na at each point the way Goldwyn et al. do,
 with their literal reference input and `TwoCpt.m`'s cell.
 `uv run scripts/coupling_plane_ref.py` (also run by `publish_tables.py`, as
 `coupling_plane_ref`) does it:
@@ -132,7 +146,7 @@ with their literal reference input and `TwoCpt.m`'s cell.
   digit of a window depends on the search tolerance).
 
 Grid step 0.1, tolerances 1e-4, 2.1 s wall on 4 vCPUs
-(provenance at "Provenance of the #84 row"). Each cell is g_Na^ref [nS] /
+(provenance at "Provenance of the coupling sweep"). Each cell is g_Na^ref [nS] /
 the 3% window [µs]:
 
 | couple12 \ couple21 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
@@ -166,7 +180,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
   (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
   2e4 nS: each time a run raised inside scipy's event location
   (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
-  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). From #275 on
+  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). In later runs
   no point failed in 1.x's exact mode with the upper end at 1e4 nS. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
   threshold at (0.1, 0.1) does fall (9.15 nS at 2e4 nS), so "none" means
@@ -235,7 +249,7 @@ Findings:
 - An earlier estimate here (half-way point of the threshold curve, ~340 µs)
   measured a different quantity.
 - Inhibition is modelled as an event (see "Inhibition: the IPSG and `dt_inh`"
-  in [Events, inhibition and deprivation](events.md)); the published `dt_inh` table is there (#77). The targets:
+  in [Events, inhibition and deprivation](events.md)); the published `dt_inh` table is there. The targets:
   Myoga et al. 2014 found an AP-probability half-width (the width of the
   spike-probability curve over the delay) of 208 µs, against 221 µs without
   inhibition, with inhibition 0.2 ms before the pair, and the optimum moved by −73 µs with inhibition lagging by
@@ -276,8 +290,8 @@ above its own rest; the relative criteria below inherit it through
 `axon_spike_height()`. The two readings agree while the compartments share a rest.
 At a rebalanced rest other than −68 mV (`membrane(rebalance_rest=True)` with
 another `v0`) the axon keeps `axon_rest`, so the margin includes the resting
-offset between the two compartments (#135). On the −58 mV cell (#134's
-measured rests) node 3 rests 0.170 mV below the soma, 1.7% of the 10 mV, and
+offset between the two compartments. On the −58 mV cell (measured
+rests) node 3 rests 0.170 mV below the soma, 1.7% of the 10 mV, and
 node 45 rests 9.87 mV below it, so a spike recorded at node 45 has to rise
 about 20 mV above that node's own rest to count. Removing node 3's offset from
 the criterion (9.83 mV instead of 10) would lower the −58 mV rheobase by about
@@ -292,12 +306,12 @@ offset of the same kind; the soma-only rebalance did not change it.
 A cell that does not start at rest can pass the criterion before its input
 starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
-onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike
-(#280); they used to return a threshold for the cell as the spike left it.
+onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike.
+Previously they would return a threshold for the cell as the spike left it.
 In the 45-compartment model they look at every compartment there, not only at
 the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
-5 mV high at the default node (#430). A compartment has crossed the
+5 mV high at the default node. A compartment has crossed the
 criterion before the input if at one moment it stands more than the criterion
 above its own starting voltage, and its voltage less the soma's has grown by
 more than the criterion since the start. Both are needed: a cell that rests
@@ -306,13 +320,12 @@ searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
 −60 mV, where no compartment rises and no spike is fired). This is a
 criterion on voltages, not a test for a spike: it can refuse a cell in which
 a compartment drifts up by more than the criterion without a spike, and it
-can miss a spike where the soma rises with the axon (a test for the spike
-itself is #476). The stretch that is read
+can miss a spike where the soma rises with the axon. The stretch that is read
 ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
 is read to the end of the run. Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
-zero, which every search makes (#477), has no such event of its own
+zero, which every search makes, has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at
 the cell's `node` like any run. That run has every event of the guess's
 list besides its own, at no conductance: an event shapes how a run is solved
@@ -343,7 +356,7 @@ from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
 above the criterion with `spiked` False shows an early spike. With a `Relative`
 criterion they first measure the spike height, a search, and that may raise.
 
-The criterion is an option (issue #21). `coincidence.coincident_threshold`,
+The criterion is an option. `coincidence.coincident_threshold`,
 `coincident_threshold_curve`, `coincidence_window` and `spike_probability`, and
 `somatic.step_fires`, `rheobase_current` and `ap_amplitude` take `criterion=`:
 
@@ -360,7 +373,7 @@ keyword. Membranes and morphologies are keyed by their settings, so the
 dendritic and dendrotoxin variants, whose spikes differ, each get their own
 height. `somatic` measures the height with an EPSG pair on the same membrane.
 
-The reference spike of a `Relative` criterion follows the call (#428): it is the
+The reference spike of a `Relative` criterion follows the call: it is the
 spike of the call's own EPSG pair, coincident, at twice its 10 mV threshold.
 
 | The call | Its reference pair |
@@ -452,12 +465,12 @@ default):
   (`GOLDWYN_2019`) at 10 mV → 50%: 95 → 106 over the three models, 12% more.
   The spike height costs 9, 8 and 12 runs more, once per configuration.
   Since 2.0 a search whose guess does not fire takes one run more, the one
-  with no input (#477). `tests/test_criterion.py` pins today's
+  with no input. `tests/test_criterion.py` pins today's
   two-compartment counts.
 
 ### Pre-pulse: Franken et al. 2015 in their protocol
 
-**Published table (#436, decided 23 Dec 2026). The models disagree with the
+**Published table (23 Dec 2026). The models disagree with the
 paper: they give about twice its rise.** The reason is not known.
 
 Franken et al. 2015 ([doi](https://doi.org/10.1038/nn.3948), their
@@ -576,7 +589,7 @@ on the draws as well: another seed (`--seed 1`) moves them by up to 0.18 nS.
 
 ### Inhibition at Myoga et al. 2014's 60 nS
 
-**Published tables (#436, decided 23 Dec 2026). The two tables belong
+**Published tables (23 Dec 2026). The two tables belong
 together: read neither alone.** The first has Myoga's 60 nS IPSG with this
 package's reversal (−80 mV), and it is close to the paper. The second has
 their reversal (−90 mV), and there the models overshoot: by about 29% and
@@ -677,10 +690,10 @@ Values are for the Python port.
 | | Model | Literature |
 |---|---|---|
 | EPSP half-width at soma, an EPSG pair at half the coincident threshold | 521 µs (2-compartment: 528 µs) | 0.52–0.6 ms (source not traced; Scott et al. 2005 report 0.55 ms at 3 weeks, Mathews et al. 2010 0.62 ms at P28–34) |
-| Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`, #80); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
-| Input resistance, active, at rest | 2.4 MΩ at the end of a 40 ms step ("steady"; held for 3 s the h current lowers it to 2.1 MΩ), ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_response`, #68) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Spike initiation site | AIS (compartment 3) for an EPSG pair at 1.25–3× threshold; under sustained input 0–36% of spikes start at node 1 or 2 where 50 or more spikes fired, 8% at 350 Hz and the default `gE` (`initiation.py`); default geometry, others under "Sweeps of the axon geometry" | AIS; 5–60% of spikes start at node 1 or 2 under sustained input (Lehnert 2014) |
+| Input resistance, active, at rest | 2.4 MΩ at the end of a 40 ms step ("steady"; held for 3 s the h current lowers it to 2.1 MΩ), ~4.7 MΩ peak with the leak rebalanced at −68 mV (`rebalance_rest=True`, as in the dendrites table); 2.5 / 4.8 MΩ for the default membrane, whose soma is at −68.13 mV when the step starts, where the conductances differ a little (`measure.passive_response`) | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic spike, from inflection (100 ms step) | 7.4 / 13.3 / 18.0 mV at 1.5× / 2× / 3× rheobase | 17 ± 2 mV mature, 5–15 mV near threshold, graded |
-| Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`, #83) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
+| Subthreshold resonance: peak of the soma impedance, small rectified sine (`resonance.py`) | 363 Hz, Q 2.79 (2-compartment: 355 Hz, Q 2.76) | 242 Hz, Q 1.88 (Mikiel-Hunter et al. 2016, [doi](https://doi.org/10.1371/journal.pcbi.1005166); their model at 35 °C, Q over the input resistance) |
 | Spike resonance: sine frequency with the lowest firing threshold | 428 Hz (2-compartment: 429 Hz) | 285 Hz (same model) |
 | EPSG-train threshold minimum: rate with the lowest threshold | 427 Hz (2-compartment: 419 Hz) | 317 Hz (same model, EPSC train) |
 
@@ -691,7 +704,7 @@ AIS 5.33 ms). Instead each spike gets the time of the steepest rise (peak dV/dt)
 of every AIS and node compartment, taken just before the steepest rise of the
 last node, and the site is the earliest. The slopes are those of a cubic spline
 through the solver's samples, including samples outside the window. This makes
-the site less sensitive to where the steps fall (#314). A compartment that rises
+the site less sensitive to where the steps fall. A compartment that rises
 no faster than the soma did is following the EPSP and does not count. The AIS
 leads node 1 by about 20 µs when it initiates.
 
@@ -735,19 +748,19 @@ Each item has an issue (label `literature-2026-10`):
 
 - glycinergic inhibition as a protocol: an IPSG event and a `dt_inh` axis on
   the window and the noisy trials exist, and the `dt_inh` table is published
-  under "Inhibition: the IPSG and `dt_inh`" (#77); in vivo IPSG kinetics are
+  under "Inhibition: the IPSG and `dt_inh`"; in vivo IPSG kinetics are
   still missing from the literature
 - protocols on the event-list input ([Events, inhibition and
   deprivation](events.md)): fibre counts, Poisson arrivals,
   pre-pulses, EPSC trains and a trial-based ITD sweep are built and reachable
   from the searches, and their four tables are published under "Events from
-  the searches and the protocols" (#78)
+  the searches and the protocols"
 
 Dendrites, listed here until October 2026, are in ([Axon geometry and
 dendrites](geometry.md)), and so are
-the M-type K current, off by default (#85, "Model descriptions"), the axon
-geometry as parameters and its sweeps (`with_axon`, #81, "Axon geometry"),
-the gate knobs for the frequency map and temperature as a parameter (#82:
-`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
-the initiation-site readout (#80, `msoaxon.initiation`, table above) and the
-free two-compartment coupling (#84, see "Lineage").
+the M-type K current, off by default ("Model descriptions"), the axon
+geometry as parameters and its sweeps (`with_axon`, "Axon geometry"),
+the gate knobs for the frequency map and temperature as a parameter
+(`membrane`'s `ih_*`, `na_act_*`, `temperature`, `q10`, `q10_conductance`),
+the initiation-site readout (`msoaxon.initiation`, table above) and the
+free two-compartment coupling (see "Lineage").

@@ -1,5 +1,13 @@
 # Events, inhibition and deprivation
 
+A default `Multi` is still settling when a run begins, so the threshold of
+the same pair of inputs [depends on when they start](#when-the-events-start).
+With [inhibition](#inhibition-the-ipsg-and-dt_inh), the window can be
+asymmetric about zero delay. In the
+[deprivation scenario](#jing-et-al-2025s-deprivation-scenario) the
+two-compartment cell stays phasic, but the deprived cell of Jing et al. 2025
+becomes tonic.
+
 ## Event-list input
 
 `stim="Events"` drives either model with any number of synaptic
@@ -40,17 +48,19 @@ and any other node to the axon. Two things it does differently, on purpose:
   keeps `TwoCptODE.m`'s soma driving force even for axonal input.
 
 **Rust.** It runs in the Rust right-hand side
-(`Stim::Events`, #107): the event arrays of `synaptic.event_arrays` are handed
+(`Stim::Events`): the event arrays of `synaptic.event_arrays` are handed
 over once, and each call adds the events' currents per compartment in list
 order, as `np.bincount` does, so the rates are bit-identical to numpy's on
 darwin-arm64 (`tests/test_fast.py`). The integrator agrees with the reference to the
 golden tolerance (`tests/test_events.py`); there is no Events golden trace.
 
-Breakpoint policy (#78, decided 30 Nov 2026): one solver restart per onset,
+Breakpoint policy (30 Nov 2026): one solver restart per onset,
 dense lists included. A Casarez-style hundred-synapse drive is a hundred or
 more restarts per run; there is no coarser restart grid.
 
-### When the events start (#560)
+<a id="when-the-events-start-560"></a>
+
+### When the events start
 
 A default `Multi` is still settling when a run begins (see "Rest" in
 [The models](models.md#45-compartment-model-multimso_axon-msoaxonm)), so the
@@ -70,7 +80,9 @@ events at 5 ms too. `rebalance_rest` starts the cell at rest, so the time no
 longer matters; `Two()` starts at rest by itself. msoaxon gives no warning for
 events that start earlier.
 
-### Events from the searches and the protocols (#78)
+<a id="events-from-the-searches-and-the-protocols-78"></a>
+
+### Events from the searches and the protocols
 
 `coincidence.coincident_threshold`, `coincident_threshold_curve`,
 `coincidence_window`, `spike_probability` and `somatic.step_fires`,
@@ -149,10 +161,10 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 
 `scripts/event_protocols.py` runs all four and prints the tables.
 
-**Published tables (#78, decided 30 Nov 2026).** Both models, one solver
+**Published tables (30 Nov 2026).** Both models, one solver
 restart per onset: `uv run scripts/event_protocols.py`
 at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
-below, after #77's table). **The grids are the script's defaults, smaller
+below, after the inhibition table). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
 101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
@@ -206,7 +218,7 @@ the sweep is tuned; Casarez's own value is not in those notes).
    would need twice the rise), and their threshold is the 50% point of a
    spike probability, this one a deterministic threshold. The comparison in
    Franken's own protocol is in
-   [Comparison with the literature](literature.md) (#436): there the models
+   [Comparison with the literature](literature.md): there the models
    give about twice Franken's rise.
 
 3. EPSC trains: 20 current pulses of 3 nA, the soma input resistance during
@@ -248,7 +260,9 @@ the sweep is tuned; Casarez's own value is not in those notes).
    the centre sits within 10 µs of 0, as a symmetric input should, and the
    residue is trial noise at 30 trials.
 
-### Objects of a class of your own (#493)
+<a id="objects-of-a-class-of-your-own-493"></a>
+
+### Objects of a class of your own
 
 If your code has its own class for a synaptic input, make msoaxon's object
 from it with `of`:
@@ -291,7 +305,10 @@ You do not have to convert. An object that is not converted is used without
 these checks, and may be read more than once: see [the notes on the
 port](port.md).
 
-### Inhibition: the IPSG and `dt_inh` (#77)
+<a id="inhibition-the-ipsg-and-dt_inh-77"></a>
+<a id="inhibition-the-ipsg-and-dt-inh-77"></a>
+
+### Inhibition: the IPSG and `dt_inh`
 
 `synaptic.ipsg(t, g=40, node=1, tau=(0.28, 1.5), e_rev=-80)` is one glycinergic
 event: rise 0.28 ms (Roberts 2013), decay 1.5 ms (Myoga 2014; Roberts 2013
@@ -314,7 +331,7 @@ Myoga et al. report shifting: the peak of the AP-probability curve they fit
 to their recordings, which the midpoint matches only if that curve is
 symmetric), with the excitation 3% above the lowest threshold over delay.
 Inhibition can give that threshold a second minimum, so `lowest_threshold` then
-also checks 21 delays over the ±0.5 ms, with one run each (#300).
+also checks 21 delays over the ±0.5 ms, with one run each.
 `spike_probability` jitters every event by `jitter`, the inhibitory ones by
 `inh_jitter` instead when that is given (0.0 holds them fixed).
 
@@ -326,7 +343,7 @@ compartment's KLT conductance at rest added to its leak; the script sets
 two-compartment model with KLT present and with the same substitution
 (`two_cpt(klt_to_leak="chord")`).
 
-**Published table (#77, decided 30 Nov 2026).** 40 nS IPSG (rise 0.28 ms,
+**Published table (30 Nov 2026).** 40 nS IPSG (rise 0.28 ms,
 decay 1.5 ms, reversal −80 mV, at the soma), Myoga's EPSG (0.1, 0.3) ms,
 excitation 3% above the lowest threshold over delay with the IPSG present,
 search tolerances 1e-4. Width and centre of the window on the signed delay
@@ -384,12 +401,15 @@ Lowest threshold [nS] without inhibition: 42.66 / 42.73 / 22.31 / 42.68 /
 - The IPSG kinetics are slice values (above), so this table inherits that
   assumption.
 - The same table with Myoga's 60 nS IPSG, at this package's reversal and at
-  theirs, is in [Comparison with the literature](literature.md) (#436). The
+  theirs, is in [Comparison with the literature](literature.md). The
   two belong together.
 
-### Jing et al. 2025's deprivation scenario (#85)
+<a id="jing-et-al-2025s-deprivation-scenario-85"></a>
+<a id="jing-et-al-2025-s-deprivation-scenario-85"></a>
 
-**Published table (#85, decided 6 Dec 2026).** Jing et al. 2025 (J Comput
+### Jing et al. 2025's deprivation scenario
+
+**Published table (6 Dec 2026).** Jing et al. 2025 (J Comput
 Neurosci, [doi](https://doi.org/10.1007/s10827-025-00902-9)) model auditory
 deprivation in a soma–AIS two-compartment cell: in the AIS, KLT is replaced
 by M-type K (21.9 nS, Table 1) and the capacitance and leak grow by 50%.
@@ -398,7 +418,7 @@ has 225 nS (+50%) and their text a 50% cut, so both readings are run. Their
 single-spike threshold falls from about 1360 to 500 pA, and the cell turns
 from phasic to tonic (repetitive above about 1250 pA).
 `uv run scripts/jing_deprivation.py` (also run by `publish_tables.py`, as
-`jing_deprivation`) applies JJ's reading of that scenario to `two_cpt`:
+`jing_deprivation`) applies this reading of that scenario to `two_cpt`:
 
 - the cell is `two_cpt` at Goldwyn et al.'s passive targets
   (`GOLDWYN_2019`: −58 mV, 8.5 MΩ, 0.34 ms, no somatic KHT), node 3, with
@@ -440,7 +460,9 @@ from phasic to tonic (repetitive above about 1250 pA).
 - 1.x's exact mode gave the control's threshold as 5091.6 pA, the same to the
   1 pA resolution.
 
-### Provenance of the #77, #78 and #79 tables
+<a id="provenance-of-the-77-78-and-79-tables"></a>
+
+### Provenance of the inhibition, event and spike tables
 
 `uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
 and writes
@@ -451,31 +473,32 @@ day recorded the mode asked for and the mode that ran):
 
 | Table | Script | Wall time |
 |---|---|---|
-| #79 2 × 2 | `scripts/na_availability.py` | 3.5 s |
-| #77 `dt_inh` | `scripts/inhibition_window.py` | 18.8 s |
-| #78 four protocols | `scripts/event_protocols.py` | 37.9 s |
+| 2 × 2 | `scripts/na_availability.py` | 3.5 s |
+| `dt_inh` | `scripts/inhibition_window.py` | 18.8 s |
+| four protocols | `scripts/event_protocols.py` | 37.9 s |
 
-Commit `454cecd` on the PR branch of JJBalisan/msoaxon#177, tree
+Commit `454cecd`, tree
 `758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus the
-setting from #79, which changes no default, and the driver; nothing else in the
+somatic Na setting, which changes no default, and the driver; nothing else in the
 models differs. A squash merge orphans the commit; the tree hash still
 names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
 the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
 printed the same tables, digit for digit.
 
-### Provenance of the #84 row
+<a id="provenance-of-the-84-row"></a>
+
+### Provenance of the coupling sweep
 
 `uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
 figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
-and mode ran both `native`, in 2.1 s: commit `a241210` on the PR branch of
-JJBalisan/msoaxon#183, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
+and mode ran both `native`, in 2.1 s: commit `a241210`, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
 1.x's `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
 not the published row: 8 of its 46 points failed (listed under the row).
 At the 36 points where both modes fired, its g_Na^ref was the native row's
 to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
 (0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
-From #275 on, exact mode ran all 46 points (17 Dec, scipy 1.18.1, Windows
+In later runs, exact mode ran all 46 points (17 Dec, scipy 1.18.1, Windows
 x86-64): every status was the native row's, g_Na^ref was within 1.9e-6
 relative at all 44 points that fire, and the window within 0.1 µs. 2.0.0
 removed exact mode, so this cannot be run again.
@@ -500,9 +523,10 @@ published cell included; every point's threshold is within 1.6e-5 of the
 26.70 nS target, under the 1e-4 tolerance, and the two "none" points are
 refused as before, between samples.
 
-### Provenance of the #85 table
+<a id="provenance-of-the-85-table"></a>
+
+### Provenance of the deprivation table
 
 `uv run scripts/publish_tables.py --only jing_deprivation --out-dir
 figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
-and mode ran both `native`, in 0.9 s: commit `c9e4772` on the PR branch of
-JJBalisan/msoaxon#183, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.
+and mode ran both `native`, in 0.9 s: commit `c9e4772`, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.

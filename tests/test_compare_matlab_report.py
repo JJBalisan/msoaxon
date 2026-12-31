@@ -806,10 +806,14 @@ def test_the_run_is_named_when_given(tmp_path):
     write(tmp_path, files())
     text, _ = report.build_page(tmp_path, CJ, "12345")
     assert text.splitlines()[0].endswith("MATLAB code: run 12345")
-    assert text.splitlines()[2].startswith(
+    _, intro, made = text.split("\n\n")[:3]
+    assert f"{intro}\n\n" == report.INTRO
+    assert made.startswith(
         "Run 12345 of the `compare-matlab` workflow. MATLAB R2026b"
     )
-    assert "Run " not in report.build_page(tmp_path, CJ)[0].splitlines()[2]
+    made = report.build_page(tmp_path, CJ)[0].split("\n\n")[2]
+    assert made.startswith("MATLAB R2026b")
+    assert "Run " not in made
 
 
 def test_a_peak_has_its_time(tmp_path):
