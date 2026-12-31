@@ -1,0 +1,14 @@
+[package]
+name = "channel-data"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Trial of #614: channels evaluated from data, beside msoaxon's own"
+
+# No crate of its own: the engine as the wheel has it, and std.
+[dependencies]
+msoaxon-engine = { path = "../../rust/msoaxon-engine" }
+
+# as rust/Cargo.toml's, so the engine is compiled as the wheel's is
+[profile.release]
+opt-level = 3

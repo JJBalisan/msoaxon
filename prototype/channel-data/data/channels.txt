@@ -1,0 +1,30 @@
+channel na g_na 69.0
+open 0.993 0:4 1:1
+open 0.007 0:4
+gate 0 inf_tau over 3.0 0.0 0.0
+f sigmoid 0.0 1.0 -46.0 -11.0 1.0
+f sigmoid 0.141 -0.0826 -20.5 -10.8 1.0
+gate 1 inf_tau over 3.0 0.0 0.0
+f sigmoid 0.0 1.0 -62.5 7.77 1.0
+f sigmoid 4.0 -3.74 -40.6 -5.05 1.0
+channel kht g_kht -90.0
+open 1.0 2:1
+gate 2 inf_rates times 0.23974103110828812 100.0 5.0
+f sigmoid 0.0 1.0 -23.0 -6.0 1.0
+f exponential 4.0 -60.0 32.0
+f exponential 5.0 -60.0 -22.0
+channel klt g_klt -90.0
+open 1.0 3:4 4:1
+gate 3 inf_rates none 0.0 21.5 0.35
+f sigmoid 0.0 1.0 -57.34 -11.7 1.0
+f exponential 6.0 -60.0 7.0
+f exponential 24.0 -60.0 -50.6
+gate 4 inf_rates none 0.0 170.0 10.7
+f sigmoid 0.27 0.73 -67.0 6.16 1.0
+f exponential 5.0 -60.0 10.0
+f exponential 1.0 -70.0 -8.0
+channel ih g_h -35.0
+open 1.0 5:1
+gate 5 inf_tau times 0.7192230933248643 0.0 0.0
+f sigmoid 0.0 1.0 -80.4 10.0 1.0
+f gaussian 79.0 417.0 -61.5 800.0

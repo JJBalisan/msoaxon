@@ -1,0 +1,253 @@
+//! The three measurements of the trial (#614), each about a minute:
+//!
+//!     cargo run --release -- gates    # the gates alone, on a grid of voltages
+//!     cargo run --release -- rhs      # the whole right-hand side and Jacobian
+//!     cargo run --release -- search   # a whole threshold search
+//!
+//! Every measurement runs its variants in turn, round after round, in one
+//! process, so a change of the machine's load reaches all of them alike; a
+//! ratio is taken within a round. `hard` is msoaxon's own `MultiRhs`; `data`
+//! is [`DataRhs`], with a gate's power by libm `pow` as `MultiRhs` has it
+//! (`data pow`: the cost of the data alone) or by multiplication (`data
+//! mul`: what a general cell would do).
+
+use channel_data::{Cell, DataRhs};
+use msoaxon_engine::core::MultiRhs;
+use msoaxon_engine::integrate::{Events, Integrator, Model, Settled, Spike};
+use std::hint::black_box;
+use std::time::Instant;
+
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/");
+/// How long one measurement runs its rounds [s].
+const SECONDS: f64 = 45.0;
+
+fn read(name: &str) -> String {
+    std::fs::read_to_string(format!("{DATA}{name}")).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// Numbers in [0, 1): a fixed sequence, so every run times the same states.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// States of the cell: the voltages from -120 to +60 mV, in steps of 0.1 mV
+/// along the compartments (`grid`) or drawn at random, and gates in [0, 1).
+fn states(n: usize, nstates: usize, grid: bool) -> Vec<Vec<f64>> {
+    let mut rng = Lcg(614);
+    let count = if grid { 1801usize.div_ceil(n) } else { 64 };
+    (0..count)
+        .map(|s| {
+            (0..nstates)
+                .map(|j| match j {
+                    _ if j >= n => rng.next(),
+                    _ if grid => -120.0 + 0.1 * ((s * n + j) % 1801) as f64,
+                    _ => -120.0 + 180.0 * rng.next(),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Runs the variants in turn until `SECONDS` have passed (at least 7
+/// rounds), starting each round with another one; returns their times [s]
+/// by variant, then round.
+fn rounds(fs: &mut [&mut dyn FnMut()]) -> Vec<Vec<f64>> {
+    let mut times = vec![Vec::new(); fs.len()];
+    let begin = Instant::now();
+    let mut round = 0;
+    while round < 7 || begin.elapsed().as_secs_f64() < SECONDS {
+        for k in 0..fs.len() {
+            let i = (k + round) % fs.len();
+            let t = Instant::now();
+            fs[i]();
+            times[i].push(t.elapsed().as_secs_f64());
+        }
+        round += 1;
+    }
+    times
+}
+
+/// The least value, the quartiles and the median.
+fn spread(xs: &[f64]) -> [f64; 4] {
+    let mut s = xs.to_vec();
+    s.sort_by(f64::total_cmp);
+    let at = |q: f64| s[((s.len() - 1) as f64 * q).round() as usize];
+    [s[0], at(0.25), at(0.5), at(0.75)]
+}
+
+/// Prints one variant's time per call (`scale` turns seconds into the
+/// unit) and its ratio to `base`, round by round.
+fn row(name: &str, unit: &str, scale: f64, xs: &[f64], base: &[f64]) {
+    let [least, q1, median, q3] = spread(xs).map(|x| x * scale);
+    let ratios: Vec<f64> = xs.iter().zip(base).map(|(x, b)| x / b).collect();
+    let [_, r1, r2, r3] = spread(&ratios);
+    let of_least = spread(xs)[0] / spread(base)[0];
+    println!(
+        "{name:<22} {least:>9.2} {median:>9.2} [{q1:>8.2}, {q3:>8.2}] {unit}   \
+         x{of_least:.3} of the least, x{r2:.3} [{r1:.3}, {r3:.3}] in a round"
+    );
+}
+
+fn head(what: &str) {
+    let load = std::process::Command::new("uptime").output().ok();
+    let load = load.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    println!("{what}\n{}", load.unwrap_or_default());
+    println!(
+        "{:<22} {:>9} {:>9} {:>20}",
+        "", "least", "median", "[quartiles]"
+    );
+}
+
+fn differences(a: &[f64], b: &[f64]) -> Vec<f64> {
+    a.iter().zip(b).map(|(x, y)| x - y).collect()
+}
+
+/// `gates` (on the grid) and `rhs` (random states): time per call of the
+/// right-hand side, of the voltages' part of it, and of the Jacobian.
+fn equations(grid: bool) {
+    let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
+    let hard: MultiRhs = cell.hard(0.0);
+    let pow: DataRhs = cell.data(&channels, 0.0, true);
+    let mul: DataRhs = cell.data(&channels, 0.0, false);
+    let (n, len) = (Model::nv(&hard), Model::nstates(&hard));
+    let xs = states(n, len, grid);
+    let nnz = Model::pattern(&hard).unwrap().0.len();
+    let passes = if grid { 40 } else { 25 };
+    let calls = (passes * xs.len()) as f64;
+
+    fn all<R: Model>(rhs: &R, xs: &[Vec<f64>], passes: usize, v_only: bool, len: usize) {
+        let mut out = vec![0.0; len];
+        for _ in 0..passes {
+            for x in xs {
+                if v_only {
+                    rhs.eval_v(1.0, black_box(x), &mut out[..rhs.nv()]);
+                } else {
+                    rhs.eval(1.0, black_box(x), &mut out);
+                }
+                black_box(&mut out);
+            }
+        }
+    }
+    fn jac<R: Model>(rhs: &R, xs: &[Vec<f64>], passes: usize, nnz: usize) {
+        let mut out = vec![0.0; nnz];
+        for _ in 0..passes {
+            for x in xs {
+                rhs.jacobian(1.0, black_box(x), &mut out);
+                black_box(&mut out);
+            }
+        }
+    }
+    let t = rounds(&mut [
+        &mut || all(&hard, &xs, passes, false, len),
+        &mut || all(&pow, &xs, passes, false, len),
+        &mut || all(&mul, &xs, passes, false, len),
+        &mut || all(&hard, &xs, passes, true, len),
+        &mut || all(&pow, &xs, passes, true, len),
+        &mut || all(&mul, &xs, passes, true, len),
+        &mut || jac(&hard, &xs, passes, nnz),
+        &mut || jac(&pow, &xs, passes, nnz),
+    ]);
+    let gates = [0, 1, 2].map(|k| differences(&t[k], &t[k + 3]));
+    let per_gate = 1e9 / calls / (len - n) as f64;
+    let per_call = 1e9 / calls;
+    if grid {
+        head(&format!(
+            "gates: one gate's rate, ns per call, on -120 to +60 mV in 0.1 mV steps \
+             ({} rounds)",
+            t[0].len()
+        ));
+        row("hard", "ns", per_gate, &gates[0], &gates[0]);
+        row("data", "ns", per_gate, &gates[1], &gates[0]);
+        return;
+    }
+    head(&format!(
+        "rhs: the 45-compartment cell, ns per call, 64 random states ({} rounds)",
+        t[0].len()
+    ));
+    row("equations, hard", "ns", per_call, &t[0], &t[0]);
+    row("equations, data pow", "ns", per_call, &t[1], &t[0]);
+    row("equations, data mul", "ns", per_call, &t[2], &t[0]);
+    row("voltages, hard", "ns", per_call, &t[3], &t[3]);
+    row("voltages, data pow", "ns", per_call, &t[4], &t[3]);
+    row("voltages, data mul", "ns", per_call, &t[5], &t[3]);
+    row("gates, hard", "ns", per_call, &gates[0], &gates[0]);
+    row("gates, data", "ns", per_call, &gates[1], &gates[0]);
+    row("Jacobian, hard", "ns", per_call, &t[6], &t[6]);
+    row("Jacobian, data", "ns", per_call, &t[7], &t[6]);
+}
+
+/// `search`: BinarySearch.m's halving search for the step threshold, as
+/// `threshold.halving_threshold` makes it, whole in the engine's integrator.
+fn search() {
+    let (cell, channels) = (Cell::read(&read("cell.txt")), read("channels.txt"));
+    let (y0, edges, tols) = (cell.array("y0"), cell.array("edges"), cell.array("tols"));
+    let (spike, limits) = (cell.array("spike"), cell.array("search"));
+    let events = Events {
+        spike: Some(Spike {
+            axon_col: spike[0] as usize,
+            factor: spike[1],
+        }),
+        settled: cell
+            .arrays
+            .get("settled")
+            .map(|s| Settled::new(s[0], s[1] as usize, s[2])),
+    };
+    let tols = (tols[0], tols[1], tols[2]);
+    let (max_i, zoom) = (limits[0], limits[1]);
+    fn halve<R: Model>(
+        it: &mut Integrator<R>,
+        y0: &[f64],
+        edges: &[f64],
+        tols: (f64, f64, f64),
+        events: &Events,
+        limits: (f64, f64),
+    ) -> f64 {
+        match it.halving(black_box(y0), edges, tols, events, limits) {
+            Ok(found) => found,
+            Err(_) => panic!("the search failed"),
+        }
+    }
+    let mut hard = Integrator::new(cell.hard(max_i)).unwrap();
+    let mut pow = Integrator::new(cell.data(&channels, max_i, true)).unwrap();
+    let mut mul = Integrator::new(cell.data(&channels, max_i, false)).unwrap();
+    let mut found = [0.0f64; 3];
+    let (f0, rest) = found.split_at_mut(1);
+    let (f1, f2) = rest.split_at_mut(1);
+    let t = rounds(&mut [
+        &mut || f0[0] = halve(&mut hard, &y0, &edges, tols, &events, (max_i, zoom)),
+        &mut || f1[0] = halve(&mut pow, &y0, &edges, tols, &events, (max_i, zoom)),
+        &mut || f2[0] = halve(&mut mul, &y0, &edges, tols, &events, (max_i, zoom)),
+    ]);
+    head(&format!(
+        "search: the step threshold by halving from {max_i} pA to a step of {zoom} pA, \
+         ms per search ({} rounds)",
+        t[0].len()
+    ));
+    row("hard", "ms", 1e3, &t[0], &t[0]);
+    row("data pow", "ms", 1e3, &t[1], &t[0]);
+    row("data mul", "ms", 1e3, &t[2], &t[0]);
+    println!(
+        "found [pA]: hard {}, data pow {}, data mul {}; Python's search {}",
+        found[0],
+        found[1],
+        found[2],
+        cell.array("python_threshold")[0]
+    );
+}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("gates") => equations(true),
+        Some("rhs") => equations(false),
+        Some("search") => search(),
+        _ => eprintln!("usage: channel-data gates | rhs | search"),
+    }
+}
