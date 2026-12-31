@@ -291,7 +291,26 @@ jobs:
       # coverage on Linux's 3.14 only: its sys.monitoring makes it cheap, and
       # before it the suite takes far longer with coverage on (#230). The 95%
       # gate is the coverage job's, on this data combined with pytest-slow's
-      - run: uv run pytest -q --junitxml=junit.xml ${{ matrix.pytest-args }} ${{ matrix.python == '3.14' && '--cov --cov-report=term' || '' }}
+      # Linux arm64 already runs the whole suite on every pull request.
+      # Run it once, split by location. Collecting in the source package
+      # catches imports even in modules marked repository. Running there
+      # also catches reads inside tests, however the path was spelled.
+      - name: Test the unpacked source package
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          uv run pytest -q -m repository
+          python=$(uv run python -c 'import sys; print(sys.executable)')
+          folder=$(mktemp -d)
+          uv build --sdist --out-dir "$folder"
+          cd "$folder"
+          tar -xzf msoaxon-*.tar.gz
+          cd msoaxon-*/
+          "$python" -m pytest -q tests
+        env:
+          MPLBACKEND: Agg
+      - if: matrix.os != 'ubuntu-24.04-arm'
+        run: uv run pytest -q --junitxml=junit.xml ${{ matrix.pytest-args }} ${{ matrix.python == '3.14' && '--cov --cov-report=term' || '' }}
         env:
           MPLBACKEND: Agg
       # no test of the suite may take over 30 s (#230). One entry is enough
