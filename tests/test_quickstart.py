@@ -84,7 +84,10 @@ def test_the_quickstarts_page_and_file_have_the_same_code():
 def many_runs(tmp_path, code):
     """Runs a script as a user does, on two cores."""
     script = tmp_path / "mine.py"
-    script.write_text(code.replace("0.2])", "0.2], workers=2)"), "utf-8")
+    code = code.replace("0.2])", "0.2], workers=2)")
+    assert ", cells)" in code  # msoaxon.batch, which has workers too
+    code = code.replace(", cells)", ", cells, workers=2)")
+    script.write_text(code, "utf-8")
     return subprocess.run(
         [sys.executable, str(script)],
         capture_output=True,
