@@ -7,6 +7,8 @@ with one compartment in each dendrite, cut short, made longer or numbered
 in another order.
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -261,3 +263,39 @@ def test_site_fractions_takes_the_spikes_of_its_own_cell():
     spike = initiation.Spike(3, 1.0, np.full(45, 1.0))
     assert initiation.site_fractions([spike]).ais == 1.0
     assert initiation.site_fractions([]).n_spikes == 0
+
+
+# --- Morphology: dendrites that the cell does not have -----------------------
+
+FIVE = renumbered(np.arange(5))
+
+
+@pytest.mark.parametrize("name", ["lateral", "medial"])
+@pytest.mark.parametrize(
+    ("numbers", "wrong"),
+    [([0], 0), ([1], 1), ([6], 6), ([4, 9], 9), ([-2], -2)],
+)
+def test_a_morphology_refuses_a_dendrite_that_it_does_not_have(
+    name, numbers, wrong
+):
+    assert refusal(
+        lambda: dataclasses.replace(FIVE, **{name: np.array(numbers)})
+    ) == (
+        f"{name} must hold compartments of the cell after the soma, 2..5 "
+        f"(1-indexed), got {wrong} ({name} of Morphology())"
+    )
+
+
+def test_a_morphology_takes_any_dendrite_that_it_has():
+    morph = dataclasses.replace(
+        FIVE, lateral=np.array([5, 2]), medial=np.array([4])
+    )
+    assert multi.compartments(morph, "dendrite").tolist() == [2, 4, 5]
+    assert dataclasses.replace(FIVE, lateral=[3]).lateral.tolist() == [3]
+
+
+def test_a_dendrite_set_behind_the_morphology_is_refused_at_its_use():
+    morph = dataclasses.replace(FIVE, lateral=np.array([5]))
+    object.__setattr__(morph, "lateral", np.array([9]))
+    text = refusal(lambda: multi.membrane(-68.0, morph=morph))
+    assert text.startswith("lateral must hold compartments of the cell")
