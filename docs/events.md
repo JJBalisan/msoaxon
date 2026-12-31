@@ -29,15 +29,15 @@ t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
 What it shares with the other stimuli: every onset is a breakpoint, the
 stimulus-free prefix before the first onset is cached, the settled stop (off by
 default) uses the slowest event's decay, and `two_cpt` maps node 1 to the soma
-and any other node to the axon. Two things it does differently, on purpose:
+and any other node to the axon. Two details matter when comparing inputs.
 
 - **It is not bit-identical to `EPSGpair`.** The pair multiplies amplitude and
   driving force after summing its two waveforms; a list sums per event. The
   right-hand sides agree to 1e-12, and a single event is bit-identical to the
-  matching `EPSG` (`tests/test_events.py`). The old names keep their own code
-  paths, which the golden traces pin.
-- **Each event drives its own compartment**, in `two_cpt` too, where `EPSG`
-  keeps `TwoCptODE.m`'s soma driving force even for axonal input.
+  matching `EPSG` (`tests/test_events.py`).
+- **Each conductance uses its own compartment's voltage.** In `two_cpt`
+  this also holds for an axonal `EPSG` or `EPSGpair`. For a pair split
+  between soma and axon, give each event its own site.
 
 **Rust.** It runs in the Rust right-hand side
 (`Stim::Events`, #107): the event arrays of `synaptic.event_arrays` are handed

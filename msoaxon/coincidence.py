@@ -126,12 +126,11 @@ class Relative:
     With the default time constants and sites and no inhibition or
     pre-pulse the reference is the plain pair's, as it always was.
 
-    In two_cpt a plain pair at the axon is driven by the soma's voltage
-    and an event there by the axon's own. The reference of a call with
-    events (not a function of your own) is there measured through events
-    wherever a site is the axon, at both sites if there are two, in
-    either order; with both at the soma it is the plain pair's. An
-    input_node2 is refused for a two_cpt.
+    In two_cpt every conductance uses its own compartment's voltage.
+    For reproducibility, an event source at the axon keeps an event
+    reference, including both sites of a split pair in either order.
+    A somatic pair alone uses the plain pair. A two_cpt accepts a second
+    site through events only.
 
     The reference is measured with the values given, as doubles: a
     float16 timing counts as the double of the same value.
@@ -2692,14 +2691,11 @@ def _reference(
     sites and no pre-pulse or IPSG, the reference is the plain pair it
     always was.
 
-    In two_cpt the plain pair at the axon is driven by the soma's voltage
-    and an event there by the axon's own, so the two are different drives.
-    The reference of a call with events is there measured through events
-    wherever a site is the axon, at both sites if there are two: the same
-    inputs give the same reference, in either order of the sites
-    (#428, choice 8). With both sites at the soma it is the
-    plain pair, which is the same drive. An input_node2 is refused for a
-    two_cpt, as before.
+    In two_cpt every conductance uses its own compartment's voltage.
+    For reproducibility, an event source at the axon keeps an event
+    reference, including both sites of a split pair in either order.
+    A somatic pair alone uses the plain pair. A two_cpt accepts a second
+    site through events only.
 
     In both models a source's two sites that are one compartment are one
     site (node2 = node is node2 = None), and a pre-pulse or an IPSG of no

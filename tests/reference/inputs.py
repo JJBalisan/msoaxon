@@ -157,11 +157,12 @@ class Input:
             soma = self.at == 0
             i = self.events(t, np.where(soma, V1, V2))
             return float(i[soma].sum()), float(i[~soma].sum())
-        i = 0.0 if self.stim == "none" else self.twocpt(t, V1)
+        voltage = V1 if into_soma else V2
+        i = 0.0 if self.stim == "none" else self.twocpt(t, voltage)
         return (i, 0.0) if into_soma else (0.0, i)
 
     def twocpt(self, t, V1):
-        """TwoCptODE.m's Iapp: driven by the soma's V1 wherever it enters."""
+        """V1 is the local voltage, as in two.applied_current (#583)."""
         start, stop, I = self.start, self.stop, self.I
         on = start <= t <= stop
         late = t - start

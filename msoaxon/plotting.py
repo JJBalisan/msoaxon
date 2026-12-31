@@ -713,10 +713,11 @@ def input_trace(
         graph["tEnd"],
         graph["Syn"],
     )
+    column = 0 if graph.get("inputNode", 1) == 1 else 1
     return np.array(
         [
-            two.applied_current(t, V1, graph["stimType"], s)
-            for t, V1 in zip(t2, x[:, 0], strict=True)
+            two.applied_current(t, voltage, graph["stimType"], s)
+            for t, voltage in zip(t2, x[:, column], strict=True)
         ]
     )
 
