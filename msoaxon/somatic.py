@@ -346,6 +346,8 @@ def rheobase_current(
     try:
         return _dispatch.unbounded(find, probes, guess, ceiling, factor, unit)
     except _bisect.FiresWithoutInputError as e:
+        if not _checks.ours(e):
+            raise  # a signal handler's, as it is (#646)
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
                 "somatic.rheobase_current",

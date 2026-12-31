@@ -42,6 +42,38 @@ def internal(module: str) -> bool:
     return module == "msoaxon" or module.startswith("msoaxon.")
 
 
+# The packages whose code an error of msoaxon's own may pass on its way to
+# the place that reads it (ours): msoaxon, and what msoaxon calls that calls
+# it back or raises for it (contextlib, SciPy's brentq, NumPy).
+_OUR_CODE = frozenset({"msoaxon", "numpy", "scipy"}) | sys.stdlib_module_names
+
+
+def ours(error: BaseException) -> bool:
+    """Whether msoaxon's own work raised `error`, in the call that asks.
+
+    One rule for every error that msoaxon reads, changes or takes for an
+    answer (#646). A signal's handler can raise an error of any class with
+    any text, also one of msoaxon's that it saved from an earlier call. Such
+    an error came through the handler's function, and one from a source or
+    another function of the caller's came through that. So the error is
+    ours only if every function it passed, from where it was raised to the
+    one that asks, belongs to msoaxon, NumPy, SciPy or Python itself. A
+    saved error keeps the functions of its first call as well, the caller's
+    among them.
+
+    Call it in the function that caught the error. Not seen: a handler
+    written in C, and one whose module has the name of a module of these
+    packages.
+    """
+    step = error.__traceback__
+    while step is not None:
+        module = step.tb_frame.f_globals.get("__name__")
+        if type(module) is not str or module.partition(".")[0] not in _OUR_CODE:
+            return False
+        step = step.tb_next
+    return True
+
+
 MODE_ENV = "MSOAXON_MODE"
 
 
@@ -1180,13 +1212,16 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
     made by fault(), or one whose text starts with an argument and "must"
     ("t_end must be > 0, got nan", "syn.gE must be finite, got nan": the
     argument is what stands before a dot or a bracket). Any other error,
-    one about a name that the function does not take, and one of an input
-    class (settle) stays as it is.
+    one about a name that the function does not take, one of an input
+    class (settle) and one that is not msoaxon's own (ours: a signal
+    handler's, a source's) stays as it is.
 
     Args:
         error: The error.
         numbers: The function it passes (numeric_arguments).
     """
+    if not ours(error):  # before anything of it is read
+        return
     found = getattr(error, "msoaxon_fault", None)
     if found is None:
         text = error.args[0] if len(error.args) == 1 else None
