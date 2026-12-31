@@ -8,13 +8,14 @@ import math
 
 import msoaxon_core
 import pytest
+import python_searches as reference
 
 from msoaxon import Multi, _bisect, resonance
 
 LEVEL = 10.0
 STEP = _bisect.SCAN_STEP
 BOTH = pytest.mark.parametrize(
-    "module", [_bisect, msoaxon_core], ids=["python", "rust"]
+    "module", [reference, msoaxon_core], ids=["python", "rust"]
 )
 
 # (v0, node, sine [Hz], duration [ms]): the lower edge [pA] of the range that
