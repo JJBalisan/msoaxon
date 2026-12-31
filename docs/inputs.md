@@ -57,8 +57,9 @@ For `Events`, put the time and the site in each event. The `start` and
 events either, but it is still checked. In `Two` and the default `Multi`
 it must be from 1 to 45, so 0 and 46 raise an error. In `Two`, event
 node 1 is the soma and nodes 2 to 45 all mean the axon compartment. An
-event uses the driving force at its own site. See [event timing](events.md) before moving an input earlier in
-a run, especially with a [cell still settling](cells.md#decide-whether-to-start-at-rest).
+event uses the driving force at its own site. See [event timing](events.md)
+before moving an input earlier in a run, especially with a
+[cell still settling](cells.md#decide-whether-to-start-at-rest).
 
 ## Search for a threshold
 
@@ -74,8 +75,8 @@ print(coincidence.coincident_threshold(Two(), events=pair))
 ```
 
 To vary the delay, find a window or keep inhibition fixed, pass an event
-source. The
-search calls it with `(delay, amp)` and uses the events it returns.
+source. The search calls it with `(delay, amp)` and uses the events it
+returns.
 `PairSource` sets each excitatory peak to `amp` nS, so this time the
 threshold is in nS per EPSG.
 
