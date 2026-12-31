@@ -142,3 +142,13 @@ def test_rin_steady_is_the_end_of_the_40_ms_step_not_steady():
     # as the docstring prints them: the h current sags it for seconds
     assert round(rin, 3) == 2.418 and round(held, 3) == 2.009
     assert 0.15 < rin / held - 1 < 0.25
+
+
+def test_peak_resistance_is_stable_when_the_solver_steps_move():
+    # Perturb the last bits of the initial voltage, as on another platform.
+    voltages = -68.0 + np.arange(-6, 7) * np.spacing(-68.0)
+    peaks = [
+        measure.passive_response(models.Two(v0=v)).rin_peak
+        for v in voltages.tolist()
+    ]
+    assert np.ptp(peaks) / np.mean(peaks) < 1e-5
