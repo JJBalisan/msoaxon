@@ -69,6 +69,16 @@ def test_a_run_that_starts_above_the_criterion_spikes_at_its_start():
     assert trains.crossing_times([1.0, 2.0, 3.0], x, 2) == (1.0, 2 + 11 / 21)
 
 
+def test_a_criterion_below_zero_counts_at_the_sample():
+    # The rule counts again once the axon is below the soma. With a
+    # criterion below 0 that sample is already above the criterion, so
+    # there is no crossing between two samples: the time is the next one.
+    x = np.array([[0.0, 5.0], [0.0, -1.0], [0.0, -0.5], [0.0, -3.0]])
+    times = trains.crossing_times([1.0, 2.0, 3.0, 4.0], x, 2, criterion=-2.0)
+    assert times == (1.0, 3.0)
+    assert len(times) == spiking.count_spikes(x[:, 0], x[:, 1], -2.0)
+
+
 @pytest.mark.parametrize("site", [1, 3, 0, 2.5, True])
 def test_a_site_that_is_no_axon_column_is_refused(site):
     with pytest.raises((ValueError, TypeError), match="site"):
