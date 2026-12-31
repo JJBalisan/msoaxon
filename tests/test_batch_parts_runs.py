@@ -1,9 +1,12 @@
 """What a second review of batch parts found, each as a test (#346)."""
 
+import compileall
 import functools
 import importlib
 import inspect
+import io
 import os
+import pathlib
 import pkgutil
 import re
 import shutil
@@ -391,3 +394,91 @@ def test_every_module_is_imported_before_the_files_are_compared():
     )
     cmd = [sys.executable, "-c", code]
     assert subprocess.check_output(cmd, text=True, timeout=60) == "plotting\n"
+
+
+# --- a third review ----------------------------------------------------------
+
+
+def test_files_that_are_not_the_packages_do_not_count(copied):
+    folder, run = copied
+    assert run("0").returncode == 0
+    package = folder / "msoaxon"
+    for name in (
+        ".vscode/settings.json",
+        ".ipynb_checkpoints/measure-checkpoint.py",
+        "data/.ipynb_checkpoints/coupling-checkpoint.json",
+        "notes/other.py",
+    ):
+        (package / name).parent.mkdir(exist_ok=True)
+        (package / name).write_text("1")
+    assert run("1").returncode == 0
+    assert run("join").stdout == "2\n"
+    edit(package / "data/coupling.json", "{", "{ ")
+    assert "different code (package)" in run("0").stderr
+
+
+def test_every_module_and_data_file_is_in_a_folder_that_counts():
+    root = pathlib.Path(m.__file__).parent
+    files = [
+        path.relative_to(root)
+        for suffix in ("py", "json")
+        for path in root.rglob(f"*.{suffix}")
+    ]
+    folders = {f.parent for f in files if not str(f).startswith(".")}
+    assert folders == {pathlib.Path(), pathlib.Path("data")}
+
+
+def test_a_package_without_its_source_is_refused(copied):
+    folder, run = copied
+    compileall.compile_dir(folder / "msoaxon", legacy=True, quiet=2)
+    for path in (folder / "msoaxon").glob("*.py"):
+        path.unlink()
+    assert "source files" in run("0").stderr
+    assert not (folder / "saved").exists()
+
+
+def test_unfinished_and_missing_parts_are_named_at_once(tmp_path):
+    for k in (0, 1, 3):
+        m.batch_part(plus, CELLS * 3, tmp_path, k, 5, workers=1)
+    (path,) = tmp_path.glob("1-*.rows")
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(ValueError, match=r"3 of 5 parts .*: 1, 2, 4\. "):
+        m.join_batch(tmp_path)
+    m.batch_part(plus, CELLS, tmp_path / "many", 7, 2**32, workers=1)
+    m.batch_part(plus, CELLS, tmp_path / "many", 1, 2**32, workers=1)
+    next((tmp_path / "many").glob("1-*.rows")).unlink()
+    some = r"4294967295 of 4294967296 .*: 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, \.\.\."
+    with pytest.raises(ValueError, match=some):
+        m.join_batch(tmp_path / "many")
+
+
+def test_a_journal_that_grows_while_it_is_read(tmp_path, monkeypatch):
+    """As one that is being copied: its last record is not there yet."""
+    m.batch_part(plus, CELLS, tmp_path, 0, 1, workers=1)
+    (path,) = tmp_path.glob("*.rows")
+    whole = path.read_bytes()
+    there = 0
+
+    class Growing(io.BytesIO):
+        """Ends at `there` in one read, and has it all in the next."""
+
+        def read(self, size):
+            at = self.tell()
+            if at < there < at + size:
+                size = there - at
+            return super().read(size)
+
+    opened = _parts._open
+    monkeypatch.setattr(
+        _parts,
+        "_open",
+        lambda p: Growing(whole) if p.suffix == ".rows" else opened(p),
+    )
+    cut = 0
+    for there in range(1, len(whole)):  # noqa: B007
+        try:
+            m.join_batch(tmp_path)  # cut between two reads, it has all rows
+        except ValueError as e:
+            assert "not finished: 0" in str(e)  # never that it is damaged
+            cut += 1
+    assert cut > len(whole) / 2
