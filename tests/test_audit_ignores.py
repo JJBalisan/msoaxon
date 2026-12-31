@@ -136,7 +136,6 @@ def test_the_repositorys_list_is_valid_and_fits_the_lock():
         "docutils",
         "pillow",
         "soupsieve",
-        "tables",
     }
 
 
