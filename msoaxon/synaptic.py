@@ -997,14 +997,14 @@ def _not_a_pair(name: str, tau: Any) -> str:
     )
 
 
-def _inv_peak(tau: Any, finite: bool = False, name: str = "tau") -> float:
+def _inv_peak(tau: Any, finite: bool = False, name: str = "") -> float:
     """epsg_inv_peak's body: tau is read as it always was, once.
 
     A run reads the time constants from its SynParams whatever its
     stimulus, and a step with kinetics that no EPSG could have still
     runs (nan is its factor). With `finite`, for the public function,
-    the two that were read must be finite. `name` is the argument's, for the
-    error about a nested one.
+    the two that were read must be finite. `name` is that of a run's
+    argument, for the error about a nested one.
     """
     # as a tuple, as a run reads them (tuple(epsg_tau)): a list or an
     # array of the default kinetics is the default kinetics
@@ -1017,7 +1017,7 @@ def _inv_peak(tau: Any, finite: bool = False, name: str = "tau") -> float:
     try:
         rise, decay = map(float, pair)
     except TypeError:
-        if not any(map(_checks.holds_many, pair)):
+        if not name or not any(map(_checks.holds_many, pair)):
             raise
         raise TypeError(_not_a_pair(name, tau)) from None
     if finite:
