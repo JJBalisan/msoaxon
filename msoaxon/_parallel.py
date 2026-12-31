@@ -953,10 +953,8 @@ def map_tasks(
         return [fn(t) for t in tasks]  # each task read at its turn
     if problem := _unfindable(fn):
         raise TypeError(problem)
-    if one_blas_thread or _only_own(fn, tasks, _sendable()):
-        pool = process_pool(workers, one_blas_thread=True)
-    else:
-        pool = process_pool(workers)
+    one = one_blas_thread or _only_own(fn, tasks, _sendable())
+    pool = process_pool(workers, **({"one_blas_thread": True} if one else {}))
     try:
         done = _map(pool, fn, tasks, chunksize, own=True)
     except BaseException:
