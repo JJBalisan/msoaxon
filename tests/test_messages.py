@@ -831,6 +831,12 @@ def test_no_worker_at_all_names_the_usual_cause(monkeypatch, cause):
 NO_REPLY = "did not receive acknowledgement of fd"
 
 
+waits_for_a_reply = pytest.mark.skipif(
+    not hasattr(reduction, "ACKNOWLEDGE"),
+    reason="Python 3.14 waits for no reply, and Windows has no fork server",
+)
+
+
 def _no_reply(monkeypatch):
     """Raises macOS's error for a dead fork server, from Python's own code.
 
@@ -849,9 +855,7 @@ def _no_reply(monkeypatch):
         reduction.sendfds(Socket(), [])
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Windows has no fork server"
-)
+@waits_for_a_reply
 def test_a_fork_server_that_died_names_the_usual_cause(monkeypatch):
     # macOS, Python 3.13 (#584)
     with _parallel.process_pool(1) as pool:
@@ -864,9 +868,7 @@ def test_a_fork_server_that_died_names_the_usual_cause(monkeypatch):
         assert str(e.value.__cause__) == NO_REPLY
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Windows has no fork server"
-)
+@waits_for_a_reply
 def test_a_dead_fork_server_of_the_callers_own_pool_is_not_ours(monkeypatch):
     def tasks():
         with _parallel.process_pool(1) as other:
