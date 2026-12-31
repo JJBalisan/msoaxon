@@ -369,14 +369,17 @@ def _last_node(shape: Any) -> int | None:
     """
     if shape is None:
         return constants.N_CPT
-    if type(shape) is not multi.Morphology or type(shape.n) is not int:
+    if type(shape) is not multi.Morphology:
         return None
-    for dendrite in (shape.lateral, shape.medial):
+    n, dendrites = shape.n, (shape.lateral, shape.medial)  # each read once
+    if type(n) is not int:
+        return None
+    for dendrite in dendrites:
         if dendrite is not None and not (
             type(dendrite) is np.ndarray and dendrite.dtype.kind in "iu"
         ):
             return None
-    return multi._last_node(shape)
+    return multi._last_node(n, *dendrites)
 
 
 def _runnable(cell: Any) -> None:

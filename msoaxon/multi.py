@@ -3086,21 +3086,25 @@ def _cut_at_stretch(
     return [*onsets, until], min(start, until)
 
 
-def _last_node(morph: Any) -> int:
-    """Returns the last compartment that a run of `morph` reads as its node.
+def _last_node(n: int, lateral: Any, medial: Any) -> int:
+    """Returns the last compartment that a run reads as its node.
 
-    The cell's own number of compartments, not the default chain's 45
-    (#606): 45 for LUMPED and with_axon(), 46 with a hillock, and what a
-    Morphology built by hand says. Spikes are read on the soma and the
-    axon, so with dendrites it is the compartment before the first of
-    them: with_dendrites() appends them after the axon, and its last
-    node stays 45. For a Morphology itself: mso_axon reads one of a
-    class of the caller's as in 2.0.
+    The cell's own number of compartments `n`, not the default chain's
+    45 (#606): 45 for LUMPED and with_axon(), 46 with a hillock, and
+    what a Morphology built by hand says. Spikes are read on the soma
+    and the axon, so with dendrites (`lateral`, `medial`: 1-indexed
+    numbers or None) it is the compartment before the first of them:
+    with_dendrites() appends them after the axon, and its last node
+    stays 45. A number that is no compartment of the cell after the
+    soma, which nothing refuses in a Morphology, is not counted.
     """
-    last = morph.n
-    for dendrite in (morph.lateral, morph.medial):
-        if dendrite is not None and np.size(dendrite):
-            last = min(last, int(np.min(dendrite)) - 1)
+    last = n
+    for dendrite in (lateral, medial):
+        if dendrite is not None:
+            numbers = np.asarray(dendrite)
+            numbers = numbers[(numbers >= 2) & (numbers <= last)]
+            if numbers.size:
+                last = int(numbers.min()) - 1
     return last
 
 
@@ -3350,7 +3354,7 @@ def mso_axon(
         n_max=morph.n,
         # one of a class of the caller's as in 2.0, which took it for
         # the default chain: its labels, for a hillock, and no other field
-        node_max=_last_node(morph)
+        node_max=_last_node(morph.n, morph.lateral, morph.medial)
         if type(morph) is Morphology
         else C.N_CPT + ("hillock" in morph.labels),
         listed=_common.MULTI_MODEL_TYPES,
