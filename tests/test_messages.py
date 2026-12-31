@@ -1333,7 +1333,9 @@ def test_scan_does_not_rename_a_key_equal_to_model():
 
 
 def test_search_does_not_rename_a_key_equal_to_i():
-    _dispatch.refuse_handed_on({Alias("_I"): 1})
+    with pytest.raises(TypeError) as caught:
+        _dispatch.refuse_handed_on({Alias("_I"): 1})
+    assert "use amp=" not in str(caught.value)
 
 
 @pytest.mark.parametrize("cell", [Two(), Multi()])
