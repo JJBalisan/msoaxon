@@ -128,7 +128,7 @@ def not_the_release(version: str, citation: Citation) -> list[str]:
     out = []
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         out.append(f"the installed msoaxon {version} is not a release")
-    if pathlib.Path(msoaxon.__file__).parents[1] != REPO:
+    if pathlib.Path(msoaxon.__file__).resolve().parents[1] != REPO:
         out.append("the installed msoaxon is not the one of this checkout")
     if f"v{version}" not in _git("tag", "--points-at", "HEAD").split():
         out.append(f"the checkout is not at the tag v{version}")

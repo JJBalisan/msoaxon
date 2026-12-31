@@ -236,6 +236,20 @@ def test_only_a_clean_checkout_of_the_tag_is_the_release(deposit, monkeypatch):
     assert "names version 2.0.0" in other
 
 
+def test_a_checkout_behind_a_link_is_this_one(deposit, monkeypatch, tmp_path):
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(ROOT, target_is_directory=True)
+    except OSError:
+        pytest.skip("no right to make a link (Windows)")
+    citation = deposit.read_citation((ROOT / "CITATION.cff").read_text("utf-8"))
+    for root, same in ((link, True), (tmp_path, False)):
+        file = str(root / "msoaxon/__init__.py")
+        monkeypatch.setattr(deposit.msoaxon, "__file__", file)
+        said = " ".join(deposit.not_the_release("2.1.0", citation))
+        assert ("not the one of this checkout" not in said) == same
+
+
 def test_the_agreement_is_the_documentations(deposit):
     models = (ROOT / "docs/models.md").read_text("utf-8")
     text = deposit.agreement(models)
