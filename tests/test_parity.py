@@ -27,7 +27,7 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _fast, multi, two
+from msoaxon import Multi, _fast, multi, run, two
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
@@ -290,12 +290,27 @@ def test_fixtures_without_the_github_fields_are_refused():
 
 
 def test_p3f_runs_at_the_tighter_solver_tolerance():
-    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
-    # and native mode both gave 4.7633 MOhm (4.7621 and 4.7567 at 1e-8)
+    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11
     got = runpy.run_path(str(PARITY))["p3f"]()
-    assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
+    # 4.763784 at tol 1e-12 and steps of 0.005 ms, where a linear reading
+    # between the steps agrees to 3e-6
+    assert got["P3f/rin_peak"] == pytest.approx(4.763784, rel=1e-6)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
+
+
+def test_p3f_read_linearly_is_the_stored_references():
+    # Up to #570 the peak was read linearly between the solver's steps, and
+    # so is the stored 4.763316: the same reading compares like with like.
+    # 1.x's exact and native mode both gave 4.7633 MOhm so (#181)
+    cell = Multi(tol=runpy.run_path(str(PARITY))["P3F_TOL"])
+    grid = np.linspace(5, 44.9, 200001)
+    step, rest = (
+        np.interp(grid, t, x[:, 0])
+        for t, x in (run(cell, "step", 5, 45, amp, 50) for amp in (-2.0, 0.0))
+    )
+    peak = np.max((step - rest) / -2.0) * 1e3
+    assert peak == pytest.approx(4.76332, rel=1e-5)
 
 
 def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(

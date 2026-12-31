@@ -46,6 +46,6 @@ def test_the_examples_run_in_page_order_with_their_quoted_numbers():
     quoted = []
     for name, block in blocks:
         quoted += run_block(block, scope, name)
-    assert len(quoted) == 2  # 3851 pA and 4.7633 MΩ
+    assert len(quoted) == 2  # 3851 pA and 4.7638 MΩ
     for shown, value in quoted:
         assert f"{value:.{len(shown[2] or '')}f}" == shown[1]

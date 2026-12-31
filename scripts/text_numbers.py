@@ -339,8 +339,8 @@ def deprived_ais() -> Numbers:
     "1e-6) and 215.26 and {us} for the Myoga EPSG at the 50% criterion. "
     "`GOLDWYN_2019`'s rheobase is 2069.6 "
     "and {pA} pA",
-    "(`passive_response`'s default −2 pA step) is 4.8690 and {MOhm} MΩ; both "
-    "give {MOhm} at rtol 1e-10",
+    "(`passive_response`'s default −2 pA step) is {MOhm} MΩ and at rtol "
+    "1e-10 {MOhm}, so its first four digits are settled",
     "on a grid of 20001 points it is {=} ms at 1e-6 and {=} at 1e-8 and "
     "1e-10, and on `passive_response`'s default grid {=}, {=} and {=}. The "
     "golden tolerance",

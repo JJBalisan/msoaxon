@@ -561,7 +561,7 @@ does:
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
-| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.6 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
 | Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
 | Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
 | Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |
@@ -610,7 +610,7 @@ Values below are for Ra = 100 → 200.
 
 | | Totals conserved, 100 → 200 | KLT from soma density, 100 → 200 |
 |---|---|---|
-| Soma input resistance, end of a 40 ms step / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.6 → 5.0 / 7.8 MΩ |
+| Soma input resistance, end of a 40 ms step / peak | 2.6 / 4.8 → 2.8 / 5.0 MΩ | 4.9 / 7.7 → 5.0 / 7.8 MΩ |
 | Unitary EPSG at soma: size, half-width | 5.1 mV, 527 µs → 5.8 mV, 476 µs | 6.2 mV, 691 µs → 7.0 mV, 624 µs |
 | Same EPSG at mid-dendrite: size, half-width | 4.1 mV, 536 µs → 3.5 mV, 529 µs | 5.3 mV, 697 µs → 4.7 mV, 687 µs |
 | Mid / soma EPSP size | 0.79 → 0.60 | 0.84 → 0.67 |

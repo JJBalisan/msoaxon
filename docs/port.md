@@ -106,7 +106,7 @@ somatic.rheobase_current(Two())  # 3851 pA
 somatic.rheobase_current(
     Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
 )
-measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7633 MΩ
+measure.passive_response(Multi(tol=1e-11)).rin_peak  # 4.7638 MΩ
 ```
 
 `msoaxon.run(cell, stim, start, stop, amp, t_end)` is one run, returning
