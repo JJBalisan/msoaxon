@@ -1678,7 +1678,7 @@ mod tests {
         let before = format!("{:?}", it.problem.eqn.rhs);
         let failed: Result<(), RunError> = it.or_undo((0.0, 1.0), |it| {
             it.problem.eqn.rhs.set_amp(7.0).unwrap();
-            Err((0.0, 1.0, CoreError("no".into())))
+            Err((0.0, 1.0, CoreError::Other("no".into())))
         });
         assert!(failed.is_err());
         assert_eq!(format!("{:?}", it.problem.eqn.rhs), before);
@@ -1696,7 +1696,7 @@ mod tests {
         let mut v = vec![1.0];
         append(&mut v, &[2.0, 3.0]).unwrap();
         assert_eq!(v, [1.0, 2.0, 3.0]);
-        let e = no_memory(1 << 20).0;
+        let e = no_memory(1 << 20).to_string();
         assert_eq!(
             e,
             "Unable to allocate 8.000 MiB for an array of 1048576 floats"
@@ -1918,7 +1918,11 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!((a, b), (1.0, 1.0));
-        assert!(e.0.starts_with("need t0 < t1"), "{}", e.0);
+        assert!(
+            e.to_string().starts_with("need t0 < t1"),
+            "{}",
+            e.to_string()
+        );
     }
 
     #[test]
@@ -1937,9 +1941,12 @@ mod tests {
             it.run_segments(&y0, &edges, 1e-6, 1e-8, 0.5, H0, &ev)
         };
         let whole = run(u32::MAX).unwrap();
-        assert_eq!(run(3), Err((0.0, 5.0, CoreError(STOPPED.into()))));
+        assert_eq!(run(3), Err((0.0, 5.0, CoreError::Other(STOPPED.into()))));
         let last = whole.t.len() as u32 - 1; // one step per row but the first
-        assert_eq!(run(last), Err((5.0, 10.0, CoreError(STOPPED.into()))));
+        assert_eq!(
+            run(last),
+            Err((5.0, 10.0, CoreError::Other(STOPPED.into())))
+        );
         assert_eq!(run(last + 1).unwrap(), whole);
     }
 
@@ -1963,7 +1970,7 @@ mod tests {
         };
         let edges = [0.0, t_end, t_end]; // the last segment fails
         let (pair, low) = ((0.2, 0.2), f64::NEG_INFINITY);
-        let refused = |b: f64| Err((0.0, b, CoreError("busy".into())));
+        let refused = |b: f64| Err((0.0, b, CoreError::Other("busy".into())));
         // each method, with an error after its first change if asked to fail
         let search = |it: &mut Integrator, fail, scan| {
             let (edges, search) = (&edges[..2 + usize::from(fail)], (7.0, 1e3, 0.5, 1.25));
@@ -2083,7 +2090,8 @@ mod tests {
                 let (a, b, e) = got.unwrap_err();
                 assert_eq!((a, b), (0.0, t_end));
                 assert!(
-                    e.0.starts_with("every onset of a pair must be finite"),
+                    e.to_string()
+                        .starts_with("every onset of a pair must be finite"),
                     "{e}"
                 );
             }
@@ -2092,7 +2100,11 @@ mod tests {
             table.t[2] = bad;
             let got = it.event_trials([table], &y0, t_end, tols, stops, prefix);
             let (_, _, e) = got.unwrap_err();
-            assert!(e.0.starts_with("every event onset must be finite"), "{e}");
+            assert!(
+                e.to_string()
+                    .starts_with("every event onset must be finite"),
+                "{e}"
+            );
         }
     }
 
@@ -2127,7 +2139,11 @@ mod tests {
         assert_eq!(solve(2).unwrap(), free);
         // one step still cannot pass it
         let e = solve(0).map(|r| r.t.len()).unwrap_err();
-        assert!(e.0.contains("nonlinear solver failures (1)"), "{}", e.0);
+        assert!(
+            e.to_string().contains("nonlinear solver failures (1)"),
+            "{}",
+            e.to_string()
+        );
     }
 
     #[test]
@@ -2944,7 +2960,7 @@ mod tests {
         // a cap diffsol cannot step is an error, not a hang
         let free = Events::default();
         let e = it.run(&state(), t0, t0 + 1.0, TOL, TOL, 1e-9, H0, &free);
-        assert!(e.unwrap_err().0.contains("max_step is too short"));
+        assert!(e.unwrap_err().to_string().contains("max_step is too short"));
     }
 
     #[test]

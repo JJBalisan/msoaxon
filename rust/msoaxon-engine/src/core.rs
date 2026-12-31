@@ -2788,7 +2788,11 @@ pub(crate) mod tests {
     fn the_times_of_a_stimulus_are_checked_as_python_checks_them() {
         // #435: a NaN time was a resting run, or a derivative of NaN
         let (nan, inf) = (f64::NAN, f64::INFINITY);
-        let said = |kind: &str, start, stop| check_stim_times(kind, start, stop).err().map(|e| e.0);
+        let said = |kind: &str, start, stop| {
+            check_stim_times(kind, start, stop)
+                .err()
+                .map(|e| e.to_string())
+        };
         let kinds = [
             "step",
             "ramp",
@@ -2825,7 +2829,7 @@ pub(crate) mod tests {
             ..StimSpec::default()
         };
         let e = MultiRhs::new(model_params(), &spec).unwrap_err();
-        assert_eq!(e.0, "start must be finite, got nan");
+        assert_eq!(e.to_string(), "start must be finite, got nan");
     }
 
     #[test]
@@ -3330,7 +3334,9 @@ pub(crate) mod tests {
                 ..StimSpec::default()
             };
             edit(&mut spec);
-            MultiRhs::new(model_params(), &spec).err().map(|e| e.0)
+            MultiRhs::new(model_params(), &spec)
+                .err()
+                .map(|e| e.to_string())
         };
         assert_eq!(build(&|_| {}), None);
         assert_eq!(
@@ -3380,7 +3386,7 @@ pub(crate) mod tests {
             ..model_params()
         };
         let e = MultiRhs::new(none, &StimSpec::default()).unwrap_err();
-        assert_eq!(e.0, "need one compartment or more, got 0");
+        assert_eq!(e.to_string(), "need one compartment or more, got 0");
     }
 
     #[test]
@@ -3388,7 +3394,7 @@ pub(crate) mod tests {
         // `interp` used to panic on it: no sample is at or below any t (#435)
         let build = |t: &[f64]| {
             Table::from_columns("Synaptic", &Some(t.to_vec()), &Some(vec![0.0; t.len()]))
-                .map_err(|e| e.0)
+                .map_err(|e| e.to_string())
         };
         let nan = f64::NAN;
         let msg = Err("t_syn must not start with nan".to_string());

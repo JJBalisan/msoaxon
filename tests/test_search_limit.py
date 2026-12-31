@@ -154,7 +154,7 @@ def solver_fails_at(monkeypatch, amps):
 
         def rust(*b, **more):
             if with_input and now and now[-1] in amps:
-                raise RuntimeError(FAILED)
+                raise _fast._ext.SolverError(FAILED)
             return call(*b, **more)
 
         return solver(rust, *a, **kw)
@@ -1385,7 +1385,7 @@ def test_a_failure_is_claimed_in_the_solvers_call_and_nowhere_else():
     own = _bisect.Own()
 
     def solver():
-        raise RuntimeError(FAILED)
+        raise _fast._ext.SolverError(FAILED)
 
     def argument():
         raise failure(own=None)  # the solver's, from a caller's code

@@ -988,20 +988,20 @@ def test_native_argument_errors_stay_value_errors():
 
 
 @pytest.mark.parametrize(
-    ("message", "raised"),
+    ("error", "raised"),
     [
-        ("diffsol: Sparsity error", RuntimeError),
-        ("the pattern indexes 3 of its 4 entries", ValueError),
+        (_fast._ext.SolverBuildError("diffsol: Sparsity error"), RuntimeError),
+        (ValueError("the pattern indexes 3 of its 4 entries"), ValueError),
     ],
 )
-def test_building_the_integrator_maps_diffsol_errors_too(message, raised):
+def test_building_the_integrator_maps_diffsol_errors_too(error, raised):
     # the first segment builds the integrator; diffsol failing there is a
     # solver failure like one during the run, a check of ours is not
     class Rhs:
         def integrator(self):
-            raise ValueError(message)
+            raise error
 
-    with pytest.raises(raised, match=message) as e:
+    with pytest.raises(raised, match=str(error)) as e:
         _fast.Native(Rhs()).segment(0.0, 1.0, np.zeros(7), 1e-8, 1e-8, 0.8)
     if raised is RuntimeError:
         assert str(e.value).startswith("integration failed on [0.0, 1.0]")

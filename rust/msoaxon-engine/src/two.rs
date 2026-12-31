@@ -1345,9 +1345,12 @@ pub(crate) mod tests {
         let mut map: HashMap<String, f64> = HashMap::new();
         map.insert("gC".to_string(), 1.0);
         let e = TwoParams::from_map(&map).unwrap_err();
-        assert!(e.0.starts_with("missing two_cpt parameter"), "{e}");
+        assert!(
+            e.to_string().starts_with("missing two_cpt parameter"),
+            "{e}"
+        );
         map.insert("gc".to_string(), 1.0);
         let e = TwoParams::from_map(&map).unwrap_err();
-        assert_eq!(e.0, "unknown two_cpt parameter \"gc\"");
+        assert_eq!(e.to_string(), "unknown two_cpt parameter \"gc\"");
     }
 }
