@@ -61,8 +61,9 @@ def _import_ext(
 
     Raises:
         ImportError: It is missing, does not load (a wheel built for another
-            Python or architecture, a missing symbol) or has another version;
-            the message says which, and the command that repairs it.
+            Python or architecture, a missing symbol), has another version
+            or is an older build of this one, without a name that is used
+            here; the message says which, and the command that repairs it.
     """
     try:
         ext = import_module("msoaxon_core")
@@ -79,7 +80,16 @@ def _import_ext(
     theirs = getattr(ext, "__version__", None)
     installed = _installed("msoaxon-core", version)
     if theirs == ours and installed in (ours, None):
-        return ext
+        # a version covers many states of the source between two releases
+        names = ("SolverBuildError", "SolverError")
+        lacks = [name for name in names if not hasattr(ext, name)]
+        if not lacks:
+            return ext
+        raise _import_error(
+            f"cannot use the msoaxon-core {theirs} that is loaded: it was "
+            "built from older source of the same version (it has no "
+            f"{' and no '.join(lacks)}). Restart Python after the repair"
+        )
     if installed != ours:
         raise _import_error(
             "cannot use the installed msoaxon-core "
