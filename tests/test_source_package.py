@@ -59,14 +59,38 @@ def test_a_test_file_that_reads_what_is_left_out_is_marked():
     assert all(found.values()), found
 
 
-@pytest.mark.repository("the pull request workflow")
-def test_pull_requests_run_the_suite_in_the_source_package():
-    workflow = REPO / ".github" / "workflows" / "test.yml"
-    text = workflow.read_text(encoding="utf-8")
+WORKFLOW = REPO / ".github" / "workflows" / "test.yml"
+
+
+def _check_package_run(text: str) -> None:
+    """Asserts that the workflow runs every test on a pull request."""
     assert "  pull_request:" in text
     assert '"os": "ubuntu-24.04-arm"' in text
     build = text.index("uv build --sdist")
     unpack = text.index("tar -xzf", build)
     enter = text.index("cd msoaxon-*/", unpack)
     assert 'python" -m pytest -q tests' in text[enter:]
-    assert 'pytest -q -m repository' in text
+    assert "pytest -q -m repository" in text
+
+
+@pytest.mark.repository("the pull request workflow")
+def test_pull_requests_run_the_suite_in_the_source_package():
+    _check_package_run(WORKFLOW.read_text(encoding="utf-8"))
+
+
+@pytest.mark.repository("the pull request workflow")
+@pytest.mark.parametrize(
+    ("call", "less"),
+    [
+        ("-m pytest -q tests\n", '-m pytest -q tests -m "not slow"\n'),
+        ("-m pytest -q tests\n", "-m pytest -q tests \\\n  -k docs\n"),
+        ("-m pytest -q tests\n", "-m pytest -q tests/test_docs.py\n"),
+        ("-m pytest -q tests\n", "-m pytest -q tests || true\n"),
+        ("pytest -q -m repository\n", "pytest -q -m repository -k docs\n"),
+    ],
+)
+def test_a_call_that_leaves_tests_out_is_found(call, less):
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert text.count(call) == 1
+    with pytest.raises(AssertionError):
+        _check_package_run(text.replace(call, less))
