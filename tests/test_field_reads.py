@@ -283,7 +283,7 @@ READS = {
         AS_1X,
         ["e.e_rev", "e.g", "e.node", "e.tau"],
     ),
-    "coincidence.py::_jittered": (AS_1X, ["e.e_rev", "e.t"]),
+    "coincidence.py::_jittered": (AS_1X, ["e.e_rev", "e.g", "e.t"]),
     "coincidence.py::_probability_events": (AS_1X, ["e.t"]),
     "coincidence.py::_resolve_criterion": (
         AS_1X,
