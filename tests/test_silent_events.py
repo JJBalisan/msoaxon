@@ -2,8 +2,10 @@
 
 So the draws of the events after it, and of the trials after its trial, are
 the same with and without it. It keeps its own onset: neither `jitter` nor
-`inh_jitter` moves it. Seeded results without such an event are pinned
-elsewhere (test_driver.py, test_pair_delay_in_run.py, published_counts.json).
+`inh_jitter` moves it. That holds for an Event itself. An event of a class of
+the caller's always draws its onset, as before. Seeded results without a silent
+event are pinned elsewhere (test_driver.py, test_pair_delay_in_run.py,
+published_counts.json).
 """
 
 import dataclasses
@@ -68,11 +70,10 @@ def with_event(make, place):
 
 
 @pytest.mark.parametrize("g", SILENT)
-@pytest.mark.parametrize("cls", [Event, Theirs])
 @pytest.mark.parametrize("e_rev", [0.0, -80.0], ids=["epsg", "ipsg"])
 @pytest.mark.parametrize("place", [0, 1, 2])
-def test_a_silent_event_uses_no_draw(monkeypatch, g, cls, e_rev, place):
-    more = with_event(lambda d: cls(4.9 + d, 1, g, e_rev=e_rev), place)
+def test_a_silent_event_uses_no_draw(monkeypatch, g, e_rev, place):
+    more = with_event(lambda d: Event(4.9 + d, 1, g, e_rev=e_rev), place)
     plain, state = drawn(monkeypatch, AXON)
     trials, state_with = drawn(monkeypatch, more)
     assert state_with == state
@@ -186,9 +187,8 @@ def test_a_bad_silent_event_is_still_refused(bad, says):
         )
 
 
-@pytest.mark.parametrize("cls", [Event, Theirs])
 @pytest.mark.parametrize("seed", [1, 2])
-def test_a_silent_event_is_checked_at_its_own_onset(cls, seed):
+def test_a_silent_event_is_checked_at_its_own_onset(seed):
     # The run ends at 20 ms. With jitter seed 1 put both onsets after the
     # end (refused) and seed 2 both before it (accepted)
     def call(t):
@@ -196,7 +196,7 @@ def test_a_silent_event_is_checked_at_its_own_onset(cls, seed):
             Two(),
             [0.0],
             6.3,
-            events=(cls(t, 1, 0.0),),
+            events=(Event(t, 1, 0.0),),
             n_trials=1,
             seed=seed,
             workers=1,
@@ -207,11 +207,10 @@ def test_a_silent_event_is_checked_at_its_own_onset(cls, seed):
     assert call(19.999).tolist() == [0.0]
 
 
-@pytest.mark.parametrize("cls", [Event, Theirs])
-def test_a_source_s_own_scaling_can_silence_an_event(monkeypatch, cls):
+def test_a_source_s_own_scaling_can_silence_an_event(monkeypatch):
     # half of the trials: those with an amplitude below the mean
     def source(delay, amp):
-        return (cls(5.0, 1, max(amp - 6.3, 0.0)), Event(6.0, 1, 1.0))
+        return (Event(5.0, 1, max(amp - 6.3, 0.0)), Event(6.0, 1, 1.0))
 
     trials, state = drawn(monkeypatch, source)
     quiet = [e.t for e in silent(trials)]
@@ -226,80 +225,105 @@ def test_a_source_s_own_scaling_can_silence_an_event(monkeypatch, cls):
     assert same.bit_generator.state == state
 
 
-def read_log(e, monkeypatch, g_of=None):
-    """Makes the caller's own `e` log its reads; `g_of(n)` is its nth g.
+# --- events of a class of the caller's: as before #477 -----------------------
 
-    Only of this one object: the events that msoaxon makes of it are read
-    further on, as often as before.
-    """
-    reads = []
+
+class Tiny(float):
+    """A conductance that says it equals what is near it."""
+
+    def __eq__(self, other):
+        return abs(float(self) - float(other)) < 1e-6
+
+    __hash__ = float.__hash__
+
+
+@dataclasses.dataclass(frozen=True)
+class Marker(Event):
+    """An event whose g is an argument of the class, but no field."""
+
+    g: dataclasses.InitVar[float] = 0.0
+
+    def __post_init__(self, g):
+        object.__setattr__(self, "g", g)
+
+
+@dataclasses.dataclass(frozen=True)
+class NoArgument(Event):
+    """An event whose g is a field, but no argument of the class."""
+
+    g: float = dataclasses.field(init=False, default=0.0)
+
+
+@pytest.mark.parametrize(
+    "e",
+    [
+        Theirs(5.0, 1, 0.0),
+        Theirs(5.0, 1, -0.0),
+        Theirs(5.0, 1, 3.0),
+        Theirs(5.0, 1, Tiny(1e-7)),
+        Marker(5.0, 1),
+        NoArgument(5.0, 1),
+    ],
+    ids=["zero", "minus-zero", "loud", "own-eq", "initvar", "no-argument"],
+)
+def test_an_event_of_another_class_always_draws_its_onset(monkeypatch, e):
+    trials, state = drawn(monkeypatch, lambda delay, amp: (e, Event(6, 1, 1)))
+    same = np.random.default_rng(1)
+    assert len(trials) == 10
+    for first, second in trials:
+        same.normal(1, NOISE["amp_cv"])
+        assert type(first) is type(e)
+        assert first.t == 5.0 + same.normal(0, NOISE["jitter"])
+        assert second.t == 6.0 + same.normal(0, NOISE["jitter"])
+    assert same.bit_generator.state == state
+
+
+@pytest.mark.parametrize("g", [0.0, 3.0])
+def test_an_event_of_another_class_is_read_as_before(monkeypatch, g):
+    e, reads = Theirs(5.0, 1, g), []
 
     def read(self, name):
         if self is e and name in ("t", "node", "g", "tau", "e_rev"):
             reads.append(name)
-            if name == "g" and g_of is not None:
-                return g_of(reads.count("g"))
         return object.__getattribute__(self, name)
 
-    monkeypatch.setattr(type(e), "__getattribute__", read, raising=False)
-    return reads
-
-
-@pytest.mark.parametrize("g", [0.0, 3.0])
-def test_each_field_is_read_as_often_as_before(monkeypatch, g):
-    e = Theirs(5.0, 1, g)
-    reads = read_log(e, monkeypatch)
+    monkeypatch.setattr(Theirs, "__getattribute__", read, raising=False)
     trials, _ = drawn(monkeypatch, lambda delay, amp: (e,))
-    # one t for the onsets' check, then _jittered. msoaxon 1.x read g after
-    # node; it is read before the draw now, since it decides on the draw
-    once = ["t", "t", "e_rev", "g", "node", "tau", "e_rev"]
+    # one t for the onsets' check, one t and e_rev for the draw, and then
+    # what dataclasses.replace copies, in the order of the fields
+    once = ["t", "t", "e_rev", "node", "g", "tau", "e_rev"]
     assert reads == once * len(trials)
 
 
-@pytest.mark.parametrize("g", [0.0, 3.0])
-def test_a_conductance_that_can_be_read_once_is_enough(monkeypatch, g):
-    def g_of(n):
-        if n > 1:
-            raise RuntimeError("a second reading of g")
-        return g
-
-    e = Theirs(5.0, 1, g)
-    reads = read_log(e, monkeypatch, g_of)
-    got = coincidence.spike_probability(
-        Two(), [0.0], 6.3, events=lambda d, a: (e,), n_trials=1, workers=1
-    )
-    assert got.tolist() == [0.0]
-    assert reads.count("g") == 1
-
-
-@pytest.mark.parametrize(("first", "then"), [(0.0, 42.0), (42.0, 0.0)])
-def test_the_conductance_that_decides_is_the_one_of_the_event(
-    monkeypatch, first, then
-):
-    e = Theirs(5.0, 1, first)
-    read_log(e, monkeypatch, lambda n: first if n == 1 else then)
-    rng = np.random.default_rng(1)
-    made = coincidence._jittered(e, 0, rng, 0.05, None)
-    assert made.g == first
-    assert (made.t == 5.0) == (first == 0)
-
-
-@pytest.mark.parametrize("g_of", [lambda n: 0.0, lambda n: 1 / 0])
-def test_a_conductance_that_is_no_argument_of_the_class(monkeypatch, g_of):
-    # dataclasses.replace leaves such a field to the class. So msoaxon 1.x
-    # never read it, and it is not read now, not even to ask if it is 0:
-    # the onset is drawn as for any event
+def test_an_onset_that_replace_refuses_is_refused_before_g_is_read():
     @dataclasses.dataclass(frozen=True)
-    class Fixed0(Event):
-        g: float = dataclasses.field(init=False, default=0.0)
+    class NoOnset(Event):
+        t: float = dataclasses.field(init=False, default=5.0)
+        g: float = 0.0
 
-    e = Fixed0(5.0, 1)
-    reads = read_log(e, monkeypatch, g_of)
-    trials, state = drawn(monkeypatch, lambda delay, amp: (e,))
-    assert reads == ["t", "t", "e_rev", "node", "tau", "e_rev"] * len(trials)
-    same = np.random.default_rng(1)
-    for (made,) in trials:
-        same.normal(1, NOISE["amp_cv"])
-        onset = 5.0 + same.normal(0, NOISE["jitter"])
-        assert (type(made), made.t, made.g) == (Fixed0, onset, 0.0)
-    assert same.bit_generator.state == state
+        def __getattribute__(self, name):
+            if name == "g":
+                raise RuntimeError("g was read")
+            return object.__getattribute__(self, name)
+
+    with pytest.raises((TypeError, ValueError), match="field t is declared"):
+        coincidence.spike_probability(
+            Two(), [0.0], 6.3, events=lambda d, a: (NoOnset(1),), workers=1
+        )
+
+
+def test_a_silent_event_of_another_class_is_checked_where_jitter_puts_it():
+    def call(t, seed):
+        return coincidence.spike_probability(
+            Two(),
+            [0.0],
+            6.3,
+            events=(Theirs(t, 1, 0.0),),
+            n_trials=1,
+            seed=seed,
+            workers=1,
+        )
+
+    with pytest.raises(ValueError, match=r"events\[0\]\.t must be in"):
+        call(19.999, 1)
+    assert call(20.0, 2).tolist() == [0.0]
