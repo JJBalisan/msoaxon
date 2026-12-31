@@ -316,7 +316,7 @@ pub fn search_crossing<E>(
     Ok(crossing(respond, lo, hi, tol, level, &pts, true)?.1)
 }
 
-/// `_bisect._below`: [`smallest_crossing`] below a guess that fires nowhere
+/// [`smallest_crossing`] below a guess that fires nowhere
 /// up to the ceiling. Halves from the guess `BELOW_STEPS` times (inf where
 /// none spikes), then on from the last value while it spikes, and closes the
 /// bracket under the lowest value that spikes with [`crossing`].
@@ -420,7 +420,7 @@ impl<E, F: FnMut(f64) -> Result<(bool, f64), E>> Probes<F> {
     }
 }
 
-/// `_bisect._scan`: a scan down from `top`, which is silent, over the points
+/// The scan down from `top`, which is silent, over the points
 /// `exp(k * SCAN_STEP)`. `lowest` is the lowest k that spiked, at first the
 /// last coarse one that can lie below `top`; `edge` is whether a value fires
 /// just above that point.
