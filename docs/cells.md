@@ -60,7 +60,10 @@ the dictionary for your model. Here the h current follows Khurana et al.
 ```python
 from msoaxon import Multi, Two, multi, two, somatic
 
-for cell in (Multi(membrane=multi.KHURANA_2012_H), Two(params=two.KHURANA_2012_H)):
+for cell in (
+    Multi(membrane=multi.KHURANA_2012_H),
+    Two(params=two.KHURANA_2012_H),
+):
     print(somatic.rheobase_current(cell), "pA")
 ```
 
@@ -86,7 +89,9 @@ unchanged and set `v0` on the cell.
 ```python
 from msoaxon import Multi, somatic
 
-cell = Multi(v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True})
+cell = Multi(
+    v0=-58.0, membrane={"soma_na_vhalf": -77.0, "rebalance_rest": True}
+)
 print(somatic.rheobase_current(cell), "pA")
 ```
 

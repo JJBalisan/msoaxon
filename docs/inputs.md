@@ -45,8 +45,9 @@ when you specify another site.
 import msoaxon
 from msoaxon import Multi
 
-t, x = msoaxon.run(Multi(), "step", 5, 6, 50.0, 10,
-                   input_node=3, input_scaling="none")
+t, x = msoaxon.run(
+    Multi(), "step", 5, 6, 50.0, 10, input_node=3, input_scaling="none"
+)
 ```
 
 For `Events`, the run ignores `start`, `stop` and `input_node`. Put each
@@ -76,7 +77,9 @@ threshold is in nS per EPSG.
 ```python
 from msoaxon import Two, coincidence, synaptic
 
-source = synaptic.PairSource(start=5.0, inh=synaptic.Inhibition(dt=-0.3, g=30.0))
+source = synaptic.PairSource(
+    start=5.0, inh=synaptic.Inhibition(dt=-0.3, g=30.0)
+)
 print(coincidence.coincident_threshold(Two(), 0.2, events=source))
 ```
 
