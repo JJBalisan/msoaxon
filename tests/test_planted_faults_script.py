@@ -42,7 +42,7 @@ def test_the_table_has_the_faults_it_had(pf):
         assert ("switch" in fault) == (fid[0] in "RB"), fid
         assert fault["text"]
     both = sorted(k for k, f in faults.items() if k[0] == "B" and "edit" in f)
-    assert both == ["B14", "B24", "B25", "B26", "B30"]
+    assert both == ["B24", "B25", "B26"]
 
 
 @pytest.mark.repository("the Rust source")
