@@ -60,7 +60,7 @@ not been compared):
 Removing KHT alone barely matters (26.352 nS and 2069.4 pA at `gKHT=0` against
 26.372 nS and 2071.8 pA at the 183 nS default, −58 mV, 8.5 MΩ, 0.34 ms); the
 other differences have not been measured, and E_K and the h conductance both
-set the resting state. No number here moved for this: the rows were relabelled.
+set the resting state.
 
 `GOLDWYN_2019` keeps `gNa2` at 119 nS at −58 mV, so that it reproduces
 `TwoCpt.m` as published (6 Dec 2026). It is not calibrated there:
@@ -73,8 +73,8 @@ threshold of 26.35 nS.
 The coupling `node` looks up (forward and backward constants, the area ratio,
 the KLT and h fractions and the axonal Na conductance) is a default, not a
 limit: keyword-only arguments of `two_cpt` and `two.get_params` replace any of
-it, each `None` keeping the lookup's value, so every call without them gives the
-same bits as before.
+it, each `None` keeping the lookup's value, so a call without them is not
+changed.
 
 | Argument | Meaning | Range |
 |---|---|---|
@@ -177,13 +177,7 @@ nS), window 224.9 µs. Every spike is 65 mV tall or more.
 - **None**: at (0.1, 0.1) and (0.2, 0.2) no `gNa2` up to 1e4 nS brings the
   pair threshold down to 26.70 nS (at 1e4 nS it is 82.4 and 37.6 nS). The
   search stops at 1e4 nS. In the row above no point
-  fails. `mode="exact"` failed at 8 of the 46 points with the bracket's
-  upper end at 1e4 nS ((0.2, 0.1), (0.3, 0.3), (0.4, 0.1), (0.4, 0.4),
-  (0.5, 0.5), (0.6, 0.1), (0.6, 0.3) and (0.6, 0.6)) and at 12 with it at
-  2e4 nS: each time a run raised inside scipy's event location
-  (`solve_ivp`'s root finding on its stop event: "f(a) and f(b) must have
-  different signs"; scipy 1.18.1, Linux x86-64, 7 Dec 2026). In later runs
-  no point failed in 1.x's exact mode with the upper end at 1e4 nS. Node 3's
+  fails. Node 3's
   point itself calibrates with 2e4 nS (380.8 nS). Above 1e4 nS the
   threshold at (0.1, 0.1) does fall (9.15 nS at 2e4 nS), so "none" means
   none in the bracket.
@@ -230,9 +224,6 @@ How the widths are computed:
   −1%, −0.1%, 0, +0.1%, +1% of threshold), so each run that doesn't spike says
   how close it came. That takes about 10 simulations per threshold on average
   (126 for the twelve benchmark thresholds, at most 13) instead of 15.
-- Earlier versions read the crossing off a threshold curve on a 20 µs grid.
-  Linear interpolation across a curve that bends upward read 0.1–4 µs low, most
-  at the 0.5% margin.
 - Noisy trials check this (`scripts/coincidence_window.py`'s noisy checks:
   `TwoCpt.m`, model EPSG, 3% margin, 200 trials per delay): 1%
   amplitude jitter plus 5 µs onset jitter per EPSG keep the peak probability
@@ -248,8 +239,6 @@ Findings:
   closely.
 - `TwoCpt.m` at Goldwyn's passive targets (`GOLDWYN_2019`), a faster membrane,
   narrows it by about 17%.
-- An earlier estimate here (half-way point of the threshold curve, ~340 µs)
-  measured a different quantity.
 - Inhibition is modelled as an event (see "Inhibition: the IPSG and `dt_inh`"
   in [Events, inhibition and deprivation](events.md)); the published `dt_inh` table is there. The targets:
   Myoga et al. 2014 found an AP-probability half-width (the width of the
@@ -309,7 +298,6 @@ A cell that does not start at rest can pass the criterion before its input
 starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike.
-Previously they would return a threshold for the cell as the spike left it.
 In the 45-compartment model they look at every compartment there, not only at
 the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
@@ -396,7 +384,7 @@ call that names only `epsg_tau` still has the source's sites (with
 5.706 nS; with the plain pair at compartment 1 as the reference it would be
 5.784). Only `coincident_threshold` and its curve take
 sites with `events=`: `coincidence_window` and `spike_probability` refuse an
-`input_node` other than 1 and an `input_node2` there, as before. Only a
+`input_node` other than 1 and an `input_node2` there. Only a
 `PairSource` brings its IPSG and pre-pulses into the reference. Events of no
 conductance leave the reference unchanged. An `Event` of 0 nS uses no random
 draw for its onset, so the noise of the other events is the same with and
@@ -405,12 +393,10 @@ without it (`Two()`, an axonal `PairSource` at 6.3 nS, `criterion=Relative(0.5)`
 0 nS). It keeps its onset. The solver restarts once more there if the onset is
 after 0 ms, no other event starts then and the run reaches that onset. With the
 default time constants and sites and no inhibition or pre-pulse the reference
-is the plain pair's, and every result is what it was.
+is the plain pair's.
 
 In `two_cpt` both plain pairs and events use the axon's voltage at the
-axon. Previously the plain pair used the soma voltage there, giving
-56.66 mV for the plain pair and 37.28 mV for events. For reproducibility,
-the reference of a call with events is still measured through
+axon. The reference of a call with events is measured through
 events wherever a site is the axon, at both sites if there are two (43.17 mV)
 and in either order; with both at the soma it is the plain pair's. An
 `input_node2` is refused for a `two_cpt`. `spiking_trials` has one criterion
@@ -462,15 +448,16 @@ default):
   `somatic` functions take the same cell as `coincidence`'s, so the 2069 pA is
   `somatic.rheobase_current(Two(v0=-58, params={"r1": 8.5, "tau_est": 0.34, "gKHT": 0}))`.
 - The searches take more simulations at 50%: the interpolation still converges
-  on the upstroke, a little less efficiently. Counted run by run in 1.x's
-  exact mode (`scripts/benchmark_search.py --check` counts today's searches),
+  on the upstroke, a little less efficiently. Counted run by run with scipy's
+  solver, which the package does not have any more
+  (`scripts/benchmark_search.py --check` counts the searches as they run),
   the table's coincident threshold, 3% window and rheobase searches take 10 +
   14 + 10 = 34 → 12 + 11 + 12 = 35 simulations (45-compartment), 9 + 11 + 10 =
   30 → 14 + 12 + 13 = 39 (`TwoCpt.m`) and 12 + 11 + 8 = 31 → 12 + 12 + 8 = 32
   (`GOLDWYN_2019`) at 10 mV → 50%: 95 → 106 over the three models, 12% more.
   The spike height costs 9, 8 and 12 runs more, once per configuration.
-  Since 2.0 a search whose guess does not fire takes one run more, the one
-  with no input. `tests/test_criterion.py` pins today's
+  A search whose guess does not fire takes one run more than these counts,
+  the one with no input. `tests/test_criterion.py` pins the
   two-compartment counts.
 
 ### Pre-pulse: Franken et al. 2015 in their protocol
@@ -742,23 +729,22 @@ and 5% for 1.0 ms. The AIS leads the last node by 0.39–0.4 ms for a pair at
 for its upstroke. The share does not move with the other settings tried (the 60 mV rise that marks a spike, 40–80 mV;
 how high a dV/dt peak must be to count, 30–90% of the highest).
 
-An earlier version of this table listed a ~40 mV somatic spike as the clearest
-mismatch. That figure was measured from rest during an EPSG pair at 2×
-threshold, so it counted the synaptic depolarisation as spike. Measured like the
-experiments ([Somatic spike and resonance](spike-and-resonance.md#somatic-spike)), the spike matches mature cells.
+Measured from rest during an EPSG pair at 2× threshold, the somatic spike is
+~40 mV. That figure counts the synaptic depolarisation as spike. Measured like
+the experiments ([Somatic spike and resonance](spike-and-resonance.md#somatic-spike)), the spike matches mature cells.
 
 ### Missing relative to current models
 
-One thing is still missing (issue label `literature-2026-10`): in vivo
+One thing is missing (issue label `literature-2026-10`): in vivo
 IPSG kinetics, which are not in the literature.
 
-Two items that stood here are built and published: glycinergic inhibition as
+These are built and published: glycinergic inhibition as
 a protocol ([Inhibition: the IPSG and
 `dt_inh`](events.md#inhibition-the-ipsg-and-dt_inh)), and the protocols on
 the event-list input ([Events from the searches and the
 protocols](events.md#events-from-the-searches-and-the-protocols)).
 
-Dendrites, listed here until October 2026, are in ([Axon geometry and
+Dendrites are in ([Axon geometry and
 dendrites](geometry.md)), and so are
 the M-type K current, off by default ("Model descriptions"), the axon
 geometry as parameters and its sweeps (`with_axon`, "Axon geometry"),

@@ -351,7 +351,7 @@ that amplitude, or a scaling in your own source, makes the conductance exactly
 0. Such an event is checked at its own onset: at 20 ms, the end of the run, it is
 always refused, and at 19.999 ms always accepted. Before, the jitter decided. A
 pair of EPSGs without events follows the same rule at an amplitude of 0. An event
-of a class of your own always draws its onset, as before.
+of a class of your own always draws its onset.
 
 `scripts/inhibition_window.py` prints width and centre against `dt_inh` for the
 45-compartment model with KLT present, with the rest balanced, and with KLT
@@ -475,8 +475,6 @@ from phasic to tonic (repetitive above about 1250 pA).
   +50%, their own conductances, capacitances and reversal potentials) is
   not part of this scenario, so this table is not a reproduction of their
   model; it is their deprivation changes applied to this repository's cell.
-- 1.x's exact mode gave the control's threshold as 5091.6 pA, the same to the
-  1 pA resolution.
 
 <a id="provenance-of-the-77-78-and-79-tables"></a>
 
@@ -486,8 +484,7 @@ from phasic to tonic (repetitive above about 1250 pA).
 and writes
 `figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
 record is copied here). It exits with 1 if a script fails. All three ran on 30
-Nov 2026, from a clean tree, on 4 vCPUs, in native mode (the version of that
-day recorded the mode asked for and the mode that ran):
+Nov 2026, from a clean tree, on 4 vCPUs:
 
 | Table | Script | Wall time |
 |---|---|---|
@@ -508,33 +505,23 @@ printed the same tables, digit for digit.
 ### Provenance of the coupling sweep
 
 `uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
-figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
-and mode ran both `native`, in 2.1 s: commit `a241210`, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs,
+in 2.1 s: commit `a241210`, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
 
-1.x's `mode="exact"` over the same grid (7 Dec, scipy 1.18.1, Linux x86-64) is
-not the published row: 8 of its 46 points failed (listed under the row).
-At the 36 points where both modes fired, its g_Na^ref was the native row's
-to within 1.9e-6 relative (node 3 380.81 nS, (0.8, 0.7) 3494.02 nS,
-(0.3, 0.2) 6069.81 nS); at the 8 failed points nothing was known of it.
-In later runs, exact mode ran all 46 points (17 Dec, scipy 1.18.1, Windows
-x86-64): every status was the native row's, g_Na^ref was within 1.9e-6
-relative at all 44 points that fire, and the window within 0.1 µs. 2.0.0
-removed exact mode, so this cannot be run again.
-
-Rerun in native mode after `calibrate_gna2` began sampling its bracket for
+Rerun after `calibrate_gna2` began sampling its bracket for
 the first crossing (`samples=`, 6 Dec): every published cell, node 3's
 point, the 45-compartment placement and the end thresholds of the two
 "none" points are identical; unrounded, g_Na^ref and the window move by at
 most 1.6e-5 and 1.9e-5 relative, inside the 1e-4 tolerance.
 
-Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a low
+Rerun on 7 Dec after `calibrate_gna2` began refusing a low
 end already at or below the target (a rising crossing) and guessing below a
 ceiling under 50 nS: the row's text and JSON are identical to the 6 Dec
 rerun's, every published cell included: no point's low end (1 nS) is at
 or below the 26.70 nS target, and every ceiling is 106.8 nS, so the guess
 stays 50 nS.
 
-Rerun in native mode on 7 Dec after `calibrate_gna2` began refusing a
+Rerun on 7 Dec after `calibrate_gna2` began refusing a
 threshold that misses the target by more than `rel_tol` (a jump, not a
 root): the row's text and JSON are identical to the run before it, every
 published cell included; every point's threshold is within 1.6e-5 of the
@@ -546,5 +533,5 @@ refused as before, between samples.
 ### Provenance of the deprivation table
 
 `uv run scripts/publish_tables.py --only jing_deprivation --out-dir
-figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs, mode asked
-and mode ran both `native`, in 0.9 s: commit `c9e4772`, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.
+figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs,
+in 0.9 s: commit `c9e4772`, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.

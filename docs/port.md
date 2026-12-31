@@ -5,10 +5,10 @@ package is the
 reference: its results, pinned by `tests/test_golden.py` to the tolerance in
 "Agreement contract" ([The Rust engine](rust.md#agreement-contract)),
 are the ones the analyses of these pages use. The `.m` files
-are the historical original it was ported from. They stay at the tag
-`v1.14.0`, untouched, but the Python no longer has to match them: where this page says
-the port reproduces the MATLAB, that describes how it was built, not a promise
-for future changes.
+are the original it was ported from. They are at the tag
+`v1.14.0`, untouched. The Python does not have to match them: where this page
+says the port reproduces the MATLAB, that describes how it was built, not a
+promise for future changes.
 
 ```bash
 uv sync                                                    # builds rust/ too; needs cargo (rustup.rs)
@@ -71,10 +71,10 @@ Code that isn't a port of a MATLAB file:
 | Module | What it holds |
 |---|---|
 | `msoaxon/_common.py` | stimulus bundle and argument checks shared by both models |
-| `msoaxon/_solve.py` | the ode15s stand-in: segmented BDF, pre-stimulus cache, spike stop |
+| `msoaxon/_solve.py` | the ode15s stand-in: where a run is split and where it stops; the integration itself (BDF) and the cache of the stretch before the stimulus are in Rust |
 | `msoaxon/_dispatch.py` | `_run` / `spikes`: one entry point for a `Multi` or `Two` cell |
 | `msoaxon/_parallel.py` | `map_tasks`; pass one `executor=` to reuse a process pool across calls |
-| `msoaxon/_bisect.py` | the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current` |
+| `msoaxon/_bisect.py` | the arguments and the rules of the predictive search behind `coincidence.coincident_threshold`, `coincidence.coincidence_window` and `somatic.rheobase_current`; its loops run in Rust |
 | `msoaxon/coincidence.py` | Myoga-style coincidence windows; `input_node=`, `input_node2=` pick the input sites (a second site makes the pair bilateral); the cell carries the model's options, such as `Multi(morph=...)` |
 | `msoaxon/somatic.py` | rheobase and the Scott et al. 2005 somatic spike amplitude, on a cell |
 | `msoaxon/measure.py` | input resistance and time constant from a current step; soma trace on a grid |
@@ -333,7 +333,7 @@ These are no numbers, and stay as they are:
   objects (their numbers follow the rule, every field of them, also when a
   field is set later: every function that is given one checks it again before
   it computes). An object of a class of your own derived from one of them is
-  taken too, but its numbers are not checked in 2.0: see below;
+  taken too, but its numbers are not checked: see below;
 - the dict given as `membrane=` or `params=` (its numbers follow the rule) and
   the dict that `event_arrays` returns;
 - A `Morphology` and a `Membrane` are objects whose numeric fields follow the
@@ -416,7 +416,7 @@ applied).
 
 ### What holds for objects of your own classes
 
-**An object of a class of your own is outside this promise in 2.0.** That is
+**An object of a class of your own is outside this promise.** That is
 an object of a class derived from one of these classes (`class
 MyEvent(Event)`), and an object that only looks like one (a dataclass or any
 other object with the same fields). It is used as it is:
@@ -429,7 +429,7 @@ other object with the same fields). It is used as it is:
 - A field may be read more than once in a call. A property that gives another
   value at each reading gives msoaxon different values.
 - An event of a class of your own always draws its onset in
-  `spike_probability`, as before. Only an `Event` itself of 0 nS, or a pair of
+  `spike_probability`. Only an `Event` itself of 0 nS, or a pair of
   EPSGs of 0 nS, uses no such draw (#477).
 - The methods of your class are called: `__bool__` in `syn or ...` and
   `inh or ...` (an object that says it is false is replaced by the default),
@@ -562,7 +562,7 @@ check does not use the iterator up. And a field of a `SynParams` that the
 chosen stimulus does not use decides nothing: a run with a step does not
 fail for an `epsg_tau` that no EPSG could have.
 
-The known limits of this in 2.0, where code of your own can still run while an
+The known limits of this, where code of your own can still run while an
 error is written or an input is read (nothing of it reaches a result):
 
 - An argument that is no number (a cell, a morphology, a model type or another

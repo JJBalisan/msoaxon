@@ -515,8 +515,8 @@ conduction to fail once and for good as the capacitance rises:
 ### Provenance of the geometry tables
 
 `uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
-ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers, mode asked and
-mode ran both `native`, in 55.6 s: commit `f4d8900` on the branch
+ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers,
+in 55.6 s: commit `f4d8900` on the branch
 `docs/issue-81-geometry-rows`, tree `5b4113f6605b058e9005676fc090340701ce84f6`.
 Two more runs, with `-- --workers 3 --rows lehnert ld --lead 0.5` and the same
 with `--lead 0.7`, gave the table of margins. No run had to be repeated at a finer tolerance.
@@ -524,12 +524,6 @@ with `--lead 0.7`, gave the table of margins. No run had to be repeated at a fin
 The counts by seed, the comparison of the two detectors spike by spike and the
 changes when a choice is varied come from the script's functions on the same runs,
 not from its output.
-
-`mode="exact"` was run for five geometries (default, all internodes 50 µm, diameter
-0.5 and 1.5 µm, AIS 14 µm with 50 µm internodes), with the same tolerances and
-seeds. Both thresholds, the spike height, the rheobase and the window agree to
-0.005%, and the conduction time to 0.2%. Every share is the same, by both detectors.
-The somatic spike agrees to 0.001 mV.
 
 ## Dendrites
 

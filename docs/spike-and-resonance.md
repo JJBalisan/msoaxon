@@ -49,23 +49,17 @@ than the spike.
   is the largest before the spike peak (so the takeoff was not left in the
   skipped charging window), is not at either end of the window, and is at least
   `somatic.D2_MIN` = 100 mV/ms². Below the range the soma is a smooth hump with
-  no upstroke curvature (1.05× and 1.2× used to return 9–12 mV from a flat
-  d²V/dt² ≈ 0 plateau). Above it the takeoff falls in the skipped window, and
-  the old picker returned ≈0 mV from the upstroke next to the peak at 10×
-  rheobase. The limits move with the membrane: with KLT removed every step from
+  no upstroke curvature (at 1.05× and 1.2× d²V/dt² is a flat plateau near 0).
+  Above it the takeoff falls in the skipped window (at 10× rheobase, for
+  one). The limits move with the membrane: with KLT removed every step from
   1.05× to 10× is distinct.
 - **How stable the numbers are:** the start is placed between the solver's
-  samples, so it still moves a little with them. Rerunning this table with
-  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV
-  (0.0001 mV in 1.x's exact mode). Over every amplitude on this page, 1.x's
-  three modes at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
-  to 0.0017 mV. At much looser tolerances the start can come out before the
-  search window; it is then the sharpest point of a 1 µs grid, as it was for
-  every spike in the earlier method. The soma rises by up to 0.5 mV per µs there:
-  those values were up to 0.2 mV off, and one cell gave 25.8 or 26.1 mV
-  depending on mode and tolerance (25.9 now). In an earlier version the start was the
-  argmax of d²V/dt² of the linearly interpolated trace, a comb with a tooth at
-  every solver step, and moved by 0.6–1.9 mV. `tests/test_somatic.py` gives the
+  samples, so it moves a little with them. Rerunning this table with
+  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV.
+  At much looser tolerances the start can come out before the
+  search window; it is then the sharpest point of a 1 µs grid. The soma rises
+  by up to 0.5 mV per µs there, so a start read off that grid can be up to
+  0.2 mV off. `tests/test_somatic.py` gives the
   points of the two control rows a tolerance of 0.06 mV, and the dendrotoxin
   row's 1.5× and 3× one of 0.1 mV.
 - **Spikes driven by EPSG pairs** measure 9–11 mV at 2× threshold, against 8.5 ±
@@ -113,18 +107,15 @@ than the spike.
   both models, V½ at the soma only: `uv run
   scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
   tree and every run's command under "Provenance of the inhibition, event and spike
-  tables" in [Events, inhibition and deprivation](events.md)). It matches the earlier exact-mode run on 1.12.1 to the
-  printed digit in every cell except the 2-compartment −58 mV, −77 mV
-  rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
+  tables" in [Events, inhibition and deprivation](events.md)). The
   45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
   True)` throughout, so its default cell differs a little from the published
   `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
   against 7.4 / 13.3 / 18.0 mV). The EPSP is one somatic EPSG of a quarter of
   that cell's coincident threshold; the window is at 3% above that threshold.
   The 45-compartment −58 mV rows are the soma-only rebalance (the
-  script's `rebalance_rest=True` today; before it the whole cable moved to
-  −58 mV, today's `axon_rest=-58`, and fired on its own, so those rows had no
-  Rin).
+  script's `rebalance_rest=True`; with `axon_rest=-58` the whole cable moves to
+  −58 mV and fires on its own, so it has no Rin).
   The −58 mV rows' spike margin is node 3 minus the soma, which includes node
   3's 0.17 mV resting offset below it (see "Spike criterion").
 
@@ -155,11 +146,11 @@ than the spike.
     swings from −77 to +36 mV), which the soma sees as a 0.18 mV ripple. The
     node membrane (Na activation against KLT activation) passes a Hopf
     bifurcation once the cable rests above −60.54 mV. Scott 2010's −58 mV is
-    a somatic measurement, so `rebalance_rest` now moves only the soma and AIS
+    a somatic measurement, so `rebalance_rest` moves only the soma and AIS
     to `v0` and keeps the axon at −68 mV. That cell is steady at −58 mV
     (node 5 rests at −60.3 mV, node 45 at −67.9 mV), with or without
     `soma_na_vhalf=-77`. The two-compartment model is steady there too. Rin
-    is only reported where the rest is steady, and the steadiness check now
+    is only reported where the rest is steady, and the steadiness check
     watches every compartment, not only the soma.
   - **The models disagree at −58 mV, because they change different things:**
     rheobase rises 48% in the 45-compartment model and falls 49% in the
@@ -187,7 +178,7 @@ than the spike.
   every gate at steady state. Without it, removing KLT makes the cell fire
   with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
   axon's internodes and nodes to `axon_rest` (default −68 mV, `msoAxon.m`'s
-  rest; at `v0 = −68` the whole cable is rebalanced to `v0`, as before). When
+  rest; at `v0 = −68` the whole cable is rebalanced to `v0`). When
   the two differ, current flows along the axon at rest, so `membrane` finds
   the steady state with a root solver (the soma's leak reversal holds it at
   `v0` exactly) and the run starts there. It also linearises the model at that
@@ -286,11 +277,10 @@ Mikiel-Hunter, Kotak & Rinzel 2016
 ([doi](https://doi.org/10.1371/journal.pcbi.1005166)) give three frequencies for
 their gerbil MSO model at 35 °C, all KLT dependent: **242 Hz** subthreshold
 resonance, **285 Hz** spike resonance and **317 Hz** for the EPSC-train
-threshold minimum. The old row of the table in
-[Other benchmarks](literature.md#other-benchmarks) gave the model's 400–500 Hz
-from `BinarySearch.m`'s `sine` sweep, which stops after one half-cycle
+threshold minimum. `BinarySearch.m`'s `sine` sweep gives 400–500 Hz for the
+model, but it stops after one half-cycle
 (`start + 1/(2f)`; thresholds 4.2–4.3 nA at 400–600 Hz, lowest at 500 Hz in
-both models), and set it against the subthreshold number: a single pulse's
+both models). Set against the subthreshold number, that is a single pulse's
 width against a resonance, a mismatch of measure.
 `msoaxon/resonance.py` measures all three the way the paper does:
 
@@ -310,9 +300,7 @@ width against a resonance, a mismatch of measure.
   of 0.002 ms `f_res` of the default scan moves by less than 0.01 Hz.
   So these numbers barely depend on the [platform](https://github.com/JJBalisan/msoaxon/issues/518). Where the
   adaptive solver's steps fall differs in the last bit from one platform to
-  another. Up to 1.x the read between them was linear, which made |Z| 0.04 to
-  0.09% low, by an amount that changed with the steps: Linux and Windows
-  differed by 1.7 parts in 10,000, and `f_res` could move by about 1 Hz. With
+  another. With
   the spline, changing `v0` in its last bits, which moves the steps as another
   platform does, moved |Z| by at most 2.8 parts in 100,000 at those
   frequencies and the table's three `f_res` by at most 0.011 Hz. This was
@@ -366,8 +354,7 @@ width against a resonance, a mismatch of measure.
   in 1 of 295 searches with random cells and trains, and in 11 of 450 around one
   cell where that was known to happen. With the present rule none of these 745
   missed a range that a scan of every step of 0.08% down to 5.3% finds.
-- The thresholds below follow this rule. Checked in 1.x's exact
-  mode, the printed values are the same.
+- The thresholds below follow this rule.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
 |---|---|---|---|---|
@@ -393,8 +380,8 @@ What it shows:
 - **The frequencies are not.** The model resonates 1.3–1.5× higher than the
   paper's: 363 against 242 Hz, 428 against 285 Hz, 427 against 317 Hz. The
   spacing differs too: the paper's three rise from 242 to 317 Hz, here the spike
-  and EPSG minima coincide near 428 Hz. The old row's 400–500 Hz was closer to
-  the sine-train number only by coincidence of measures.
+  and EPSG minima coincide near 428 Hz. The half-cycle sweep's 400–500 Hz is
+  close to the sine-train number only by coincidence of measures.
   Why: a linearised soma impedance and single-parameter sweeps on the full model
   put the resonance frequency at about the square root of the KLT slope
   conductance over the capacitance times KLT's activation time constant. This
