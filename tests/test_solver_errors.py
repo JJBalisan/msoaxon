@@ -105,8 +105,9 @@ class _Fails:
     def __init__(self, amplitude=None):
         self.amplitude = amplitude
 
-    def _fail(self, *args, **kw):
+    def _fail(self, *args, scan=False, **kw):  # noqa: ARG002
         error = _fast._ext.SolverError(f"{FAILED}5.0, 6.0]: diffsol: x")
+        error.from_solver = True  # as lib.rs marks what it makes
         if self.amplitude is not None:
             error.amplitude = self.amplitude  # as lib.rs notes it
         error.add_note("a note")

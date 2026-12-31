@@ -2441,7 +2441,8 @@ def test_a_solver_failure_names_the_stimulus_and_its_amplitude(cell):
 def test_a_synaptic_inputs_failure_names_its_conductance():
     syn = msoaxon.SynParams(t_end=20.0, gE=3e9)
     text = "integration failed on [5.0, 20.0]: diffsol: x"
-    error = _fast._ext.SolverError(text)  # as the extension raises it
+    error = _fast._ext.SolverError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
     named = _common.input_error(error, "Synaptic", 0.0, 20.0, None, syn)
     assert type(named) is RuntimeError
     assert str(named).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")

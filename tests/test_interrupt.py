@@ -15,6 +15,7 @@ import textwrap
 import threading
 import time
 
+import msoaxon_core
 import numpy as np
 import pytest
 
@@ -220,6 +221,162 @@ def test_a_callers_error_is_not_even_printed(base):
     error = MuteError()
     with pytest.raises(MuteError) as caught, ctrl_c(error):
         CALLS["run"]()
+    assert caught.value is error
+
+
+class ReadOnlyError(msoaxon_core.SolverError):
+    @property
+    def from_solver(self):
+        raise LookupError("not to be read")
+
+
+class NoisyDict(dict):
+    def get(self, *args):  # noqa: ARG002
+        raise LookupError("not to be called")
+
+
+def _with_a_noisy_dict():
+    error = msoaxon_core.SolverError("caller")
+    error.__dict__ = NoisyDict()
+    return error
+
+
+# errors of a caller that look like the extension's own
+LOOKALIKES = {
+    "SolverError": lambda: msoaxon_core.SolverError("caller"),
+    "its text": lambda: msoaxon_core.SolverError(
+        "integration failed on [5.0, 6.0]: diffsol: caller"
+    ),
+    "SolverBuildError": lambda: msoaxon_core.SolverBuildError("caller"),
+    "a subclass": lambda: type("CallerError", (msoaxon_core.SolverError,), {})(
+        "caller"
+    ),
+    "a subclass of the build's": lambda: type(
+        "CallerError", (msoaxon_core.SolverBuildError,), {}
+    )("caller"),
+    "read-only mark": lambda: ReadOnlyError("caller"),
+    "noisy dict": _with_a_noisy_dict,
+    "too short": lambda: ValueError("max_step is too short to step at caller"),
+    "scan": lambda: TypeError("scan failed in caller"),
+}
+
+
+@pytest.mark.parametrize("look", LOOKALIKES)
+@pytest.mark.parametrize("call", FOREIGN)
+def test_a_handlers_error_is_never_taken_for_the_solvers(call, look):
+    """Rust marks what it makes; what a handler raised it hands on (#343)."""
+    error = LOOKALIKES[look]()
+    with pytest.raises(type(error)) as caught, ctrl_c(error):
+        FOREIGN[call]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+@contextlib.contextmanager
+def raised_as_begins(method, error):
+    """A signal's handler raises `error` as the extension's `method` begins."""
+    hits = []
+
+    def handler(signum, frame):  # noqa: ARG001
+        raise error
+
+    def hook(frame, event, arg):  # noqa: ARG001
+        if event == "c_call" and arg.__name__ == method and not hits:
+            hits.append(method)
+            _thread.interrupt_main()
+
+    old, profile = signal.signal(signal.SIGINT, handler), sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        yield
+    finally:
+        sys.setprofile(profile)
+        signal.signal(signal.SIGINT, old)
+    assert hits == [method]
+
+
+SILENT = msoaxon.Two(model_type="active-H", node=9)
+METHODS = {  # the method, and after a comma which call of it
+    "integrator": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "quiet_prefix": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "smallest_crossing": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "smallest_crossing, scan": (
+        lambda: resonance.epsg_train_threshold_conductance(SILENT, 300.0)
+    ),
+    "decide_segments": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf, events=_source
+    ),
+    "run_segments": lambda: step(SILENT, 5.0, 20.0),
+    "halving": lambda: threshold.halving_threshold(
+        "EPSGpair", 1, 3, 10.0, 200.0, workers=1
+    ),
+    "delay_crossing": lambda: coincidence.coincidence_window(
+        msoaxon.Two(), 0.2, threshold=50.0
+    ),
+    "pair_trials": lambda: coincidence.spike_probability(
+        SILENT, [0.1], 50.0, n_trials=2, workers=1
+    ),
+    "event_trials": lambda: coincidence.spiking_trials(
+        SILENT, [(synaptic.Event(5.0, 1, 40.0),)], workers=1
+    ),
+}
+
+
+@pytest.mark.parametrize("look", LOOKALIKES)
+@pytest.mark.parametrize("method", METHODS)
+def test_an_error_as_a_call_of_rust_begins_is_the_callers(method, look):
+    """A search with no ceiling took it for its end and returned inf."""
+    error, name = LOOKALIKES[look](), method.partition(",")[0]
+    with pytest.raises(type(error)) as caught, raised_as_begins(name, error):
+        METHODS[method]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+def test_a_solver_failure_raised_again_is_the_callers():
+    """The one inside a public error has no mark left that would claim it."""
+    with pytest.raises(RuntimeError) as failed:
+        msoaxon.run(msoaxon.Two(), "step", 5.0, 10.0, 1e30, 12.0)
+    error = failed.value.__cause__
+    assert type(error) is msoaxon_core.SolverError
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        METHODS["smallest_crossing"]()
+    assert caught.value is error
+
+
+def test_a_failure_raised_again_does_not_end_the_check_of_the_axon():
+    """The search returned inf: it took it for a failure of the extra run."""
+    with pytest.raises(RuntimeError) as failed:
+        msoaxon.run(msoaxon.Two(), "step", 5.0, 10.0, 1e30, 12.0)
+    error = failed.value
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        coincidence.coincident_threshold(msoaxon.Multi(), input_node=4)
+    assert caught.value is error
+
+
+def test_a_run_too_short_raised_again_is_the_callers():
+    with pytest.raises(ValueError, match="too short for a run") as failed:
+        msoaxon.run(msoaxon.Multi(), "step", 0.0, 10.0, 100.0, 1e-20)
+    error = failed.value.__cause__
+    with (
+        pytest.raises(ValueError, match="too short to step") as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        METHODS["run_segments"]()
     assert caught.value is error
 
 

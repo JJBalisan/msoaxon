@@ -987,10 +987,16 @@ def test_native_argument_errors_stay_value_errors():
         native.segment(1.0, 1.0, y0, 1e-8, 1e-8, 0.8)
 
 
+def _build_error(text):
+    error = _fast._ext.SolverBuildError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
+    return error
+
+
 @pytest.mark.parametrize(
     ("error", "raised"),
     [
-        (_fast._ext.SolverBuildError("diffsol: Sparsity error"), RuntimeError),
+        (_build_error("diffsol: Sparsity error"), RuntimeError),
         (ValueError("the pattern indexes 3 of its 4 entries"), ValueError),
     ],
 )

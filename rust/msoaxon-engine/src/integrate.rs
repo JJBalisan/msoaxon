@@ -301,6 +301,10 @@ pub type ProbeError = (f64, RunError);
 /// The error of a run that its caller stopped ([`Integrator::with_stop`]).
 pub const STOPPED: &str = "stopped by the caller";
 
+/// How the error of a run that `max_step` lets make no step starts; the time
+/// [ms] follows.
+pub const TOO_SHORT: &str = "max_step is too short to step at ";
+
 /// How the error of a run whose trajectory does not fit in memory begins
 /// ([`no_memory`]).
 pub const NO_MEMORY: &str = "Unable to allocate";
@@ -1280,9 +1284,7 @@ impl<R: Model> Integrator<R> {
     fn end_short(&self, mut out: Run, stop: f64, t1: f64) -> Result<Run, CoreError> {
         if stop < t1 {
             let t = out.t[out.t.len() - 1];
-            return Err(CoreError::Other(format!(
-                "max_step is too short to step at {t}"
-            )));
+            return Err(CoreError::Other(format!("{TOO_SHORT}{t}")));
         }
         self.problem.eqn.short_step(&mut out, t1)?;
         Ok(out)
