@@ -219,15 +219,45 @@ class _Largest:
         return top, (cell, stim, start, stop, amp, input_node, syn)
 
 
-def _reads_as_silence(found: str) -> ValueError:
+def _give(numbers: np.ndarray, last: int | None) -> tuple[str, bool]:
+    """Returns which node to give a cell that fired elsewhere, and if any.
+
+    numbers: the compartments that met the criterion, 1-indexed. last:
+    the cell's last node (multi._last_node), or None for a morphology of
+    a class of the caller's, whose range is not read here. Only a node
+    that the cell takes is advised (#606): a compartment after its last
+    node, a dendrite's or one behind them, is refused by Multi(node=...).
+    The second value is False where none of them can be read: the text
+    then says so.
+    """
+    give = "Give the cell a node that met the criterion, Multi(node=...) with "
+    if last is None or numbers[-1] <= last:
+        return f"{give}one of those compartments", True
+    readable = numbers[numbers <= last]
+    if not readable.size:
+        return (
+            "The compartments that fired lie beyond the nodes that can be "
+            f"read, 1 to {last}"
+        ), False
+    which = _compartments(readable)
+    one_of = "one of " if readable.size > 1 else ""
+    return (f"{give}{one_of}{which} (the cell's nodes are 1 to {last})"), True
+
+
+def _reads_as_silence(found: str, give: str, any_node: bool) -> ValueError:
     """coincident_threshold's error where the axon fired elsewhere (#506).
 
-    found: _check_elsewhere's sentence, without its full stop.
+    found: _check_elsewhere's sentence, without its full stop. give,
+    any_node: _give's advice and whether it names a node.
     """
+    lower = (
+        ", or give a lower criterion"
+        if any_node
+        else ". Give a lower criterion"
+    )
     return ValueError(
-        f"{found}. A threshold of inf would read as no spike anywhere. Give "
-        "the cell a node that met the criterion, Multi(node=...) with one of "
-        "those compartments, or give a lower criterion"
+        f"{found}. A threshold of inf would read as no spike anywhere. "
+        f"{give}{lower}"
     )
 
 
@@ -236,7 +266,7 @@ def _check_elsewhere(
     ceiling: float,
     factor: float,
     unit: str,
-    error: Callable[[str], ValueError],
+    error: Callable[[str, str, bool], ValueError],
 ) -> None:
     """Raises if a search found no spike, but the axon met the criterion.
 
@@ -256,7 +286,7 @@ def _check_elsewhere(
     Raises:
         ValueError: If a compartment of the axon other than the cell's
             node met the criterion in that run: what `error` makes of
-            the sentence that says so.
+            the sentence that says so and of the advice (_give).
     """
     run = largest.run(ceiling)
     if run is None:
@@ -277,16 +307,23 @@ def _check_elsewhere(
         raise
     morph = (cell.kw or {}).get("morph")
     morph = multi.LUMPED if morph is None else multi._read_once(morph)
-    v = x[:, : morph.n]
+    n = morph.n
+    v = x[:, :n]
     above_soma = v - v[:, :1]
     node = _dispatch.axon_column(cell)
     met = ((above_soma >= factor) & (v - v[0] >= factor)).any(axis=0)
     met[[0, node]] = False
-    for dendrite in (morph.lateral, morph.medial):
+    dendrites = (morph.lateral, morph.medial)
+    for dendrite in dendrites:
         if dendrite is not None:
             met[np.asarray(dendrite) - 1] = False
     if not met.any():
         return
+    # the nodes of a Morphology itself, of msoaxon's copy; one of a class
+    # of the caller's keeps 2.0's range, which is not read here
+    last = None
+    if type(morph) is multi.Morphology:
+        last = multi._last_node(n, *dendrites)
     # rounded down: a rise just short of the criterion does not show as it
     own = math.floor(above_soma[:, node].max() * 100) / 100
     raise error(
@@ -294,7 +331,8 @@ def _check_elsewhere(
         f"{node + 1}, but the axon met the spike criterion at another "
         f"compartment: at {largest_amp:g} {unit}, the largest amplitude that "
         f"ran, {_compartments(np.flatnonzero(met) + 1)} rose {factor:g} mV or "
-        f"more above the soma, while compartment {node + 1} rose {own:g} mV"
+        f"more above the soma, while compartment {node + 1} rose {own:g} mV",
+        *_give(np.flatnonzero(met) + 1, last),
     )
 
 
@@ -972,7 +1010,7 @@ def _threshold(
     criterion: Criterion = FACTOR,
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
-    elsewhere: bool | Callable[[str], ValueError] = False,
+    elsewhere: bool | Callable[[str, str, bool], ValueError] = False,
     quiet: bool = False,
 ) -> float:
     """coincident_threshold's body, on a resolved cell.
@@ -2437,7 +2475,18 @@ def _height_key(
     input_node: int = 1,
     input_node2: int | None = None,
 ) -> tuple[Any, ...]:
-    """Names everything that shapes axon_spike_height()'s runs, hashably."""
+    """Names everything that shapes axon_spike_height()'s runs, hashably.
+
+    Also which morphologies are of a class of the caller's: one with a
+    Morphology's contents has 2.0's node range, not the cell's own, so
+    a height kept for the one is not the other's (#606).
+    """
+    callers = sorted(
+        name
+        for name, value in model_kw.items()
+        if isinstance(value, multi.Morphology)
+        and type(value) is not multi.Morphology
+    )
     return (
         model,
         int(node),
@@ -2447,6 +2496,7 @@ def _height_key(
         int(input_node),
         input_node2,
         tuple(sorted((k, _frozen(k, v)) for k, v in model_kw.items())),
+        tuple(callers),
         _dispatch.STOP_WHEN_SETTLED,  # it moves the threshold (#363)
         tuple(_fast._gating().items()),  # multi's and constants' own (#321)
         _watch.key(),  # every other constant: the height is of that model (C2)
@@ -2520,10 +2570,8 @@ def _spike_height(
                 input_node=input_node,
                 input_node2=input_node2,
             ),
-            elsewhere=lambda found: no_spike(
-                f"{found}. So there is no spike height at that node. Give the "
-                "cell a node that met the criterion, Multi(node=...) with one "
-                "of those compartments"
+            elsewhere=lambda found, give, _: no_spike(
+                f"{found}. So there is no spike height at that node. {give}"
             ),
         )
     except _bisect.FiresWithoutInputError as e:

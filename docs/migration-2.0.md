@@ -184,4 +184,5 @@ search on it is refused where the cell fires before its input
 is refused by name: a search on `Multi(node=1)`, a pair delay below −5 ms or
 from 15 ms up, `workers=0`, and a `Two` with axonal Na at a node other than 3
 or 5 without `gNa2`. `Two(node=7, params={"gNa2": 140.0})` gives 1.14.0's
-result.
+result. A `Multi`'s `node` goes, in 2.1, up to the cell's own number of
+compartments, or the compartment before the first dendrite (#606).
