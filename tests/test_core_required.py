@@ -35,9 +35,16 @@ def versions(**installed):
     return version
 
 
-def built_as(version):
-    """Stands in for the extension; None: one that tells no version."""
-    told = {} if version is None else {"__version__": version}
+def built_as(version, without=()):
+    """Stands in for the extension; None: one that tells no version.
+
+    `without`: the names that an older build of this version does not have.
+    """
+    told = {"SolverBuildError": ValueError, "SolverError": RuntimeError}
+    if version is not None:
+        told["__version__"] = version
+    for name in without:
+        del told[name]
     return types.SimpleNamespace(**told)
 
 
