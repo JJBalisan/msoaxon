@@ -43,7 +43,8 @@ axon above soma, at most: 1.2 mV
 ```
 
 A spike is counted when the axon rises 10 mV above the soma. Here it rises
-1.2 mV, so two inputs of 50 nS with this inhibition do not fire the cell.
+1.2 mV, so the cell does not fire. Without the inhibition it rises 3.5 mV: more,
+but still no spike. These inputs are too weak on their own.
 
 What it shares with the other stimuli: every onset is a breakpoint, the
 stimulus-free prefix before the first onset is cached, the settled stop (off by
