@@ -1317,26 +1317,28 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
 def _one_blas_thread() -> Iterator[None]:
     """Gives NumPy's BLAS one thread, and then the number it had.
 
-    The library of a NumPy wheel is asked itself. threadpoolctl, for any
-    other, knows libraries by their file names and says nothing when it does
-    not know one (NumPy 2.6.0 on Windows, #604), nor when another thread
-    holds a limit of its own.
-    A count that somebody else changed meanwhile is left as it is.
+    In two ways, always both. threadpoolctl knows a library by its file name
+    and says nothing when it does not know one (NumPy 2.6.0 on Windows,
+    #604), nor when another thread holds a limit of its own. The library in
+    the folder of NumPy's wheel is asked itself, but need not be the one that
+    NumPy uses in an unusual installation.
+    A count that somebody else changed meanwhile is left as it is, unless
+    they set it to one: that looks like ours (#645).
     """
     with _blas_lock:
-        if not _wheel_blas():
-            with threadpool_limits(limits=1, user_api="blas"):
-                yield
-            return
         had = [(get, limit, get()) for get, limit in _wheel_blas()]
+        left = [1] * len(had)
         try:
-            for _, limit, _ in had:
-                limit(1)
-            yield
+            with threadpool_limits(limits=1, user_api="blas"):
+                try:
+                    for _, limit, _ in had:
+                        limit(1)
+                    yield
+                finally:  # before threadpoolctl puts back what it found
+                    left = [get() for get, _, _ in had]
         finally:
-            for get, limit, n in had:
-                if get() == 1:
-                    limit(n)
+            for (_, limit, before), now in zip(had, left, strict=True):
+                limit(before if now == 1 else now)
 
 
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:

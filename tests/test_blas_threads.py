@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 
 import numpy as np
@@ -18,13 +19,13 @@ import pytest
 
 CHILD = """
     import ctypes, hashlib, importlib.util, json, pathlib, shutil, sys
-    import tempfile, threading
+    import threading
 
     home = pathlib.Path(importlib.util.find_spec("numpy").origin).parent
     folders = [home.parent / "numpy.libs", home / ".dylibs"]
     if sys.argv[1] == "a copy first":
         # Windows gives NumPy the library of that name that is there already
-        copy = pathlib.Path(tempfile.mkdtemp())
+        copy = pathlib.Path(sys.argv[2])
         for path in folders[0].glob("*openblas*.dll"):
             shutil.copy(path, copy)
             ctypes.CDLL(str(copy / path.name))
@@ -99,13 +100,16 @@ CHILD = """
 """
 
 
-def child(how, threads):
+def child(how, threads, *args):
     """What a process whose BLAS has this many threads found."""
     env = dict(os.environ)
     for name in ("OPENBLAS", "GOTO", "OMP"):
         env[f"{name}_NUM_THREADS"] = str(threads)
     done = subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", textwrap.dedent(CHILD), how],
+        [
+            *(sys.executable, "-W", "ignore", "-c", textwrap.dedent(CHILD)),
+            *(how, *args),
+        ],
         check=True,
         timeout=300,
         capture_output=True,
@@ -139,7 +143,8 @@ def test_a_table_runs_on_one_thread_of_numpys_library(how):
     sys.platform != "win32", reason="Windows finds a library by its name"
 )
 def test_the_library_that_numpy_uses_is_limited():
-    out = child("a copy first", 3)
+    with tempfile.TemporaryDirectory() as folder:  # 23 MB: not tmp_path's
+        out = child("a copy first", 3, folder)
     assert out["inside"] and all(n == [1] for n in out["inside"])
     assert out["after"] == out["before"] == [3]
 
