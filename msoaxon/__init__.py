@@ -20,7 +20,7 @@ analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
 objects, Multi and Two (msoaxon.models), run, one model run
 (msoaxon._dispatch.run), and batch, which computes one quantity over many
-cells.
+cells, with batch_part and join_batch, which do it in saved parts.
 
 The pages that messages and docstrings name as docs/... are not in the
 installed package. They are in the repository,
@@ -43,6 +43,7 @@ from msoaxon._common import (
 )
 from msoaxon._dispatch import run
 from msoaxon._parallel import map_tasks, process_pool
+from msoaxon._parts import batch_part, join_batch
 from msoaxon._version import __version__
 from msoaxon._warn import ShortLeadWarning
 from msoaxon.initiation import Fractions, Spike
@@ -69,6 +70,8 @@ __all__ = [
     "UnstableRestWarning",
     "__version__",
     "batch",
+    "batch_part",
+    "join_batch",
     "map_tasks",
     "mso_axon",
     "process_pool",
