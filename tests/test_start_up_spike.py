@@ -126,12 +126,35 @@ def test_every_search_takes_a_node_that_rests_above_the_criterion(name):
     assert 0 < SEARCHES[name](RESTS_HIGH) < np.inf
 
 
-def test_rust_and_python_agree_on_a_node_that_rests_above_the_criterion():
-    for ours, theirs in (
-        ("threshold, PairSource", "threshold, callable"),
-        ("edges", "edges, callable"),
-    ):
-        assert SEARCHES[ours](RESTS_HIGH) == SEARCHES[theirs](RESTS_HIGH)
+@pytest.mark.parametrize(
+    ("cell", "criterion", "value"),
+    [
+        (RESTS_HIGH, 10.0, 3.618469),
+        # the node drifts to 6.93 mV above the soma, and is at 2.61 mV when
+        # the input starts: past one criterion there, and back below the other
+        (Multi(v0=-63.0, node=45), 2.0, 1.5621),
+        (Multi(v0=-63.0, node=45), 5.0, 18.6501),
+    ],
+    ids=["rests above", "still above", "back below"],
+)
+def test_rust_and_python_agree_where_the_node_passed_the_criterion(
+    cell, criterion, value
+):
+    found = [
+        coincidence.coincident_threshold(
+            cell, 0.0, events=source, criterion=criterion
+        )
+        for source in (PAIR, as_callable)
+    ]
+    assert found == pytest.approx([value, value], rel=5e-4)
+    edges = [
+        coincidence.coincidence_window_edges(
+            cell, 0.03, events=source, criterion=criterion
+        ).hi
+        for source in (PAIR, as_callable)
+    ]
+    # two searches to 1e-4 each; cells at rest differ by up to 5e-4 ms too
+    assert edges[0] == pytest.approx(edges[1], abs=2e-3)
 
 
 @pytest.mark.parametrize("name", SEARCHES)
