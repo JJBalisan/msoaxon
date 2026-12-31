@@ -333,3 +333,12 @@ def test_no_python_in_a_file_is_run():
     with pytest.raises(_channel_file.ChannelFileError, match="must be one of"):
         _channel_file.parse(data, "example.json")
     assert not hasattr(_channel_file, "eval")
+
+
+def test_a_file_nested_too_deeply_is_refused(tmp_path):
+    # deeper than Python's decoder goes: its RecursionError must not leave
+    path = tmp_path / "deep.json"
+    path.write_text("[" * 60000, encoding="utf-8")
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.load(path)
+    assert str(error.value) == "deep.json: is nested too deeply"
