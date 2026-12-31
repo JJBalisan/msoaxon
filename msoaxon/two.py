@@ -1178,7 +1178,7 @@ def get_params(
     )
 
 
-# The two models' inputs look like duplicates but each copies its own MATLAB
+# The two models' inputs follow their respective MATLAB
 # file (msoAxon.m / TwoCptODE.m), and they differ on purpose. Both are in the
 # Rust crate (core.rs, two.rs); the second is here too, for the figures.
 # Merging them would change results. The differences:
@@ -1202,11 +1202,8 @@ def get_params(
 #                 *1e3 round trip
 #   ramp2         rises from start               rises from t = 5 (hardcoded)
 #   EPSG          cut off at stop                never cut off
-#   EPSG, pair    driving force at the input     driving force at the soma,
-#                 node                           even with axonal input
-#   Synaptic*     driving force at the input     driving force at the soma
-#                 node (fixed in PR #103; the
-#                 area is still the soma's)
+#   EPSG, pair,   driving force at the input     same, including the axon
+#   Synaptic*     node                           (unlike TwoCptODE.m, #583)
 #   SynapticPair  -                              second input zeroed once
 #                                                t + diff >= t_end
 
@@ -1224,7 +1221,8 @@ def applied_current(  # noqa: PLR0911
 
     Args:
         t: Time [ms].
-        V1: Soma voltage [mV].
+        V1: Voltage [mV] where the input enters, including for axonal
+            input. The keyword keeps its original spelling.
         stim: The stimulus name; "none" means no stimulus.
         s: The stimulus settings (_common.stimulus).
 
@@ -1469,6 +1467,9 @@ def two_cpt(
     _own: Any = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
+
+    Conductances use the voltage where they enter. This differs from
+    TwoCptODE.m, which uses the soma voltage even for axonal input.
 
     Arguments are as in mso_axon (see its docstring for what start, stop
     and amp mean for each stim), with these differences, all from
