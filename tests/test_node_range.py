@@ -5,6 +5,7 @@ whatever the cell's Morphology: a shorter cell read a gate as its axon's
 voltage, and a longer one could not name its own compartments.
 """
 
+import dataclasses
 import pickle
 import warnings
 
@@ -223,4 +224,24 @@ def test_the_range_of_a_built_cell_is_as_it_was(morph, last):
     assert refusal(lambda: msoaxon.run(cell, *STEP)) == (
         f"node must be 1..{last} (1-indexed), got {last + 1} "
         "(node of msoaxon.run())"
+    )
+
+
+# --- dendrites of a cell built by hand ---------------------------------------
+
+
+def test_the_last_node_is_the_one_before_the_first_dendrite():
+    morph = dataclasses.replace(FIVE, lateral=np.array([4, 5]))
+    assert msoaxon.run(Multi(node=3, morph=morph), *STEP)[1].shape[1] == 35
+    assert refusal(lambda: Multi(node=4, morph=morph)) == (
+        "node must be 1..3 (1-indexed), got 4 (node of Multi())"
+    )
+
+
+@pytest.mark.parametrize("numbers", [[0], [1], [9]])
+def test_a_dendrite_that_the_cell_does_not_have_leaves_its_range(numbers):
+    morph = dataclasses.replace(FIVE, medial=np.array(numbers))
+    assert msoaxon.run(Multi(node=5, morph=morph), *STEP)[1].shape[1] == 35
+    assert refusal(lambda: Multi(node=6, morph=morph)) == (
+        "node must be 1..5 (1-indexed), got 6 (node of Multi())"
     )
