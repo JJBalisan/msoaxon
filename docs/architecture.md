@@ -56,8 +56,8 @@ Compartments are numbered from 1, columns from 0.
 | a refused argument | `_checks.py`, `_common.py` |
 | many cells or many runs | `_batch.py`, `_parallel.py` |
 
-[The Python port](port.md) lists every module, and which MATLAB file it came
-from.
+[The Python port](port.md) says which module came from which MATLAB file, and
+what the main other modules hold.
 
 ## Python and Rust
 
@@ -104,9 +104,10 @@ the call says otherwise. A run for a search stops there. A search returns a
 number, not the traces. To look at a strange threshold, run the cell just below
 and just above it and plot the node minus the soma.
 
-Searches for a pair of EPSGs, a current step or a sine run in Rust as a whole.
-A search over an event source of your own calls Python at each amplitude. All
-of them also check that the cell does not fire with no input
+A threshold search for a pair of EPSGs, a current step or a sine runs in Rust as
+a whole. With an event source of your own, and for the two edges of a window
+with inhibition, Python makes each run. Every threshold search also checks that
+the cell does not fire with no input
 ([the spike criterion](literature.md#spike-criterion)).
 
 ## Rules of the public functions
@@ -116,5 +117,6 @@ of them also check that the cell does not fire with no input
 - One number comes back as a float, several as a named tuple.
 - A constant of a module cannot be changed between runs, except the few in
   `_watch.SUPPORTED`: the others were already used when msoaxon was imported.
-- `msoaxon.batch` makes one task per cell and gives each row its own seed.
-  Pools never fork, because a fork of a process with threads can hang.
+- `msoaxon.batch` makes one task per cell, and gives each row its own seed if
+  the quantity takes one. Pools never fork, because a fork of a process with
+  threads can hang.
