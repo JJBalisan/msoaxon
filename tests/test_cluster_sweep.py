@@ -17,6 +17,8 @@ from test_batch_parts import bits
 
 import msoaxon
 
+pytestmark = pytest.mark.repository("scripts/")
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 BASH = pytest.mark.skipif(sys.platform == "win32", reason="a bash script")
 
@@ -45,7 +47,7 @@ def job(name, folder, **slurm):
     text = re.search(rf"`{name}`:\n\n```bash\n(.*?)```", page, re.S)[1]
     shutil.copy(REPO / "scripts" / "cluster_sweep.py", folder)
     (folder / name).write_text(text, encoding="utf-8")
-    srun = 'srun() { [[ $1 == --cpus-per-task=* ]] && shift; "$@"; }\n'
+    srun = 'srun() { while [[ $1 == --* ]]; do shift; done; "$@"; }\n'
     (folder / "srun.sh").write_text(srun, encoding="utf-8")
     path = f"{pathlib.Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
     done = subprocess.run(
@@ -96,7 +98,8 @@ def test_the_job_array_is_the_batch(load_script, tmp_path):
 @pytest.mark.repository("docs/")
 def test_the_dask_job_is_the_batch(load_script, tmp_path):
     pytest.importorskip("distributed")
-    job("dask.sh", tmp_path, SLURM_JOB_ID="7", SLURM_CPUS_PER_TASK="2")
+    slurm = {"SLURM_NTASKS": "1", "SLURM_CPUS_PER_TASK": "2"}
+    job("dask.sh", tmp_path, SLURM_JOB_ID="7", **slurm)
     want = whole(load_script("cluster_sweep"))
     assert bits(msoaxon.join_batch(tmp_path / "sweep-dask")) == bits(want)
 

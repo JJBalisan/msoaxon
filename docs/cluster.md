@@ -79,6 +79,8 @@ own computer first, with two worker processes:
 python cluster_sweep.py dask --folder sweep-dask --workers 2
 ```
 
+Starting two workers took up to 6 s.
+
 On a cluster, one job can hold the scheduler, the workers and the script. Save
 this as `dask.sh`:
 
@@ -92,7 +94,7 @@ file="$PWD/scheduler-$SLURM_JOB_ID.json"
 rm -f "$file"  # of an earlier start of this job
 dask scheduler --scheduler-file "$file" --port 0 --no-dashboard &
 scheduler=$!
-srun --cpus-per-task="$SLURM_CPUS_PER_TASK" \
+srun --ntasks="$SLURM_NTASKS" --cpus-per-task="$SLURM_CPUS_PER_TASK" \
   dask worker --scheduler-file "$file" --no-dashboard \
   --nworkers "$SLURM_CPUS_PER_TASK" --nthreads 1 &
 python cluster_sweep.py dask --folder sweep-dask --scheduler-file "$file"
