@@ -32,6 +32,7 @@ NO_GUARD = """
     multiprocessing.set_start_method({method!r}, force=True)
 
     import msoaxon
+    from msoaxon import Two, somatic
 
     pool = msoaxon.process_pool(2)
     {call}
@@ -40,8 +41,7 @@ NO_GUARD = """
 CALLS = {
     "map_tasks": "msoaxon.map_tasks(abs, [-1, -2], executor=pool)",
     "batch": (
-        "msoaxon.batch(msoaxon.somatic.rheobase_current, "
-        "[msoaxon.Two(), msoaxon.Two()], executor=pool)"
+        "msoaxon.batch(somatic.rheobase_current, [Two(), Two()], executor=pool)"
     ),
 }
 
@@ -233,3 +233,6 @@ def test_a_tasks_own_broken_pool_error_is_not_blamed_on_the_script():
             _parallel.map_tasks(abs, [_Lost()], executor=pool)
         assert "could start" not in str(e.value)
         assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
+    with pytest.raises(BrokenProcessPool, match="upstream worker") as e:
+        _parallel.map_tasks(abs, [-1, _Lost()], workers=2)
+    assert "could start" not in str(e.value)

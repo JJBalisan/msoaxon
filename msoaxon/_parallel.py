@@ -855,7 +855,18 @@ def _map(
         _thread_share(pool),
     )
     try:
-        done = list(pool.map(call, tasks, chunksize=chunksize))
+        results = pool.map(call, tasks, chunksize=chunksize)
+        try:
+            done = list(results)
+        except BaseException:
+            if own:
+                # map() cancels what no worker has when it is closed, so
+                # the pool can end here without cancel_futures. With it the
+                # standard library (3.11 to 3.14) forgets a task that cannot
+                # be sent just then, and waits for it without end
+                results.close()  # type: ignore[attr-defined]
+                pool.shutdown(wait=True)
+            raise
     except (RuntimeError, ConnectionError, EOFError) as e:
         # the last two: Python 3.14's forkserver loads the script itself, and
         # when it dies of that, the pool cannot reach it to start a worker.
@@ -869,7 +880,10 @@ def _map(
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
-        if not isinstance(e, BrokenProcessPool) and e.__cause__ is not None:
+        cause = e.__cause__
+        if type(cause).__name__ == "_RemoteTraceback" or (
+            not isinstance(e, BrokenProcessPool) and cause is not None
+        ):
             raise  # from a task that could not be sent, not from the start
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []

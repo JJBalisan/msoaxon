@@ -224,6 +224,13 @@ if __name__ == "__main__":
 
 In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
+`batch`, `map_tasks` and the scans say so when no worker could start. A
+`submit` or `map` of your own on a `process_pool()` gives Python's own error
+there (`BrokenProcessPool`, or on a fork server a `RuntimeError` or
+`EOFError`): its futures and its shutdown are the standard library's.
+With your own `submit`, a pool that is shut down with `cancel_futures=True`
+while two of its tasks cannot be sent may wait without end, as Python's own
+pool does; a pool that `batch` or `map_tasks` makes ends with their error.
 
 **Ctrl-C** in a terminal raises `KeyboardInterrupt` in the script within
 about 0.1 s in-process. With `workers` above 1, on the pool that `batch` or
