@@ -158,6 +158,14 @@ The halving search of `BinarySearch.m`.
 ```{public-api} msoaxon.threshold
 ```
 
+## msoaxon.trains
+
+Spike times with their source, and their files. See
+[Spikes, chains and populations](networks.md).
+
+```{public-api} msoaxon.trains
+```
+
 ## Builders
 
 These make the settings of a cell or the input of a search. The keywords of

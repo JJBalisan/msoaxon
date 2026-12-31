@@ -59,6 +59,7 @@ compare-matlab-residuals
 literature
 spike-and-resonance
 events
+networks
 geometry
 api
 migration-2.0
