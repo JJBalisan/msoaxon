@@ -132,13 +132,16 @@ def _cubic(us: Sequence[float], ys: Sequence[float], u: float) -> float:
 def _crossing(t: np.ndarray, rise: np.ndarray, i: int) -> float:
     """The time in (t[i - 1], t[i]] at which `rise` passes through 0.
 
-    rise[i - 1] <= 0 < rise[i]. The curve is the cubic through the four
-    samples around the step, or the line through its two ends where the
-    run has fewer samples there or two of them at one time (a restart).
+    rise[i] > 0. The curve is the cubic through the four samples around
+    the step, or the line through its two ends where the run has fewer
+    samples there or two of them at one time (a restart). The time is
+    t[i] itself where nothing is crossed in the step: at the run's first
+    sample, and where rise[i - 1] is above 0 too (a criterion below 0:
+    the spike rule counts again from a sample that is already above it).
     """
-    step = t[i] - t[i - 1]
-    if i == 0 or step <= 0:
+    if i == 0 or t[i] <= t[i - 1] or rise[i - 1] > 0:
         return float(t[i])
+    step = t[i] - t[i - 1]
     lo, hi = max(i - 2, 0), min(i + 2, len(t))
     if hi - lo < 4 or np.any(t[lo + 1 : hi] <= t[lo : hi - 1]):
         lo, hi = i - 1, i + 1
