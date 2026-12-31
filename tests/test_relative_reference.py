@@ -1119,6 +1119,34 @@ def test_a_numpy_fraction_gives_the_plain_floats_result(find, kind, under):
     """np.float16(0.5) * height rounded the criterion to 11 bits."""
     plain = FOUND[find](kind(0.5))
     for number in (np.float16, np.float32, np.float64):
-        with np.errstate(under=under):
-            got = FOUND[find](kind(number(0.5)))
-        assert repr(got) == repr(plain)  # to the bit, and of the same type
+        for fraction in (number(0.5), np.array(0.5, dtype=number)):
+            with np.errstate(under=under):
+                got = FOUND[find](kind(fraction))
+            # to the bit, and of the same type
+            assert repr(got) == repr(plain), repr(fraction)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("form", [np.array, np.ma.array])
+def test_only_an_exact_array_of_no_dimension_is_a_float(form, dtype):
+    """A masked array may hide its number: it is left as it is."""
+    fraction = form(0.5, dtype=dtype)
+    got = coincidence._double(fraction)
+    if form is np.array:
+        assert type(got) is float and got == 0.5
+    else:
+        assert got is fraction
+    for other in (np.array([0.5], dtype=dtype), np.array("0.5"), "0.5"):
+        assert coincidence._double(other) is other
+
+
+def test_a_ceiling_is_met_by_a_fraction_in_an_array():
+    """In float16 the criterion was too high for this ceiling: inf."""
+    for fraction in (0.5, np.array(0.5, dtype=np.float16)):
+        found = somatic.rheobase_current(
+            M,
+            events=(EV(5.0),) * 2,
+            ceiling=48.8052,
+            criterion=coincidence.Relative(fraction),
+        )
+        assert found == pytest.approx(48.8052, abs=1e-4)

@@ -2927,13 +2927,20 @@ def _fraction(criterion: Relative) -> float:
 
 
 def _double(fraction: Any) -> Any:
-    """A NumPy number as a float; anything else as it is.
+    """A NumPy number, or a 0-d array of one, as a float; else as it is.
 
     A float16 would round the criterion, and the search would compute with
     it in that type (#343). What an object of a caller's class holds may be
-    no number: it does what it did in 1.x.
+    no number, and a masked array may hide its own: they do what they did in
+    1.x. Unlike _checks.double, also for a float64: the result is a float.
     """
-    return float(fraction) if _checks.is_a(fraction, np.floating) else fraction
+    if _checks.is_a(fraction, np.floating) or (
+        type(fraction) is np.ndarray
+        and fraction.ndim == 0
+        and issubclass(fraction.dtype.type, np.floating)
+    ):
+        return float(fraction)
+    return fraction
 
 
 def _resolve_criterion(
