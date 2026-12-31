@@ -7,11 +7,11 @@ input" looked only at the cell's node, where that spike is 5 mV high, so a
 search answered for the cell as the spike left it. And ap_amplitude measured
 peak_above_rest from v0, which the soma has left when the step starts.
 
-What crosses the criterion early is set by _solve.start_up_spike (first
-review of #468): a compartment that has risen above its own start, and above
-the soma by more than it stood above it at the start, both by more than the
-criterion. A cell at rest with its far axon above its soma, and one whose
-soma only falls, are searched as before.
+What a spike before the input is, is set by _solve.start_up_spike: one
+compartment that rises by 30 mV with an upstroke of 100 mV/ms (#476, in place
+of the voltage criterion of #468; tests/test_start_up_spike.py). A cell at
+rest with its far axon above its soma, and one whose soma only falls, are
+searched.
 """
 
 import numpy as np
@@ -78,20 +78,18 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
     assert text.startswith(
         "coincidence.coincident_threshold(Multi(v0=-60.0, node=3), delay=0.0): "
         "the cell fires with no input: before the input starts, at t = 5 ms, "
-        "compartment 45 has already crossed the criterion"
-        ". At t = 0.395 ms it stood 111.4 mV "
-        "above its own starting voltage, and its voltage less the soma's had "
-        "grown by 116.2 mV since the start (the criterion is 10 mV, and both "
-        "are above it; at the cell's node, where a spike is looked for, "
-        "axon - soma reached only 4.81 mV), so there is no smallest input "
-        "that fires."
+        "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
+        "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
+        "spike here is a rise of at least 30 mV with an upstroke of at least "
+        "100 mV/ms, whatever the search's criterion), so there is no smallest "
+        "input that fires."
     )
     # what the text says was measured, in a run with no input
     t, x = run(OFF, "step", 5.0, 5.0, 0.0, 5.0)
     i = int(np.abs(t - 0.395).argmin())
     assert x[i, 44] - x[0, 44] == pytest.approx(111.4, abs=0.5)
-    grown = (x[i, 44] - x[i, 0]) - (x[0, 44] - x[0, 0])
-    assert grown == pytest.approx(116.2, abs=0.5)
+    fastest = (np.diff(x[:, 44]) / np.diff(t)).max()
+    assert fastest == pytest.approx(1907, rel=0.01)
     assert 'Multi(membrane={..., "rebalance_rest": True})' in text
 
 
@@ -99,16 +97,15 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
 def test_every_search_refuses_a_cell_that_fires_at_its_start(name):
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"compartment 45 has already crossed the criterion"
-        r"\. At t = 0\.39\d ms it stood",
+        match=r"compartment 45 has already spiked\. At t = 0\.39\d ms it stood",
     ):
         SEARCHES[name](OFF)
 
 
-def test_a_spike_at_the_node_keeps_its_message():
+def test_a_spike_at_the_node_is_refused_by_the_same_rule():
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"axon - soma has already reached 101\.\d mV \(the criterion",
+        match=r"compartment 45 has already spiked\. At t = 0\.39\d ms it stood",
     ):
         coincidence.coincident_threshold(Multi(v0=-60.0, node=9), 0.0)
 
@@ -140,21 +137,14 @@ def test_a_start_that_drifts_without_a_spike_is_still_searched():
     assert coincidence.coincident_threshold(cell, 0.0) == pytest.approx(
         47.166, abs=0.01
     )
-    # the compartment itself rises 2.03 mV: a criterion of 6 mV, below its
-    # 6.9 mV over the soma, is searched (the soma fell the rest), as before
-    # #430
+    # whatever the criterion: 6 mV is below its 6.9 mV over the soma, and
+    # 1.5 mV below its own rise of 2.03 mV too (refused before #476)
     assert coincidence.coincident_threshold(
         cell, 0.0, criterion=6.0
     ) == pytest.approx(45.7318, abs=1e-3)
-    # a criterion below the compartment's own rise refuses it: 1.5 mV is
-    # what such a search takes for a spike
-    with pytest.raises(
-        _bisect.FiresWithoutInputError,
-        match=r"compartment 45 has already crossed the criterion"
-        r"\. At t = 0\.6\d* ms it stood "
-        r"2\.03\d* mV above its own starting voltage",
-    ):
-        coincidence.coincident_threshold(cell, 0.0, criterion=1.5)
+    assert coincidence.coincident_threshold(
+        cell, 0.0, criterion=1.5
+    ) == pytest.approx(36.5453, abs=1e-3)
 
 
 # first review of #468, 1: a cell at rest with its far axon above its soma
@@ -228,15 +218,12 @@ def test_the_cells_of_the_table_are_still_refused():
 
 
 @pytest.mark.filterwarnings("ignore:node 3 is the proximal AIS:UserWarning")
-def test_the_settling_of_a_cell_built_at_rest_counts_below_a_tenth_of_a_mv():
-    """The rule's reach at very small criteria: say it, do not hide it."""
+def test_the_settling_of_a_cell_built_at_rest_is_no_spike_at_any_criterion():
+    """It settles by 0.072 mV: refused below that before #476."""
     cell = Multi(morph=multi.with_axon(ais_start=20.0))
-    with pytest.raises(
-        _bisect.FiresWithoutInputError,
-        match=r"compartment 4 has already crossed the criterion"
-        r"\. .* grown by 0\.0718\d* mV",
-    ):
-        coincidence.coincident_threshold(cell, 0.0, criterion=0.06)
+    assert coincidence.coincident_threshold(
+        cell, 0.0, criterion=0.06
+    ) == pytest.approx(7.003648, abs=1e-5)
     assert coincidence.coincident_threshold(
         cell, 0.0, criterion=0.08
     ) == pytest.approx(10.799955, abs=1e-5)
@@ -270,17 +257,18 @@ def test_an_event_of_no_conductance_changes_no_threshold_of_a_cell_at_rest():
     assert padded == plain == pytest.approx(49.430186, abs=1e-5)
 
 
-def test_an_input_in_the_first_fifth_of_a_ms_is_not_checked():
+def test_an_input_before_the_spike_is_searched():
     """The limit of the check, as FiresWithoutInputError's docstring has it.
 
-    The start of this cell passes the criterion after 0.3 ms: an input
-    that starts before leaves no stretch that shows it.
+    The far axon of this cell has risen 19.6 mV at 0.3 ms and 81.8 mV at
+    0.35 ms: an input that starts before the 30 mV leaves no stretch that
+    shows the spike.
     """
-    for on in (0.0, 0.1, 0.2):
+    for on in (0.0, 0.1, 0.2, 0.3):
         assert np.isfinite(
             coincidence.coincident_threshold(OFF, events=pair(on))
         )
-    for on in (0.3, 0.4):
+    for on in (0.35, 0.4):
         with pytest.raises(
             _bisect.FiresWithoutInputError, match="compartment 45"
         ):
@@ -302,68 +290,17 @@ def test_a_window_with_a_given_threshold_of_a_cell_at_rest_is_unchanged():
     assert found.width == pytest.approx(0.285394, abs=1e-5)
 
 
-def prefix_of(volts):
-    """A made-up stretch: volts[k] is compartment k + 1 over 4 times."""
-    y = np.zeros((2 * len(volts), 4))  # the voltages, then as many gates
-    y[: len(volts)] = volts
-    y[len(volts) + 1, 1] = 99.0  # a gate, not a voltage
-    return np.arange(4.0), y
-
-
-def test_the_rule_needs_a_rise_of_the_compartment_and_over_the_soma():
-    rule = _solve.start_up_spike
-    soma = [-68.0, -68.0, -68.0, -68.0]
-    # compartment 3 rises 18 mV, the soma stays: fired, at t = 2
-    fired = prefix_of([soma, soma, [-68.0, -60.0, -50.0, -66.0]])
-    assert rule(fired, 3, 10.0) == (3, 2.0, 18.0, 18.0)
-    assert rule(fired, 3, 18.0) is None  # above the criterion, not at it
-    assert rule(fired, 2, 10.0) is None  # only the first 2 are voltages
-    assert rule(fired, None, 10.0) is None
-    assert rule(None, 3, 10.0) is None
-    # at rest 12 mV above the soma, and nothing moves: not fired
-    above = prefix_of([soma, soma, [-56.0] * 4])
-    assert rule(above, 3, 10.0) is None
-    # the soma falls 14 mV, the compartment stays: not fired
-    falls = prefix_of([[-68.0, -75.0, -82.0, -82.0], soma, soma])
-    assert rule(falls, 3, 10.0) is None
-    # every compartment rises 20 mV together: not fired
-    together = prefix_of([[-68.0, -48.0, -48.0, -48.0]] * 3)
-    assert rule(together, 3, 10.0) is None
-    # it rises 12 mV while the soma falls 3: the smaller of the two counts
-    both = prefix_of(
-        [[-68.0, -70.0, -71.0, -71.0], soma, [-60.0, -55.0, -48.0, -50.0]]
-    )
-    assert rule(both, 3, 10.0) == (3, 2.0, 12.0, 15.0)
-    assert rule(both, 3, 12.0) is None
-    # the two at different moments do not add up to a spike
-    apart = prefix_of(
-        [[-68.0, -80.0, -68.0, -68.0], soma, [-68.0, -68.0, -68.0, -57.0]]
-    )
-    assert rule(apart, 3, 10.0) == (3, 3.0, 11.0, 11.0)
-    apart = prefix_of(
-        [[-68.0, -80.0, -68.0, -57.0], soma, [-68.0, -68.0, -68.0, -57.0]]
-    )
-    assert rule(apart, 3, 10.0) is None
-
-
-def test_the_message_of_each_case():
-    _bisect.check_quiet_prefix(4.0, 10.0, 5.0)
-    _bisect.check_quiet_prefix(4.0, 10.0, 5.0, None)
+def test_the_message_of_a_run_with_no_input():
     with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(4.0, 10.0, 5.0, (45, 0.3951, 111.39, 116.16))
-    assert str(e.value) == (
-        "the cell fires with no input: before the input starts, at t = 5 ms, "
-        "compartment 45 has already crossed the criterion"
-        ". At t = 0.395 ms it stood 111.4 mV "
-        "above its own starting voltage, and its voltage less the soma's had "
-        "grown by 116.2 mV since the start (the criterion is 10 mV, and both "
-        "are above it; at the cell's node, where a spike is looked for, "
-        "axon - soma reached only 4 mV), so there is no smallest input "
-        "that fires. v0 is not a resting potential of this cell, or the "
-        "cell is spontaneously active. " + _bisect.REST_HINT
+        _bisect.check_quiet_prefix(
+            110.0, _solve.StartUp(45, 0.3951, 111.39, 1907.4), no_input=True
+        )
+    assert str(e.value).startswith(
+        "the cell fires with no input: no event of the input has a "
+        "conductance, and in the run without input, by t = 110 ms, "
+        "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
+        "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
     )
-    with pytest.raises(_bisect.FiresWithoutInputError, match="axon - soma has"):
-        _bisect.check_quiet_prefix(12.0, 10.0, 5.0, (45, 0.4, 111.4, 116.2))
 
 
 # --- peak_above_rest ----------------------------------------------------------
@@ -511,7 +448,7 @@ def test_a_list_with_no_conductance_is_read_to_the_end_of_the_run(events):
     # event at 5 ms raised
     text = (
         r"no event of the input has a conductance, and in the run without "
-        r"input, by t = \d+ ms, compartment 45 has already crossed"
+        r"input, by t = \d+ ms, compartment 45 has already spiked"
     )
     with pytest.raises(_bisect.FiresWithoutInputError, match=text):
         coincidence.coincident_threshold(OFF, events=events)

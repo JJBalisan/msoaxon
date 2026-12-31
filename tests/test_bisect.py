@@ -114,66 +114,40 @@ class Plain(fractions.Fraction):
 def test_the_message_of_a_cell_that_fires_takes_a_fraction(number):
     # Python 3.11: TypeError from the message's ":.4g" (#449), so the caller
     # saw that and not that the cell fires
-    as_float = "reached 12 mV (the criterion is 10.5 mV)"
-    with pytest.raises(_bisect.FiresWithoutInputError, match="t = 5 ms") as e:
-        _bisect.check_quiet_prefix(number(12), number(21, 2), number(5))
-    assert as_float in str(e.value)
+    spiked = (45, 0.4, 111.4, 1907.0)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="t = 0.5 ms") as e:
+        _bisect.check_quiet_prefix(number(1, 2), spiked)
     with pytest.raises(_bisect.FiresWithoutInputError) as plain:
-        _bisect.check_quiet_prefix(12.0, 10.5, 5.0)
+        _bisect.check_quiet_prefix(0.5, spiked)
     assert str(plain.value) == str(e.value)
-    assert _bisect.check_quiet_prefix(number(1), number(21, 2), 5.0) is None
-    # a far compartment crossed it: the other message, of the same numbers
-    far = (40, 1.0, 20.0, 15.0)
-    with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(number(1), number(21, 2), number(5), far)
-    assert "the criterion is 10.5 mV" in str(e.value)
-    assert "reached only 1 mV" in str(e.value)
-
-
-@pytest.mark.parametrize("number", [fractions.Fraction, Plain])
-def test_a_criterion_just_above_the_peak_is_not_reached(number):
-    # as a float the criterion is 12.0, the peak: only the message may use
-    # the float, never the comparison (#449)
-    above = number(12) + number(1, 2**60)
-    assert float(above) == 12.0
-    assert _bisect.check_quiet_prefix(12.0, above, 5.0) is None
-    with pytest.raises(_bisect.FiresWithoutInputError, match="reached 12 mV"):
-        _bisect.check_quiet_prefix(above, above, 5.0)
+    assert _bisect.check_quiet_prefix(number(1, 2), None) is None
 
 
 def test_a_number_too_large_for_a_float_is_no_error_of_its_own():
     huge = fractions.Fraction(10**400)  # float(huge): OverflowError
     # no message, so no float is made
-    assert _bisect.check_quiet_prefix(12.0, huge, 5.0) is None
+    assert _bisect.check_quiet_prefix(huge, None) is None
     # a message: the number as it is written, where it has no float
     with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(huge, 10.5, 5.0)
-    assert f"reached {huge} mV (the criterion is 10.5 mV)" in str(e.value)
-    with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(1.0, huge, huge, (40, 1.0, 20.0, 15.0))
+        _bisect.check_quiet_prefix(huge, (45, 0.4, 111.4, 1907.0))
     assert f"at t = {huge} ms," in str(e.value)
-    assert f"(the criterion is {huge} mV, and both" in str(e.value)
-    assert "reached only 1 mV" in str(e.value)
 
 
-def test_rheobase_takes_the_float_next_above_the_quiet_peak():
+def test_rheobase_takes_a_criterion_on_either_side_of_the_quiet_peak():
     # v0 = -80 mV is not this cell's rest: before the input, axon - soma
-    # reaches the float next below this number, and no more. The public
-    # function takes plain numbers only (#431), so the regression of #449
-    # is held with the two floats on either side; the comparison of a
-    # Fraction as given is held on check_quiet_prefix, above
+    # reaches the float next below this number, and no more. A criterion at
+    # that float was refused; a drift is no spike (#476), so both are searched
     exact = fractions.Fraction("0.02615657380586356")
     peak = float(exact)
     assert peak < exact < math.nextafter(peak, math.inf)
     cell = Multi(v0=-80.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # it says that -80 mV is no rest
-        with pytest.raises(_bisect.FiresWithoutInputError):
-            somatic.rheobase_current(cell, criterion=peak)
+        at = somatic.rheobase_current(cell, criterion=peak)
         got = somatic.rheobase_current(
             cell, criterion=math.nextafter(peak, math.inf)
         )
-    assert got == 1982.666015625  # [pA], as before the message's fix
+    assert got == at == 1982.666015625  # [pA], as before the message's fix
 
 
 def test_rheobase_refuses_a_fraction_criterion():
