@@ -87,7 +87,7 @@ def _files() -> str:
     """A digest of msoaxon's own files and of its compiled part."""
     digest = hashlib.sha256()
     for module in (__file__, _fast._ext.__file__):
-        for path in sorted(pathlib.Path(module).parent.rglob("*.*")):
+        for path in sorted(pathlib.Path(os.path.dirname(module)).rglob("*.*")):
             if path.suffix in (".py", ".json", ".so", ".pyd"):
                 digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
