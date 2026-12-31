@@ -2099,7 +2099,8 @@ def number(name: str, value: Any) -> float | None:
 
 def holds_many(value: Any) -> bool:
     """Whether value is a list, a tuple or an array itself."""
-    return type(value) in (list, tuple, np.ndarray)
+    kind = type(value)
+    return kind is list or kind is tuple or kind is np.ndarray
 
 
 def one_float(name: str, value: Any) -> float:

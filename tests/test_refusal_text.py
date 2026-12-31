@@ -565,7 +565,7 @@ def test_another_error_of_the_trials_stays_as_it_is(monkeypatch):
     def fail(*args, **kw):
         raise error
 
-    monkeypatch.setattr(coincidence, "_trial_spikes", fail)
+    monkeypatch.setattr(coincidence, "_resolve_criterion", fail)
     with pytest.raises(ValueError, match="the caller's own") as e:
         coincidence.spiking_trials(Two(), [(GOOD,)], workers=1)
     assert e.value is error

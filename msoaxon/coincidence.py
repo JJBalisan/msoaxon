@@ -42,6 +42,7 @@ import dataclasses
 import functools
 import inspect
 import math
+import re
 from collections.abc import Callable, Sequence
 from concurrent import futures
 from typing import Any, NamedTuple, TypeVar
@@ -2042,30 +2043,36 @@ def _trial_spikes(
     model_kw = model_kw or {}
     stim, input_node, input_node2 = site
     lists = [tuple(ev) for ev in event_lists]
-    if source is None and isinstance(criterion, Relative):
-        source = synaptic.Fixed(tuple(e for ev in lists for e in ev))
-    factor = _resolve_criterion(
-        criterion,
-        models._Resolved(model, v0, node, model_kw),
-        epsg_tau,
-        stim=stim,
-        input_node=input_node,
-        input_node2=input_node2,
-        source=source,
-        named=named,
-    )
-    sent = models._handed(model_kw, executor)
-    tasks = [
-        (model, lists[i : i + 16], node, v0, sent, factor)
-        for i in range(0, len(lists), 16)
-    ]
-    hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
+    given = source is None  # by the caller of spiking_trials
+    try:
+        if source is None and isinstance(criterion, Relative):
+            source = synaptic.Fixed(tuple(e for ev in lists for e in ev))
+        factor = _resolve_criterion(
+            criterion,
+            models._Resolved(model, v0, node, model_kw),
+            epsg_tau,
+            stim=stim,
+            input_node=input_node,
+            input_node2=input_node2,
+            source=source,
+            named=named,
+        )
+        sent = models._handed(model_kw, executor)
+        tasks = [
+            (model, lists[i : i + 16], node, v0, sent, factor)
+            for i in range(0, len(lists), 16)
+        ]
+        hits = _parallel.map_tasks(_event_chunk, tasks, workers, executor)
+    except (TypeError, ValueError) as error:
+        better = _in_event_lists(error, lists) if given else None
+        if better is None:
+            raise
+        raise better from None
     return np.array([hit for chunk in hits for hit in chunk], bool)
 
 
 def _in_event_lists(
     error: Exception,
-    cell: models._Resolved,
     lists: Sequence[tuple[synaptic.Event, ...]],
 ) -> Exception | None:
     """Returns a bad event's error with its place in event_lists (#486).
@@ -2082,7 +2089,8 @@ def _in_event_lists(
 
     if not str(error).startswith("events["):
         return None
-    n_max = _dispatch.last_event_node(cell, dict(cell.kw or {}))
+    top = re.search(r"\.node must be 1\.\.(\d+) ", str(error))
+    n_max = int(top[1]) if top else None
     for i, events in enumerate(lists):
         if any(type(e) is not synaptic.Event for e in events) or not events:
             continue
@@ -2092,8 +2100,9 @@ def _in_event_lists(
             if type(found) is type(error) and said(found) == said(error):
                 name = str(found).partition(" ")[0]
                 name = name.replace("events", f"event_lists[{i}]", 1)
+                kind = _checks._BOOL if _checks.is_bool(found) else type(found)
                 return _checks.fault(
-                    type(found), f"{name} {said(found)}", name, "spiking_trials"
+                    kind, f"{name} {said(found)}", name, "spiking_trials"
                 )
     return None
 
@@ -4285,19 +4294,13 @@ def spiking_trials(
             before it runs (with its group of 16), after
             a Relative criterion's own runs, not all beforehand.
     """
-    resolved = models._enter(
-        cell, fn="spiking_trials", run={"max_step": max_step}
+    return _trial_spikes(
+        models._enter(cell, fn="spiking_trials", run={"max_step": max_step}),
+        event_lists,
+        workers,
+        executor,
+        criterion=criterion,
     )
-    lists = [tuple(ev) for ev in event_lists]
-    try:
-        return _trial_spikes(
-            resolved, lists, workers, executor, criterion=criterion
-        )
-    except (TypeError, ValueError) as error:
-        named = _in_event_lists(error, resolved, lists)
-        if named is None:
-            raise
-        raise named from None
 
 
 @_keywords.checked

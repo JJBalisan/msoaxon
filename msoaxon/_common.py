@@ -1339,7 +1339,7 @@ def stimulus(
         g_syn=g_syn,
         VsynE=v_syn,
         diff=diff,
-        inv_peak=synaptic._inv_peak(syn.epsg_tau, name="syn.epsg_tau"),
+        inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau), name="syn.epsg_tau"),
         slope=slope,
         t_top=t_top,
         two_pi_f=two_pi_f,
