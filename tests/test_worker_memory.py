@@ -1,0 +1,422 @@
+"""One BLAS thread in the workers that run msoaxon's own work (#372).
+
+NumPy's OpenBLAS sets memory aside for one thread per CPU when it loads:
+1.6 GB for each worker process on Windows with 24 CPUs. With one thread it is
+54 MB. msoaxon's own numbers do not depend on the count. A caller's np.dot
+does, in its last digits, so a pool that may run a caller's function keeps
+the threads it has, unless the caller asks for one.
+"""
+
+import functools
+import json
+import multiprocessing
+import os
+import subprocess
+import sys
+import textwrap
+from concurrent import futures
+
+import numpy as np
+import pytest
+import threadpoolctl
+
+import msoaxon
+from msoaxon import (
+    _parallel,
+    coincidence,
+    measure,
+    resonance,
+    somatic,
+    synaptic,
+    threshold,
+)
+from msoaxon.models import Multi, Two
+
+# what the BLAS libraries of NumPy and SciPy read when they load
+NAMES = (
+    "OPENBLAS_NUM_THREADS",
+    "GOTO_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "BLIS_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+)
+SCAN = {"freqs": (100.0, 200.0), "n_fine": 0, "cycles": 2}
+
+
+@pytest.fixture(autouse=True)
+def _no_setting(monkeypatch):
+    """A test starts as a user who has set none of the variables."""
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def counts():
+    """The thread count of each BLAS that this process has loaded."""
+    return [
+        info["num_threads"]
+        for info in threadpoolctl.threadpool_info()
+        if info["user_api"] == "blas"
+    ]
+
+
+def seen(_=None):
+    """A caller's task: the variables and the counts where it runs."""
+    return {n: os.environ[n] for n in NAMES if n in os.environ}, counts()
+
+
+def energy(seed):
+    """A caller's function whose last digits follow the thread count."""
+    x = np.random.default_rng(seed).standard_normal(1_000_001)
+    return float(np.dot(x, x)).hex()
+
+
+def plain(fn, tasks):
+    """What fn gives in a pool that msoaxon has no part in."""
+    with futures.ProcessPoolExecutor(
+        1, mp_context=_parallel.pool_context()
+    ) as pool:
+        return list(pool.map(fn, tasks))
+
+
+def is_limited(found):
+    """Whether seen() is that of a worker with one BLAS thread."""
+    variables, threads = found
+    return variables.get("OPENBLAS_NUM_THREADS") == "1" and set(threads) <= {1}
+
+
+# --- a caller's function keeps its threads ---------------------------------
+
+
+def test_a_callers_function_has_the_threads_it_always_had():
+    before = plain(seen, [0])[0]
+    assert before[0] == {}
+    assert msoaxon.map_tasks(seen, [0, 1], workers=2) == [before, before]
+    with msoaxon.process_pool(1) as pool:
+        assert pool.submit(seen).result() == before
+
+
+def test_a_callers_dot_product_keeps_its_bits():
+    seeds = [1, 2]
+    assert msoaxon.map_tasks(energy, seeds, workers=2) == plain(energy, seeds)
+
+
+# --- the opt-in ------------------------------------------------------------
+
+
+def test_a_pool_can_be_asked_for_one_thread():
+    with msoaxon.process_pool(1, one_blas_thread=True) as pool:
+        assert is_limited(pool.submit(seen).result())
+
+
+def test_map_tasks_can_be_asked_for_one_thread():
+    done = msoaxon.map_tasks(seen, [0, 1], workers=2, one_blas_thread=True)
+    assert all(map(is_limited, done))
+
+
+def test_the_limit_is_there_before_numpy_loads(tmp_path):
+    """Later is too late: the memory stays taken (1.65 GB on Windows).
+
+    A worker loads the script first, and with it NumPy.
+    """
+    script = """
+        import json
+        import multiprocessing
+        import os
+
+        AT_THE_START = os.environ.get("OPENBLAS_NUM_THREADS")
+
+        import msoaxon
+
+        def at_the_start(_):
+            return AT_THE_START
+
+        if __name__ == "__main__":
+            multiprocessing.set_start_method("spawn")
+            print(json.dumps([
+                msoaxon.map_tasks(at_the_start, [0, 1], 2, one_blas_thread=one)
+                for one in (True, False)
+            ]))
+    """
+    path = tmp_path / "script.py"
+    path.write_text(textwrap.dedent(script), encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+    assert json.loads(done.stdout) == [["1", "1"], [None, None]]
+
+
+def test_the_parent_is_not_touched_even_for_a_moment(monkeypatch):
+    """Its environment is what its threads and its other children see."""
+    written = []
+    kind = type(os.environ)
+    real = kind.__setitem__
+
+    def noted(self, key, value):
+        written.append(key)
+        real(self, key, value)
+
+    environment, threads = dict(os.environ), counts()
+    with monkeypatch.context() as patch:
+        patch.setattr(kind, "__setitem__", noted)
+        with msoaxon.process_pool(2, one_blas_thread=True) as pool:
+            assert all(map(is_limited, pool.map(seen, range(4))))
+        assert not set(written) & set(NAMES)
+    assert dict(os.environ) == environment
+    assert counts() == threads
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_value_that_the_user_set_stays(name, monkeypatch):
+    """Any of them: OpenBLAS reads OMP_NUM_THREADS too, after its own."""
+    monkeypatch.setenv(name, "3")
+    assert _parallel._blas_limits() == {}
+    if multiprocessing.get_start_method() != "spawn":
+        return  # a forkserver's workers have the server's environment
+    with msoaxon.process_pool(1, one_blas_thread=True) as pool:
+        variables, threads = pool.submit(seen).result()
+    assert variables == {name: "3"}
+    assert threads == plain(seen, [0])[0][1]
+
+
+@pytest.mark.parametrize("wrong", [1, 0, None, "no", 2.0])
+def test_the_opt_in_is_true_or_false(wrong):
+    with pytest.raises(ValueError, match="one_blas_thread must be True or F"):
+        msoaxon.process_pool(1, one_blas_thread=wrong)
+    with pytest.raises(ValueError, match="one_blas_thread must be True or F"):
+        msoaxon.map_tasks(abs, [1], workers=1, one_blas_thread=wrong)
+
+
+def test_a_pool_that_exists_cannot_be_limited():
+    with (
+        futures.ThreadPoolExecutor(1) as pool,
+        pytest.raises(ValueError, match="process_pool.*one_blas_thread=True"),
+    ):
+        msoaxon.map_tasks(abs, [1], executor=pool, one_blas_thread=True)
+
+
+# --- several pools ---------------------------------------------------------
+
+
+def nested(one):
+    """seen() in a pool that a worker makes, and in the worker after it."""
+    inner = msoaxon.map_tasks(seen, [0, 1], workers=2, one_blas_thread=one)
+    return inner[0], seen()
+
+
+def test_pools_with_different_settings_at_the_same_time():
+    default = plain(seen, [0])[0]
+    with (
+        msoaxon.process_pool(1) as first,
+        msoaxon.process_pool(1, one_blas_thread=True) as limited,
+        msoaxon.process_pool(1) as last,
+    ):
+        running = [p.submit(seen) for p in (first, limited, last, limited)]
+        one, two, three, four = [r.result() for r in running]
+    assert one == three == default
+    assert is_limited(two) and is_limited(four)
+
+
+def test_a_worker_can_make_a_limited_pool_and_keep_its_own_threads():
+    default = plain(seen, [0])[0]
+    with msoaxon.process_pool(1) as pool:
+        inner, outer = pool.submit(nested, True).result()
+    assert is_limited(inner)
+    assert outer == default
+
+
+@pytest.mark.skipif(
+    "forkserver" not in multiprocessing.get_all_start_methods(),
+    reason="no forkserver start method",
+)
+def test_a_forkserver_that_runs_already_serves_both(monkeypatch):
+    """It has loaded NumPy with all threads: the limit is set in the worker."""
+    real = _parallel.pool_context
+    monkeypatch.setattr(_parallel, "pool_context", lambda: real("fork"))
+    with msoaxon.process_pool(1) as pool:
+        default = pool.submit(seen).result()
+    with msoaxon.process_pool(1, one_blas_thread=True) as pool:
+        assert is_limited(pool.submit(seen).result())
+    with msoaxon.process_pool(1) as pool:
+        assert pool.submit(seen).result() == default
+
+
+# --- which work is msoaxon's own -------------------------------------------
+
+
+class AskedError(Exception):
+    """Ends a call where it would make its pool."""
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """Returns what a call asks of process_pool: True for one BLAS thread."""
+
+    def pool(size, *, one_blas_thread=False):
+        raise AskedError(one_blas_thread)
+
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+
+    def ask(call):
+        with pytest.raises(AskedError) as e:
+            call()
+        return e.value.args[0]
+
+    return ask
+
+
+REBALANCED = Multi(v0=-62.0, membrane={"rebalance_rest": True})
+TRIALS = {"delays": [0.2], "amp": 75.0, "n_trials": 17, "workers": 2}
+OWN = {
+    "impedance": lambda: resonance.subthreshold_resonance_scan(
+        Two(), workers=2, **SCAN
+    ),
+    "impedance, Multi": lambda: resonance.subthreshold_resonance_scan(
+        REBALANCED, workers=2, **SCAN
+    ),
+    "sine thresholds": lambda: resonance.spike_resonance_scan(
+        Multi(), workers=2
+    ),
+    "train thresholds": lambda: resonance.epsg_resonance_scan(Two(), workers=2),
+    "best_frequency": lambda: resonance.best_frequency(
+        resonance.soma_impedance,
+        Two(),
+        np.array([100.0, 200.0]),
+        maximum=True,
+        key=abs,  # runs in this process
+        workers=2,
+    ),
+    "a curve": lambda: coincidence.coincident_threshold_curve(
+        Two(), [0.0, 0.1], workers=2
+    ),
+    "a curve of a source": lambda: coincidence.coincident_threshold_curve(
+        Two(), [0.0, 0.1], events=synaptic.PairSource(), workers=2
+    ),
+    "trials": lambda: coincidence.spike_probability(Two(), **TRIALS),
+    "halving": lambda: threshold.halving_threshold(
+        "EPSGpair", 2, 3, 10.0, 200.0, workers=2
+    ),
+    "batch": lambda: msoaxon.batch(
+        somatic.rheobase_current, [Two(), REBALANCED], workers=2
+    ),
+    "batch, a partial": lambda: msoaxon.batch(
+        functools.partial(measure.passive_response, n_grid=2001),
+        [Two(), Two()],
+        workers=2,
+    ),
+    "map_tasks": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, [Two(), Two()], workers=2
+    ),
+}
+
+
+@pytest.mark.parametrize("name", OWN)
+def test_msoaxons_own_work_gets_one_thread(name, asked):
+    assert asked(OWN[name]) is True
+
+
+class MyCell(Two):
+    """A cell class of the caller's: its code runs in the worker."""
+
+
+class MyFloat(float):
+    """A number of the caller's."""
+
+
+def my_quantity(cell):
+    return cell.v0
+
+
+def my_response(cell, freq):
+    return freq
+
+
+def my_events(delay, amp):
+    return (synaptic.Event(5.0, amp), synaptic.Event(5.0 + delay, amp))
+
+
+@functools.wraps(somatic.rheobase_current)
+def my_wrapper(cell, **kw):
+    return somatic.rheobase_current(cell, **kw)
+
+
+class NotOwn:
+    """Runs a function of the caller's when a worker unpickles it."""
+
+    def __reduce__(self):
+        return energy, (1,)
+
+
+CALLERS = {
+    "map_tasks": lambda: msoaxon.map_tasks(energy, [1, 2], workers=2),
+    "a builtin": lambda: msoaxon.map_tasks(abs, [1, 2], workers=2),
+    "NumPy's": lambda: msoaxon.map_tasks(np.sum, [1, 2], workers=2),
+    "batch": lambda: msoaxon.batch(my_quantity, [Two(), Two()], workers=2),
+    "batch, a wrapper": lambda: msoaxon.batch(
+        my_wrapper, [Two(), Two()], workers=2
+    ),
+    "batch, a partial": lambda: msoaxon.batch(
+        functools.partial(my_quantity), [Two(), Two()], workers=2
+    ),
+    "a cell": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, [Two(), MyCell()], workers=2
+    ),
+    "a number": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, [Two(), MyFloat(3)], workers=2
+    ),
+    "an object": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, [Two(), NotOwn()], workers=2
+    ),
+    "in an array": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current,
+        [Two(), np.array([energy], dtype=object)],
+        workers=2,
+    ),
+    "a tasks object": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, range(2), workers=2
+    ),
+    "best_frequency": lambda: resonance.best_frequency(
+        my_response, Two(), np.array([1.0, 2.0]), maximum=True, workers=2
+    ),
+    "events": lambda: coincidence.coincident_threshold_curve(
+        Two(), [0.0, 0.1], events=my_events, workers=2
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CALLERS)
+def test_what_may_run_a_callers_code_keeps_the_default(name, asked):
+    assert asked(CALLERS[name]) is False
+
+
+def test_what_cannot_be_sent_is_left_to_the_pool(asked):
+    """Its error is the pool's, as before; and the caller may still ask."""
+    task = (Two(), lambda: 0)
+    assert not asked(
+        lambda: msoaxon.map_tasks(somatic.rheobase_current, [task, task], 2)
+    )
+    assert asked(
+        lambda: msoaxon.map_tasks(energy, [1, 2], 2, one_blas_thread=True)
+    )
+
+
+def test_an_own_scan_runs_limited_and_gives_the_same_bits(monkeypatch):
+    found = []
+    real = _parallel.process_pool
+
+    def pool(size, **kw):
+        made = real(size, **kw)
+        found.append(made.submit(seen))
+        return made
+
+    serial = resonance.subthreshold_resonance_scan(Two(), workers=1, **SCAN)
+    monkeypatch.setattr(_parallel, "process_pool", pool)
+    pooled = resonance.subthreshold_resonance_scan(Two(), workers=2, **SCAN)
+    assert found and all(is_limited(f.result()) for f in found)
+    for one, other in zip(serial, pooled, strict=True):
+        assert np.array(one).tobytes() == np.array(other).tobytes()
