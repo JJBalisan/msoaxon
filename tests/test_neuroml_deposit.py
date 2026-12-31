@@ -34,8 +34,9 @@ OWN = {
     "README.md",
     "SHA256SUMS",
 }
-# ORCID's own example number, https://orcid.org/0000-0002-1825-0097
-WHO = ["--orcid", "0000-0002-1825-0097", "--affiliation", "A University"]
+# ORCID's own example number, for the check digit; the author's is the script's
+EXAMPLE = "0000-0002-1825-0097"
+WHO = ["--affiliation", "A University"]
 # what a variant's folder has besides its NeuroML files
 ADDED = r"[\w.]+/(msoaxon_\w+\.tsv|\.test\.mep|\.test\.\w+\.jnmlnrn\.omt)"
 
@@ -140,7 +141,7 @@ def test_zenodos_metadata(ready, tmp_path):
         {
             "name": "Balisanyuka-Smith, Julius John",
             "affiliation": "A University",
-            "orcid": "0000-0002-1825-0097",
+            "orcid": "0000-0002-9423-9244",  # bare, as Zenodo's examples
         }
     ]
     assert record["version"] == msoaxon.__version__
@@ -164,7 +165,9 @@ def test_the_deposits_citation_file(ready, tmp_path):
     assert new["license"] == "GPL-3.0-only"
     assert [a["given-names"] for a in new["authors"]] == ["Julius John"]
     assert new["authors"][0]["affiliation"] == "A University"
-    assert new["authors"][0]["orcid"].endswith("0000-0002-1825-0097")
+    # a URL, as the format's schema asks; the package's own file has none
+    assert new["authors"][0]["orcid"] == f"https://orcid.org/{ready.ORCID}"
+    assert "orcid" not in own["authors"][0]
     package, *papers = new["references"]
     assert package["repository-code"] == own["repository-code"]
     assert papers == own["references"]
@@ -174,21 +177,27 @@ def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         deposit, "not_the_release", lambda *_: ["not the release"]
     )
-    monkeypatch.setattr(deposit, "missing", lambda *_: ["orcid", "doi"])
+    monkeypatch.setattr(deposit, "missing", lambda *_: ["affiliation", "doi"])
     folder = tmp_path / "d"
     with pytest.raises(SystemExit):
         deposit.run(["--out-dir", str(folder)])
     said = capsys.readouterr().err
     assert "not the release" in said
-    assert "no orcid given" in said
+    assert "no affiliation given" in said
     assert not list(tmp_path.iterdir())
     deposit.run(["--out-dir", str(folder), "--preview"])
     readme = (folder / "README.md").read_text("utf-8")
     assert "PREVIEW, NOT FOR PUBLICATION" in readme
-    assert "- not the release\n- no orcid is given" in readme
+    assert "- not the release\n- no affiliation is given" in readme
     assert "TO FILL IN: doi" in readme
-    assert "TO FILL IN: orcid" in (folder / ".zenodo.json").read_text("utf-8")
-    assert "# TO FILL IN: orcid" in (folder / "CITATION.cff").read_text("utf-8")
+    record = (folder / ".zenodo.json").read_text("utf-8")
+    assert "TO FILL IN: affiliation" in record
+    citation = (folder / "CITATION.cff").read_text("utf-8")
+    assert "# TO FILL IN: affiliation" in citation
+    # the ORCID iD is known, so a preview has it too
+    assert f'"orcid": "{deposit.ORCID}"' in record
+    assert f'orcid: "https://orcid.org/{deposit.ORCID}"' in citation
+    assert "TO FILL IN: orcid" not in record + citation + readme
     # nor is a folder overwritten: a file of an older version would stay
     before = files(tmp_path)
     with pytest.raises(SystemExit):
@@ -217,8 +226,9 @@ def test_a_gap_can_be_left_on_purpose(ready, tmp_path):
 
 
 def test_the_orcid_id_is_checked(deposit):
-    example = WHO[1]
+    example = EXAMPLE
     assert deposit._orcid(example) == example
+    assert deposit._orcid(deposit.ORCID) == "0000-0002-9423-9244"
     assert deposit._orcid(f"https://orcid.org/{example}") == example
     wrong = ["", example[:-1], example.replace("-", ""), example.lower() + "x"]
     # a check digit of MOD 11-2 finds every single mistyped character
@@ -234,26 +244,24 @@ def test_the_orcid_id_is_checked(deposit):
             deposit._orcid(text)
 
 
-def test_no_final_deposit_without_orcid_and_affiliation(
-    ready, tmp_path, capsys
+def test_no_final_deposit_without_affiliation_or_with_a_wrong_orcid_id(
+    ready, monkeypatch, tmp_path, capsys
 ):
     folder = ["--out-dir", str(tmp_path / "d"), "--doi", DOI]
-    for given, lacking in (
-        (WHO[:2], ["affiliation"]),
-        (WHO[2:], ["orcid"]),
-        ([], ["affiliation", "orcid"]),
-    ):
-        with pytest.raises(SystemExit):
-            ready.run([*folder, *given])
-        said = capsys.readouterr().err
-        told = [a for a in ("affiliation", "orcid") if f"no {a} given" in said]
-        assert told == lacking
-    mistyped = WHO[1][:-1] + "6"
     with pytest.raises(SystemExit):
-        ready.run([*folder, "--orcid", mistyped, *WHO[2:]])
+        ready.run(folder)
+    said = capsys.readouterr().err
+    assert "no affiliation given" in said
+    assert "no orcid given" not in said
+    with pytest.raises(SystemExit):
+        ready.run([*folder, "--affiliation", " "])
+    with pytest.raises(SystemExit):  # the iD is the script's, not an argument
+        ready.run([*folder, *WHO, "--orcid", EXAMPLE])
+    capsys.readouterr()
+    monkeypatch.setattr(ready, "ORCID", ready.ORCID[:-1] + "5")
+    with pytest.raises(SystemExit):
+        ready.run([*folder, *WHO])
     assert "check digit" in capsys.readouterr().err
-    with pytest.raises(SystemExit):
-        ready.run([*folder, *WHO[:2], "--affiliation", " "])
     assert not list(tmp_path.iterdir())
 
 
