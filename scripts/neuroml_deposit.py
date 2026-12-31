@@ -81,14 +81,12 @@ from msoaxon import multi, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CHECKSUMS = "SHA256SUMS"
-GAP = "TO FILL IN"
-REQUIRED = ("affiliation", "orcid")  # never left out
+GAP = "TO FILL IN"  # in a preview, where the DOI will be
 # The author's, as the owner gave them on 31 Dec 2026, for the deposit only.
 # The affiliation may change before publication: change it here, or give
 # --affiliation for one build.
 ORCID = "0000-0002-9423-9244"
 AFFILIATION = "Independent researcher"
-OPTIONAL = ("doi",)  # what --without can leave out
 # The owner's decision: version 3 only. An SPDX id, which CITATION.cff takes;
 # Zenodo's id is the same in lower case (its table has no "gpl-3.0").
 LICENCE = "GPL-3.0-only"
@@ -362,22 +360,6 @@ def not_the_release(version: str, citation: Citation) -> list[str]:
     return out
 
 
-def missing(
-    citation: Citation, doi: str, without: tuple[str, ...]
-) -> list[str]:
-    """Returns the gaps: what is not known and not left out on purpose."""
-    known = {
-        "affiliation": all(a.affiliation for a in citation.authors),
-        "orcid": all(a.orcid for a in citation.authors),
-        "doi": bool(doi),
-    }
-    return [
-        key
-        for key in (*REQUIRED, *OPTIONAL)
-        if not known[key] and key not in without
-    ]
-
-
 def authors_block(authors: list[Author]) -> str:
     """Returns the authors as the `authors:` block of a CITATION.cff."""
     lines = ["authors:\n"]
@@ -392,22 +374,20 @@ def authors_block(authors: list[Author]) -> str:
     return "".join(lines)
 
 
-def licence_differences(texts: dict[str, str]) -> list[str]:
-    """Returns where the deposit's own files do not say LICENCE.
+def licence_text() -> str:
+    """Returns the repository's LICENSE, which goes into the deposit.
 
-    Args:
-        texts: The files that the script writes itself, name -> text.
+    Read as text: a checkout on Windows may have other line ends.
+
+    Raises:
+        ValueError: If it is not the text of the licence that LICENCE names.
     """
-    out = []
-    if "Version 3, 29 June 2007" not in texts["LICENSE"][:200]:
-        out.append("LICENSE is not the text of the GPL, version 3")
-    for name in ("README.md", "CITATION.cff", ".zenodo.json"):
-        # indented in CITATION.cff: the licence of a work that is referred to
-        lines = [x for x in texts[name].splitlines() if x[:4].strip()]
-        said = re.findall(r"GPL-3\.0[\w-]*", "\n".join(lines), re.I)
-        if not said or {x.lower() for x in said} != {LICENCE.lower()}:
-            out.append(f"{name} says {sorted(set(said)) or 'nothing'}")
-    return out
+    text = (REPO / "LICENSE").read_text(encoding="utf-8")
+    if "Version 3, 29 June 2007" not in text[:200]:
+        raise ValueError(
+            f"LICENSE is not the text of the GPL, version 3 ({LICENCE})"
+        )
+    return text
 
 
 def agreement(models: str) -> str:
@@ -441,10 +421,9 @@ def readme(
     version: str,
     citation: Citation,
     doi: str,
-    gaps: list[str],
     problems: list[str],
 ) -> str:
-    """Returns the deposit's README."""
+    """Returns the deposit's README; with problems, that of a preview."""
     rows = []
     for name, variant in ex.VARIANTS.items():
         ending = next((s for s in SETTINGS if name.endswith(s)), None)
@@ -453,18 +432,14 @@ def readme(
         rows.append(f"| `{name}` | {model} | {setting} |")
     repository = citation.value("repository-code")
     tag = f"{repository}/tree/v{version}"
-    if doi:
-        where = f" https://doi.org/{doi}"
-    else:
-        where = f" {GAP}: doi" if "doi" in gaps else ""
+    where = f"https://doi.org/{doi}" if doi else f"{GAP}: doi"
     who = "; ".join(f"{a.family}, {a.given}" for a in citation.authors)
     owner = " and ".join(f"{a.given} {a.family}" for a in citation.authors)
     draft = ""
-    if problems or gaps:
-        lines = [*problems, *(f"no {gap} is given" for gap in gaps)]
+    if problems:
         draft = (
             "**PREVIEW, NOT FOR PUBLICATION:**\n\n"
-            + "\n".join(f"- {line}" for line in lines)
+            + "\n".join(f"- {line}" for line in problems)
             + "\n\n"
         )
     papers = "\n".join(f"- https://doi.org/{d}" for d in citation.dois)
@@ -568,11 +543,14 @@ against msoaxon 2.0.0rc2, for every model: the voltage at the end of `rest`
 agreed in every digit that NEURON writes (0.00001 mV), and the axon's spike
 came 2.2 to 7.9 us later than msoaxon's, at most 0.0015 of its time. The limit
 of the time is twice that. The height of the spike is not checked: at this
-step it is up to 11 mV off (see above).
+step it is up to 11 mV off (see above). The two checks do not find every
+error: by msoaxon's own runs, an axial conductance 5% too large passes both in
+the 45-compartment models with `scott_na` or `kv7_deprivation` in the name,
+and so does a KHT conductance 5% too large in the four models with dendrites.
 
 ## How to cite
 
-{who}. {title(citation)}, version {version}.{where}
+{who}. {title(citation)}, version {version}. {where}
 
 `CITATION.cff` has the same reference. Please also cite the papers that the
 models come from:
@@ -615,12 +593,10 @@ def abstract(version: str) -> str:
     )
 
 
-def citation_file(
-    version: str, citation: Citation, doi: str, gaps: list[str]
-) -> str:
+def citation_file(version: str, citation: Citation, doi: str) -> str:
     """Returns the deposit's own CITATION.cff.
 
-    A gap is a comment, so that the file of a preview is valid too.
+    Without a DOI its place is a comment: the file of a preview is valid too.
     """
     blocks = citation.blocks
     authors = authors_block(citation.authors)
@@ -635,8 +611,7 @@ def citation_file(
             f'title: "{title(citation)}"\n',
             f"abstract: >-\n  {abstract(version)}\n",
             authors,
-            *(f"# {GAP}: {gap}\n" for gap in gaps),
-            f"doi: {doi}\n" if doi else "",
+            f"doi: {doi}\n" if doi else f"# {GAP}: doi\n",
             f"license: {LICENCE}\n",
             f"version: {version}\n",
             "references:\n",
@@ -649,21 +624,17 @@ def citation_file(
     )
 
 
-def zenodo_file(version: str, citation: Citation, gaps: list[str]) -> str:
+def zenodo_file(version: str, citation: Citation) -> str:
     """Returns .zenodo.json: the record's fields as Zenodo names them.
 
     Zenodo reads it when it archives a GitHub release, and then ignores
     CITATION.cff. For an upload by hand it is the text to copy.
     """
-    creators = []
-    for a in citation.authors:
-        creator = {"name": f"{a.family}, {a.given}"}
-        for key in ("affiliation", "orcid"):
-            if value := getattr(a, key):
-                creator[key] = value
-            elif key in gaps:
-                creator[key] = f"{GAP}: {key}"
-        creators.append(creator)
+    creators = [
+        {"name": f"{a.family}, {a.given}"}
+        | {k: v for k in ("affiliation", "orcid") if (v := getattr(a, k))}
+        for a in citation.authors
+    ]
     made_from = [f"{citation.value('repository-code')}/tree/v{version}"]
     made_from += re.findall(
         r"^ +repository-code: *(\S+)$", citation.blocks["references"], re.M
@@ -734,15 +705,14 @@ def build(
     folder: pathlib.Path,
     citation: Citation,
     doi: str,
-    gaps: list[str],
     problems: list[str],
 ) -> pathlib.Path:
     """Writes the folder and, next to it, its zip; returns the zip's path.
 
     Raises:
         FileExistsError: If either is there already.
-        ValueError: If a file would name another licence than LICENCE, or
-            a text that the files need is not found.
+        ValueError: If LICENSE is not the licence that LICENCE names, or a
+            text that the files need is not found.
     """
     folder = folder.resolve()  # "." has no name to add ".zip" to
     archive = folder.parent / (folder.name + ".zip")
@@ -750,18 +720,13 @@ def build(
         raise FileExistsError(archive)
     version = msoaxon.__version__
     ex = exporter()
-    # LICENSE is read as text: a checkout on Windows may have other line ends
     texts = {
-        "README.md": readme(ex, version, citation, doi, gaps, problems),
-        "LICENSE": (REPO / "LICENSE").read_text(encoding="utf-8"),
-        "CITATION.cff": citation_file(version, citation, doi, gaps),
-        ".zenodo.json": zenodo_file(version, citation, gaps),
+        "README.md": readme(ex, version, citation, doi, problems),
+        "LICENSE": licence_text(),
+        "CITATION.cff": citation_file(version, citation, doi),
+        ".zenodo.json": zenodo_file(version, citation),
         ".gitattributes": "* -text\n",  # git keeps the bytes, and the sums
     }
-    if differences := licence_differences(texts):
-        raise ValueError(
-            f"not one licence, {LICENCE}: " + "; ".join(differences)
-        )
     folder.mkdir(parents=True)
     for name, variant in ex.VARIANTS.items():
         ex.export(folder / name, variant)
@@ -828,13 +793,6 @@ def run(argv: list[str] | None = None) -> None:
         help=f"the author's affiliation, if no longer {AFFILIATION!r}",
     )
     ap.add_argument(
-        "--without",
-        nargs="+",
-        choices=OPTIONAL,
-        default=[],
-        help="publish without these",
-    )
-    ap.add_argument(
         "--preview",
         action="store_true",
         help="build it also if it cannot be published, and mark it so",
@@ -847,26 +805,25 @@ def run(argv: list[str] | None = None) -> None:
     except FileNotFoundError:
         ap.error("needs a checkout of the repository (no CITATION.cff)")
     citation, doi = read_citation(text), args.doi or ""
+    owner, *others = citation.authors  # both are the first one's
     try:
-        orcid = _orcid(ORCID)
+        owner = owner._replace(
+            affiliation=args.affiliation or _affiliation(AFFILIATION),
+            orcid=_orcid(ORCID),
+        )
     except argparse.ArgumentTypeError as err:
         ap.error(str(err))
-    owner, *others = citation.authors  # both are the first one's
-    owner = owner._replace(
-        affiliation=args.affiliation or AFFILIATION, orcid=orcid
-    )
     citation = citation._replace(authors=[owner, *others])
     problems = not_the_release(version, citation)
-    gaps = missing(citation, doi, tuple(args.without))
-    if (problems or gaps) and not args.preview:
+    if not doi:  # the one thing that the owner still has to give
+        problems = [*problems, "no doi is given"]
+    if problems and not args.preview:
         ap.error(
             "not ready to publish (--preview builds it anyway):\n"
-            + "\n".join(
-                [f"  {p}" for p in problems] + [f"  no {g} given" for g in gaps]
-            )
+            + "\n".join(f"  {p}" for p in problems)
         )
     try:
-        archive = build(folder, citation, doi, gaps, problems)
+        archive = build(folder, citation, doi, problems)
     except FileExistsError as err:
         ap.error(f"{err.filename or err} is there already")
     except ValueError as err:

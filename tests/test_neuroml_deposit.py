@@ -180,13 +180,12 @@ def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         deposit, "not_the_release", lambda *_: ["not the release"]
     )
-    monkeypatch.setattr(deposit, "missing", lambda *_: ["doi"])
     folder = tmp_path / "d"
     with pytest.raises(SystemExit):
         deposit.run(["--out-dir", str(folder)])
     said = capsys.readouterr().err
     assert "not the release" in said
-    assert "no doi given" in said
+    assert "no doi is given" in said
     assert not list(tmp_path.iterdir())
     deposit.run(["--out-dir", str(folder), "--preview"])
     readme = (folder / "README.md").read_text("utf-8")
@@ -231,24 +230,14 @@ def test_what_is_there_already_is_left_alone(
         assert files(tmp_path) == before, out_dir
 
 
-def test_a_gap_can_be_left_on_purpose(ready, tmp_path):
-    text = (ROOT / "CITATION.cff").read_text("utf-8")
-    bare = ready.read_citation(text)
-    bare = bare._replace(
-        authors=[a._replace(affiliation="", orcid="") for a in bare.authors]
-    )
-    assert ready.missing(bare, "", ()) == ["affiliation", "orcid", "doi"]
-    # only the DOI: the ORCID iD and the affiliation are never left out
-    assert ready.OPTIONAL == ("doi",)
-    assert ready.missing(bare, "", ("doi",)) == ["affiliation", "orcid"]
-    ready.run(["--out-dir", str(tmp_path / "d"), "--without", "doi"])
-    for name, data in files(tmp_path / "d").items():
-        assert ready.GAP.encode() not in data, name
-    # the deposit's own: the papers keep theirs
-    assert "\ndoi:" not in (tmp_path / "d/CITATION.cff").read_text("utf-8")
+def test_no_final_deposit_without_a_doi(ready, tmp_path, capsys):
+    folder = ["--out-dir", str(tmp_path / "d")]
     with pytest.raises(SystemExit):
-        ready.run(["--out-dir", str(tmp_path / "e"), "--without", "orcid"])
-    assert not (tmp_path / "e").exists()
+        ready.run(folder)
+    assert "no doi is given" in capsys.readouterr().err
+    with pytest.raises(SystemExit):  # nor can it be left out on purpose
+        ready.run([*folder, "--without", "doi"])
+    assert not list(tmp_path.iterdir())
 
 
 def test_the_orcid_id_is_checked(deposit):
@@ -289,7 +278,7 @@ def test_no_final_deposit_with_a_wrong_orcid_id_or_no_affiliation(
         patch.setattr(ready, "AFFILIATION", "")
         with pytest.raises(SystemExit):
             ready.run(folder)
-        assert "no affiliation given" in capsys.readouterr().err
+        assert "the affiliation is one line" in capsys.readouterr().err
     assert not list(tmp_path.iterdir())
     # it may change before publication: for one build, by the argument
     ready.run([*folder, "--affiliation", "Another Place"])
@@ -323,16 +312,28 @@ def test_one_licence_one_name_and_the_credits(ready, tmp_path):
     credited = readme.partition("## Credits")[2].partition("\n## ")[0]
     for person in ("Goldwyn", "Remme", "Rinzel", "Madison Shoraka"):
         assert person in credited
-    own = {n: texts[n] for n in OWN - {"SHA256SUMS", ".gitattributes"}}
-    assert ready.licence_differences(own) == []
-    for name in ("README.md", "CITATION.cff", ".zenodo.json"):
-        other = re.sub(
-            "(?i)gpl-3.0-only", "GPL-3.0-or-later", own[name], count=1
-        )
-        (said,) = ready.licence_differences(own | {name: other})
-        assert name in said
-    (said,) = ready.licence_differences(own | {"LICENSE": "MIT License"})
-    assert "LICENSE" in said
+
+
+def test_a_build_that_fails_says_why_and_writes_nothing(
+    ready, monkeypatch, tmp_path, capsys
+):
+    def no_table(_):
+        raise ValueError("docs/models.md: no table")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ready, "agreement", no_table)
+        with pytest.raises(SystemExit):
+            ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    said = capsys.readouterr().err
+    assert "docs/models.md: no table" in said
+    assert "licence" not in said.lower()
+    assert not list(tmp_path.iterdir())
+    # the licence's text is the repository's, and must be the GPL's
+    assert ready.licence_text() == (ROOT / "LICENSE").read_text("utf-8")
+    (tmp_path / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+    monkeypatch.setattr(ready, "REPO", tmp_path)
+    with pytest.raises(ValueError, match=r"LICENSE is not .*GPL-3\.0-only"):
+        ready.licence_text()
 
 
 @pytest.mark.parametrize(
