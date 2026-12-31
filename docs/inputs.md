@@ -41,7 +41,9 @@ supply a `SynParams`, set `t_end` to cover the input. Check the
 
 For a `Multi`, use `input_scaling="none"` to deliver the full step to
 compartment 3. With the default scaling, a step goes to the soma even
-when you specify another site.
+when you specify another site. A ramp, sine or filtered noise away from the
+soma is scaled down by the compartment's area. See the
+[factors](models.md#stimuli).
 
 ```python
 import msoaxon
