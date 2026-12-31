@@ -1,8 +1,13 @@
 # msoaxon against the original MATLAB code
 
+On this machine msoaxon took less time for single runs and delay sweeps.
+The two codes differ in how they search for spikes and how they handle
+KHT in the two-compartment model. Read the [causes](#every-difference-and-its-cause)
+alongside the [timings](#headline-numbers).
+
 msoaxon 2.0.0 beside the MATLAB code of 2020 that it was ported from, on
 one machine: the results of the same inputs, the speed, the accuracy for the
-time spent, start-up and memory, and the two projects themselves (#329).
+time spent, start-up and memory, and the two projects themselves.
 The MATLAB files are the unchanged ones at the tag
 [v1.14.0](https://github.com/JJBalisan/msoaxon/tree/v1.14.0); msoaxon is
 2.0.0rc1: the run was made on commit `10176f3d`, which holds `main` as it
@@ -16,7 +21,7 @@ figures for msoaxon at tolerances of 1e-12 and 1e-13, and those with
 `TwoCptODE.m`'s resting KHT put back. They are from a later check on
 another machine (Windows), which ran msoaxon again beside MATLAB's runs of
 that run's files. [The run's page](compare-matlab-run.md) is what
-`scripts/compare_matlab/report.py` wrote from that run's files, unchanged:
+`scripts/compare_matlab/report.py` wrote from that run's files, with a summary added here:
 every table of it, with how each number was measured. This page gives its
 headline numbers, the cause of each difference, and what the script cannot
 measure: what each code can do and what it costs.
@@ -338,7 +343,7 @@ disk are in MB (10^6 bytes), memory in MiB (2^20 bytes).
 
 - One machine, one operating system (Linux), one run. GitHub's machines are
   shared, which the ranges show; another processor gives other times. The
-  three machines of #329's first measurement, for msoaxon 1.13.0, were not
+  three machines of the first measurement, for msoaxon 1.13.0, were not
   used again.
 - The times compare two whole stacks: MATLAB's `ode15s` running MATLAB code,
   and a BDF integrator in Rust running compiled right-hand sides. They do

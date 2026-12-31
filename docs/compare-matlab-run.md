@@ -1,5 +1,10 @@
 # msoaxon against the original MATLAB code: run 51400476439
 
+For single runs the median speed ratios were 32.6× for 45 compartments
+and 19.7× for two. For the five-delay sweep msoaxon took less time on
+one core than on all cores. See the [interpretation](compare-matlab.md)
+for the differences between the codes.
+
 Run 51400476439 of the `compare-matlab` workflow. MATLAB 2026b (GLNXA64) on AMD EPYC 9V74 80-Core Processor. msoaxon 2.0.0rc1, Python 3.13.18, numpy 2.5.3, on AMD EPYC 9V74 80-Core Processor (4 cores), Linux-7.0.0-1020-azure-x86_64-with-glibc2.39. MATLAB's products: MATLAB. Date of the msoaxon files: 2026-12-23.
 
 No cause is given here: causes of differences are examined by hand from the raw files (the artifact). The candidates are the three known changes. (1) `gKHT`: TwoCpt.m's value against the one two.py computes (docs/validation.md, Deliberate differences); the columns 'with TwoCpt.m's gKHT' are msoaxon's 2-CPT with TwoCpt.m's value and tolerance, and the same holds for the same search and the rheobase. (2) `location1` in BinarySearch.m's second loop, which leaves a 2-CPT threshold at 0 where the 45-CPT search ended at the maximum: a 0 in MATLAB's 2-CPT column. (3) The tolerance: the columns 'msoaxon and its tight run' and 'change at tight tolerance' are msoaxon's own change between its tolerance and the tight one; the columns 'MATLAB and its tight run' and 'MATLAB, tight' are the 2020 files' own, from a scratch copy with only the tolerance edited; 'both tight runs' compares the two.

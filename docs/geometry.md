@@ -1,5 +1,10 @@
 # Axon geometry and dendrites
 
+Of the geometries tested, changing the length of the axon initial
+segment had the largest effect. From 14 to 24 µm the threshold fell
+from 59.1 to 42.8 nS and the window widened from 189 to 207 µs.
+The [dendritic model](#dendrites) redistributes the lumped soma's area.
+
 ## Axon geometry
 
 `mso_axon(..., mem=membrane(..., morph=with_axon(...)))` makes the axon's
@@ -17,7 +22,7 @@ channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
 (scaled with `diameter / 0.66`), so its frustum area is not exact for any
 diameter; `ais_start > 0` inserts a hillock between the soma and the AIS (the
 AIS's leak, KLT and h densities, no Na or KHT), a modelling choice rather than a
-measured one; `hillock_klt=False` takes its KLT out (#81: at those densities a
+measured one; `hillock_klt=False` takes its KLT out (at those densities a
 4 µm hillock adds about 36% to the AIS's KLT, so the Goethals-Brette slope below
 is given with and without it); at `ais_start=0` there is no hillock and it changes
 nothing. KLT conducts at rest, so pair it with `membrane(...,
@@ -131,7 +136,9 @@ go wrong.
 
 `spike_sites` does not warn. Axial resistivity stays 100 Ω·cm.
 
-### Sweeps of the axon geometry (#81)
+<a id="sweeps-of-the-axon-geometry-81"></a>
+
+### Sweeps of the axon geometry
 
 `uv run scripts/axon_geometry.py` (also run by `publish_tables.py`, as
 `axon_geometry`) varies the 45-compartment model's axon with `with_axon` and
@@ -368,7 +375,7 @@ input resistances and is not used.
 #### L/d 60 against 120
 
 L/d is internode length over the axon's inner diameter; the default is 152.
-Issue #81 gives about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
+The reported ratios are about 60 for gerbil and 123 to 130 for mouse (Stange-Marten et al. 2017,
 [doi](https://doi.org/10.1073/pnas.1702290114), of which only the abstract was read
 here). Each value is reached in two ways: by the length at the default diameter,
 and by the diameter at the default length.
@@ -498,7 +505,9 @@ conduction to fail once and for good as the capacitance rises:
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
 
-### Provenance of the #81 tables
+<a id="provenance-of-the-81-tables"></a>
+
+### Provenance of the geometry tables
 
 `uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
 ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers, mode asked and
@@ -599,8 +608,7 @@ spontaneous EPSPs growing with distance from the soma (length constant 53.6
 µm) yet arriving there at a uniform ~0.2 mV, and Callan et al. 2020
 ([doi](https://doi.org/10.1523/JNEUROSCI.1055-20.2020)) found single fibres
 contacting a dendrite at a median of four sites. Both are calibration targets
-for synaptic strength against distance once inputs can be placed as fibres
-(#78).
+for synaptic strength against distance once inputs can be placed as fibres.
 
 ### Dendritic axial resistivity 200 Ω·cm
 

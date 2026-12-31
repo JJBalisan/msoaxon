@@ -1,5 +1,9 @@
 # What remains between the tight runs: run 51400476439
 
+Putting back MATLAB's treatment of resting KHT reduces the voltage gap
+in every two-compartment case below. For [synaptic noise](#synaptic-at-tighter-tolerances),
+the same saved input lets you compare the effect of solver tolerance.
+
 Written by `scripts/compare_matlab/residuals.py` from MATLAB's tight runs in the files of run 51400476439 of the `compare-matlab` workflow. msoaxon's runs on this page were made again for it, on another machine than the run's: msoaxon 2.0.0rc1, Python 3.13.18, numpy 2.5.3, Windows AMD64, on 2026-12-23. On another processor the last digits may change. A run is read between its points by splines, as on the run's page.
 
 ## The two-compartment model with TwoCpt.m's gKHT

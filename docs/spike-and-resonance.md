@@ -1,5 +1,11 @@
 # Somatic spike and resonance
 
+The somatic spike grows with the current step. In the 45-compartment
+model it rises from 7.4 to 18.0 mV as the step increases from 1.5 to
+3 times rheobase. For [resonance](#resonance), the two models agree
+within 3% on all three frequencies. Both give higher frequencies than
+the model of Mikiel-Hunter et al. 2016.
+
 ## Somatic spike
 
 `uv run scripts/somatic_spike.py` reproduces this; `figures/somatic/` gets the
@@ -52,9 +58,9 @@ than the spike.
   three modes at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
   to 0.0017 mV. At much looser tolerances the start can come out before the
   search window; it is then the sharpest point of a 1 µs grid, as it was for
-  every spike until #28's change. The soma rises by up to 0.5 mV per µs there:
+  every spike in the earlier method. The soma rises by up to 0.5 mV per µs there:
   those values were up to 0.2 mV off, and one cell gave 25.8 or 26.1 mV
-  depending on mode and tolerance (25.9 now). Before issue #56 the start was the
+  depending on mode and tolerance (25.9 now). In an earlier version the start was the
   argmax of d²V/dt² of the linearly interpolated trace, a comb with a tooth at
   every solver step, and moved by 0.6–1.9 mV. `tests/test_somatic.py` gives the
   points of the two control rows a tolerance of 0.06 mV, and the dendrotoxin
@@ -88,7 +94,7 @@ than the spike.
   conductance stays calibrated at −62.5 mV, so a shift changes how many
   channels are available at rest, not how many there are.
 
-  **The Scott 2010 setting (#79, decided 30 Nov 2026).**
+  **The Scott 2010 setting (30 Nov 2026).**
   `constants.NA_VHALF_SCOTT_2010` (−77 mV, with the model's slope
   `constants.NA_H_SLOPE`, 7.77 mV) selects it through `soma_na_vhalf`; the
   presets `multi.SCOTT_2010_NA` (`soma_na_vhalf=-77, rebalance_rest=True`,
@@ -100,10 +106,10 @@ than the spike.
   `two_cpt` trace is bit-identical to an explicit −62.5) and that the setting
   rests about 92% inactivated at −58 mV in both models.
 
-  **Published table (#79).** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
+  **Published table.** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
   both models, V½ at the soma only: `uv run
   scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
-  tree and every run's command under "Provenance of the #77, #78 and #79
+  tree and every run's command under "Provenance of the inhibition, event and spike
   tables" in [Events, inhibition and deprivation](events.md)). It matches the earlier exact-mode run on 1.12.1 to the
   printed digit in every cell except the 2-compartment −58 mV, −77 mV
   rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
@@ -112,12 +118,12 @@ than the spike.
   `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
   against 7.4 / 13.3 / 18.0 mV). The EPSP is one somatic EPSG of a quarter of
   that cell's coincident threshold; the window is at 3% above that threshold.
-  The 45-compartment −58 mV rows are the soma-only rebalance of #128 (the
+  The 45-compartment −58 mV rows are the soma-only rebalance (the
   script's `rebalance_rest=True` today; before it the whole cable moved to
   −58 mV, today's `axon_rest=-58`, and fired on its own, so those rows had no
   Rin).
   The −58 mV rows' spike margin is node 3 minus the soma, which includes node
-  3's 0.17 mV resting offset below it (see "Spike criterion"; #135).
+  3's 0.17 mV resting offset below it (see "Spike criterion").
 
   | 45-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
   |---|---|---|---|---|---|---|
@@ -142,8 +148,7 @@ than the spike.
     rest, the soma is a smooth hump that carries the axonal spike. The amplitude
     protocol of Scott 2005 does not apply there; the peak above rest is listed
     instead.
-  - **A whole 45-compartment cable rebalanced to −58 mV fires on its own
-    (#128):** its nodes of Ranvier fire at 461 Hz with no input (node 45
+  - **A whole 45-compartment cable rebalanced to −58 mV fires on its own:** its nodes of Ranvier fire at 461 Hz with no input (node 45
     swings from −77 to +36 mV), which the soma sees as a 0.18 mV ripple. The
     node membrane (Na activation against KLT activation) passes a Hopf
     bifurcation once the cable rests above −60.54 mV. Scott 2010's −58 mV is
@@ -168,11 +173,11 @@ than the spike.
     same experiment in the two columns. (That calibration is the model's, from
     TwoCpt.m, and is unchanged here.)
   - **The V½ setting is added, a rest preset is not:** `SCOTT_2010_NA` sets
-    the V½ only (JJ's decision on #79); a Scott-consistent membrane at rest
+    the V½ only; a Scott-consistent membrane at rest
     −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
     or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
     The 45-compartment instability at −58 is resolved by the soma-only
-    rebalance (#128). Scott 2010 measured −77 mV in somatic patches and used
+    rebalance. Scott 2010 measured −77 mV in somatic patches and used
     −62.5 mV in their model, which Lehnert 2014 took over (`msoAxon.m` uses
     it in every compartment).
 - `rebalance_rest`: sets the leak reversals so the soma rests at `v0`, with
@@ -205,7 +210,7 @@ than the spike.
   starting voltage, and above the soma by more than it stood above it at the
   start, both by more than the criterion (a criterion on voltages: a slow
   drift that large is refused too, and a spike with which the soma rises can
-  be missed; a test for the spike itself is #476). A cell at rest whose far axon rests above its soma is not
+  be missed). A cell at rest whose far axon rests above its soma is not
   refused by this, nor one whose soma only falls; the older check at the
   cell's own `node` has no such allowance, and refuses
   `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
@@ -216,12 +221,12 @@ than the spike.
   0.13 mV for the default cell, and more where a membrane setting moves the
   rest without `rebalance_rest` (2.24 mV with `soma_klt_scale=2`).
 - `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
-- Gate knobs (#82), for the cell-to-cell diversity along the frequency map
+- Gate knobs, for the cell-to-cell diversity along the frequency map
   that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.
   2019), all defaulting to `msoAxon.m`'s literals so nothing moves:
   - `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
     `ih_tau_scale` (× the h activation time constant). `ih_slope` and
-    `ih_tau_fit` (#246) reach the measured whole-cell curves ("Whole-cell h
+    `ih_tau_fit` reach the measured whole-cell curves ("Whole-cell h
     and KHT presets").
   - `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
     Na activation curve, the same in every compartment; the inactivation
@@ -234,7 +239,7 @@ than the spike.
     expression at distal dendrites, and modelled KHT with equal conductance in
     every compartment: 0.5449 mS/cm² alongside KLT, a scale of about 0.054. The
     gate stays Rothman & Manis's `pinf`, closed near rest; `NABEL_2019_KHT`
-    selects Nabel's own gate, part open near rest (#246).
+    selects Nabel's own gate, part open near rest.
   - `temperature` (°C, default 35), `q10` (default 3) and `q10_conductance`
     (default 2): every gate's time constant is divided by
     `q10 ** ((temperature − 35) / 10)`, on top of the Q10 factors `constants.py`
@@ -253,7 +258,7 @@ than the spike.
   The `Membrane` holds every density a run uses, and the capacitance, per
   compartment: `mem.g_na`, `g_kht`, `g_klt`, `g_h`, `g_lk`, `g_m` and `cap`. The
   morphology holds the ones they start from, and `membrane()` never changes it:
-  `mem.morph` is the very object it was given (#322). So a membrane built from
+  `mem.morph` is the very object it was given. So a membrane built from
   `mem.morph` has only the settings asked for in that call. The numbers the Rust
   right-hand side already takes from Python (`_fast._gating(mem)`) carry the
   knobs, so `rust/` is unchanged, and `tests/test_fast.py` checks the Rust
@@ -300,8 +305,7 @@ width against a resonance, a mismatch of measure.
   Hz, both models), the complex value within 1.4 parts in 10,000 on Windows
   (1.7 on macOS, with `v0` changed in its last bits), and with a largest step
   of 0.002 ms `f_res` of the default scan moves by less than 0.01 Hz.
-  So these numbers barely depend on the platform
-  ([#518](https://github.com/JJBalisan/msoaxon/issues/518)). Where the
+  So these numbers barely depend on the [platform](https://github.com/JJBalisan/msoaxon/issues/518). Where the
   adaptive solver's steps fall differs in the last bit from one platform to
   another. Up to 1.x the read between them was linear, which made |Z| 0.04 to
   0.09% low, by an amount that changed with the steps: Linux and Windows
@@ -335,7 +339,7 @@ width against a resonance, a mismatch of measure.
   frequency (`r.f_best`) needs about 3469 pA.
   The last printed digit of each can differ on another platform: with
   the solver's tolerance changed in its last bit, 3488.1 read 3488.2 pA.
-- **Firing ranges (#305):** near resonance a train has no single threshold. The
+- **Firing ranges:** near resonance a train has no single threshold. The
   45-compartment cell fires in several ranges of the amplitude, with gaps
   between them, and the ranges get narrower without end: one measured is
   0.0005% wide. Which of the narrowest fire differs between the solvers. The
@@ -346,7 +350,7 @@ width against a resonance, a mismatch of measure.
   frequency to the next, by up to 1.4% in the 45-compartment cells. The result
   is inf where only narrower ranges fire up to the search's ceiling.
   `_bisect.lowest_crossing` defines the width.
-- **What the search can still miss (#557):** it does not test every amplitude,
+- **What the search can still miss:** it does not test every amplitude,
   so it does not promise the lowest of all ranges 0.1% wide. A range 0.111% wide
   or wider that lies wholly in the 0.32% below the value returned is always
   found (the width is tested from a value up to `rel_tol`, at most 0.01%, above
