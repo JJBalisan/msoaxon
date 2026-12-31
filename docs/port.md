@@ -392,6 +392,9 @@ other object with the same fields). It is used as in 1.x:
 - A field may be read more than once in a call, wherever 1.x read it more than
   once. A property that gives another value at each reading gives msoaxon
   different values.
+- An event of a class of your own always draws its onset in
+  `spike_probability`, as before. Only an `Event` itself of 0 nS, or a pair of
+  EPSGs of 0 nS, uses no such draw (#477).
 - The methods of your class are called where 1.x called them: `__bool__` in
   `syn or ...` and `inh or ...` (an object that says it is false is replaced
   by the default), `__call__` (whatever can be called is an event source when
