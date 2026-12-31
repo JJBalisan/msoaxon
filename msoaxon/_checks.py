@@ -13,6 +13,7 @@ import numbers
 import operator
 import os
 import reprlib
+import signal
 import sys
 import types
 import typing
@@ -42,36 +43,45 @@ def internal(module: str) -> bool:
     return module == "msoaxon" or module.startswith("msoaxon.")
 
 
-# The packages whose code an error of msoaxon's own may pass on its way to
-# the place that reads it (ours): msoaxon, and what msoaxon calls that calls
-# it back or raises for it (contextlib, SciPy's brentq, NumPy).
-_OUR_CODE = frozenset({"msoaxon", "numpy", "scipy"}) | sys.stdlib_module_names
-
-
-def ours(error: BaseException) -> bool:
-    """Whether msoaxon's own work raised `error`, in the call that asks.
+def from_handler(error: BaseException) -> bool:
+    """Whether `error` came out of a signal handler that is still set.
 
     One rule for every error that msoaxon reads, changes or takes for an
-    answer (#646). A signal's handler can raise an error of any class with
-    any text, also one of msoaxon's that it saved from an earlier call. Such
-    an error came through the handler's function, and one from a source or
-    another function of the caller's came through that. So the error is
-    ours only if every function it passed, from where it was raised to the
-    one that asks, belongs to msoaxon, NumPy, SciPy or Python itself. A
-    saved error keeps the functions of its first call as well, the caller's
-    among them.
+    answer by its class or its text alone (#646). A signal's handler can
+    raise an error of any class with any text during a run, also one of
+    msoaxon's that it saved from an earlier call. Such an error is the
+    caller's and goes back as it is. It is known by its traceback: the
+    handler's own function is in it.
 
-    Call it in the function that caught the error. Not seen: a handler
-    written in C, and one whose module has the name of a module of these
-    packages.
+    Not seen: a handler that takes itself away before it raises, one
+    written in C, and a callable object that is neither a function, a
+    method, a functools.partial of one nor an object whose class has a
+    __call__ written in Python.
     """
-    step = error.__traceback__
+    codes = set()
+    for number in signal.valid_signals():
+        handler = signal.getsignal(number)
+        while type(handler) is functools.partial:
+            handler = handler.func
+        if type(handler) is types.MethodType:
+            handler = handler.__func__
+        if type(handler) is not types.FunctionType:  # its class's __call__
+            handler = next(
+                (
+                    vars(kind)["__call__"]
+                    for kind in type(handler).__mro__
+                    if "__call__" in vars(kind)
+                ),
+                None,
+            )
+        if type(handler) is types.FunctionType:
+            codes.add(handler.__code__)
+    step = error.__traceback__ if codes else None
     while step is not None:
-        module = step.tb_frame.f_globals.get("__name__")
-        if type(module) is not str or module.partition(".")[0] not in _OUR_CODE:
-            return False
+        if step.tb_frame.f_code in codes:
+            return True
         step = step.tb_next
-    return True
+    return False
 
 
 MODE_ENV = "MSOAXON_MODE"
@@ -1213,14 +1223,14 @@ def name_caller(error: Exception, numbers: Numbers) -> None:
     ("t_end must be > 0, got nan", "syn.gE must be finite, got nan": the
     argument is what stands before a dot or a bracket). Any other error,
     one about a name that the function does not take, one of an input
-    class (settle) and one that is not msoaxon's own (ours: a signal
-    handler's, a source's) stays as it is.
+    class (settle) and one that a signal handler raised (from_handler)
+    stays as it is.
 
     Args:
         error: The error.
         numbers: The function it passes (numeric_arguments).
     """
-    if not ours(error):  # before anything of it is read
+    if from_handler(error):  # before anything of it is read
         return
     found = getattr(error, "msoaxon_fault", None)
     if found is None:

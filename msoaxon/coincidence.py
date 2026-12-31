@@ -1156,8 +1156,8 @@ def _threshold(
             argument="ceiling" if named is None else None,
         )
     except _bisect.FiresWithoutInputError as e:
-        if not _checks.ours(e):
-            raise  # a signal handler's, as it is (#646)
+        if _checks.from_handler(e):
+            raise  # the caller's, as it is (#646)
         if named is _UNNAMED:
             raise  # _source_height names the call it is part of
         cell = models._Resolved(model, v0, node, model_kw)
@@ -1346,8 +1346,8 @@ def _calibrate_gna2(
                 )
             )
         except _bisect.FiresWithoutInputError as e:
-            if not _checks.ours(e):
-                raise  # a signal handler's, as it is (#646)
+            if _checks.from_handler(e):
+                raise  # the caller's, as it is (#646)
             return 0.0
 
     found: dict[float, float] = {}
@@ -2577,8 +2577,8 @@ def _spike_height(
             ),
         )
     except _bisect.FiresWithoutInputError as e:
-        if not _checks.ours(e):
-            raise  # a signal handler's, as it is (#646)
+        if _checks.from_handler(e):
+            raise  # the caller's, as it is (#646)
         if str(e).startswith("coincidence.axon_spike_height("):
             raise  # _threshold has named this call
         raise _bisect.FiresWithoutInputError(
@@ -2943,8 +2943,8 @@ def _source_height(
             named=_UNNAMED,
         )
     except _bisect.FiresWithoutInputError as e:
-        if not _checks.ours(e):
-            raise  # a signal handler's, as it is (#646)
+        if _checks.from_handler(e):
+            raise  # the caller's, as it is (#646)
         named = _own_call(named, source)
         raise _fires_alone(named, cell, f"{e} {_fired_by(source)}") from e
     if not np.isfinite(th):
