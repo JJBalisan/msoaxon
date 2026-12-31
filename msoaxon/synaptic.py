@@ -802,9 +802,7 @@ def check_events(
             )
 
 
-def event_arrays(
-    events: tuple[Event, ...], *, name: str = "events"
-) -> dict[str, np.ndarray]:
+def event_arrays(events: tuple[Event, ...]) -> dict[str, np.ndarray]:
     """Lays the events out as read-only arrays for the right-hand sides.
 
     Of an Event itself it refuses a number that is not plain (an event
@@ -814,7 +812,6 @@ def event_arrays(
 
     Args:
         events: The SynParams.events tuple (see check_events).
-        name: What a message calls the list.
 
     Returns:
         dict with t, k (0-based compartment), g, rise, decay, inv_peak
@@ -829,7 +826,7 @@ def event_arrays(
     # an event of a class of the caller's, which is read below as in
     # 1.x, column by column, where and as often as it was there
     own = [
-        _event_read(e, f"{name}[{i}]", "event_arrays")
+        _event_read(e, f"events[{i}]", "event_arrays")
         if type(e) is Event
         else None
         for i, e in enumerate(events)
@@ -1120,10 +1117,12 @@ class SynParams:
             # for its epsg_tau, as in 1.x
             _epsg_tau_1x(self.epsg_tau)
 
-    def only_plain(self) -> None:
+    def only_plain(self, stim: str = "") -> None:
         """Raises TypeError for one of its numbers that is not plain (#431).
 
-        When it is made, and again before a run: a field can be set later.
+        When it is made, and again before a run of `stim`: a field can be
+        set later. Also for an epsg_tau that is no pair, and for a nested
+        diff where the run converts it.
         """
         if not (
             type(self.t_end) is float
@@ -1145,6 +1144,39 @@ class SynParams:
             except (TypeError, ValueError) as error:
                 _checks.settle(error)
                 raise
+            else:
+                _check_pair(
+                    self.epsg_tau, "syn.epsg_tau" if stim else "epsg_tau"
+                )
+        # a list in "SynapticPair" is named by the run's own check
+        nested = (np.ndarray, list, tuple)[: 3 if stim == "Synaptic" else 1]
+        if (
+            stim in ("Synaptic", "SynapticPair")
+            and isinstance(self.diff, nested)
+            and np.shape(self.diff) != ()
+        ):
+            text = f"syn.diff must be a number, got {_checks.shown(self.diff)}"
+            raise TypeError(text)
+
+
+def _check_pair(tau: Any, name: str) -> None:
+    """Raises for an epsg_tau of plain numbers that is not two of them.
+
+    A NotPlainError is a TypeError and a ValueError: which of them it was
+    depended on the stimulus.
+    """
+    held = isinstance(tau, list | tuple) or np.ndim(tau) > 0
+    pair = tuple(tau) if held else ()
+    if len(pair) != 2 or any(
+        isinstance(x, list | tuple) or np.ndim(x) > 0 for x in pair
+    ):
+        raise _checks.fault(
+            _checks.NotPlainError,
+            f"{name} must be two numbers (rise, decay), "
+            f"got {_checks.shown(tau)}",
+            name,
+            "SynParams",
+        )
 
 
 # a run uses only the fields of its stimulus (_checks._fields_of)
@@ -1201,47 +1233,8 @@ def _epsg_tau_1x(epsg_tau: Any) -> None:
         raise ValueError(f"epsg_tau must be finite, got {epsg_tau!r}")
 
 
-def _plain_tau(value: Any, where: str) -> None:
-    """only_plain for an epsg_tau, or one of its two numbers."""
-    try:
-        _checks.only_plain("epsg_tau", value, where)
-    except (TypeError, ValueError) as error:
-        _checks.settle(error)  # SynParams's, not the run's that was given it
-        raise
-
-
-@contextlib.contextmanager
-def _pair_named(tau: Any, name: str, where: str = "") -> Iterator[None]:
-    """Names a nested tau where Python's or NumPy's own error would not.
-
-    For a tau that only_plain has passed: no code of the caller's can run
-    in what is done with it. The error's class stays.
-    """
-    try:
-        yield
-    except (TypeError, ValueError) as error:
-        if isinstance(tau, np.ndarray):
-            nested = tau.ndim > 1
-        else:
-            nested = isinstance(tau, list | tuple) and any(
-                isinstance(item, list | tuple | np.ndarray) for item in tau
-            )
-        if not nested:
-            raise
-        raise _checks.fault(
-            TypeError if isinstance(error, TypeError) else ValueError,
-            f"{name} must be two numbers (rise, decay), "
-            f"got {_checks.shown(tau)}",
-            name,
-            where,
-        ) from None
-
-
 def check_epsg_tau(
-    epsg_tau: tuple[float, float],
-    where: str = "check_epsg_tau",
-    *,
-    name: str = "epsg_tau",
+    epsg_tau: tuple[float, float], where: str = "check_epsg_tau"
 ) -> None:
     """Rejects EPSG time constants that give NaN conductances.
 
@@ -1251,7 +1244,6 @@ def check_epsg_tau(
     Args:
         epsg_tau: The (rise, decay) time constants [ms].
         where: Whose they are, for the message about a bool.
-        name: What the message about a nested one calls them.
 
     Raises:
         ValueError: If either time constant is not > 0 or not finite, or
@@ -1260,15 +1252,16 @@ def check_epsg_tau(
     """
     if epsg_tau is EPSG_TAU:
         return
-    _plain_tau(epsg_tau, where)
-    with _pair_named(epsg_tau, name, where):
+    try:
+        _checks.only_plain("epsg_tau", epsg_tau, where)
         rise, decay = epsg_tau
-    if type(rise) is not float or type(decay) is not float:
-        _plain_tau(rise, where)
-        _plain_tau(decay, where)
-    with _pair_named(epsg_tau, name, where):
-        differ = bool(rise > 0 and decay > 0 and rise != decay)
-    if not differ:
+        if type(rise) is not float or type(decay) is not float:
+            _checks.only_plain("epsg_tau", rise, where)
+            _checks.only_plain("epsg_tau", decay, where)
+    except (TypeError, ValueError) as error:
+        _checks.settle(error)  # SynParams's, not the run's that was given it
+        raise
+    if not (rise > 0 and decay > 0 and rise != decay):
         raise ValueError(
             "epsg_tau needs two different positive time constants, "
             f"got {epsg_tau!r}"

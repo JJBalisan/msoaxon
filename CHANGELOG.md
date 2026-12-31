@@ -10,8 +10,9 @@ same version as the package, bumped in the same release PR. Between releases
 ## Unreleased
 
 - `spiking_trials` names a bad event by its place in `event_lists`
-  (`event_lists[1][0].t must be ...`), and a nested `epsg_tau` or `diff` of
-  a `SynParams` is refused by name (#486).
+  (`event_lists[1][0].t must be ...`), except in the first list of each
+  group of 16, and an `epsg_tau` of a `SynParams` that is not two numbers,
+  or a nested `diff`, is refused by name (#486).
 
 ## 2.0.0rc1 (31 Dec 2026)
 

@@ -380,12 +380,11 @@ def check_stimulus(
         check_span(start, stop)
     own = type(syn) is synaptic.SynParams
     if own:
-        syn.only_plain()  # a field may have been set since it was made
+        syn.only_plain(stim_type)  # a field may have been set since
     if stim_type.startswith("EPSG"):
         # it may have been set since (of a class of the caller's: as in 1.x)
         check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
-        named = {"where": "SynParams", "name": "syn.epsg_tau"} if own else {}
-        check(syn.epsg_tau, **named)
+        check(syn.epsg_tau, *(("SynParams",) if own else ()))
     fields: tuple[str, ...] = ("sine_freq",) if stim_type == "sine" else ()
     if stim_type in ("Synaptic", "SynapticPair"):
         fields = ("t_end", "syn_freq", "gE", "VsynE")
@@ -398,29 +397,9 @@ def check_stimulus(
             raise _checks.fault(ValueError, str(error), "amp", where) from None
     # (the fields of a syn of a class of the caller's: as in 1.x)
     read = getattr if own else synaptic._field_1x
-    values = {f"syn.{name}": read(syn, name) for name in fields}
-    diff = values.pop("syn.diff", None) if own else None
-    (_checks.check_finite if own else _checks.finite_1x)(**values)
-    # "Synaptic" converts its diff but takes any number, nan too, for it
-    unused = own and stim_type == "Synaptic"
-    _check_diff(read(syn, "diff") if unused else diff, unused)
-
-
-def _check_diff(diff: Any, unused: bool) -> None:
-    """Refuses a diff of a SynParams itself that is nested, by its name.
-
-    And one that is not finite, unless `unused`. None: there is none.
-    """
-    if isinstance(diff, np.ndarray) or (
-        unused and isinstance(diff, list | tuple)
-    ):
-        try:
-            float(diff)
-        except TypeError:
-            text = f"syn.diff must be a number, got {_checks.shown(diff)}"
-            raise TypeError(text) from None
-    if not unused:
-        _checks.check_finite(**{"syn.diff": diff})
+    (_checks.check_finite if own else _checks.finite_1x)(
+        **{f"syn.{name}": read(syn, name) for name in fields}
+    )
 
 
 def check_span(start: float, stop: float) -> None:
@@ -1336,23 +1315,18 @@ def stimulus(
     if stim_type in ("Synaptic", "SynapticPair"):
         t_syn, g_syn = synaptic.synaptic(syn)
         v_syn, diff = syn.VsynE, syn.diff
-    # a tau of a syn of a class of the caller's: as in 1.x, not named
-    tau = syn.epsg_tau if type(syn) is synaptic.SynParams else None
-    with synaptic._pair_named(tau, "syn.epsg_tau"):
-        epsg_tau = tuple(syn.epsg_tau)  # read twice, in this order, as in 1.x
-        inv_peak = synaptic._inv_peak(tuple(syn.epsg_tau))
     return Stimulus(
         start=start,
         stop=stop,
         I=I,
         t_end=t_end,
-        epsg_tau=epsg_tau,
+        epsg_tau=tuple(syn.epsg_tau),
         f=f,
         t_syn=t_syn,
         g_syn=g_syn,
         VsynE=v_syn,
         diff=diff,
-        inv_peak=inv_peak,
+        inv_peak=synaptic._inv_peak(tuple(syn.epsg_tau)),
         slope=slope,
         t_top=t_top,
         two_pi_f=two_pi_f,

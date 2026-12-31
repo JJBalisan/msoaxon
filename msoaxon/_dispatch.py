@@ -1116,8 +1116,9 @@ def event_trials(
 
     f(event_lists): each list's (spiked, t_last) in Rust
     (_fast.Native.event_trials), every list checked first. Under a
-    _run stand-in, None. `place`: where in the caller's event_lists the
-    first list is, for the name of a bad event; None: just "events".
+    _run stand-in, None. `place`: the first list's place in the caller's
+    event_lists, for the name of a bad event; None: "events". (An event of
+    `first` itself is refused as one of "events", by the run made of it.)
     """
     cell, _ = _bind(
         cell, "event_trials", first=first, t_end=t_end, factor=factor
@@ -1142,16 +1143,11 @@ def event_trials(
     )
     n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
 
-    def named(i: int) -> dict[str, str]:
-        return {} if place is None else {"name": f"event_lists[{place + i}]"}
-
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for i, ev in enumerate(event_lists):
-            synaptic.check_events(tuple(ev), n_max, t_end, **named(i))
-        arrays = [
-            synaptic.event_arrays(tuple(ev), **named(i))
-            for i, ev in enumerate(event_lists)
-        ]
+            name = "events" if place is None else f"event_lists[{place + i}]"
+            synaptic.check_events(tuple(ev), n_max, t_end, name=name)
+        arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
         return run(
             STOP_WHEN_SETTLED,
             [tuple(a[name] for name in _EVENT_COLUMNS) for a in arrays],
