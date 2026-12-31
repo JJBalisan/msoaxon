@@ -42,11 +42,12 @@ SHIPPED = two.get_params
 # The page's first paragraph. It is the same for every run, so it states no
 # result.
 INTRO = (
-    "The two codes still differ a little when both run at a tight tolerance. "
-    "This page tests two possible reasons. The first table puts MATLAB's "
-    "treatment of resting KHT back into msoaxon's two-compartment model. The "
-    "second runs the synaptic noise input at tighter solver tolerances. For "
-    "what the results mean, see [msoaxon against the original MATLAB "
+    "This page looks at what still differs when both codes run at a tight "
+    "tolerance and the two-compartment model has the `gKHT` of `TwoCpt.m`. "
+    "The first table puts MATLAB's treatment of resting KHT back into "
+    "msoaxon's two-compartment model. The second runs the synaptic noise "
+    "input at tighter solver tolerances. For what the results mean, see "
+    "[msoaxon against the original MATLAB "
     "code](compare-matlab.md#every-difference-and-its-cause).\n\n"
 )
 
