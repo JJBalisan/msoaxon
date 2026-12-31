@@ -4,11 +4,11 @@
     python cluster_sweep.py join --folder sweep
     python cluster_sweep.py dask --folder sweep-dask  # needs `distributed`
 
-docs/cluster.md has the job scripts and says when to use which. The sweep is
-the threshold of a coincident EPSG pair over the length of the axon initial
-segment and the soma's low-threshold potassium conductance (KLT). Put your
-own sweep in cells() and QUANTITY. Every command needs the same --lengths:
-batch_part refuses a folder that holds another sweep.
+docs/cluster.md has the job scripts and what a sweep in parts cannot do. The
+sweep is the threshold of a coincident EPSG pair over the length of the axon
+initial segment and the soma's low-threshold potassium conductance (KLT). Put
+your own sweep in cells() and QUANTITY. Every command needs the same
+--lengths: batch_part refuses a folder that holds another sweep.
 """
 
 import argparse
@@ -20,6 +20,8 @@ import numpy as np
 import msoaxon
 from msoaxon import coincidence, multi
 
+# A function at the top level of a module. For Dask, of another file than
+# this one, which its workers can import.
 QUANTITY = coincidence.coincident_threshold  # nS
 
 
