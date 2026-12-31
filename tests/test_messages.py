@@ -41,6 +41,7 @@ from msoaxon import (
     multi,
     resonance,
     somatic,
+    threshold,
 )
 
 # --- the first run -----------------------------------------------------------
@@ -1333,3 +1334,30 @@ def test_scan_does_not_rename_a_key_equal_to_model():
 
 def test_search_does_not_rename_a_key_equal_to_i():
     _dispatch.refuse_handed_on({Alias("_I"): 1})
+
+
+@pytest.mark.parametrize("cell", [Two(), Multi()])
+@pytest.mark.parametrize("name", ["model", "node", "model_kw", "v0"])
+def test_run_refuses_a_key_equal_to_a_removed_name_at_once(cell, name):
+    key = Alias(f"_{name}")
+    with pytest.raises(TypeError) as caught:
+        msoaxon.run(cell, "step", 1, 2, 3, 4, **{key: 1})
+    # before the arguments are bound, as a plain key is
+    assert caught.traceback[-1].name == "_removed_keyword"
+    assert str(caught.value) == (
+        f"msoaxon.run() got an unexpected keyword argument {key!r}"
+    )
+
+
+@pytest.mark.parametrize("name", ["I", "stim_type", "amp"])
+def test_search_refuses_a_key_equal_to_a_run_name_at_once(name):
+    key = Alias(f"_{name}")
+    with pytest.raises(TypeError) as caught:
+        threshold.halving_threshold(
+            "step", 1, 3, 10.0, 15000.0, workers=1, model_kw={key: 1}
+        )
+    # before any run, as a plain key is
+    assert caught.traceback[-1].name == "refuse_handed_on"
+    assert str(caught.value) == (
+        f"msoaxon.run() got an unexpected keyword argument {key!r}"
+    )
