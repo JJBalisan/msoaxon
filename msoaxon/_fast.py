@@ -846,11 +846,10 @@ class NativeSearch:
         except RuntimeError as e:
             # Rust makes that run right after the one at the guess
             first = min(max(guess, _bisect.LEAST), _bisect.MOST)
-            amp = getattr(e, "amplitude", None)
             if (
                 own is not None
-                and own.failed(e)
-                and amp not in (None, 0, first)
+                and own.failed(e)  # before anything of `e` is read
+                and getattr(e, "amplitude", None) not in (None, 0, first)
             ):
                 own.quiet = True
             raise
