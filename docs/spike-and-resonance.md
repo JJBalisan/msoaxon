@@ -106,8 +106,8 @@ than the spike.
   **Published table.** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
   both models, V½ at the soma only: `uv run
   scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
-  tree and every run's command under "Provenance of the inhibition, event and spike
-  tables" in [Events, inhibition and deprivation](events.md)). The
+  tree and every run's command under
+  [Provenance of the inhibition, event and spike tables](provenance.md#provenance-of-the-inhibition-event-and-spike-tables)). The
   45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
   True)` throughout, so its default cell differs a little from the published
   `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
@@ -117,7 +117,8 @@ than the spike.
   script's `rebalance_rest=True`; with `axon_rest=-58` the whole cable moves to
   −58 mV and fires on its own, so it has no Rin).
   The −58 mV rows' spike margin is node 3 minus the soma, which includes node
-  3's 0.17 mV resting offset below it (see "Spike criterion").
+  3's 0.17 mV resting offset below it (see
+  [What counts as a spike](spike-criterion.md#which-voltages-are-compared)).
 
   | 45-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
   |---|---|---|---|---|---|---|

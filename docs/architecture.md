@@ -115,7 +115,7 @@ the two edges of a window with events or inhibition, Python makes each run.
 
 A threshold search also makes one run with the searched amplitude at 0, and
 refuses a cell that fires in it
-([the spike criterion](literature.md#spike-criterion)). Inputs that are not
+([the spike criterion](spike-criterion.md#a-cell-that-fires-before-its-input)). Inputs that are not
 searched, such as an inhibition or a fixed earlier event, stay on in that run. A
 search with a `ceiling` of 0 is the exception: it returns `inf` without this
 run. A relative criterion still needs its own reference runs first, and raises

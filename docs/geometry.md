@@ -147,8 +147,8 @@ go wrong.
 `axon_geometry`) varies the 45-compartment model's axon with `with_axon` and
 measures where spikes start, the thresholds, the somatic spike, the coincidence
 window and conduction. `--rows` picks a part and `--quick` is a smoke test. The
-tables took 56 s wall with 3 workers (provenance at the end of this
-section).
+tables took 56 s wall with 3 workers
+([provenance](provenance.md#provenance-of-the-geometry-tables)).
 
 In short:
 
@@ -509,21 +509,6 @@ conduction to fail once and for good as the capacitance rises:
   their 0.0111 µF/cm².
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
-
-<a id="provenance-of-the-81-tables"></a>
-
-### Provenance of the geometry tables
-
-`uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
-ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers,
-in 55.6 s: commit `f4d8900` on the branch
-`docs/issue-81-geometry-rows`, tree `5b4113f6605b058e9005676fc090340701ce84f6`.
-Two more runs, with `-- --workers 3 --rows lehnert ld --lead 0.5` and the same
-with `--lead 0.7`, gave the table of margins. No run had to be repeated at a finer tolerance.
-
-The counts by seed, the comparison of the two detectors spike by spike and the
-changes when a choice is varied come from the script's functions on the same runs,
-not from its output.
 
 ## Dendrites
 

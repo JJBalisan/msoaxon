@@ -173,8 +173,8 @@ Protocols on top, in `msoaxon.coincidence` and `msoaxon.measure`:
 
 **Published tables (30 Nov 2026).** Both models, one solver
 restart per onset: `uv run scripts/event_protocols.py`
-at its defaults, 37.9 s wall for all four on 4 vCPUs (provenance
-below, after the inhibition table). **The grids are the script's defaults, smaller
+at its defaults, 37.9 s wall for all four on 4 vCPUs
+([provenance](provenance.md#provenance-of-the-inhibition-event-and-spike-tables)). **The grids are the script's defaults, smaller
 than the papers':** 30 trials per delay and 8 repeats for the fibre drive,
 and 11 ITDs (0.1 ms steps) × 30 trials for the ITD sweep, against Casarez's
 101 ITDs (10 µs steps) × 400 trials. Two inputs are **assumptions**, not
@@ -369,7 +369,8 @@ search tolerances 1e-4. Width and centre of the window on the signed delay
 shift from the same configuration without inhibition (`none`, whose centre is
 0). `uv run scripts/inhibition_window.py`, 18.8 s
 wall on 4 vCPUs, with the fixed-excitation block and the noisy-trial check
-below (provenance after this section).
+below
+([provenance](provenance.md#provenance-of-the-inhibition-event-and-spike-tables)).
 
 | dt_inh [ms] | 45-cpt KLT: width / shift | 45-cpt KLT, rest balanced | 45-cpt KLT → leak | 2-cpt KLT | 2-cpt KLT → leak |
 |---|---|---|---|---|---|
@@ -450,7 +451,8 @@ from phasic to tonic (repetitive above about 1250 pA).
   the spike counts at their steps (400 to 2200 pA by 300 pA) and at 1.25,
   1.5 and 2 times the cell's own single-spike threshold.
 
-0.9 s wall on 4 vCPUs (provenance below):
+0.9 s wall on 4 vCPUs
+([provenance](provenance.md#provenance-of-the-deprivation-table)):
 
 | Cell | gKHT2 [nS] | Single spike [pA] | Repetitive [pA] | Spikes, 400 to 2200 pA | Spikes, 1.25 / 1.5 / 2 × single | Type | Jing et al.: single / repetitive / type |
 |---|---|---|---|---|---|---|---|
@@ -475,63 +477,3 @@ from phasic to tonic (repetitive above about 1250 pA).
   +50%, their own conductances, capacitances and reversal potentials) is
   not part of this scenario, so this table is not a reproduction of their
   model; it is their deprivation changes applied to this repository's cell.
-
-<a id="provenance-of-the-77-78-and-79-tables"></a>
-
-### Provenance of the inhibition, event and spike tables
-
-`uv run scripts/publish_tables.py --out-dir figures/tables` reruns all three
-and writes
-`figures/tables/provenance.json` (not tracked: `figures/` is ignored, so the
-record is copied here). It exits with 1 if a script fails. All three ran on 30
-Nov 2026, from a clean tree, on 4 vCPUs:
-
-| Table | Script | Wall time |
-|---|---|---|
-| 2 × 2 | `scripts/na_availability.py` | 3.5 s |
-| `dt_inh` | `scripts/inhibition_window.py` | 18.8 s |
-| four protocols | `scripts/event_protocols.py` | 37.9 s |
-
-Commit `454cecd`, tree
-`758d820837a66158765f3b417930d928c90e439b`. That is main `1522ff8` plus the
-somatic Na setting, which changes no default, and the driver; nothing else in the
-models differs. A squash merge orphans the commit; the tree hash still
-names these exact files (`git rev-parse HEAD^{tree}`), and later commits on
-the branch change only documentation. An earlier run on the branch's first commit (`46ae9b0`)
-printed the same tables, digit for digit.
-
-<a id="provenance-of-the-84-row"></a>
-
-### Provenance of the coupling sweep
-
-`uv run scripts/publish_tables.py --only coupling_plane_ref --out-dir
-figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs,
-in 2.1 s: commit `a241210`, tree `286da3ee417a46448d3f45769f2b93b724269d58`.
-
-Rerun after `calibrate_gna2` began sampling its bracket for
-the first crossing (`samples=`, 6 Dec): every published cell, node 3's
-point, the 45-compartment placement and the end thresholds of the two
-"none" points are identical; unrounded, g_Na^ref and the window move by at
-most 1.6e-5 and 1.9e-5 relative, inside the 1e-4 tolerance.
-
-Rerun on 7 Dec after `calibrate_gna2` began refusing a low
-end already at or below the target (a rising crossing) and guessing below a
-ceiling under 50 nS: the row's text and JSON are identical to the 6 Dec
-rerun's, every published cell included: no point's low end (1 nS) is at
-or below the 26.70 nS target, and every ceiling is 106.8 nS, so the guess
-stays 50 nS.
-
-Rerun on 7 Dec after `calibrate_gna2` began refusing a
-threshold that misses the target by more than `rel_tol` (a jump, not a
-root): the row's text and JSON are identical to the run before it, every
-published cell included; every point's threshold is within 1.6e-5 of the
-26.70 nS target, under the 1e-4 tolerance, and the two "none" points are
-refused as before, between samples.
-
-<a id="provenance-of-the-85-table"></a>
-
-### Provenance of the deprivation table
-
-`uv run scripts/publish_tables.py --only jing_deprivation --out-dir
-figures/tables` ran on 6 Dec 2026 from a clean tree, on 4 vCPUs,
-in 0.9 s: commit `c9e4772`, tree `ceeba2d9173805356d943fa1a8dc9636ee16ef2e`.
