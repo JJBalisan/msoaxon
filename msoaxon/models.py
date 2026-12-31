@@ -363,10 +363,10 @@ def _last_node(shape: Any) -> int | None:
     That of the cell's own morphology (multi._last_node): 45 for the
     default chain, one more with a hillock, the number of compartments
     of one built by hand, and the one before the first dendrite. It is
-    read of a Morphology itself whose `n` is an int or a whole number of
-    NumPy's own (a scalar or an array of no dimensions) and whose
-    dendrites are arrays of whole numbers, so that nothing of a caller's
-    is asked.
+    read of a Morphology itself whose `n` is an int, a whole float or a
+    whole number of NumPy's own (a scalar or an array of no dimensions)
+    and whose dendrites are arrays of whole numbers, so that nothing of
+    a caller's is asked.
     None for any other: the use reads it, once, and checks the node then.
     """
     if shape is None:
@@ -374,10 +374,14 @@ def _last_node(shape: Any) -> int | None:
     if type(shape) is not multi.Morphology:
         return None
     n, dendrites = shape.n, (shape.lateral, shape.medial)  # each read once
-    if _checks.is_numpy_integer(type(n)) or (
-        type(n) is np.ndarray and n.ndim == 0 and n.dtype.kind in "iu"
-    ):
+    if type(n) is np.ndarray and n.ndim == 0 and n.dtype.kind in "iuf":
+        n = n[()]  # NumPy's own scalar
+    if _checks.is_numpy_integer(type(n)):
         n = int(n)  # a count that NumPy made, as np.sum gives it
+    elif type(n) is float or (
+        n is not None and id(type(n)) in _checks._PLAIN_IDS
+    ):  # a Morphology takes a whole float; any other is left to the use
+        n = int(n) if math.isfinite(n) and n == int(n) else None
     if type(n) is not int:
         return None
     for dendrite in dendrites:
