@@ -18,13 +18,22 @@ from msoaxon import Two
 syn = msoaxon.SynParams(
     t_end=20.0,
     events=(
-        msoaxon.Event(4.7, 1, 30.0, (0.28, 1.5), -80.0),  # a leading IPSG
-        msoaxon.Event(5.0, 1, 50.0),  # the EPSG pair
-        msoaxon.Event(5.2, 1, 50.0),
+        # a leading IPSG: inhibition
+        msoaxon.Event(t=4.7, node=1, g=30.0, tau=(0.28, 1.5), e_rev=-80.0),
+        msoaxon.Event(t=5.0, node=1, g=50.0),  # the EPSG pair
+        msoaxon.Event(t=5.2, node=1, g=50.0),
     ),
 )
 t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
+print(f"axon above soma, at most: {(x[:, 1] - x[:, 0]).max():.1f} mV")
 ```
+
+```text
+axon above soma, at most: 1.2 mV
+```
+
+A spike is counted when the axon rises 10 mV above the soma. Here it rises
+1.2 mV, so two inputs of 50 nS with this inhibition do not fire the cell.
 
 What it shares with the other stimuli: every onset is a breakpoint, the
 stimulus-free prefix before the first onset is cached, the settled stop (off by
@@ -423,8 +432,8 @@ from phasic to tonic (repetitive above about 1250 pA).
 - **The scenario does not reproduce Jing et al.'s result in this cell.** The
   control needs 5091 pA, almost four times their 1360 pA, and no step up to
   2200 pA spikes. Deprivation moves the threshold by +3% (Table 1's KHT) or
-  −16% (the text's), not to 500 pA, and the cell stays phasic: one spike at
-  every step up to 10 nA, never two.
+  −16% (the text's), not to 500 pA, and the cell stays phasic: never more than
+  one spike, at any step up to 10 nA.
 - **The axon compartment is far smaller than their AIS.** Theirs is 14.5 pF
   against a 30.1 pF soma, coupled by 56.4 nS; this one is 0.095 pF against
   40.0 pF, coupled by 48.3 nS (`TwoCpt.m`'s node-3 compartment). So the

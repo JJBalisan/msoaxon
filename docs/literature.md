@@ -2,8 +2,9 @@
 
 ## Comparison with the literature
 
-`uv run scripts/coincidence_window.py` reproduces the numbers below;
-`figures/coincidence/` gets the plot and a JSON of every curve.
+Several scripts make the numbers on this page, and each section names its
+own. `uv run scripts/coincidence_window.py` makes those of "Coincidence
+window"; `figures/coincidence/` gets the plot and a JSON of every curve.
 
 ### Lineage
 
@@ -727,21 +728,18 @@ how high a dV/dt peak must be to count, 30–90% of the highest).
 An earlier version of this table listed a ~40 mV somatic spike as the clearest
 mismatch. That figure was measured from rest during an EPSG pair at 2×
 threshold, so it counted the synaptic depolarisation as spike. Measured like the
-experiments (next section), the spike matches mature cells.
+experiments ([Somatic spike and resonance](spike-and-resonance.md#somatic-spike)), the spike matches mature cells.
 
 ### Missing relative to current models
 
-Each item has an issue (label `literature-2026-10`):
+One thing is still missing (#77, issue label `literature-2026-10`): in vivo
+IPSG kinetics, which are not in the literature.
 
-- glycinergic inhibition as a protocol: an IPSG event and a `dt_inh` axis on
-  the window and the noisy trials exist, and the `dt_inh` table is published
-  under "Inhibition: the IPSG and `dt_inh`" (#77); in vivo IPSG kinetics are
-  still missing from the literature
-- protocols on the event-list input ([Events, inhibition and
-  deprivation](events.md)): fibre counts, Poisson arrivals,
-  pre-pulses, EPSC trains and a trial-based ITD sweep are built and reachable
-  from the searches, and their four tables are published under "Events from
-  the searches and the protocols" (#78)
+Two items that stood here are built and published: glycinergic inhibition as
+a protocol ([Inhibition: the IPSG and
+`dt_inh`](events.md#inhibition-the-ipsg-and-dt_inh-77)), and the protocols on
+the event-list input ([Events from the searches and the
+protocols](events.md#events-from-the-searches-and-the-protocols-78)).
 
 Dendrites, listed here until October 2026, are in ([Axon geometry and
 dendrites](geometry.md)), and so are
