@@ -241,7 +241,7 @@ def read_log(e, monkeypatch, g_of=None):
                 return g_of(reads.count("g"))
         return object.__getattribute__(self, name)
 
-    monkeypatch.setattr(Theirs, "__getattribute__", read, raising=False)
+    monkeypatch.setattr(type(e), "__getattribute__", read, raising=False)
     return reads
 
 
@@ -284,13 +284,22 @@ def test_the_conductance_that_decides_is_the_one_of_the_event(
     assert (made.t == 5.0) == (first == 0)
 
 
-def test_a_conductance_that_is_no_argument_of_the_class(monkeypatch):
-    # dataclasses.replace refuses such a field by name: the class sets it
+@pytest.mark.parametrize("g_of", [lambda n: 0.0, lambda n: 1 / 0])
+def test_a_conductance_that_is_no_argument_of_the_class(monkeypatch, g_of):
+    # dataclasses.replace leaves such a field to the class. So msoaxon 1.x
+    # never read it, and it is not read now, not even to ask if it is 0:
+    # the onset is drawn as for any event
     @dataclasses.dataclass(frozen=True)
     class Fixed0(Event):
         g: float = dataclasses.field(init=False, default=0.0)
 
-    trials, _ = drawn(monkeypatch, lambda delay, amp: (Fixed0(5.0, 1),))
-    assert {(type(e), e.t, e.g) for t in trials for e in t} == {
-        (Fixed0, 5.0, 0.0)
-    }
+    e = Fixed0(5.0, 1)
+    reads = read_log(e, monkeypatch, g_of)
+    trials, state = drawn(monkeypatch, lambda delay, amp: (e,))
+    assert reads == ["t", "t", "e_rev", "node", "tau", "e_rev"] * len(trials)
+    same = np.random.default_rng(1)
+    for (made,) in trials:
+        same.normal(1, NOISE["amp_cv"])
+        onset = 5.0 + same.normal(0, NOISE["jitter"])
+        assert (type(made), made.t, made.g) == (Fixed0, onset, 0.0)
+    assert same.bit_generator.state == state
