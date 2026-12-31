@@ -8,6 +8,7 @@ handler raise at its third call: no time limit, so a slow machine passes too.
 
 import _thread
 import contextlib
+import math
 import signal
 import sys
 import textwrap
@@ -403,6 +404,105 @@ def test_a_run_too_short_raised_again_is_the_callers():
     ):
         METHODS["run_segments"]()
     assert caught.value is error
+
+
+# --- #646: an error of msoaxon's own kind that a handler raises -------------
+
+GNA2 = {"rel_tol": 1e-2, "samples": 3, "bracket": (20.0, 400.0)}
+
+
+def _saved(call):
+    """The error of an earlier call, and every error inside it."""
+    with pytest.raises(Exception) as failed:  # noqa: PT011
+        call()
+    chain, error = [], failed.value
+    while error is not None:
+        chain.append(error)
+        error = error.__cause__ or error.__context__
+    return chain
+
+
+def _state(error):
+    return dict(vars(error)), error.args, error.__cause__
+
+
+@pytest.mark.parametrize("depth", [0, 1])
+@pytest.mark.parametrize(
+    "method", ["smallest_crossing", "lowest_crossing", "crossing"]
+)
+def test_a_saved_solver_error_does_not_end_a_search(method, depth):
+    """Case 1: it has the solver's mark, and inside it an old search's."""
+    error = _saved(
+        lambda: somatic.rheobase_current(SILENT, ceiling=1e40)
+    )[depth]
+    assert vars(error)["from_solver"] is True
+    before = _state(error)
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins(method, error),
+    ):
+        METHODS[method]()
+    assert caught.value is error
+    assert _state(error) == before
+
+
+@pytest.mark.parametrize("which", ["a sample", "the last run"])
+def test_a_saved_fires_without_input_is_no_threshold_of_zero(which):
+    """Case 2: calibrated_gna2 read it as a cell that fires with no input."""
+    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+    hits = []
+
+    def handler(signum, frame):  # noqa: ARG001
+        raise error
+
+    def hook(frame, event, arg):  # noqa: ARG001
+        if event == "c_call" and arg.__name__ == "smallest_crossing":
+            hits.append(1)
+            # the first sample; or far on, in the run at the gNa2 found
+            if len(hits) == (1 if which == "a sample" else 12):
+                _thread.interrupt_main()
+
+    old, profile = signal.signal(signal.SIGINT, handler), sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+            coincidence.calibrated_gna2(msoaxon.Two(node=5), 45.0, **GNA2)
+    finally:
+        sys.setprofile(profile)
+        signal.signal(signal.SIGINT, old)
+    assert caught.value is error
+    assert _state(error) == ({}, ("saved from an earlier search",), None)
+
+
+@pytest.mark.parametrize("kind", [ValueError, TypeError])
+@pytest.mark.parametrize(
+    "text", ["ceiling must be mine", "rel_tol needs a word from me"]
+)
+def test_a_handlers_text_about_an_argument_gets_no_function(kind, text):
+    """Case 3: it became "... (ceiling of coincident_threshold())"."""
+    error = kind(text)
+    with (
+        pytest.raises(kind) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        METHODS["smallest_crossing"]()
+    assert caught.value is error
+    assert _state(error) == ({}, (text,), None)
+
+
+def test_a_saved_error_about_an_argument_keeps_its_function():
+    (error,) = _saved(
+        lambda: coincidence.coincident_threshold(SILENT, ceiling=math.nan)
+    )
+    assert "(ceiling of coincident_threshold())" in str(error)
+    before = _state(error)
+    with (
+        pytest.raises(ValueError, match="ceiling") as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        somatic.rheobase_current(SILENT, ceiling=np.inf)
+    assert caught.value is error
+    assert _state(error) == before
 
 
 # What the tests below run in a process of their own: a lock-up is then a
