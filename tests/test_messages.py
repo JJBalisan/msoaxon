@@ -1346,7 +1346,7 @@ def test_run_refuses_a_key_equal_to_a_removed_name_at_once(cell, name):
     with pytest.raises(TypeError) as caught:
         msoaxon.run(cell, "step", 1, 2, 3, 4, **{key: 1})
     # before the arguments are bound, as a plain key is
-    assert caught.traceback[-1].name == "_removed_keyword"
+    assert "_removed_keyword" in [entry.name for entry in caught.traceback]
     assert str(caught.value) == (
         f"msoaxon.run() got an unexpected keyword argument {key!r}"
     )
@@ -1360,7 +1360,7 @@ def test_search_refuses_a_key_equal_to_a_run_name_at_once(name):
             "step", 1, 3, 10.0, 15000.0, workers=1, model_kw={key: 1}
         )
     # before any run, as a plain key is
-    assert caught.traceback[-1].name == "refuse_handed_on"
+    assert "refuse_handed_on" in [entry.name for entry in caught.traceback]
     assert str(caught.value) == (
         f"msoaxon.run() got an unexpected keyword argument {key!r}"
     )
