@@ -1348,4 +1348,6 @@ def test_solver_classification_ignores_the_message():
 def test_native_solver_error_keeps_its_type():
     with pytest.raises(RuntimeError) as caught:
         multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:])
-    assert isinstance(caught.value, _fast._ext.SolverError)
+    # The model adds the stimulus to the message, keeping the typed cause.
+    assert type(caught.value) is RuntimeError
+    assert type(caught.value.__cause__) is _fast._ext.SolverError
