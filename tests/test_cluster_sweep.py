@@ -1,13 +1,16 @@
 """scripts/cluster_sweep.py and the job scripts of docs/cluster.md (#346).
 
 There is no Slurm here: the job scripts run in bash, with the variables that
-Slurm sets. The tests with Dask are skipped where it is not installed.
+Slurm sets. Dask is optional (the `dask` dependency group): without it the
+tests marked DASK skip, and nightly.yml's `dask` job runs them.
 """
 
+import importlib.util
 import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -21,6 +24,10 @@ pytestmark = pytest.mark.repository("scripts/")
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 BASH = pytest.mark.skipif(sys.platform == "win32", reason="a bash script")
+DASK = pytest.mark.skipif(
+    importlib.util.find_spec("distributed") is None,
+    reason="needs Dask, which is optional: uv sync --group dask (nightly.yml)",
+)
 
 
 def draw(cell, *, seed):
@@ -41,26 +48,36 @@ def whole(script):
 def job(name, folder, **slurm):
     """Runs a job script of the page in a folder as Slurm would, in bash.
 
-    srun is replaced by a function that starts the command once.
+    srun is replaced by a function that starts the command once, and dask by
+    one that keeps to 127.0.0.1: all is on this computer, and a firewall
+    can hold a connection to its other addresses for ever.
     """
     page = (REPO / "docs" / "cluster.md").read_text(encoding="utf-8")
     text = re.search(rf"`{name}`:\n\n```bash\n(.*?)```", page, re.S)[1]
     shutil.copy(REPO / "scripts" / "cluster_sweep.py", folder)
     (folder / name).write_text(text, encoding="utf-8")
-    srun = 'srun() { while [[ $1 == --* ]]; do shift; done; "$@"; }\n'
-    (folder / "srun.sh").write_text(srun, encoding="utf-8")
+    shims = (
+        'srun() { while [[ $1 == --* ]]; do shift; done; "$@"; }\n'
+        'dask() { command dask "$@" --host 127.0.0.1; }\n'
+    )
+    (folder / "shims.sh").write_text(shims, encoding="utf-8")
     path = f"{pathlib.Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
-    done = subprocess.run(
+    with subprocess.Popen(
         ["/bin/bash", name],
         cwd=folder,
-        env={**os.environ, "PATH": path, "BASH_ENV": "srun.sh", **slurm},
-        capture_output=True,
+        env={**os.environ, "PATH": path, "BASH_ENV": "shims.sh", **slurm},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout
+        start_new_session=True,  # so that a timeout stops the workers too
+    ) as done:
+        try:
+            out, err = done.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(done.pid, signal.SIGKILL)
+            raise
+    assert done.returncode == 0, err
+    return out
 
 
 def test_the_parts_are_the_batch(load_script, tmp_path, capsys):
@@ -95,25 +112,27 @@ def test_the_job_array_is_the_batch(load_script, tmp_path):
 
 
 @BASH
+@DASK
 @pytest.mark.repository("docs/")
 def test_the_dask_job_is_the_batch(load_script, tmp_path):
-    pytest.importorskip("distributed")
     slurm = {"SLURM_NTASKS": "1", "SLURM_CPUS_PER_TASK": "2"}
     job("dask.sh", tmp_path, SLURM_JOB_ID="7", **slurm)
     want = whole(load_script("cluster_sweep"))
     assert bits(msoaxon.join_batch(tmp_path / "sweep-dask")) == bits(want)
 
 
+@DASK
 def test_dask_on_this_computer(load_script, tmp_path):
-    pytest.importorskip("distributed")
     script = load_script("cluster_sweep")
     folder = tmp_path / "sweep"
     script.main(["dask", "--folder", str(folder), "--workers", "2"])
     assert bits(msoaxon.join_batch(folder)) == bits(whole(script))
 
 
+@DASK
 def test_batch_on_a_dask_executor(load_script):
-    distributed = pytest.importorskip("distributed")
+    from dask import distributed  # noqa: PLC0415  (optional)
+
     script = load_script("cluster_sweep")
     cells = [msoaxon.Two(node=i % 4 + 2) for i in range(8)]
     with distributed.Client(
