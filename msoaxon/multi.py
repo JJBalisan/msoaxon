@@ -3491,8 +3491,9 @@ def _last_node(n: int, lateral: Any, medial: Any) -> int:
     numbers or None) it is the compartment before the first of them:
     with_dendrites() appends them after the axon, and its last node
     stays 45. A number that is no compartment of the cell after the
-    soma, which nothing refuses in a Morphology, is not counted. `n` may
-    be a whole float, which a Morphology takes: the result is an int.
+    soma is not counted: a Morphology itself refuses one (#648), a
+    morphology of a class of the caller's may hold one. `n` may be a
+    whole float, which a Morphology takes: the result is an int.
     """
     last = int(n)
     for dendrite in (lateral, medial):

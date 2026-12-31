@@ -700,6 +700,31 @@ on each other (a loop) are refused too. Built from the values of a
 `Morphology` that was made by hand, the result equals that one to the last
 bit.
 
+A cell built by hand is used by its own roles, wherever its dendrites
+are numbered:
+
+- `dendrite_klt_scale` and `dendrite_kht_scale` of `multi.membrane` change
+  the cell's dendrites and nothing else.
+- `ih_axon_curve` is the curve of the cell's axon. It needs an axon in one
+  run of numbers: compartments 2 to k, with every dendrite after them. A
+  cell with a dendrite numbered before the end of its axon is refused with
+  this setting.
+- `lateral` and `medial` hold compartments of the cell after the soma. A
+  `Morphology` refuses any other number.
+
+Three functions read a run without its cell, and refuse what they can see
+is not theirs:
+
+- `spiking.spiking` with `"multi"`, `plotting.graphing` and
+  `plotting.graph_window` read the first 45 columns as the default chain's
+  voltages. They take 45 columns, or a whole run of 45 compartments and
+  more (315 columns and more). They refuse a width between the two: it may
+  be a whole run of a shorter cell.
+- `initiation.site_fractions` refuses spikes of a run with another number
+  of compartments than the `morph` it is given. Two cells with the same
+  number of compartments cannot be told apart: pass the `morph` that the
+  run used.
+
 The numbers above are examples, not a published cell. `multi.tree` and
 `multi.compartments` are new in 2.2.0 and are not yet among the names that
 stay until the next major version.
