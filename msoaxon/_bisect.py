@@ -354,15 +354,29 @@ def smallest_crossing(
     return hi
 
 
+def raised_by_solver(e: BaseException) -> bool:
+    """Whether `e` is the extension's own SolverError, by its type alone.
+
+    A signal handler's error can end any run. Nothing of such an error is
+    read: its attributes may be code of the caller's.
+    """
+    from msoaxon import _fast  # noqa: PLC0415  (it imports this module)
+
+    return type(e) is _fast._ext.SolverError
+
+
 def solver_failed(e: BaseException) -> bool:
     """Whether `e` is a failure of the solver itself on one run.
 
-    The mark is set where the solver is called (_fast._solver), not read
-    from the text: a RuntimeError from anywhere else, such as a caller's
-    own event source, is not one, whatever it says.
+    That is the extension's SolverError, or the RuntimeError msoaxon made
+    of one. The mark is set where the solver is called (_fast._solver),
+    not read from the text: a RuntimeError from anywhere else, such as a
+    caller's own event source, is not one, whatever it says. The mark is
+    looked for only on these two exact types, where no code of a caller's
+    class can answer.
     """
-    return isinstance(e, RuntimeError) and (
-        getattr(e, "from_solver", False) is True
+    return (type(e) is RuntimeError or raised_by_solver(e)) and (
+        vars(e).get("from_solver") is True
     )
 
 

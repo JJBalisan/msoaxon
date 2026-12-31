@@ -494,15 +494,14 @@ def input_error(
         in, naming t_end, or max_step with its value if the caller gave it;
         None for any other error, which stays as it is.
     """
-    text = str(error)
-    if _bisect.solver_failed(error):
+    if _bisect.raised_by_solver(error):
         if stim_type not in ("Synaptic", "SynapticPair"):
             size = f"amplitude {I!r}"
         elif type(syn) is synaptic.SynParams:
             size = f"syn.gE={syn.gE!r}"
         else:  # of a class of the caller's: not read once more
             size = "the amplitude is syn.gE"
-        named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        named = RuntimeError(f"{error} (stimulus {stim_type!r}, {size})")
         # the solver's mark and the search that claimed the failure
         # (_bisect.solver_failed, Own.claim) stay on it: a search with no
         # ceiling ends at its own failure, and knows it by them (#429)
@@ -510,8 +509,11 @@ def input_error(
             if hasattr(error, mark):
                 setattr(named, mark, getattr(error, mark))
         return named
+    if type(error) is not ValueError:  # as Rust's is; not even printed
+        return None
+    text = str(error)
     short = "max_step is too short to step at "
-    if isinstance(error, ValueError) and text.startswith(short):
+    if text.startswith(short):
         at = text.removeprefix(short)
         if max_step is None:
             return ValueError(

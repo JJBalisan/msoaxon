@@ -133,6 +133,96 @@ def test_the_handlers_own_error_comes_through():
         CALLS["run"]()
 
 
+class MarkedError(RuntimeError):
+    """A caller's error with the marks of the solver's (_fast._solver)."""
+
+    from_solver = True
+    search = None
+    amplitude = 1.0
+
+
+class UnreadableError(RuntimeError):
+    """A caller's error whose attributes cannot be read or set."""
+
+    @property
+    def from_solver(self):
+        raise LookupError("not to be read")
+
+    search = amplitude = from_solver
+
+
+def _source(delay, amp):
+    return (synaptic.Event(5.0, g=amp), synaptic.Event(5.0 + delay, g=amp))
+
+
+FOREIGN = {
+    name: CALLS[name]
+    for name in (
+        *("run", "quiet prefix", "search", "train search", "halving"),
+        *("delay search", "pair trials", "event trials"),
+    )
+} | {
+    "search in Python": lambda: coincidence.coincident_threshold(
+        msoaxon.Multi(), events=_source, **TINY
+    ),
+    "search with no ceiling": lambda: somatic.rheobase_current(
+        msoaxon.Multi(), ceiling=np.inf, **TINY
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", [MarkedError, UnreadableError])
+@pytest.mark.parametrize("call", FOREIGN)
+def test_a_callers_runtime_error_comes_back_as_the_same_object(call, kind):
+    """No attribute of it decides whose it is: its type does (#343)."""
+    error = kind("unrelated")
+    with pytest.raises(kind) as caught, ctrl_c(error):
+        FOREIGN[call]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+@pytest.mark.parametrize("kind", [MarkedError, UnreadableError])
+@pytest.mark.parametrize("call", ["run", "search"])
+def test_batch_gets_a_callers_runtime_error_as_the_same_object(call, kind):
+    error, seen = kind("unrelated"), []
+
+    def quantity(cell):  # noqa: ARG001
+        try:
+            FOREIGN[call]()
+        except Exception as e:
+            seen.append(e)
+            raise
+
+    with ctrl_c(error):
+        (row,) = msoaxon.batch(quantity, [msoaxon.Two()], workers=1)
+    assert len(seen) == 1
+    assert seen[0] is error
+    assert row["error"] == f"{kind.__name__}: unrelated"
+
+
+def test_a_run_takes_no_plain_error_for_the_solvers():
+    """The mark alone is not enough: the extension's type decides."""
+    error = RuntimeError("unrelated")
+    error.from_solver = True
+    with pytest.raises(RuntimeError) as caught, ctrl_c(error):
+        CALLS["run"]()
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("base", [RuntimeError, ValueError])
+def test_a_callers_error_is_not_even_printed(base):
+    class MuteError(base):
+        def __str__(self):
+            raise LookupError("not to be printed")
+
+    error = MuteError()
+    with pytest.raises(MuteError) as caught, ctrl_c(error):
+        CALLS["run"]()
+    assert caught.value is error
+
+
 # What the tests below run in a process of their own: a lock-up is then a
 # test that fails, and a slow machine has five minutes.
 SETUP = """
