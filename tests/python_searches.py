@@ -3,35 +3,51 @@
 The package runs them in Rust (rust/msoaxon-engine/src/searches.rs). These
 are for the tests alone: test_searches.py holds Rust to the same probes, to
 the bit, on the same responses. msoaxon._bisect says what each search does.
-Shared with the package: the constants, the checks of the arguments and the
-error of a cell that fires with no input.
+Shared with the package: the constants that it reads itself, the checks of the
+arguments and the error of a cell that fires with no input.
 """
 
 import math
 from collections.abc import Callable, Iterable
 
 from msoaxon._bisect import (
-    BELOW_STEPS,
-    EDGE_TOL,
     HEDGE,
     LEAST,
     LOG_SLOPE,
-    MIN_STEP_UP,
     MIN_WIDTH,
     PEAK_FLOOR,
     PREDICT_MARGIN,
-    SCAN_COARSE,
-    SCAN_END,
-    SCAN_NEAR,
-    SCAN_QUIET,
-    SCAN_STEP,
-    SCAN_STEPS,
     STALL_PROBES,
-    WIDTH_PROBES,
     Response,
     _check_quiet,
     _limits,
 )
+
+# The constants of these searches alone. Rust's are held to them (test_fast.py).
+
+# smallest_crossing steps up by at least this ratio while nothing spikes
+MIN_STEP_UP = 1.01
+# where nothing spikes from its guess up to the ceiling, smallest_crossing
+# halves the guess at most this many times before it gives inf (deep review
+# B3): a firing range can lie wholly below a guess that does not fire
+BELOW_STEPS = 10
+# a range counts as that wide if it also fires at this many points spread evenly
+# over the width above its edge, so a gap of a fifth of the width is seen
+WIDTH_PROBES = 5
+# the bracket of a range's edge when its width is tested, over the edge
+EDGE_TOL = 1e-4
+# the scan for lower ranges probes at exp(k * SCAN_STEP), k whole: steps of
+# 0.08%, so a range MIN_WIDTH wide cannot lie between two of them
+SCAN_STEP = 8e-4
+SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
+SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
+# fine steps below the lowest value that fires of which none is passed over:
+# 0.32%. The silent peak beside a range can be a third of the level (#557)
+SCAN_NEAR = 4
+# the peak, over the level, below which a rise towards the threshold is taken
+# to hide no firing range further down, and below which the scan ends
+SCAN_QUIET = 0.8
+SCAN_END = 0.6
 
 
 def _exp(x: float) -> float:

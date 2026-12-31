@@ -121,13 +121,13 @@ def _search(
         FiresWithoutInputError: If the run with no input spikes.
     """
     _bisect.check_positive("zoom", zoom)
+    stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
 
     def fires(I: float) -> bool:
         # BinarySearch.m counts spikes in the full trace (count_spikes). The run
         # now stops at the first spike, so an early end is that count being
         # nonzero: any sampled crossing is a sign change the terminal event
         # catches
-        stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
         return spiked_at(stim_type, START, stop, I, syn, factor)
 
     return _bisect.in_rust("halving", fires, max_I, zoom)

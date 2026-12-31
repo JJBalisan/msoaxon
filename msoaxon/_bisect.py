@@ -35,8 +35,9 @@ from msoaxon import _checks
 
 Response = Callable[[float], tuple[bool, float]]
 
-# The searches' constants. Those in Rust (consts.rs) are the ones the searches
-# there use; tests/test_fast.py holds the two equal.
+# The searches' constants that Python reads too. The others that the functions
+# below name are in consts.rs, whose values the searches in Rust use;
+# tests/test_fast.py holds these, and those of the tests' own searches, equal.
 
 # after a prediction spikes, crossing probes this fraction of the bracket
 # back from it (issue #18)
@@ -51,12 +52,6 @@ STALL_PROBES = 3
 PEAK_FLOOR = 1e-3
 # _predict with one point: dh/dlog(x), measured for the EPSG-pair thresholds
 LOG_SLOPE = 6.0
-# smallest_crossing steps up by at least this ratio while nothing spikes
-MIN_STEP_UP = 1.01
-# where nothing spikes from its guess up to the ceiling, smallest_crossing
-# halves the guess at most this many times before it gives inf (deep review
-# B3): a firing range can lie wholly below a guess that does not fire
-BELOW_STEPS = 10
 # the searches try no input outside this range (by more than a few percent):
 # in it no step, sum or product of theirs overflows or underflows
 LEAST = 1e-300
@@ -64,23 +59,6 @@ MOST = 1e300
 # lowest_crossing's threshold is the lower edge of a firing range at least this
 # wide, over that edge; narrower ranges are left out (#305)
 MIN_WIDTH = 1e-3
-# a range counts as that wide if it also fires at this many points spread evenly
-# over the width above its edge, so a gap of a fifth of the width is seen
-WIDTH_PROBES = 5
-# the bracket of a range's edge when its width is tested, over the edge
-EDGE_TOL = 1e-4
-# the scan for lower ranges probes at exp(k * SCAN_STEP), k whole: steps of
-# 0.08%, so a range MIN_WIDTH wide cannot lie between two of them
-SCAN_STEP = 8e-4
-SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
-SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
-# fine steps below the lowest value that fires of which none is passed over:
-# 0.32%. The silent peak beside a range can be a third of the level (#557)
-SCAN_NEAR = 4
-# the peak, over the level, below which a rise towards the threshold is taken
-# to hide no firing range further down, and below which the scan ends
-SCAN_QUIET = 0.8
-SCAN_END = 0.6
 
 
 def in_rust(search: str, *args: object, **kw: object) -> Any:

@@ -3338,7 +3338,7 @@ def coincident_threshold(
     Returns:
         The threshold amplitude, to rel_tol, or inf if none is found: the
         search steps up from `guess` to `ceiling`, then halves down from
-        `guess` (_bisect.BELOW_STEPS times), and with a Relative criterion
+        `guess` (up to ten times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
         reference fired at. inf means that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
