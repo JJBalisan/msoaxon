@@ -71,7 +71,7 @@ from msoaxon import (
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # (relative, absolute) tolerance by kind; the kinds without a row in P3 must
 # print the same. P3 is in
-# https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md
+# https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 KINDS = {
     "nS": (2e-4, 0.0),  # P3c
     "pA": (2e-4, 0.0),  # P3a

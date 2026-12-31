@@ -1,7 +1,7 @@
 """Parity harness skeleton for the #28 Rust port.
 
 The plan, its checks and its decisions:
-https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 
 Compares the port with a golden trace at that trace's tolerance (decision A4).
 The port is the crate driving a whole run, reached through the PyO3 binding

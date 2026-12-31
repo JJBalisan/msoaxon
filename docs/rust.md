@@ -435,8 +435,8 @@ search decision that the settled stop changes.
 ## Port contract
 
 [Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
-a Rust crate (plan: [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md); decisions:
-[`docs/design/rust-port-decisions.md`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port-decisions.md)). The crate is the primary interface
+a Rust crate (plan: [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md); decisions:
+[`docs/design/rust-port-decisions.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port-decisions.md)). The crate is the primary interface
 and Python is a front end over it (A2); the numpy and scipy code of 1.x, `mode="exact"`, was
 the reference until 2.0.0 removed it (A3, D3a, N1a, #321).
 
@@ -462,7 +462,7 @@ only reads finished runs (row 13, dropped); and the event-source searches
 Python callable (row 10b, skipped).
 
 **Parity.** The crate is held to the reference by the checks
-P1-P9 ([`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md), section 3), with the tolerances JJ
+P1-P9 ([`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md), section 3), with the tolerances JJ
 approved (D8). `scripts/parity.py` writes the reference fixtures with their
 provenance; only the `parity fixtures` workflow on `ubuntu-24.04` generates
 the committed `tests/parity_fixtures.json` (Q4). P1 comes from the model in

@@ -6,10 +6,11 @@ rust-version = "1.99"  # see rust-toolchain.toml
 description = "Rust right-hand sides for msoaxon's two models"
 publish = false
 
-# #28 port (D4a in
-# https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port-decisions.md):
-# this crate is the PyO3 binding; the models live in the pyo3-free msoaxon-engine. `cargo test`
-# here tests only msoaxon-core; CI runs the member with -p msoaxon-engine.
+# #28 port (D4 in
+# https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port-decisions.md):
+# this crate is the PyO3 binding; the models live in the pyo3-free
+# msoaxon-engine. `cargo test` here tests only msoaxon-core; CI runs the
+# member with -p msoaxon-engine.
 [workspace]
 members = ["msoaxon-engine"]
 

@@ -3,7 +3,7 @@
 The rates of change, the rests with their leaks, and the eigenvalues have to
 be identical (JJ, 17 Dec 2026); a trace, a threshold and a spike's time have
 the approved tolerances of
-https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md.
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md.
 msoaxon 1.x held the reference to its mode="exact" to the last bit, before
 2.0.0 removed that mode.
 

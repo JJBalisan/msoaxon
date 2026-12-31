@@ -1,6 +1,6 @@
 """No code path imports scipy.integrate (#28, exit condition 4).
 
-https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md,
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md,
 section 6. Only the reference in tests/reference uses scipy's solver.
 
 Each check is a process of its own in which importing scipy.integrate fails,

@@ -1,7 +1,7 @@
 name: parity fixtures
 
 # The #28 port's reference fixtures (section 3 and Q4 in
-# https://github.com/JJBalisan/msoaxon/blob/v1.14.0/docs/design/rust-port.md):
+# https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md):
 # scripts/parity.py on ubuntu-24.04, Python 3.13, the uv.lock set. It makes
 # P1 again, from the model in tests/reference, and leaves P2 to P4 as they are
 # committed: they came from the exact mode of msoaxon 1.x (#321). This job is

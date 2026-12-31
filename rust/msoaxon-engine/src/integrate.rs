@@ -23,7 +23,7 @@
 //! still would be longer. diffsol's limit on Newton failures counts over a
 //! whole solve; here it is per step.
 //!
-//! <https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe>
+//! <https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe>
 //! is the design record (why diffsol, the pitfalls, the costs); this file is
 //! the source of truth.
 

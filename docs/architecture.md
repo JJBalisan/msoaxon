@@ -126,4 +126,4 @@ the cell does not fire with no input
   fork, msoaxon uses `forkserver`: a separate server process, without other
   threads, forks the workers (`pool_context` in `_parallel.py`).
 
-[trial]: https://github.com/JJBalisan/msoaxon/tree/v1.14.0/prototype/diffsol-probe
+[trial]: https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe
