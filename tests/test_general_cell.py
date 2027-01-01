@@ -9,6 +9,8 @@ compartment and the gates, and the same bits in a pool of workers.
 
 import copy
 import re
+import subprocess
+import sys
 
 import general_cells as cells
 import numpy as np
@@ -442,6 +444,57 @@ def test_a_pool_of_workers_gives_the_bits_of_one_process():
         assert np.array_equal(one[1], other[1])
         assert one[2] == other[2]
     assert not np.array_equal(alone[0][1][-1], alone[1][1][-1])
+
+
+THREADS = """
+import threading
+import numpy as np
+from msoaxon import _fast
+
+# a long passive chain: numpy lets the GIL go while it copies a long state
+n = 50_000
+rhs = _fast._ext.GeneralRhs(
+    channels=[], g_lk=np.full(n, 0.0005), vlk=np.full(n, -68.0),
+    cap=np.full(n, 0.008), sa=np.full(n, 1000.0), g_ax=np.full(n - 1, 1e-7),
+    parent=np.arange(n - 1), child=np.arange(1, n), stim_type="none",
+)
+y = np.linspace(-70.0, -60.0, n)
+# numpy copies each of these for the call
+strided = np.repeat(y, 2)[::2]
+shifted = np.frombuffer(b"." + y.tobytes(), dtype=np.float64, offset=1)
+want = rhs(0.0, y).tobytes()
+calls = [
+    lambda: rhs(0.0, strided).tobytes() == want,
+    lambda: rhs(0.0, shifted).tobytes() == want,
+    lambda: rhs(0.0, y).tobytes() == want,
+    lambda: rhs.block(0, 0) is None,
+    lambda: len(rhs.described()["cap"]) == n,
+    lambda: rhs.integrator().nnz == 3 * n - 2,
+]
+wrong = []
+
+def loop(call):
+    for _ in range(100):
+        if not call():
+            wrong.append(call)
+
+threads = [threading.Thread(target=loop, args=(call,)) for call in calls]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print("ended", len(wrong))
+"""
+
+
+def test_threads_on_one_right_hand_side_end_and_agree():
+    # before: a call held a lock while numpy copied its state, and a
+    # second thread waited for that lock with the GIL: for ever
+    cmd = [sys.executable, "-c", THREADS]
+    out = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=60, check=False
+    )
+    assert out.stdout == "ended 0\n", out.stderr
 
 
 def test_nothing_of_it_is_public():
