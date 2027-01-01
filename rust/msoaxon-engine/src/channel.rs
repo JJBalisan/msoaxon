@@ -38,7 +38,7 @@
 //! A column at a time (#614): what a gate computes is looked at once, and
 //! a loop then runs over the voltages. Never once per voltage.
 
-use crate::core::{copied, finite_over, shown, zeros, CoreError};
+use crate::core::{copied, shown, zeros, CoreError};
 use crate::two_gate_h::{dlog_linoid, linoid, MAX_EXP};
 
 /// The numbers of one function of a table.
@@ -189,7 +189,7 @@ impl Func {
                 }
             }
             Func::Exponential { scale, mid, slope } => {
-                fill(v, out, |v| scale * ((v - mid) / slope).min(MAX_EXP).exp());
+                fill(v, out, |v| scale * held((v - mid) / slope).exp());
             }
             Func::Linoid { scale, mid, slope } => {
                 fill(v, out, |v| scale * slope * linoid((v - mid) / slope));
@@ -230,9 +230,9 @@ impl Func {
             }),
             Func::Exponential { scale, mid, slope } => fill_slopes(v, out, d_out, |v| {
                 let x = (v - mid) / slope;
-                let y = scale * x.min(MAX_EXP).exp();
+                let y = scale * held(x).exp();
                 // flat where the exponent is held
-                (y, if x <= MAX_EXP { y / slope } else { 0.0 })
+                (y, if x > MAX_EXP { 0.0 } else { y / slope })
             }),
             Func::Linoid { scale, mid, slope } => fill_slopes(v, out, d_out, |v| {
                 let x = (v - mid) / slope;
@@ -247,9 +247,38 @@ impl Func {
             } => fill_slopes(v, out, d_out, |v| {
                 let d = v - mid;
                 let bump = scale * (-(d * d) / width).exp();
-                (base + bump, bump * (-2.0 * d / width))
+                // flat where the bump has gone: -2 d / width can be
+                // infinite there, and 0 times that is no number
+                let slope = if bump == 0.0 {
+                    0.0
+                } else {
+                    bump * (-2.0 * d / width)
+                };
+                (base + bump, slope)
             }),
         }
+    }
+}
+
+/// An exponent, held at `MAX_EXP`. One that is no number stays so, as in
+/// numpy's `minimum`; `f64::min` would give `MAX_EXP`.
+fn held(x: f64) -> f64 {
+    if x > MAX_EXP {
+        MAX_EXP
+    } else {
+        x
+    }
+}
+
+/// A slope, or 0 where it is infinite or no number because `sum` (of
+/// rates, or of a time constant's terms) has overflowed or is 0: the
+/// curve is flat at its limit there. Where `sum` itself is no number, so
+/// is the slope.
+fn flat(slope: f64, sum: f64) -> f64 {
+    if slope.is_finite() || sum.is_nan() {
+        slope
+    } else {
+        0.0
     }
 }
 
@@ -441,7 +470,11 @@ impl Gate {
                     add(d_tau, d_term);
                 }
                 for (s, ds) in tau.iter_mut().zip(d_tau.iter_mut()) {
-                    (*s, *ds) = (numerator / *s + base, finite_over(-numerator * *ds, *s));
+                    // numerator / sum first: the sum's square can leave
+                    // the range of a float where the slope does not
+                    let over = numerator / *s;
+                    let slope = flat(-over * (*ds / *s), *s);
+                    (*s, *ds) = (over + base, slope);
                 }
             }
             Kinetics::AlphaBeta { alpha, beta } => {
@@ -450,12 +483,14 @@ impl Gate {
                 let rates = inf.iter_mut().zip(d_inf.iter_mut());
                 for ((a, da), (b, db)) in rates.zip(tau.iter_mut().zip(d_tau.iter_mut())) {
                     let sum = *a + *b;
-                    let slopes = (
-                        finite_over(*da * *b - *a * *db, sum),
-                        finite_over(-(*da + *db), sum),
-                    );
+                    // each rate over the sum first: a product of two
+                    // rates, or the sum's square, can leave the range of
+                    // a float where the slopes do not
+                    let (da_share, db_share) = (*da / sum, *db / sum);
+                    let d_inf = da_share * (*b / sum) - *a / sum * db_share;
                     (*a, *b) = (*a / sum, 1.0 / sum);
-                    (*da, *db) = slopes;
+                    let d_tau = -(da_share + db_share) * *b;
+                    (*da, *db) = (flat(d_inf, sum), flat(d_tau, sum));
                 }
             }
         }
