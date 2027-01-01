@@ -8,9 +8,10 @@ tests only.
 Every gate of every file of tests/data/channels, of the example file and of
 Hodgkin and Huxley's, every function of test_channel_file's list and 3,000
 gates of chance are compared from -200 to +100 mV. The limit is 1e-12 of the
-value: the float order is the same, so only `exp` and `pow` differ, by a
-last digit or two. The slopes are held to finite differences of the Python
-curves.
+value, or of its function's base where that is larger: the float order is
+the same, so only `exp` and `pow` differ, by a last digit or two, and a test
+moves the reference's by two to show that the limit then holds. The slopes
+are held to finite differences of the Python curves.
 """
 
 import numpy as np
@@ -84,20 +85,33 @@ def mids_of(gate):
     return [f["mid_mv"] for f in flat if "mid_mv" in f]
 
 
-def same(got, want, what):
-    """Asserts got is want to LIMIT of its size (1e-300: both round to 0)."""
+def same(got, want, what, base=0.0):
+    """Asserts got is want to LIMIT of its size (1e-300: both round to 0).
+
+    The size is the larger of the value and `base`, the base of its
+    function: where base and scale cancel, the value is small, and a last
+    digit of exp is a last digit of the base, not of the value.
+    """
     assert np.all(np.isfinite(got)), what
-    off = np.abs(got - want) - LIMIT * np.abs(want)
+    off = np.abs(got - want) - LIMIT * np.maximum(np.abs(want), abs(base))
     assert off.max() <= 1e-300, (what, off.max())
+
+
+def base_of(f):
+    return f.get("base", 0.0)
 
 
 def compare(gate, what):
     v = voltages(mids_of(gate))
-    inf, tau, *_ = _fast._ext._channel_curves(
-        table(gate.mode, gate.parts, gate.scale), v
-    )
-    same(inf, gate.inf(v), (what, "inf"))
-    same(tau, gate.tau_ms(v), (what, "tau"))
+    numbers = table(gate.mode, gate.parts, gate.scale)
+    inf, tau, *_ = _fast._ext._channel_curves(numbers, v)
+    # the bases of x_inf and of an inf_tau gate's tau, the latter scaled
+    # as the time constant is
+    bases = [base_of(gate.parts.get(key, {})) for key in ("inf", "tau_ms")]
+    kind, factor = numbers[1:3]
+    scaled = {0: 1.0, 1: factor, 2: 1.0 / (factor or 1.0)}[int(kind)]
+    same(inf, gate.inf(v), (what, "inf"), bases[0])
+    same(tau, gate.tau_ms(v), (what, "tau"), bases[1] * scaled)
 
 
 def file_gates():
@@ -164,13 +178,13 @@ def test_every_kind_of_function_has_pythons_values():
             table("inf_tau", {"inf": f, "tau_ms": ONE}), v
         )
         with np.errstate(over="ignore"):
-            same(got, _channel_file.value(f, v), f)
+            same(got, _channel_file.value(f, v), f, base_of(f))
 
 
-def test_gates_of_chance_have_pythons_curves():
+def test_gates_of_chance_have_pythons_curves(count=3000):
     rng = np.random.default_rng(615)
     loaded = 0
-    for _ in range(3000):
+    for _ in range(count):
         gate = files._random_gate(rng)
         try:
             c = _channel_file.parse(files.changed(files.X, gate))
@@ -178,7 +192,61 @@ def test_gates_of_chance_have_pythons_curves():
             continue
         loaded += 1
         compare(c.version().gates["x"], gate)
-    assert loaded >= 1000
+    assert loaded >= count // 3
+
+
+def _shifted(x, units):
+    """x, its finite values but 0 moved `units` units in the last place."""
+    x = np.asarray(x, dtype=float)
+    out = x
+    for _ in range(abs(units)):
+        out = np.nextafter(out, np.inf if units > 0 else -np.inf)
+    return np.where(np.isfinite(x) & (x != 0.0), out, x)
+
+
+class _OffPower(np.ndarray):
+    """An array whose power is `units` units in the last place off."""
+
+    units = 0
+
+    def __pow__(self, power):
+        return _shifted(np.asarray(self) ** power, self.units)
+
+
+class _OffNumpy:
+    """numpy with an exp and an expm1 that are some units off.
+
+    What exp returns has a power that is off too: the reference raises
+    1 + exp(x) to a sigmoid's power.
+    """
+
+    def __init__(self, exp, expm1):
+        self._exp, self._expm1 = exp, expm1
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+    def exp(self, x):
+        return _shifted(np.exp(x), self._exp).view(_OffPower)
+
+    def expm1(self, x):
+        return _shifted(np.expm1(x), self._expm1)
+
+
+@pytest.mark.parametrize("exp", [-2, 2])
+@pytest.mark.parametrize("power", [-2, 2])
+@pytest.mark.parametrize("expm1", [-2, 2])
+def test_the_limit_holds_for_an_exp_and_a_pow_two_units_off(
+    monkeypatch, exp, power, expm1
+):
+    # Rust's exp and pow are not numpy's on every system: the comparisons
+    # must hold when the reference's are two units in the last place off
+    monkeypatch.setattr(_channel_file, "np", _OffNumpy(exp, expm1))
+    monkeypatch.setattr(_OffPower, "units", power)
+    test_every_kind_of_function_has_pythons_values()
+    for gate in FILE_GATES:
+        compare(gate.values[0], gate.id)
+    test_gates_of_chance_have_pythons_curves(300)
 
 
 @pytest.mark.parametrize(
