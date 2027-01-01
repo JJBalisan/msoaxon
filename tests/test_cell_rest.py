@@ -1,0 +1,167 @@
+"""msoaxon.Cell at rest: the exact passive solutions, drift and hold (#622).
+
+The "done when" of #622: a passive cell matches the exact solution, and
+the rest state does not drift. The exact solutions are worked out here,
+from the cell's own numbers in NEURON's units.
+"""
+
+import math
+import warnings
+
+import general_cells as cells
+import numpy as np
+import pytest
+import test_cell as made
+
+import msoaxon
+from msoaxon import _cell, _general_cell, somatic
+
+F = cells.FILES
+RA, CM, G_PAS, REST = 150.0, 1.0, 5e-5, -68.0
+PASSIVE = {"Ra": RA, "cm": CM, "g_pas": G_PAS, "e_pas": REST, "v0": REST}
+TAU = CM * 1e-6 / G_PAS * 1e3  # [ms]
+PA = 10.0  # the step [pA]
+QUIET = ("step", 5.0, 10.0, 0.0, 50.0)  # no input
+
+
+@pytest.fixture(autouse=True)
+def _built_anew():
+    _cell.built.cache_clear()
+    yield
+    _cell.built.cache_clear()
+
+
+def test_a_passive_compartment_charges_as_the_exact_exponential():
+    soma = {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}
+    cell = msoaxon.Cell(sections=[soma], **PASSIVE)
+    t, x = msoaxon.run(cell, "step", 5.0, 105.0, PA, 105.0)
+    ohm = 1.0 / (G_PAS * math.pi * 20.0 * 20.0 * 1e-8)
+    rise = PA * 1e-12 * ohm * 1e3  # [mV] at the end of time
+    on = np.clip(t - 5.0, 0.0, None)
+    want = REST + rise * (1.0 - np.exp(-on / TAU))
+    assert rise == pytest.approx(15.915, rel=1e-4)
+    assert np.abs(x[:, 0] - want).max() < 1e-5 * rise
+
+
+def cable(n, length=1000.0, diam=2.0):
+    """A sealed cylinder in n equal compartments, the first as its soma."""
+    h = length / n
+    sections = [
+        {"role": "soma", "L": h, "diam": diam, "nseg": 1},
+        {**made.DEND, "L": length - h, "diam": diam, "nseg": n - 1},
+    ]
+    return msoaxon.Cell(sections=sections, tol=1e-10, **PASSIVE)
+
+
+def steady_cable(n, length=1000.0, diam=2.0):
+    """The exact steady rise [mV] at each compartment's middle.
+
+    Of a sealed cable with PA into the middle of its first compartment:
+    I r lambda cosh(a / lambda) cosh((L - b) / lambda) / sinh(L / lambda),
+    a the nearer and b the farther of the input and the place.
+    """
+    lam = math.sqrt(diam * 1e-4 / (4.0 * RA * G_PAS)) * 1e4  # [um]
+    ohm_um = RA / (math.pi * (diam * 1e-4) ** 2 / 4.0) * 1e-4  # [Ohm/um]
+    h = length / n
+    at = (np.arange(n) + 0.5) * h
+    near, far = np.minimum(at, h / 2), np.maximum(at, h / 2)
+    shape = np.cosh(near / lam) * np.cosh((length - far) / lam)
+    return PA * 1e-12 * ohm_um * lam * shape / math.sinh(length / lam) * 1e3
+
+
+def test_a_passive_cable_settles_at_the_cable_equation_s_solution():
+    errors = []
+    for n in (10, 30, 90):
+        _, x = msoaxon.run(cable(n), "step", 0.0, 400.0, PA, 400.0)
+        rise = x[-1, :n] - REST
+        errors.append(np.abs(rise / steady_cable(n) - 1.0).max())
+    assert errors[-1] < 3e-5
+    # the error falls with the square of a compartment's length
+    orders = np.log(np.array(errors[:-1]) / errors[1:]) / math.log(3.0)
+    assert np.all(np.abs(orders - 2.0) < 0.1), orders
+
+
+def test_a_passive_cell_at_its_leak_reversal_does_not_drift():
+    cell = cable(30)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.NotAtRestWarning)
+        warnings.simplefilter("ignore", msoaxon.StimulusWarning)
+        _, x = msoaxon.run(cell, *QUIET)
+    assert np.abs(x - REST).max() < 1e-9
+
+
+def test_a_cell_that_starts_away_from_its_rest_says_so_in_its_own_words():
+    cell = made.small()  # its KLT pulls it below -68 mV
+    with pytest.warns(msoaxon.NotAtRestWarning) as seen:
+        _, x = msoaxon.run(cell, *made.STEP)
+    (warning,) = [w for w in seen if w.category is msoaxon.NotAtRestWarning]
+    text = str(warning.message)
+    assert "moves 3.88 mV from its start within 50 ms" in text
+    assert text.endswith(
+        'To start at rest, give the cell hold="offset", or the v0 that it '
+        "settles at"
+    )
+    assert "rest_mv" not in text
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+def test_a_held_cell_does_not_drift_and_does_not_warn():
+    held = made.small(hold="offset")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.NotAtRestWarning)
+        _, x = msoaxon.run(held, *QUIET)
+        found = somatic.rheobase_current(held)
+    assert np.abs(x[:, :4] - made.GIVEN["v0"]).max() < 1e-6
+    assert np.array_equal(x[-1], x[0])  # the gates too
+    # it is another cell than the one that drifts, and still fires
+    with pytest.warns(msoaxon.NotAtRestWarning):
+        drifting = somatic.rheobase_current(made.small())
+    assert 0 < found < np.inf
+    assert abs(found / drifting - 1.0) > 0.01
+
+
+def test_the_offset_is_the_current_that_the_channels_pass_at_v0():
+    plain, _ = _cell.built(made.small())
+    held, _ = _cell.built(made.small(hold="offset"))
+    for key in plain:
+        if key != "vlk":
+            assert np.array_equal(plain[key], held[key]) or plain[key] == held[key]
+    v0 = made.GIVEN["v0"]
+    # a constant current is a moved leak reversal: at v0 the leak then
+    # passes what every channel passes, with the other sign
+    want = np.full(4, v0)
+    for entry in plain["channels"]:
+        file = F[entry["channel"]]
+        version = file.version(entry.get("version"))
+        gates = {name: gate.inf(v0) for name, gate in version.gates.items()}
+        reversal = {"na": 69.0, "k": -90.0}[file.ion]
+        for k, density in entry["density"].items():
+            current = density * version.open(gates) * (v0 - reversal)
+            want[k] += current / plain["g_lk"][k]
+    assert np.allclose(held["vlk"], want, rtol=1e-9)
+    assert np.abs(held["vlk"] - v0).max() > 1.0  # it is no small change
+
+
+def test_hold_is_none_or_offset_and_a_part_of_the_cell():
+    assert made.small().hold is None
+    assert made.small(hold="offset") != made.small()
+    assert hash(made.small(hold="offset")) != hash(made.small())
+    for bad in ("Offset", "rest", True, 1.0):
+        with pytest.raises(ValueError, match='hold must be None or "offset"'):
+            made.small(hold=bad)
+
+
+def test_a_held_passive_cell_is_the_cell_itself():
+    cell, held = cable(10), None
+    held = msoaxon.Cell(
+        **{**PASSIVE, "sections": [dict(s) for s in cell.sections]},
+        tol=1e-10,
+        hold="offset",
+    )
+    assert np.array_equal(_cell.built(held)[0]["vlk"], _cell.built(cell)[0]["vlk"])
+
+
+def test_the_private_cell_keeps_its_own_words_about_a_drift():
+    moved = _general_cell.Cell(cells.small(rest_mv=-60.0), F, 3)
+    with pytest.warns(msoaxon.NotAtRestWarning, match="give rest_mv the"):
+        msoaxon.run(moved, *made.STEP)
