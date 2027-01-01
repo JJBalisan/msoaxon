@@ -250,12 +250,17 @@ def _along(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
     Raises:
         ValueError: If the sites are not on one path from the soma: on
             more than one branch, or not joined to the soma at all.
+            Where the connections are asked (a Morphology itself that
+            is no chain numbered from the soma), also if the cell has
+            not one label for each compartment (_check_labels).
     """
     sites = _sites(morph, labels)
     if type(morph) is not multi.Morphology or len(sites) < 2:
         return sites
     if morph.chain is True:  # the edges are 0-1-2-...: the numbers' order
         return sites
+    # a label too many would be no compartment of the cell
+    _check_labels(len(morph.labels), morph.n)
     up, depth = _towards_soma(morph)
     sites = sites[np.argsort([depth[c] for c in sites], kind="stable")]
     last = int(sites[-1])
@@ -299,6 +304,15 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
 _BLOCKS = (7, 8, 9)
 
 
+def _check_labels(labels: int, n: int) -> None:
+    """Raises ValueError unless a cell of n has `labels` labels: n."""
+    if labels != n:
+        raise ValueError(
+            f"morph has {labels} labels for its {n} "
+            "compartments: each compartment has one"
+        )
+
+
 def _check_columns(
     x: object, shape: tuple[int, ...], morph: multi.Morphology
 ) -> None:
@@ -327,11 +341,7 @@ def _check_columns(
     may not keep.
     """
     n = morph.n
-    if len(morph.labels) != n:
-        raise ValueError(
-            f"morph has {len(morph.labels)} labels for its {n} "
-            "compartments: each compartment has one"
-        )
+    _check_labels(len(morph.labels), n)
     columns = shape[1]
     if columns in (n, *(blocks * n for blocks in _BLOCKS)):
         return
@@ -467,7 +477,12 @@ def spike_sites(
 def _groups(morph: multi.Morphology) -> Callable[[int], str]:
     """Returns the function from a 1-indexed compartment to its group."""
     ais = set(_sites(morph, ("AIS",)) + 1)
-    nodes = _along(morph, ("node",)) + 1  # node 1 is the first from the soma
+    nodes = _sites(morph, ("node",)) + 1
+    if type(morph) is multi.Morphology:
+        # all sites, as spike_sites asks them: on one path, soma end
+        # first. One of a class of the caller's is read as in 1.x
+        sites = _along(morph, SITE_LABELS) + 1
+        nodes = sites[np.isin(sites, nodes)]  # node 1 is the first
     # a morphology may have one compartment of that label, or none
     where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
     where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
@@ -499,8 +514,10 @@ def site_fractions(
 
     Raises:
         ValueError: If a Spike's `times` are not one for each compartment
-            of morph, or the compartments labelled "node" are on more than
-            one branch of the axon.
+            of morph, or the compartments labelled "AIS" or "node" are on
+            more than one branch of the axon (as spike_sites), or a
+            morph whose connections are asked has not one label for
+            each compartment.
     """
     _checks.check_environment()
     morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
