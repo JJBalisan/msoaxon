@@ -167,10 +167,10 @@ def test_every_kind_of_function_has_pythons_values():
             same(got, _channel_file.value(f, v), f)
 
 
-def test_gates_of_chance_have_pythons_curves():
+def test_gates_of_chance_have_pythons_curves(count=3000):
     rng = np.random.default_rng(615)
     loaded = 0
-    for _ in range(3000):
+    for _ in range(count):
         gate = files._random_gate(rng)
         try:
             c = _channel_file.parse(files.changed(files.X, gate))
@@ -178,7 +178,61 @@ def test_gates_of_chance_have_pythons_curves():
             continue
         loaded += 1
         compare(c.version().gates["x"], gate)
-    assert loaded >= 1000
+    assert loaded >= count // 3
+
+
+def _shifted(x, units):
+    """x, its finite values but 0 moved `units` units in the last place."""
+    x = np.asarray(x, dtype=float)
+    out = x
+    for _ in range(abs(units)):
+        out = np.nextafter(out, np.inf if units > 0 else -np.inf)
+    return np.where(np.isfinite(x) & (x != 0.0), out, x)
+
+
+class _OffPower(np.ndarray):
+    """An array whose power is `units` units in the last place off."""
+
+    units = 0
+
+    def __pow__(self, power):
+        return _shifted(np.asarray(self) ** power, self.units)
+
+
+class _OffNumpy:
+    """numpy with an exp and an expm1 that are some units off.
+
+    What exp returns has a power that is off too: the reference raises
+    1 + exp(x) to a sigmoid's power.
+    """
+
+    def __init__(self, exp, expm1):
+        self._exp, self._expm1 = exp, expm1
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+    def exp(self, x):
+        return _shifted(np.exp(x), self._exp).view(_OffPower)
+
+    def expm1(self, x):
+        return _shifted(np.expm1(x), self._expm1)
+
+
+@pytest.mark.parametrize("exp", [-2, 2])
+@pytest.mark.parametrize("power", [-2, 2])
+@pytest.mark.parametrize("expm1", [-2, 2])
+def test_the_limit_holds_for_an_exp_and_a_pow_two_units_off(
+    monkeypatch, exp, power, expm1
+):
+    # Rust's exp and pow are not numpy's on every system: the comparisons
+    # must hold when the reference's are two units in the last place off
+    monkeypatch.setattr(_channel_file, "np", _OffNumpy(exp, expm1))
+    monkeypatch.setattr(_OffPower, "units", power)
+    test_every_kind_of_function_has_pythons_values()
+    for gate in FILE_GATES:
+        compare(gate.values[0], gate.id)
+    test_gates_of_chance_have_pythons_curves(300)
 
 
 @pytest.mark.parametrize(
