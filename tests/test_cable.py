@@ -334,7 +334,7 @@ def test_an_exponential_far_from_the_soma_keeps_its_digits():
         assert got == pytest.approx(want, rel=1e-12)
     rule = {"rule": "exponential", "gbar": 10.0, "length": 1e6}
     assert _cable.density(rule, [(0.0, 10.0)])[0] == pytest.approx(
-        10.0 * (1.0 - 5e-6), rel=1e-12
+        -1e6 * math.expm1(-1e-5), rel=1e-12
     )
     rule = {"rule": "line", "gbar": 1.0, "slope": 1e-3}
     got = _cable.density(rule, [(1e5, 1e5 + 1.0)])[0]
@@ -396,7 +396,7 @@ REVIEWED = [
     (
         lambda: _cable.density(FLAT, [[0.0, 10.0], [10.0]]),
         ValueError,
-        "distance[1] must be (near, far), two numbers, got [10.0]",
+        "distance[1] must be (near, far), two numbers, got 1 of them",
     ),
     (
         lambda: _cable.density(FLAT, [0.0, 10.0]),
@@ -459,9 +459,9 @@ REVIEWED = [
         'sections[2]: role must be "soma", "dendrite" or "axon", got 123',
     ),
     (
-        lambda: _cable.split([SOMA] + [{**BRANCH, "L": 1e6, "nseg": 1}] * 2),
+        lambda: _cable.split([SOMA, {**BRANCH, "L": 1e6}]),
         ValueError,
-        "sections[3]: its far end is more than 1e+06 um from the soma",
+        "sections[2]: its far end is more than 1e+06 um from the soma",
     ),
     (
         lambda: _cable.cylinders(
@@ -476,6 +476,7 @@ REVIEWED = [
 ]
 
 
+@pytest.mark.filterwarnings("ignore:Ra of part")
 @pytest.mark.parametrize("case", range(len(REVIEWED)))
 def test_what_the_review_found_is_refused_by_name(case):
     call, kind, said = REVIEWED[case]

@@ -17,6 +17,26 @@ connects a section to a place inside another. (With the parent's half in
 series too, a cable with a side branch converges with the length of a
 compartment and not with its square: tests/test_cable.py.)
 
+Where the error falls only with the length of a compartment, not with
+its square (measured in the review of #629):
+
+- two or more sections on the far end of one parent, without `at` (a
+  dendrite that forks; three dendrites on a soma that shrinks with
+  them): multi.cylinders() puts the parent's half in series with each;
+- `at` as the first or the last compartment, meant as the parent's end:
+  the place is the compartment's middle, which moves as nseg grows;
+- a soma that shrinks with the compartments, with a dendrite of another
+  diameter on its end.
+
+And the soma is one compartment (nseg 1). A soma of another size than
+its dendrites is so a lumped one: the cable converges with the square
+to that cell, not to a soma that is itself a cable.
+
+Bounds, wide enough for any cell: a length, a diameter and the length
+of an exponential from 0.001 to 1e6 um; a distance, `at`, begin and end
+from 0 to 1e6 um; gbar, gbar_far and slope [S/cm^2 um] from -1000 to
+1000.
+
 A rule is a dict. gbar(x) at the distance x [um]:
 
     {"rule": "constant", "gbar": g}                   g
@@ -54,14 +74,18 @@ RULES = {
     "exponential": ("length",),
 }
 _SECTION = (("L", "diam", "nseg", "role"), ("parent", "at"))
-_UM = (1e-3, 1e6)  # [um]: a length or a diameter
+_UM = (1e-3, 1e6)  # [um]: a length or a diameter; 0 to 1e6: a distance
+_DENSE = 1e3  # [S/cm^2]: a density, and a slope [S/cm^2 um], from -1e3
 
 
-def _value(rule: dict[str, float], x: np.ndarray) -> np.ndarray:
-    """The rule's gbar at the distances x [S/cm^2]."""
+def _value(
+    rule: dict[str, float], x: np.ndarray, left: bool = False
+) -> np.ndarray:
+    """The rule's gbar at the distances x [S/cm^2]; left: just before x."""
     g, kind = rule["gbar"], rule["rule"]
     if kind == "step":
-        return np.where(x < rule["at"], g, rule["gbar_far"])
+        before = x <= rule["at"] if left else x < rule["at"]
+        return np.where(before, g, rule["gbar_far"])
     if kind == "line":
         return g + rule["slope"] * x
     if kind == "exponential":
@@ -69,17 +93,54 @@ def _value(rule: dict[str, float], x: np.ndarray) -> np.ndarray:
     return g + 0.0 * x
 
 
-def _integral(rule: dict[str, float], x: np.ndarray) -> np.ndarray:
-    """The integral of the rule's gbar from 0 to x [S/cm^2 um]."""
+def _mean(rule: dict[str, float], lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """The mean of the rule's gbar from lo to hi > lo [S/cm^2].
+
+    From the compartment's own ends, not as a difference of two
+    integrals from 0, which loses the digits far from the soma.
+    """
     g, kind = rule["gbar"], rule["rule"]
     if kind == "step":
-        far = np.maximum(x - rule["at"], 0.0)
-        return g * (x - far) + rule["gbar_far"] * far
+        at = np.clip(rule["at"], lo, hi)
+        return (g * (at - lo) + rule["gbar_far"] * (hi - at)) / (hi - lo)
     if kind == "line":
-        return g * x + 0.5 * rule["slope"] * x * x
+        return g + rule["slope"] * 0.5 * (lo + hi)
     if kind == "exponential":
-        return -g * rule["length"] * np.expm1(-x / rule["length"])
-    return g * x
+        # from the end with the larger value: w is the width, above 0
+        length = rule["length"]
+        w = np.maximum((hi - lo) / abs(length), 1e-300)
+        top = lo if length > 0.0 else hi
+        return g * np.exp(-top / length) * -np.expm1(-w) / w
+    return g + 0.0 * lo
+
+
+def _ends(distance: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The near and far ends of each compartment: the one form taken."""
+    _checks.only_plain("distance", distance)
+    rows = distance
+    if type(rows) is np.ndarray and rows.ndim == 2:
+        rows = rows.tolist()
+    if type(rows) is not list and type(rows) is not tuple:
+        raise ValueError(
+            "distance must be (near, far) [um] of each compartment, got "
+            f"{_checks.shown(distance)}"
+        )
+    for i, row in enumerate(rows):
+        pair = type(row) is list or type(row) is tuple
+        if not pair or len(row) != 2:
+            raise ValueError(
+                f"distance[{i}] must be (near, far), two numbers, got "
+                f"{f'{len(row)} of them' if pair else _checks.shown(row)}"
+            )
+    flat = [x for row in rows for x in row]
+    ends = _general._floats("distance", flat, None, "end")
+    near, far = ends[0::2], ends[1::2]
+    for i in np.flatnonzero(~((near >= 0.0) & (near <= far) & (far <= _UM[1]))):
+        raise ValueError(
+            f"distance[{i}] must be (near, far) with 0 <= near <= far <= "
+            f"{_UM[1]:g} um, got ({near[i]}, {far[i]})"
+        )
+    return near, far
 
 
 def density(
@@ -107,18 +168,21 @@ def density(
         raise ValueError(f"rule: rule must be one of {', '.join(RULES)}")
     needed = ("rule", "gbar", *RULES[named])
     _general._keys(rule, f"rule ({named})", needed, ("begin", "end"))
+    limits = {"at": (0.0, _UM[1]), "length": (-math.inf, math.inf)}
     own = {
-        key: _general._finite(f"rule: {key}", rule[key])
+        key: _general._number(
+            f"rule: {key}", rule[key], *limits.get(key, (-_DENSE, _DENSE))
+        )
         for key in ("gbar", *RULES[named])
     }
-    if own.get("length") == 0.0:
-        raise ValueError("rule: length must not be 0")
+    if not _UM[0] <= abs(own.get("length", 1.0)) <= _UM[1]:
+        raise ValueError(
+            f"rule: length must not be 0: from {_UM[0]:g} to {_UM[1]:g} "
+            f"um, above or below 0, got {own['length']:g}"
+        )
     begin = _general._number("rule: begin", rule.get("begin", 0.0), 0, _UM[1])
     end = _general._number("rule: end", rule.get("end", math.inf), 0, math.inf)
-    ends = _general._floats("distance", np.ravel(distance), None, "end")
-    near, far = ends[0::2], ends[1::2]
-    if np.shape(distance) != (len(near), 2) or (far < near).any():
-        raise ValueError("distance must be (near, far) of each compartment")
+    near, far = _ends(distance)
     if take not in ("mean", "centre"):
         raise ValueError('take must be "mean" or "centre"')
     own["rule"] = named
@@ -132,19 +196,23 @@ def density(
             "the rule gives no compartment a density: none is between "
             f"its begin, {begin:g} um, and its end, {end:g} um"
         )
+    found, least = np.zeros(len(near)), np.zeros(len(near))
+    # asked only where the rule applies: at the middle, or as the mean
+    point = has if take == "centre" else has & (far == near)
+    wide = has & (far > near)
     with np.errstate(all="ignore"):
-        found = has * _value(own, mid)
+        found[point] = _value(own, mid[point])
+        lo, hi, width = lo[wide], hi[wide], (far - near)[wide]
         if take == "mean":
-            whole = (_integral(own, hi) - _integral(own, lo)) / (far - near)
-            found = np.where(far > near, whole, found)
+            found[wide] = _mean(own, lo, hi) * ((hi - lo) / width)
         # a line can fall below 0 inside a compartment whose mean is above
-        least = np.minimum(
-            found, has * np.minimum(*_value(own, np.array([lo, hi])))
-        )
+        least[wide] = np.minimum(_value(own, lo), _value(own, hi, left=True))
+    least = np.minimum(least, found)
     for i in np.flatnonzero(~(np.isfinite(found) & (least >= 0.0))):
         raise ValueError(
             f"the rule gives compartment {i + 1} a density of "
-            f"{min(found[i], least[i])}: it must be finite and 0 or more"
+            f"{least[i] if np.isfinite(found[i]) else found[i]}: it must "
+            "be finite and 0 or more"
         )
     return found
 
@@ -177,19 +245,28 @@ def split(sections: Any) -> dict[str, Any]:
         ValueError: For sections that are not as described, by number.
         TypeError: For a value that is no plain number.
     """
-    if type(sections) is not list or not sections:
+    if type(sections) is not list:
         raise TypeError("sections must be a list of dicts, the soma first")
+    if not sections:
+        raise ValueError("sections must be a list of dicts: it is empty")
     roles, parents, lengths, diams, ends, side = [], [], [], [], [], []
     first: list[int] = []  # the first compartment of each section, 0-based
     for i, section in enumerate(sections):
         where = f"sections[{i + 1}]"
         _general._keys(section, where, *_SECTION)
         nseg = _checks.count(f"{where}: nseg", section["nseg"])
-        soma = section["role"] == "soma"
-        if (i == 0) != soma or (soma and (nseg > 1 or "parent" in section)):
+        role = section["role"]
+        if type(role) is not str or role not in ("soma", "dendrite", "axon"):
+            raise ValueError(
+                f'{where}: role must be "soma", "dendrite" or "axon", got '
+                f"{_checks.shown(role)}"
+            )
+        soma = role == "soma"
+        bare = nseg == 1 and "parent" not in section and "at" not in section
+        if (i == 0) != soma or (soma and not bare):
             raise ValueError(
                 f'{where}: the first section, and no other, is the "soma", '
-                "with nseg 1 and no parent"
+                "with nseg 1, no parent and no at"
             )
         if len(roles) + nseg > _general.MAX_COMPARTMENTS:
             raise ValueError(f"{where}: more compartments than a cell may have")
@@ -226,6 +303,10 @@ def split(sections: Any) -> dict[str, Any]:
             (near + k * half * length, near + (k + 1) * half * length)
             for k in range(nseg)
         ]
+        if ends[-1][1] > _UM[1]:
+            raise ValueError(
+                f"{where}: its far end is more than {_UM[1]:g} um from the soma"
+            )
     return {
         "roles": roles,
         "parents": parents,
@@ -252,5 +333,11 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
     ra = np.broadcast_to(values["Ra"], len(parts["L"]))  # checked above
     for i in parts["side"]:
         area = math.pi * (parts["diam"][i] * 1e-4) ** 2 / 4  # [cm^2]
-        made["g_ax"][i - 1] = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
+        with np.errstate(over="ignore"):
+            made["g_ax"][i - 1] = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
+        if not np.isfinite(made["g_ax"][i - 1]):
+            raise ValueError(
+                f"g_ax of the side branch at part {i + 1} is not finite: "
+                f"its Ra is {ra[i]}"
+            )
     return made
