@@ -531,7 +531,8 @@ class _Kind:
 
     Attributes:
         name: The kind's name: "multi" or "two".
-        cls: The public class of its cells.
+        cls: The public class of its cells. Its __post_init__ checks a
+            cell's fields, and is run again at each use (_own_cell).
         run: The model's function, with mso_axon's first ten arguments:
             (stim, start, stop, amp, node, model_type, t_end, v0,
             input_node, syn, **keywords).
@@ -569,18 +570,16 @@ class _Kind:
         raise NotImplementedError
 
     def keywords(
-        self,
-        mem: Any,  # noqa: ARG002
-        morph: Any,  # noqa: ARG002
-        input_node2: Any,  # noqa: ARG002
-        input_scaling: Any,  # noqa: ARG002
+        self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
     ) -> dict[str, Any]:
         """Returns those of a run's four that `run` takes, as keywords.
+
+        Each kind says so itself: none is dropped without a word.
 
         Raises:
             ValueError: For one that was given and is not the kind's.
         """
-        return {}
+        raise NotImplementedError
 
 
 def _own_kind(cell: Any) -> _Kind | None:
