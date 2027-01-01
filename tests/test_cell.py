@@ -21,8 +21,10 @@ import test_spike_base as base
 
 import msoaxon
 from msoaxon import (
+    _bisect,
     _cell,
     _common,
+    _dispatch,
     _general_cell,
     _parts,
     chains,
@@ -772,3 +774,100 @@ def test_a_cell_s_copy_of_a_channel_file_is_its_own():
     assert held == kept
     _cell.built.cache_clear()
     assert np.array_equal(msoaxon.run(cell, *STEP)[1], want)
+
+
+# --- review f22a: a Cell's messages in a Cell's words ------------------------
+
+
+def test_a_cell_that_fires_alone_is_advised_what_a_cell_has():
+    searches = (
+        lambda: somatic.rheobase_current(small(v0=-55.0)),  # a spike alone
+        lambda: coincidence.coincident_threshold(small(v0=-55.0), 0.1),
+        lambda: somatic.rheobase_current(small(v0=-88.0), criterion=10.0),
+    )
+    for search in searches:
+        with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+            search()
+        text = str(caught.value)
+        assert (
+            'give the cell hold="offset", or the v0 that it settles at' in text
+        )
+        for others in ("rebalance_rest", "Multi(", "membrane", "KLT"):
+            assert others not in text
+
+
+def test_a_multi_that_fires_alone_keeps_its_advice():
+    error = f"the cell fires with no input. {_bisect.REST_HINT}"
+    assert _dispatch.named("f", msoaxon.Multi(), error).endswith(
+        'as in Multi(membrane={..., "rebalance_rest": True}).'
+    )
+    assert "rebalance_rest" not in _dispatch.named("f", small(), error)
+
+
+IN_WORDS = [
+    ({"sections": [3]}, TypeError, "section 1 must be a dict"),
+    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, "section 2: nseg"),
+    ({"sections": [SOMA, {**AXON, "L": -1.0}]}, ValueError, "section 2: L"),
+    (
+        {"sections": [{**SOMA, "length": 1.0}]},
+        ValueError,
+        "section 1: unknown key 'length'",
+    ),
+    (
+        {"channels": [{"gbar": 1.0}]},
+        ValueError,
+        "channel 1: channel is missing",
+    ),
+    (
+        {"ena": None},
+        ValueError,
+        "channel 1: na is a channel of the ion na, so the cell needs ena",
+    ),
+    (
+        {"channels": [{"channel": F["na"]}]},
+        ValueError,
+        "channel 1 needs one of gbar",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": -1.0}]},
+        ValueError,
+        "channel 1: the density of compartment 1 must be 0 or above",
+    ),
+    (
+        {"channels": [GIVEN["channels"][0]] * 2},
+        ValueError,
+        "channel 2: the channel na is in compartment 2 already, by channel 1. ",
+    ),
+    (
+        {
+            "channels": [
+                {"channel": F["na"], "gbar": {"rule": "ramp", "gbar": 1}}
+            ]
+        },
+        ValueError,
+        "channel 1: gbar: rule",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changes", "error", "text"), IN_WORDS)
+def test_an_entry_is_named_in_words_and_counted_from_one(changes, error, text):
+    with pytest.raises(error) as caught:
+        small(**changes)
+    assert text in str(caught.value)
+    assert "[" not in str(caught.value).split(", got ")[0]
+
+
+def test_true_is_no_number_and_nought_is_not_offered_for_it():
+    with pytest.raises(TypeError) as caught:
+        small(sections=[SOMA, {**AXON, "parent": True}])
+    assert "section 2: True is no number" in str(caught.value)
+    assert "1 or 0" not in str(caught.value)
+
+
+def test_what_is_a_multi_s_alone_is_said_in_good_english():
+    with pytest.raises(ValueError, match="^morph is only for a Multi: "):
+        msoaxon.run(small(), *STEP, morph=msoaxon.multi.LUMPED)
+    both = {"morph": msoaxon.multi.LUMPED, "mem": msoaxon.multi.membrane(-68.0)}
+    with pytest.raises(ValueError, match="^mem, morph are only for a Multi: "):
+        msoaxon.run(small(), *STEP, **both)

@@ -276,3 +276,10 @@ def test_hold_is_kept_as_plain_text(tmp_path):
     )
     (row,) = msoaxon.join_batch(tmp_path / "parts")
     assert (row["error"], row["hold"]) == (None, "offset")
+
+
+def test_the_warning_of_an_unstable_held_rest_is_good_english():
+    with pytest.warns(msoaxon.UnstableRestWarning) as seen:
+        msoaxon.run(made.small(v0=-60.0, hold="offset"), *QUIET)
+    (text,) = {str(w.message) for w in seen if "unstable" in str(w.message)}
+    assert "and the cell can then fire with no input" in text
