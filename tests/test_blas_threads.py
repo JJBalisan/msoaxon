@@ -87,12 +87,14 @@ CHILD = """
             out["after"] = counts()
         out["table"] = hashlib.sha256(found[0].tobytes()).hexdigest()
     elif sys.argv[1] == "a limit ends":
+        found = []
         with threadpool_limits(limits=2, user_api="blas"):
-            other = threading.Thread(target=table)
+            other = threading.Thread(target=lambda: found.append(table()))
             other.start()
             at_work.wait(60)
         ended.set()
         other.join()
+        out["table"] = hashlib.sha256(found[0].tobytes()).hexdigest()
     else:
         out["table"] = hashlib.sha256(table().tobytes()).hexdigest()
     out.setdefault("after", counts())
@@ -155,6 +157,15 @@ def test_a_callers_limit_that_ends_meanwhile_stays_ended():
         pytest.skip("fewer than three CPUs")
     assert out["inside"][0] == [1]
     assert out["after"] == out["before"]
+
+
+def test_a_table_whose_limit_ended_meanwhile_has_the_bits_of_one_thread():
+    """Another thread's limit ends inside the first convolve (#645)."""
+    out = child("a limit ends", 3)
+    if out["before"][0] < 3:
+        pytest.skip("fewer than three CPUs")
+    assert out["table"] == child("alone", 1)["table"]
+    assert out["inside"][-1] == [1]  # the pass that was kept
 
 
 def test_a_numpy_without_a_file_is_no_error():

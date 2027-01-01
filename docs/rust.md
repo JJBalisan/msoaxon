@@ -45,12 +45,11 @@ at least (CHANGELOG).
 
 ## The Rust right-hand sides
 
-Rust runs every model whole ("The BDF integrator in Rust" below). `rust/`
-began as a port of one function, the 45-compartment model's equations in
-numpy, which spent nearly all of its time in numpy's per-call overhead on
-45-element arrays. It first ran under scipy's BDF solver. This section says
-how the port was made. "The scipy runs" below are runs of the numpy
-equations under scipy's BDF, which the package held during the port.
+Rust runs every model whole ("The BDF integrator in Rust" below). The
+equations were ported from numpy code, expression for expression. "The scipy
+runs" below are runs of those numpy equations under scipy's BDF solver. They
+were made to check the port. The package does not have that solver; the
+tests keep a small model of this kind in `tests/reference/` ("Port contract").
 
 msoaxon requires the extension, `msoaxon-core`, at exactly its own version
 (#321). In a clone, `uv sync` builds `rust/` with maturin, which needs cargo
@@ -84,113 +83,12 @@ nor `uv run` without `--no-sync`: both compile `rust/`. `main` is ahead of the
 last release and its version ends in `.dev0`: no wheel fits it, so it needs
 cargo. With a wheel of another version, importing it fails (#325, #321).
 
-**Licences of the crates.** A wheel's extension has some 85 Rust crates and
-the Rust standard library compiled into it. `rust/THIRD-PARTY-LICENSES.txt`
-lists them with their licences and texts, and goes into every wheel and into
-the crate's source package. `.github/third_party.py` writes it from
-`Cargo.lock` and the crates; CI fails when it does not fit `Cargo.lock` or is
-missing from a wheel. After a change of `Cargo.lock` or of the compiler, run
-`uv run --no-project python -I .github/third_party.py write` and read what
-changed: a licence that does not fit the GPL, or a crate without a text, stops
-the script.
-
-**No paths of the build.** The compiler writes `/cargo` and `/msoaxon` in
-place of the builder's folders (`--remap-path-prefix` in `wheel-build.yml`),
-and `.github/wheel_contents.py` does the same in the wheel's bill of materials
-(SBOM). Only a wheel from `wheel-build.yml` is made like that: one that you
-build yourself has your folders in it.
-
-**From source packages (prepared for 2.0.0).** `uv build --sdist` and `uv build
---sdist rust` make `msoaxon-X.Y.Z.tar.gz` and `msoaxon_core-X.Y.Z.tar.gz`.
-Installing both compiles the crate, for a platform without a wheel; it needs
-cargo, and rustup fetches the compiler pinned in `rust-toolchain.toml`. The
-`sdist` job of `wheels.yml` builds and installs them on Python 3.11 and 3.14,
-and runs msoaxon's tests from its unpacked package on 3.14.
-msoaxon's holds the package, `tests/` (with the three `.mat` files its tests
-read) and `scripts/`, not the crate or the workflows. Tests marked `repository` need such files, or the
-git history, and skip there. Two of the scripts, `text_numbers.py` and
-`check_published.py`, compare results with the pages of `docs/`, which it does
-not hold either: they need a checkout and say so. The same job builds msoaxon's own wheel from its
-source package. A `v*` tag attaches all eight files (the five wheels, the two
-source packages and that wheel) to the draft release of the tag
-(`.github/release_files.py` first checks that they are whole, are the tag's and
-are what their metadata says).
-
-**On PyPI (from 2.0.0rc1 on).** Two jobs of `wheels.yml` upload after a
-`v*` tag has built and released the files, by trusted publishing (no token is
-stored): `pypi-core` the crate (five wheels and its source package), then
-`pypi` msoaxon (its wheel and source package). A job `preflight` first checks
-both packages whole (the five platforms, the version inside each file, msoaxon
-requiring `msoaxon-core==` this very version, `twine check --strict`) and hashes the
-files; both uploads use exactly those files. Each upload uses a GitHub environment of
-its own and waits there for the maintainer's approval; PyPI allows one pending
-publisher for each combination of repository, workflow and environment, so two
-projects need two environments. Both are skipped until the repository variable
-`PUBLISH_PYPI` is `true`, so a tag uploads nothing while it is unset. With the crate
-there, `pip install msoaxon` takes the wheel from the index and needs
-neither cargo nor a download by hand; `[tool.uv.sources]` stays for development only
-(it makes uv build `rust/` instead of using the index).
-
-`preflight` checks that the crate's name is `msoaxon-core` (`CRATE_PACKAGE`
-in `wheels.yml` is the name), and `pypi-core` publishes it. `preflight` also
-fails,
-before any approval is asked for, unless msoaxon demands
-`msoaxon-core==X.Y.Z`, with the version of the release and no condition.
-
-Before the first upload, once (no job of the repository can do this):
-
-1. Settings > Environments > New environment, twice: `pypi-core` and `pypi`.
-   In each: Required reviewers: the repository's owner, alone (the
-   first step fails for any other or any second reviewer; leave "Prevent
-   self-review" off if the owner pushes the tag); untick "Allow
-   administrators to bypass configured protection rules"; Deployment branches
-   and tags: Selected, with the tag rule `v*`. The first step of each job reads
-   these and fails unless that one reviewer is required and administrators
-   cannot bypass it, but only after GitHub has created a missing environment
-   *without* protection, so create them first.
-2. On pypi.org (Your account > Publishing > Add a new pending publisher), one
-   for each project, GitHub tab: owner `JJBalisan`, repository `msoaxon`,
-   workflow `wheels.yml`; project `msoaxon-core` with environment `pypi-core`,
-   project `msoaxon` with environment `pypi`.
-3. Only then set the variable: `gh variable set PUBLISH_PYPI --body true` (or
-   Settings > Secrets and variables > Actions > Variables). Delete it to stop
-   uploads again.
-4. The next `v*` tag builds, attaches to the draft release, and asks for the
-   approval of `pypi-core`, then of `pypi`. Make the first one a release
-   candidate: PyPI tries msoaxon's pending publisher only when the crate is
-   already public. If it refuses msoaxon and the cause cannot be repaired, that
-   version of the crate stays without its msoaxon, and the next version starts
-   anew.
-
-A file on PyPI is final: PyPI never accepts the same file name twice. If an
-upload stops half way (say after the crate's wheels, before its source package),
-use "Re-run failed jobs" on the run of the tag, and approve again. Each upload
-job first asks PyPI which of its files exist: it leaves out a file whose
-SHA-256 is the same, uploads the rest, and fails if a file on PyPI differs
-(that is a different build under the same name; it cannot be replaced: yank the
-version on PyPI and release the next one). If `pypi-core` is done and `pypi`
-failed, re-running the failed jobs runs only `pypi`. **Never use "Re-run all
-jobs" after an upload has begun:** it builds the wheels again with other
-hashes, PyPI refuses those, and the files of the GitHub release are replaced
-with ones that differ from PyPI's. PyPI's list of files can
-lag behind an upload for some minutes. A retry in that time may offer a file
-that is there already; PyPI refuses it, the job fails and nothing is harmed:
-wait 15 minutes and re-run the failed jobs again.
-
-A `v*` tag releases nothing unless its commit is on `main`.
-
-**The website.** `docs.yml` publishes the pages on
-GitHub Pages, for a `v*` tag that is a release (not for a release candidate) or by
-hand on `main`, once the repository variable `PUBLISH_DOCS` is `true`. Before
-that is set, the owner creates the environment, since GitHub creates a missing
-one *without* protection:
-
-1. Settings > Environments > New environment: `github-pages`. Required
-   reviewers: the owner. Deployment branches and tags: Selected, with the
-   branch `main` and the tag rule `v*`.
-2. Settings > Pages > Source: GitHub Actions. Then look at the environment
-   again: its reviewer must still be there.
-3. `gh variable set PUBLISH_DOCS --body true`.
+**From PyPI.** `pip install msoaxon` takes the wheel from the index and needs
+neither cargo nor a download by hand. For a platform without a wheel, the
+source packages compile the crate: that needs cargo, and rustup fetches the
+compiler pinned in `rust-toolchain.toml`. How the wheels and the source
+packages are built, checked and published, and how the website is published,
+is in [Releasing](releasing.md).
 
 **One way to run.** Every run uses the Rust equations under the Rust
 integrator below (#321). There is no `mode`: passing `mode=` to `mso_axon`,
@@ -219,24 +117,6 @@ reproduced:
 `x ** 2` is libm `pow` (numpy's arrays use `x * x`; they differ in the last bit
 now and then), and `i[soma].sum()` is numpy's pairwise sum.
 
-**Speed** of that first step, both under scipy's BDF (Apple M1 Max, Python
-3.12, best of 3; the machine was busy, so read the ratios rather than the
-seconds):
-
-| | numpy equations | Rust equations | Speed-up |
-|---|---|---|---|
-| one right-hand side call (315 states) | 63.5 µs | 3.5 µs | 18× |
-| one run (EPSG pair, 20 ms) | 0.42 s | 0.15 s | 2.8× |
-| one coincident threshold (45 compartments, delay 0.1 ms) | 3.16 s | 1.19 s | 2.7× |
-| one coincidence window (45 compartments, margin 0.03, `delay_tol=1e-3`) | 3.78 s | 1.41 s | 2.7× |
-| `scripts/benchmark_search.py --check` (all 20 searches, both models) | 274 s | 124 s | 2.2× |
-
-Every value above came out identical with both, and `benchmark_search.py
---check` reported the same values, run counts and 0 mismatches in each. The rest
-of a run is scipy's own Python (step control, the sparse finite-difference
-Jacobian, LU), which caps the gain near 3×; these numbers predate the
-two-compartment port (#108, timings under "The BDF integrator in Rust").
-
 `tests/test_fast.py` compares the right-hand sides with the reference's on
 sampled states across every covered configuration (to 1e-12 relative, and bit
 for bit on darwin-arm64), and `tests/test_golden.py` runs every golden trace.
@@ -247,10 +127,10 @@ dependencies or one of the few other files that `changes` in
 
 ### The BDF integrator in Rust
 
-It takes the rest of the time loop out
-of Python: the same Rust right-hand side, integrated by a Rust BDF solver
+No Python is in the time loop: the Rust right-hand side is integrated by a
+Rust BDF solver
 ([diffsol](https://github.com/martinjrobins/diffsol) 0.18.0, pure Rust, no
-SUNDIALS or SuiteSparse) instead of scipy's. It is the only integrator
+SUNDIALS or SuiteSparse). It is the only integrator
 (#106). A diffsol failure raises `RuntimeError("integration failed on
 [a, b]: diffsol: ...")`. diffsol gives up on the 51st Newton
 failure of a whole solve, which a long run can reach although every step
@@ -269,7 +149,7 @@ for Python (an array's header, a float for an error's text, what is made while
 the arguments are read or an error is raised): pyo3 and numpy's crate panic if
 Python has no memory for one. The module's docstring says both.
 
-What runs where: `mso_axon` still splits the run at the stimulus breakpoints
+What runs where: `mso_axon` splits the run at the stimulus breakpoints
 and describes the two stops; `_solve.integrate` hands every segment after
 the cached prefix to `_fast.Native.run_segments`, one call to
 `msoaxon_core.Integrator.run_segments` (`rust/msoaxon-engine/src/integrate.rs`).
@@ -307,7 +187,7 @@ rebuilds the run's edges and settled stop as Python would, and
 of `Integrator.pair_trials`. With two different input sites it is one call per
 order of the sites that occurs among the task's trials, at most two per task.
 Each trial moves both onsets and solves its own quiet prefix. An event-driven
-search (`events=`, `coincidence_window_edges`, `lowest_threshold`) still probes
+search (`events=`, `coincidence_window_edges`, `lowest_threshold`) probes
 from Python, except a `coincident_threshold` over a `synaptic.PairSource` (as
 `prepulse_coincident_thresholds` runs): Rust holds its pre-pulses and IPSG at
 their peaks while each probe sets the pair's (`Integrator.hold_events`).
@@ -391,9 +271,10 @@ they round: scipy and Rust give 199.05 and 199.07 µs for the 3% window, 167.38 
 Myoga EPSG at the 50% criterion. `GOLDWYN_2019`'s rheobase is 2069.6 and 2069.4
 pA, a sine `BinarySearch.m` point two search steps apart is 11559.4 and 11563.1
 pA. The passive-step peak (`passive_response`'s default −2 pA step) is 4.8730 MΩ
-and at rtol 1e-10 4.8729, so its first four digits are settled. 1.x's exact mode
-gave 4.8690: it read the voltage linearly between the solver's steps, where a
-cubic spline reads it now (#570). The tighter tolerance also corrected the passive-step `tau`, in
+and at rtol 1e-10 4.8729, so its first four digits are settled. A cubic
+spline reads that peak between the solver's steps (#570); the steady
+resistance and `tau` are read linearly between them. The passive-step
+`tau` depends on the tolerance, in
 both integrators: on a grid of 20001 points it is 0.1137 ms at 1e-6 and 0.1197 at
 1e-8 and 1e-10, and on `passive_response`'s default grid 0.1135, 0.1187 and
 0.1189.
@@ -427,9 +308,10 @@ set when the pool is made, so `warnings.simplefilter("ignore",
 msoaxon.UnstableRestWarning)` before it silences them too.
 
 Speed of the 20 searches of `scripts/benchmark_search.py` (one pass at rel_tol
-1e-4, the reference not recomputed; measured while the package held all
-three; Apple M1 Max, Python 3.13, with other work
-running at a load average of 20 to 46, so compare within the table):
+1e-4, the reference not recomputed; Apple M1 Max, Python 3.13, with other work
+running at a load average of 20 to 46, so compare within the table). The two
+rows with scipy's BDF were measured while the port was checked, and cannot
+be run with the package as it is:
 
 | | 2-CPT runs (128) | 45-CPT runs (173) | all searches |
 |---|---|---|---|
@@ -442,11 +324,13 @@ search decision that the settled stop changes.
 
 ## Port contract
 
-[Issue #28](https://github.com/JJBalisan/msoaxon/issues/28) ports msoaxon to
-a Rust crate (plan: [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md); decisions:
+The models run in a Rust crate
+([issue #28](https://github.com/JJBalisan/msoaxon/issues/28); plan: [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md); decisions:
 [`docs/design/rust-port-decisions.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port-decisions.md)). The crate is the primary interface
-and Python is a front end over it (A2); the numpy and scipy code was the
-port's reference until the crate replaced it (A3, D3a, N1a, #321).
+and Python is a front end over it (A2). Numpy and scipy code of the same
+models is the reference that the crate was ported from and is tested
+against (A3, D3a, N1a, #321). The letters and numbers in brackets on this
+page are those of the plan and the decisions.
 
 **Layout.** `rust/msoaxon-engine` holds the models and everything that runs
 them, with no pyo3 (`cargo tree -p msoaxon-engine` shows none): both
@@ -500,14 +384,14 @@ run at `tol=1e-12`, with looser ones at the default: the response is a microvolt
 difference of two runs, and at 1e-8 the solver's error in `rin_peak` is up to
 2e-4 (#570).
 
-**Moved** when the numpy and scipy code left the package (D3a): the bitwise
+**Bitwise tests** (D3a): the bitwise
 tests in
 `tests/test_fast.py` compare the Rust right-hand sides with the reference's;
 `tests/test_golden.py`'s exact `t_last ==` holds because the integrator lands on
 `t_end`.
 
-**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) stays now that
-the package has no numpy and scipy solver: both models' equations in numpy
+**The small reference** (`tests/reference/`, JJ, 17 Dec 2026) has
+both models' equations in numpy
 and a short scipy loop, for the
 tests alone. `tests/test_reference.py` compares the crate with it: rates,
 rests, leaks and eigenvalues to the last bit, runs and thresholds within the

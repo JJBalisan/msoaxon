@@ -49,230 +49,143 @@ than the spike.
   is the largest before the spike peak (so the takeoff was not left in the
   skipped charging window), is not at either end of the window, and is at least
   `somatic.D2_MIN` = 100 mV/ms². Below the range the soma is a smooth hump with
-  no upstroke curvature (1.05× and 1.2× used to return 9–12 mV from a flat
-  d²V/dt² ≈ 0 plateau). Above it the takeoff falls in the skipped window, and
-  the old picker returned ≈0 mV from the upstroke next to the peak at 10×
-  rheobase. The limits move with the membrane: with KLT removed every step from
+  no upstroke curvature (at 1.05× and 1.2× d²V/dt² is a flat plateau near 0).
+  Above it the takeoff falls in the skipped window (at 10× rheobase, for
+  one). The limits move with the membrane: with KLT removed every step from
   1.05× to 10× is distinct.
 - **How stable the numbers are:** the start is placed between the solver's
-  samples, so it still moves a little with them. Rerunning this table with
-  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV
-  (0.0001 mV in 1.x's exact mode). Over every amplitude on this page, 1.x's
-  three modes at tolerances of 1e-8, 1e-9 and 1e-10 differ by up
-  to 0.0017 mV. At much looser tolerances the start can come out before the
-  search window; it is then the sharpest point of a 1 µs grid, as it was for
-  every spike in the earlier method. The soma rises by up to 0.5 mV per µs there:
-  those values were up to 0.2 mV off, and one cell gave 25.8 or 26.1 mV
-  depending on mode and tolerance (25.9 now). In an earlier version the start was the
-  argmax of d²V/dt² of the linearly interpolated trace, a comb with a tooth at
-  every solver step, and moved by 0.6–1.9 mV. `tests/test_somatic.py` gives the
+  samples, so it moves a little with them. Rerunning this table with
+  `max_step` 3, 4, 6 and 7 µs instead of 5 moves its values by up to 0.0004 mV.
+  Between solver tolerances of 1e-8, 1e-9 and 1e-10 the nine values of the
+  table differ by up to 0.0007 mV (measured on Windows).
+  At much looser tolerances the start can come out before the
+  search window; it is then the sharpest point of a 1 µs grid, which is
+  coarser: the soma rises by up to 0.5 mV per µs there. In the two cases that
+  `tests/test_somatic.py` holds (a tolerance of 1e-5 in the 45-compartment
+  model at 18164 pA, and of 1e-4 in the two-compartment model at 18002.4 pA),
+  the voltage at that grid point is 0.38 and 0.69 mV above the voltage where
+  the placement between the samples would put the start, were it not held to
+  the window. `tests/test_somatic.py` gives the
   points of the two control rows a tolerance of 0.06 mV, and the dendrotoxin
   row's 1.5× and 3× one of 0.1 mV.
 - **Spikes driven by EPSG pairs** measure 9–11 mV at 2× threshold, against 8.5 ±
   1.3 mV in vivo (van der Heijden et al. 2013). Near threshold the EPSP and
   spike merge and the inflection is ambiguous.
 
-`mso_axon(..., mem=membrane(v0, ...))` exposes the knobs used for the block:
+The block uses settings of `membrane()`: `soma_klt_scale` and `ais_klt_scale`
+for the KLT, and `rebalance_rest` to keep the rest. `soma_na_vhalf` is the
+setting of the next section. [The models](models.md#settings-of-membrane) has
+every setting in one table and says what each does. The defaults are
+`msoAxon.m`'s membrane, unchanged.
 
-- `soma_klt_scale` and `ais_klt_scale`
-- `soma_na_vhalf`: Scott et al. 2010
-  ([doi](https://doi.org/10.1523/JNEUROSCI.2385-09.2010)) measured −77 mV
-  for somatic Na inactivation, with about 92% of channels inactivated at
-  rest (−58 mV); the model uses −62.5. With the model's own slope (7.77 mV),
-  `constants.hinf` gives:
+### Somatic sodium inactivation: the −77 mV of Scott et al. 2010
 
-  | Rest | V½ −62.5 (default) | V½ −77 (Scott 2010) |
-  |---|---|---|
-  | −68 mV (this model) | 33% inactivated | 76% |
-  | −58 mV (Goldwyn 2019, Scott 2010) | 64% | 92% |
+`soma_na_vhalf` sets the midpoint of the somatic Na inactivation. Scott et al. 2010
+([doi](https://doi.org/10.1523/JNEUROSCI.2385-09.2010)) measured −77 mV
+for somatic Na inactivation, with about 92% of channels inactivated at
+rest (−58 mV); the model uses −62.5. With the model's own slope (7.77 mV),
+`constants.hinf` gives:
 
-  So the two numbers reproduce the measurement only together, and the default
-  rests with about 8× the available somatic Na that was measured. −62.5 mV
-  (slope 7.77) is Scott et al. 2010's own model, in their appendix; Lehnert et
-  al. 2014 took "the specific model for the sodium channel" from Scott 2010,
-  and `msoAxon.m` from Lehnert. Why Scott's model sits 15 mV above Scott's
-  measurement, the paper does not say. `two_cpt` has the same
-  knob as `soma_na_vhalf` (and `axon_na_vhalf`), without a rebalance: it
-  subtracts the resting currents, so rest holds at `v0`. Its somatic Na
-  conductance stays calibrated at −62.5 mV, so a shift changes how many
-  channels are available at rest, not how many there are.
+| Rest | V½ −62.5 (default) | V½ −77 (Scott 2010) |
+|---|---|---|
+| −68 mV (this model) | 33% inactivated | 76% |
+| −58 mV (Goldwyn 2019, Scott 2010) | 64% | 92% |
 
-  **The Scott 2010 setting (30 Nov 2026).**
-  `constants.NA_VHALF_SCOTT_2010` (−77 mV, with the model's slope
-  `constants.NA_H_SLOPE`, 7.77 mV) selects it through `soma_na_vhalf`; the
-  presets `multi.SCOTT_2010_NA` (`soma_na_vhalf=-77, rebalance_rest=True`,
-  for `membrane(v0, **multi.SCOTT_2010_NA)`) and `two.SCOTT_2010_NA`
-  (`soma_na_vhalf=-77`, for `two_cpt(..., **two.SCOTT_2010_NA)`) are the
-  same choice by name. The default stays `constants.NA_VHALF_DEFAULT`
-  (−62.5 mV), so no published result moves; `tests/test_scott_na.py` checks
-  that the default membrane and parameters are unchanged (a default
-  `two_cpt` trace is bit-identical to an explicit −62.5) and that the setting
-  rests about 92% inactivated at −58 mV in both models.
+So the two numbers reproduce the measurement only together, and the default
+rests with about 8× the available somatic Na that was measured. −62.5 mV
+(slope 7.77) is Scott et al. 2010's own model, in their appendix; Lehnert et
+al. 2014 took "the specific model for the sodium channel" from Scott 2010,
+and `msoAxon.m` from Lehnert. Why Scott's model sits 15 mV above Scott's
+measurement, the paper does not say. `two_cpt` has the same
+knob as `soma_na_vhalf` (and `axon_na_vhalf`), without a rebalance: it
+subtracts the resting currents, so rest holds at `v0`. Its somatic Na
+conductance stays calibrated at −62.5 mV, so a shift changes how many
+channels are available at rest, not how many there are.
 
-  **Published table.** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
-  both models, V½ at the soma only: `uv run
-  scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
-  tree and every run's command under "Provenance of the inhibition, event and spike
-  tables" in [Events, inhibition and deprivation](events.md)). It matches the earlier exact-mode run on 1.12.1 to the
-  printed digit in every cell except the 2-compartment −58 mV, −77 mV
-  rheobase (2034 against 2035 pA, within the 1e-4 search tolerance). The
-  45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
-  True)` throughout, so its default cell differs a little from the published
-  `msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
-  against 7.4 / 13.3 / 18.0 mV). The EPSP is one somatic EPSG of a quarter of
-  that cell's coincident threshold; the window is at 3% above that threshold.
-  The 45-compartment −58 mV rows are the soma-only rebalance (the
-  script's `rebalance_rest=True` today; before it the whole cable moved to
-  −58 mV, today's `axon_rest=-58`, and fired on its own, so those rows had no
-  Rin).
-  The −58 mV rows' spike margin is node 3 minus the soma, which includes node
-  3's 0.17 mV resting offset below it (see "Spike criterion").
+**The Scott 2010 setting (30 Nov 2026).**
+`constants.NA_VHALF_SCOTT_2010` (−77 mV, with the model's slope
+`constants.NA_H_SLOPE`, 7.77 mV) selects it through `soma_na_vhalf`; the
+presets `multi.SCOTT_2010_NA` (`soma_na_vhalf=-77, rebalance_rest=True`,
+for `membrane(v0, **multi.SCOTT_2010_NA)`) and `two.SCOTT_2010_NA`
+(`soma_na_vhalf=-77`, for `two_cpt(..., **two.SCOTT_2010_NA)`) are the
+same choice by name. The default stays `constants.NA_VHALF_DEFAULT`
+(−62.5 mV), so no published result moves; `tests/test_scott_na.py` checks
+that the default membrane and parameters are unchanged (a default
+`two_cpt` trace is bit-identical to an explicit −62.5) and that the setting
+rests about 92% inactivated at −58 mV in both models.
 
-  | 45-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
-  |---|---|---|---|---|---|---|
-  | −68, −62.5 | 33% | 3793 pA | 2.43 MΩ | 572 µs | 200 µs | 7.2 / 13.1 / 17.9 mV |
-  | −68, −77 | 76% | 4405 pA | 2.39 MΩ | 561 µs | 193 µs | no inflection (peak 23.8 / 30.1 / 38.9) |
-  | −58, −62.5 | 64% | 5602 pA | 0.57 MΩ | 328 µs | 132 µs | no inflection (peak 15.8 / 21.0 / 29.2) |
-  | −58, −77 | 92% | 6835 pA | 0.56 MΩ | 317 µs | 127 µs | no inflection (peak 15.0 / 19.1 / 26.2) |
+**Published table.** Rest {−68, −58} mV × somatic V½ {−62.5, −77} mV,
+both models, V½ at the soma only: `uv run
+scripts/na_availability.py`, 3.5 s wall on 4 vCPUs (commit,
+tree and every run's command under
+[Provenance of the inhibition, event and spike tables](provenance.md#provenance-of-the-inhibition-event-and-spike-tables)). The
+45-compartment cells use `membrane(rest, soma_na_vhalf=..., rebalance_rest=
+True)` throughout, so its default cell differs a little from the published
+`msoAxon.m` row (rheobase 3793 against 3784 pA, spike 7.2 / 13.1 / 17.9
+against 7.4 / 13.3 / 18.0 mV). The EPSP is one somatic EPSG of a quarter of
+that cell's coincident threshold; the window is at 3% above that threshold.
+The 45-compartment −58 mV rows are the soma-only rebalance (the
+script's `rebalance_rest=True`; with `axon_rest=-58` the whole cable moves to
+−58 mV and fires on its own, so it has no Rin).
+The −58 mV rows' spike margin is node 3 minus the soma, which includes node
+3's 0.17 mV resting offset below it (see
+[What counts as a spike](spike-criterion.md#which-voltages-are-compared)).
 
-  | 2-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
-  |---|---|---|---|---|---|---|
-  | −68, −62.5 | 33% | 3851 pA | 2.42 MΩ | 587 µs | 199 µs | 6.3 / 12.9 / 17.4 mV |
-  | −68, −77 | 76% | 4431 pA | 2.38 MΩ | 577 µs | 191 µs | no inflection (peak 23.5 / 29.0 / 37.7) |
-  | −58, −62.5 | 64% | 1963 pA | 2.34 MΩ | 595 µs | 217 µs | no inflection (peak 13.2 / 16.2 / 21.5) |
-  | −58, −77 | 92% | 2034 pA | 2.32 MΩ | 588 µs | 215 µs | no inflection (peak 13.0 / 15.9 / 21.0) |
+| 45-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
+|---|---|---|---|---|---|---|
+| −68, −62.5 | 33% | 3793 pA | 2.43 MΩ | 572 µs | 200 µs | 7.2 / 13.1 / 17.9 mV |
+| −68, −77 | 76% | 4405 pA | 2.39 MΩ | 561 µs | 193 µs | no inflection (peak 23.8 / 30.1 / 38.9) |
+| −58, −62.5 | 64% | 5602 pA | 0.57 MΩ | 328 µs | 132 µs | no inflection (peak 15.8 / 21.0 / 29.2) |
+| −58, −77 | 92% | 6835 pA | 0.56 MΩ | 317 µs | 127 µs | no inflection (peak 15.0 / 19.1 / 26.2) |
 
-  - **Scott's V½ moves the rheobase and little else:** at −68 mV, −77 raises
-    rheobase by 16% (45-compartment) and 15% (2-compartment), and moves Rin,
-    the EPSP half-width and the 3% window by 2–4%.
-  - **The somatic spike has no distinct inflection** (`ap_amplitude`'s
-    `distinct` is False) in any cell but the default one, at every multiple
-    scanned (1.1× to 10×, 2-compartment): with less somatic Na, or a depolarized
-    rest, the soma is a smooth hump that carries the axonal spike. The amplitude
-    protocol of Scott 2005 does not apply there; the peak above rest is listed
-    instead.
-  - **A whole 45-compartment cable rebalanced to −58 mV fires on its own:** its nodes of Ranvier fire at 461 Hz with no input (node 45
-    swings from −77 to +36 mV), which the soma sees as a 0.18 mV ripple. The
-    node membrane (Na activation against KLT activation) passes a Hopf
-    bifurcation once the cable rests above −60.54 mV. Scott 2010's −58 mV is
-    a somatic measurement, so `rebalance_rest` now moves only the soma and AIS
-    to `v0` and keeps the axon at −68 mV. That cell is steady at −58 mV
-    (node 5 rests at −60.3 mV, node 45 at −67.9 mV), with or without
-    `soma_na_vhalf=-77`. The two-compartment model is steady there too. Rin
-    is only reported where the rest is steady, and the steadiness check now
-    watches every compartment, not only the soma.
-  - **The models disagree at −58 mV, because they change different things:**
-    rheobase rises 48% in the 45-compartment model and falls 49% in the
-    2-compartment one; the window narrows from 200 to 132 µs in the first and
-    widens from 199 to 217 µs in the second, and the 45-compartment steady Rin
-    falls from 2.43 to 0.57 MΩ while the 2-compartment one keeps 2.3 MΩ.
-    `two.get_params` recalibrates every
-    conductance to the lookup's resting fractions at `v0` (node 3,
-    `active-full`, −58 against −68 mV: `gNa1` 154 against 1645 nS, 0.09×;
-    `gKLT1` 0.20×; `gh1` 2.33×), so its −58 mV cell is a different cell, with
-    far less Na and KLT and more h. `membrane(rebalance_rest=True)` keeps the
-    maximal conductances and moves only the leak reversals, so the
-    45-compartment cell is the same cell at another operating point. The rest axis is not the
-    same experiment in the two columns. (That calibration is the model's, from
-    TwoCpt.m, and is unchanged here.)
-  - **The V½ setting is added, a rest preset is not:** `SCOTT_2010_NA` sets
-    the V½ only; a Scott-consistent membrane at rest
-    −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
-    or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
-    The 45-compartment instability at −58 is resolved by the soma-only
-    rebalance. Scott 2010 measured −77 mV in somatic patches and used
-    −62.5 mV in their model, which Lehnert 2014 took over (`msoAxon.m` uses
-    it in every compartment).
-- `rebalance_rest`: sets the leak reversals so the soma rests at `v0`, with
-  every gate at steady state. Without it, removing KLT makes the cell fire
-  with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
-  axon's internodes and nodes to `axon_rest` (default −68 mV, `msoAxon.m`'s
-  rest; at `v0 = −68` the whole cable is rebalanced to `v0`, as before). When
-  the two differ, current flows along the axon at rest, so `membrane` finds
-  the steady state with a root solver (the soma's leak reversal holds it at
-  `v0` exactly) and the run starts there. It also linearises the model at that
-  rest with every channel active (`active-full`) and issues
-  `multi.UnstableRestWarning` when the leading eigenvalue has a positive real
-  part, so that a small disturbance can grow, naming the compartments the
-  growing mode lives in. A `Multi` with a rebalanced membrane is judged again
-  with its own `model_type`'s channels, the other gates held at rest, and warns
-  each time a function uses it if that rest is unstable: a passive run can be
-  stable where the full model is not, and a sodium-only run unstable where it
-  is stable.
-  `axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
-  A `Multi` whose v0 is not −68 mV and whose membrane has no
-  `rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
-  only starts at v0. With the other membrane settings at their defaults it
-  goes back to about −68 mV within 5 ms, and from a v0 of about −62 mV up
-  that start fires a spike in its far axon; other settings can change both
-  (with `klt_to_leak="chord"` from −60 mV the soma falls to −81.7 mV and no
-  spike is fired). A search (a threshold, a rheobase, a window) refuses a
-  cell that fires so, with `FiresWithoutInputError`. It looks at every
-  compartment before the input starts, not only at the cell's `node`, and
-  counts as a spike a rise of at least 30 mV above the compartment's own
-  starting voltage with an upstroke of at least 100 mV/ms, whatever the
-  search's criterion is. A slow drift is searched, with the warning
-  above. So is a cell at rest whose axon rests above its soma, such as
-  `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
-  rests 11.82 mV above it. `ap_amplitude` measures a
-  cell off its rest by `peak_above_rest` from the soma's voltage just before
-  the step, since the soma has left v0 by then; where the cell starts at
-  rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:
-  0.13 mV for the default cell, and more where a membrane setting moves the
-  rest without `rebalance_rest` (2.24 mV with `soma_klt_scale=2`).
-- `klt_to_leak`: replaces KLT by a leak, keeping rest (see Resonance below).
-- Gate knobs, for the cell-to-cell diversity along the frequency map
-  that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.
-  2019), all defaulting to `msoAxon.m`'s literals so nothing moves:
-  - `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
-    `ih_tau_scale` (× the h activation time constant). `ih_slope` and
-    `ih_tau_fit` reach the measured whole-cell curves ("Whole-cell h
-    and KHT presets").
-  - `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
-    Na activation curve, the same in every compartment; the inactivation
-    midpoint stays `soma_na_vhalf`.
-  - `dendrite_kht_scale`: gKHT in the dendrites, the same along them, as a
-    multiple of the soma's 0.1 nS/µm² (default 0: KHT at the soma only, as in
-    Lehnert et al. 2014, so a multiple of their own density could not switch
-    it on). `with_dendrites()` morphologies only. Nabel et al. 2019 found
-    high-voltage-activated K channels more evenly spread than KLT, with clear
-    expression at distal dendrites, and modelled KHT with equal conductance in
-    every compartment: 0.5449 mS/cm² alongside KLT, a scale of about 0.054. The
-    gate stays Rothman & Manis's `pinf`, closed near rest; `NABEL_2019_KHT`
-    selects Nabel's own gate, part open near rest.
-  - `temperature` (°C, default 35), `q10` (default 3) and `q10_conductance`
-    (default 2): every gate's time constant is divided by
-    `q10 ** ((temperature − 35) / 10)`, on top of the Q10 factors `constants.py`
-    already holds for `taup` and `taua`, and every voltage-gated density is
-    multiplied by `q10_conductance ** ((temperature − 35) / 10)`. These are the
-    two values Rothman & Manis 2003 suggested for scaling to 38 °C, as summarised
-    by Manis & Campagnola 2018, who add that no data directly support them;
-    applying the second to every voltage-gated density is this repo's reading.
-    35 °C is `msoAxon.m`'s, so it changes no bit whatever the Q10s. The leak and
-    the synaptic kinetics take no Q10. One rate Q10 for every channel and one for
-    every density are assumptions, not data: the one MSO measurement is
-    Mathews et al. 2010's Q10 of 3.3 for KLT activation, a single channel. Slower conduction also takes spike-site search past
-    `initiation.py`'s `LEAD`, tuned to the default 0.35-0.4 ms: below about 30 °C
-    the reported sites are wrong unless `lead` is raised to match.
+| 2-compartment: rest, V½ | inactivated | rheobase | Rin | EPSP half-width | 3% window | somatic spike 1.5× / 2× / 3× |
+|---|---|---|---|---|---|---|
+| −68, −62.5 | 33% | 3851 pA | 2.42 MΩ | 587 µs | 199 µs | 6.3 / 12.9 / 17.4 mV |
+| −68, −77 | 76% | 4431 pA | 2.38 MΩ | 577 µs | 191 µs | no inflection (peak 23.5 / 29.0 / 37.7) |
+| −58, −62.5 | 64% | 1963 pA | 2.34 MΩ | 595 µs | 217 µs | no inflection (peak 13.2 / 16.2 / 21.5) |
+| −58, −77 | 92% | 2034 pA | 2.32 MΩ | 588 µs | 215 µs | no inflection (peak 13.0 / 15.9 / 21.0) |
 
-  The `Membrane` holds every density a run uses, and the capacitance, per
-  compartment: `mem.g_na`, `g_kht`, `g_klt`, `g_h`, `g_lk`, `g_m` and `cap`. The
-  morphology holds the ones they start from, and `membrane()` never changes it:
-  `mem.morph` is the very object it was given. So a membrane built from
-  `mem.morph` has only the settings asked for in that call. The numbers the Rust
-  right-hand side already takes from Python (`_fast._gating(mem)`) carry the
-  knobs, so `rust/` is unchanged, and `tests/test_fast.py` checks the Rust
-  right-hand side against the reference with every knob off its default.
-  `describe()` names the settings given.
-
-  The curve and density knobs (`na_act_*`, `ih_*`, `dendrite_kht_scale`)
-  move the model's rest. Without `rebalance_rest=True` the gates start at
-  `msoAxon.m`'s literals, so a model type that freezes a gate ignores the
-  matching knob (`na_act_*` in a frozen-m model) and the cell can drift from
-  `v0` or fire at zero input. Pair them with `rebalance_rest=True`, which
-  re-balances the leak at the new gates and keeps rest at `v0`.
-
-The defaults are `msoAxon.m`'s membrane, unchanged.
+- **Scott's V½ moves the rheobase and little else:** at −68 mV, −77 raises
+  rheobase by 16% (45-compartment) and 15% (2-compartment), and moves Rin,
+  the EPSP half-width and the 3% window by 2–4%.
+- **The somatic spike has no distinct inflection** (`ap_amplitude`'s
+  `distinct` is False) in any cell but the default one, at every multiple
+  scanned (1.1× to 10×, 2-compartment): with less somatic Na, or a depolarized
+  rest, the soma is a smooth hump that carries the axonal spike. The amplitude
+  protocol of Scott 2005 does not apply there; the peak above rest is listed
+  instead.
+- **A whole 45-compartment cable rebalanced to −58 mV fires on its own:** its nodes of Ranvier fire at 461 Hz with no input (node 45
+  swings from −77 to +36 mV), which the soma sees as a 0.18 mV ripple. The
+  node membrane (Na activation against KLT activation) passes a Hopf
+  bifurcation once the cable rests above −60.54 mV. Scott 2010's −58 mV is
+  a somatic measurement, so `rebalance_rest` moves only the soma and AIS
+  to `v0` and keeps the axon at −68 mV. That cell is steady at −58 mV
+  (node 5 rests at −60.3 mV, node 45 at −67.9 mV), with or without
+  `soma_na_vhalf=-77`. The two-compartment model is steady there too. Rin
+  is only reported where the rest is steady, and the steadiness check
+  watches every compartment, not only the soma.
+- **The models disagree at −58 mV, because they change different things:**
+  rheobase rises 48% in the 45-compartment model and falls 49% in the
+  2-compartment one; the window narrows from 200 to 132 µs in the first and
+  widens from 199 to 217 µs in the second, and the 45-compartment steady Rin
+  falls from 2.43 to 0.57 MΩ while the 2-compartment one keeps 2.3 MΩ.
+  `two.get_params` recalibrates every
+  conductance to the lookup's resting fractions at `v0` (node 3,
+  `active-full`, −58 against −68 mV: `gNa1` 154 against 1645 nS, 0.09×;
+  `gKLT1` 0.20×; `gh1` 2.33×), so its −58 mV cell is a different cell, with
+  far less Na and KLT and more h. `membrane(rebalance_rest=True)` keeps the
+  maximal conductances and moves only the leak reversals, so the
+  45-compartment cell is the same cell at another operating point. The rest axis is not the
+  same experiment in the two columns. (That calibration is the model's, from
+  TwoCpt.m, and is unchanged here.)
+- **The V½ setting is added, a rest preset is not:** `SCOTT_2010_NA` sets
+  the V½ only; a Scott-consistent membrane at rest
+  −58 mV (like `GOLDWYN_2019`) is `membrane(-58, **multi.SCOTT_2010_NA)`
+  or `two_cpt(..., v0=-58, **two.SCOTT_2010_NA)`, not a named preset.
+  The 45-compartment instability at −58 is resolved by the soma-only
+  rebalance. Scott 2010 measured −77 mV in somatic patches and used
+  −62.5 mV in their model, which Lehnert 2014 took over (`msoAxon.m` uses
+  it in every compartment).
 
 ## Resonance
 
@@ -283,11 +196,10 @@ Mikiel-Hunter, Kotak & Rinzel 2016
 ([doi](https://doi.org/10.1371/journal.pcbi.1005166)) give three frequencies for
 their gerbil MSO model at 35 °C, all KLT dependent: **242 Hz** subthreshold
 resonance, **285 Hz** spike resonance and **317 Hz** for the EPSC-train
-threshold minimum. The old row of the table in
-[Other benchmarks](literature.md#other-benchmarks) gave the model's 400–500 Hz
-from `BinarySearch.m`'s `sine` sweep, which stops after one half-cycle
+threshold minimum. `BinarySearch.m`'s `sine` sweep gives 400–500 Hz for the
+model, but it stops after one half-cycle
 (`start + 1/(2f)`; thresholds 4.2–4.3 nA at 400–600 Hz, lowest at 500 Hz in
-both models), and set it against the subthreshold number: a single pulse's
+both models). Set against the subthreshold number, that is a single pulse's
 width against a resonance, a mismatch of measure.
 `msoaxon/resonance.py` measures all three the way the paper does:
 
@@ -307,9 +219,7 @@ width against a resonance, a mismatch of measure.
   of 0.002 ms `f_res` of the default scan moves by less than 0.01 Hz.
   So these numbers barely depend on the [platform](https://github.com/JJBalisan/msoaxon/issues/518). Where the
   adaptive solver's steps fall differs in the last bit from one platform to
-  another. Up to 1.x the read between them was linear, which made |Z| 0.04 to
-  0.09% low, by an amount that changed with the steps: Linux and Windows
-  differed by 1.7 parts in 10,000, and `f_res` could move by about 1 Hz. With
+  another. With
   the spline, changing `v0` in its last bits, which moves the steps as another
   platform does, moved |Z| by at most 2.8 parts in 100,000 at those
   frequencies and the table's three `f_res` by at most 0.011 Hz. This was
@@ -363,8 +273,7 @@ width against a resonance, a mismatch of measure.
   in 1 of 295 searches with random cells and trains, and in 11 of 450 around one
   cell where that was known to happen. With the present rule none of these 745
   missed a range that a scan of every step of 0.08% down to 5.3% finds.
-- The thresholds below follow this rule. Checked in 1.x's exact
-  mode, the printed values are the same.
+- The thresholds below follow this rule.
 
 | | R_in (steady) | Subthreshold resonance, Q | Spike resonance | EPSG-train minimum |
 |---|---|---|---|---|
@@ -390,8 +299,8 @@ What it shows:
 - **The frequencies are not.** The model resonates 1.3–1.5× higher than the
   paper's: 363 against 242 Hz, 428 against 285 Hz, 427 against 317 Hz. The
   spacing differs too: the paper's three rise from 242 to 317 Hz, here the spike
-  and EPSG minima coincide near 428 Hz. The old row's 400–500 Hz was closer to
-  the sine-train number only by coincidence of measures.
+  and EPSG minima coincide near 428 Hz. The half-cycle sweep's 400–500 Hz is
+  close to the sine-train number only by coincidence of measures.
   Why: a linearised soma impedance and single-parameter sweeps on the full model
   put the resonance frequency at about the square root of the KLT slope
   conductance over the capacitance times KLT's activation time constant. This
