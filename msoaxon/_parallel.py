@@ -138,6 +138,8 @@ _ACCELERATE = pathlib.PurePosixPath(
     "/System/Library/Frameworks/Accelerate.framework/Accelerate"
 )
 _MACOS = sys.platform == "darwin"
+# the class of the cause that Python gives an error from a worker
+_REMOTE = ("concurrent.futures.process", "_RemoteTraceback")
 # NumPy's own classes of numbers, by being the class: a class of the
 # caller's can give numpy as its module
 _SCALARS = frozenset(id(kind) for kind in _checks._NUMPY_SCALARS)
@@ -868,6 +870,34 @@ def _as_they_end(
     return done
 
 
+@contextlib.contextmanager
+def _ended(pool: futures.Executor) -> Iterator[None]:
+    """Ends a pool that map_tasks made, whichever way its call ends.
+
+    After Ctrl-C or a task's error, what is still queued does not start, and
+    the workers have ended when it is raised again (#349). The futures are
+    kept and cancelled here: map() keeps its own where a caller cannot
+    always reach them, and with cancel_futures the standard library (3.11
+    to 3.14) forgets a task that cannot be sent just then, and waits for it
+    without end.
+    """
+    sent: list[futures.Future[Any]] = []
+    submit = pool.submit
+
+    def note(*args: Any, **kw: Any) -> futures.Future[Any]:
+        sent.append(submit(*args, **kw))
+        return sent[-1]
+
+    pool.submit = note  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        for future in sent:
+            future.cancel()
+        del pool.submit  # type: ignore[method-assign]
+        pool.shutdown(wait=True)
+
+
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
     """Whether it is Python's error for a fork server that died (#584).
 
@@ -920,18 +950,7 @@ def _map(
     )
     try:
         if each is None:
-            results = pool.map(call, tasks, chunksize=chunksize)
-            try:
-                done = list(results)
-            except BaseException:
-                if own:
-                    # map() cancels what no worker has when it is closed, so
-                    # the pool can end here without cancel_futures. With it
-                    # the standard library (3.11 to 3.14) forgets a task that
-                    # cannot be sent just then, and waits for it without end
-                    results.close()  # type: ignore[attr-defined]
-                    pool.shutdown(wait=True)
-                raise
+            done = list(pool.map(call, tasks, chunksize=chunksize))
         else:
             done = _as_they_end(pool, call, tasks, each)
     except (RuntimeError, ConnectionError, EOFError) as e:
@@ -948,9 +967,8 @@ def _map(
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
         cause = e.__cause__
-        if type(cause).__name__ == "_RemoteTraceback" or (
-            not isinstance(e, BrokenProcessPool) and cause is not None
-        ):
+        remote = (type(cause).__module__, type(cause).__name__) == _REMOTE
+        if remote or not (isinstance(e, BrokenProcessPool) or cause is None):
             raise  # from a task that could not be sent, not from the start
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
@@ -1108,12 +1126,5 @@ def _map_tasks(
         raise TypeError(problem)
     one = one_blas_thread or _only_own(fn, tasks, _sendable())
     pool = process_pool(workers, **({"one_blas_thread": True} if one else {}))
-    try:
-        done = _map(pool, fn, tasks, chunksize, own=True, each=each)
-    except BaseException:
-        # Ctrl-C or a task's error: what is still queued does not start,
-        # and the workers have ended when it is raised again (#349)
-        pool.shutdown(wait=True, cancel_futures=True)
-        raise
-    pool.shutdown(wait=True)
-    return done
+    with _ended(pool):
+        return _map(pool, fn, tasks, chunksize, own=True, each=each)
