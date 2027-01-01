@@ -5,10 +5,10 @@ import pytest
 import test_trains
 
 import msoaxon
-from msoaxon import Event, Multi, Two, chains, trains
+from msoaxon import Event, Multi, Two, chains, multi, trains
 
 T_END = 30.0
-# strong test inputs, far above the cells' thresholds of about 48 nS
+# strong test inputs: one EPSG of about 96 nS fires these cells
 OWN = (Event(t=5.0, g=120.0), Event(t=12.0, g=120.0))
 
 
@@ -192,13 +192,97 @@ def test_a_chain_checks_its_members(cells, links, inputs, error, why):
         chains.Chain(cells, links, inputs)
 
 
-def test_an_event_at_a_site_the_cell_lacks_is_refused_by_the_run():
+@pytest.mark.parametrize("spikes", [[1.0], []])
+@pytest.mark.parametrize(
+    ("cell", "site"),
+    [
+        (Multi(), 46),
+        (Two(), 46),
+        (Multi(morph=multi.with_axon(ais_start=10.0)), 47),
+    ],
+)
+def test_a_site_the_cell_lacks_is_refused_when_the_chain_is_made(
+    cell, site, spikes
+):
+    # also when the source is silent, and no event would show the fault
+    members = {"f": trains.Train("f", "input", spikes), "a": cell}
+    with pytest.raises(ValueError, match="site"):
+        chains.Chain(members, [link("f", "a", site=site)])
+    chain = chains.Chain(members, [link("f", "a", site=site - 1)])
+    assert chain.run(5.0)["a"].train.source == "a"
+
+
+@pytest.mark.parametrize("t_end", [0.0, -5.0, float("inf"), float("nan")])
+def test_a_run_needs_a_length(t_end):
+    for chain in (chains.Chain({}, []), chains.Chain({"a": Two()}, [])):
+        with pytest.raises(ValueError, match="t_end"):
+            chain.run(t_end)
+
+
+def test_the_criterion_of_a_run_is_the_one_given():
     chain = chains.Chain(
-        {"f": trains.Train("f", "input", [1.0]), "a": Multi()},
-        [link("f", "a", site=46)],
+        {"a": Two(), "b": Two()}, [link("a", "b", hypothesis=True)], {"a": OWN}
     )
-    with pytest.raises(ValueError, match="node"):
-        chain.run(10.0)
+    usual, higher = chain.run(T_END), chain.run(T_END, criterion=30.0)
+    t, x = by_hand(Two(), OWN)
+    times = trains.crossing_times(t, x, 2, criterion=30.0)
+    assert higher["a"].train.times_ms == times
+    assert len(times) == 2
+    # the axon passes 30 mV later than 10 mV, so b's events are later too
+    assert all(
+        late > early
+        for late, early in zip(times, usual["a"].train.times_ms, strict=True)
+    )
+    assert higher["b"].events == tuple(
+        Event(t=s + 1.0, node=1, g=120.0) for s in times
+    )
+    assert higher["b"].events != usual["b"].events
+
+
+def test_the_trains_have_the_chain_s_population():
+    chain = chains.Chain({"a": Two()}, [], {"a": OWN}, population="MSO left")
+    assert chain.run(T_END)["a"].train.population == "MSO left"
+    assert chains.Chain({"a": Two()}, []).run(5.0)["a"].train.population == (
+        "chain"
+    )
+
+
+def given(cell, value=None):
+    return value
+
+
+def test_a_link_and_a_run_are_saved_in_a_batch_part(tmp_path):
+    made = link("a", "b", site=2, hypothesis=True)
+    run = chains.Chain({"a": Two()}, [], {"a": OWN}).run(T_END)["a"]
+    value = {"link": made, "run": run}
+    msoaxon.batch_part(given, [Two()], tmp_path, 0, 1, workers=1, value=value)
+    (row,) = msoaxon.join_batch(tmp_path)
+    assert row["value"]["link"] == made
+    back = row["value"]["run"]
+    assert type(back) is chains.Run
+    assert back.t.tobytes() == run.t.tobytes()
+    assert back.x.tobytes() == run.x.tobytes()
+    assert (back.train, back.events) == (run.train, run.events)
+
+
+def test_a_link_whose_events_all_come_after_the_run_warns():
+    # a delay in microseconds, say: 500 for 0.5 ms
+    fibre = trains.Train("f", "input", [1.0, 2.0])
+    chain = chains.Chain({"f": fibre, "a": Two()}, [link("f", "a", 500.0)])
+    with pytest.warns(msoaxon.StimulusWarning, match="after the end"):
+        runs = chain.run(10.0)
+    assert runs["a"].events == ()
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_link_with_an_event_in_the_run_or_a_silent_source_does_not_warn():
+    members = {
+        "f": trains.Train("f", "input", [1.0, 9.9]),
+        "quiet": trains.Train("quiet", "input"),
+        "a": Two(),
+    }
+    chain = chains.Chain(members, [link("f", "a", 0.5), link("quiet", "a")])
+    assert len(chain.run(10.0)["a"].events) == 1
 
 
 @pytest.mark.repository("docs/")
