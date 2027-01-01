@@ -662,8 +662,8 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def load(path: str | pathlib.Path) -> Channel:
-    """Reads and checks a channel file.
+def _read(path: pathlib.Path) -> Any:
+    """Returns what a file of strict JSON holds (model cards read so too).
 
     Args:
         path: The file: JSON in UTF-8 of at most MAX_BYTES, in which no key
@@ -671,13 +671,9 @@ def load(path: str | pathlib.Path) -> Channel:
             nested deeper than Python's decoder goes. A whole number of
             more than 15 digits is read as a float.
 
-    Returns:
-        The channel.
-
     Raises:
-        ChannelFileError: If it is not such a file, or as parse.
+        ChannelFileError: If it is not such a file; the message names it.
     """
-    path = pathlib.Path(path)
     with path.open("rb") as file:
         raw = file.read(MAX_BYTES + 1)
     try:
@@ -700,4 +696,20 @@ def load(path: str | pathlib.Path) -> Channel:
     except ChannelFileError as error:
         _checks.let_handlers_pass()
         raise ChannelFileError(f"{path.name}{error}") from None
-    return parse(data, path.name)
+    return data
+
+
+def load(path: str | pathlib.Path) -> Channel:
+    """Reads and checks a channel file.
+
+    Args:
+        path: The file, as _read takes it.
+
+    Returns:
+        The channel.
+
+    Raises:
+        ChannelFileError: If it is not such a file, or as parse.
+    """
+    path = pathlib.Path(path)
+    return parse(_read(path), path.name)

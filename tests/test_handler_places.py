@@ -44,6 +44,7 @@ import pytest
 import msoaxon
 from msoaxon import (
     _bisect,
+    _card,
     _channel_file,
     _checks,
     _common,
@@ -705,6 +706,15 @@ def _channel_tour():
         _refused(lambda: _channel_file.load(path))
 
 
+def _card_tour():
+    """Reads a card that is no JSON, and one that is JSON and no card."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "card.json")
+        for text in ("{", "{}"):
+            path.write_text(text, encoding="utf-8")
+            _refused(lambda: _card.load(path))
+
+
 def _trains_tour():
     """Writes a file of spike times and reads it."""
     with tempfile.TemporaryDirectory() as folder:
@@ -765,6 +775,7 @@ TOURS |= {
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
     "a channel file": _channel_tour,
+    "a model card": _card_tour,
     "a file of spike times": _trains_tour,
     # multi._doubles, which tree() and cylinders() read their numbers with
     "a tree of cylinders": lambda: multi.tree(
