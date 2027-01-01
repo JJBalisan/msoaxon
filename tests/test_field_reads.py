@@ -213,7 +213,7 @@ READS = {
         SELF_CHECK,
         ["self.node", "self.tol", "self.v0"],
     ),
-    "_cell.py::built": (
+    "_cell.py::_built": (
         CELL,
         ["cell.node", "cell.v0"],
     ),

@@ -14,7 +14,7 @@ import pytest
 import test_cell as made
 
 import msoaxon
-from msoaxon import _cell, _general_cell, somatic
+from msoaxon import _cell, _general, _general_cell, somatic
 
 F = cells.FILES
 RA, CM, G_PAS, REST = 150.0, 1.0, 5e-5, -68.0
@@ -223,3 +223,56 @@ def test_a_cell_of_many_states_is_not_judged(monkeypatch):
         warnings.simplefilter("error", msoaxon.UnstableRestWarning)
         msoaxon.run(made.small(v0=-60.0, hold="offset"), *PUSH)
     _general_cell._leading.cache_clear()
+
+
+# --- review c622: a hold that holds ------------------------------------------
+
+
+def test_a_hold_that_the_leak_cannot_pass_is_refused_when_the_cell_is_made():
+    soma = [{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}]
+    given = {**PASSIVE, "sections": soma, "ek": -90.0, "hold": "offset"}
+    channels = [{"channel": F["klt"], "gbar": 0.015}]
+    text = r'hold="offset" cannot hold compartment 1 at v0 = -68\.0 mV'
+    with pytest.raises(ValueError, match=text) as caught:
+        msoaxon.Cell(**{**given, "g_pas": 1e-315}, channels=channels)
+    assert "vlk" not in str(caught.value)
+    assert "g_pas" in str(caught.value)
+    msoaxon.Cell(**given, channels=channels)  # the same with a real leak
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+def test_a_held_cell_stays_at_v0_whatever_its_leak_reversal_is():
+    soma = [{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}]
+    for e_pas in (1e308, -1e308, 0.0):
+        held = msoaxon.Cell(
+            **{**PASSIVE, "e_pas": e_pas, "sections": soma}, hold="offset"
+        )
+        assert _cell.built(held)[0]["vlk"].tolist() == [REST]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", msoaxon.NotAtRestWarning)
+            _, x = msoaxon.run(held, *QUIET)
+        assert np.abs(x[:, 0] - REST).max() < 1e-9
+
+
+def test_a_held_cell_s_voltage_does_not_move_at_v0():
+    data, files = _cell.built(made.small(hold="offset"))
+    still = _general.General(data, files)
+    slope = still(0.0, still.rest())[:4]
+    assert np.abs(slope).max() < 1e-9  # [mV/ms]
+
+
+def test_hold_is_kept_as_plain_text(tmp_path):
+    cell = made.small(hold=np.str_("offset"))
+    assert type(cell.hold) is str
+    assert cell == made.small(hold="offset")
+
+    class Text(str):
+        __slots__ = ()
+
+    with pytest.raises(ValueError, match='hold must be None or "offset"'):
+        made.small(hold=Text("offset"))
+    msoaxon.batch_part(
+        somatic.rheobase_current, [cell], tmp_path / "parts", 0, 1, workers=1
+    )
+    (row,) = msoaxon.join_batch(tmp_path / "parts")
+    assert (row["error"], row["hold"]) == (None, "offset")
