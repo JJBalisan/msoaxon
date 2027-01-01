@@ -873,3 +873,20 @@ def test_what_is_a_multi_s_alone_is_said_in_good_english():
     both = {"morph": msoaxon.multi.LUMPED, "mem": msoaxon.multi.membrane(-68.0)}
     with pytest.raises(ValueError, match="^mem, morph are only for a Multi: "):
         msoaxon.run(small(), *STEP, **both)
+
+
+# --- review f22b: a resolved Cell is of the Cell's kind -----------------------
+
+
+def test_a_resolved_cell_is_of_the_cell_s_kind():
+    kind = models._of(small())
+    assert type(kind) is _general_cell._CellKind
+    resolved = models._resolve(small())
+    assert models._of(resolved) is kind
+    assert resolved.model == "general"  # batch's `model` column, as saved
+    again = pickle.loads(pickle.dumps(resolved))  # noqa: S301
+    assert models._of(again) is kind  # in a pool worker too
+    # the private general cell keeps its own
+    private = _general_cell.Cell(cells.small(), F, 3)
+    assert type(models._of(private)) is _general_cell._GeneralKind
+    assert models._of(models._resolve(private)) is models._of(private)
