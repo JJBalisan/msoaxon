@@ -53,7 +53,8 @@ def with_dask(args: argparse.Namespace) -> list[dict[str, Any]]:
         where = {
             "n_workers": args.workers,
             "threads_per_worker": 1,
-            "dashboard_address": ":0",  # any free port
+            # Dask's web page: for this computer only, on any free port
+            "dashboard_address": "127.0.0.1:0",
         }
     with distributed.Client(**where) as client:
         return msoaxon.batch_part(

@@ -210,7 +210,7 @@ def test_batch_on_a_dask_executor(load_script):
     script = load_script("cluster_sweep")
     cells = [msoaxon.Two(node=i % 4 + 2) for i in range(8)]
     with distributed.Client(
-        n_workers=2, threads_per_worker=1, dashboard_address=":0"
+        n_workers=2, threads_per_worker=1, dashboard_address="127.0.0.1:0"
     ) as client:
         pool = client.get_executor(pure=False)
         rows = msoaxon.batch(script.QUANTITY, script.cells(4), executor=pool)

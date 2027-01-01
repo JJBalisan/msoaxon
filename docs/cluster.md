@@ -97,7 +97,9 @@ from dask import distributed
 from msoaxon import Multi, batch, somatic
 
 if __name__ == "__main__":
-    with distributed.Client(n_workers=2, threads_per_worker=1) as client:
+    with distributed.Client(
+        n_workers=2, threads_per_worker=1, dashboard_address="127.0.0.1:0"
+    ) as client:
         pool = client.get_executor(pure=False)
         rows = batch(somatic.rheobase_current, [Multi()] * 4, executor=pool)
 ```
@@ -114,8 +116,13 @@ if __name__ == "__main__":
 - If a worker process dies, Dask tries its rows on others, and raises
   `KilledWorker` when it gives up. Then, and after an edit of msoaxon, start
   the program and the workers again.
-- Dask's connections are not encrypted by default: on a shared cluster, set up
-  [TLS](https://distributed.dask.org/en/stable/tls.html).
+- Keep `dashboard_address="127.0.0.1:0"`. Dask's dashboard is a web page
+  about the cluster, and by default every computer that can reach yours can
+  open it. With this address only your own computer can, on a free port.
+- **Dask's connections are neither encrypted nor authenticated by default.**
+  On a cluster the scheduler and the workers must listen to other nodes, so
+  anyone who can reach their ports can run code as you. On a shared cluster,
+  set up [TLS](https://distributed.dask.org/en/stable/tls.html).
 
 On a cluster, one job can hold the scheduler, the workers and the script.
 `sbatch dask.sh` starts it, also after a stop. Save this as `dask.sh`:
@@ -129,10 +136,11 @@ On a cluster, one job can hold the scheduler, the workers and the script.
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"  # for your function's file
 file="$PWD/scheduler-$SLURM_JOB_ID.json"
 rm -f "$file"  # of an earlier start of this job
-dask scheduler --scheduler-file "$file" --port 0 --no-dashboard &
+dask scheduler --scheduler-file "$file" --port 0 \
+  --dashboard-address 127.0.0.1:0 &
 scheduler=$!
 srun --ntasks="$SLURM_NTASKS" --cpus-per-task="$SLURM_CPUS_PER_TASK" \
-  dask worker --scheduler-file "$file" --no-dashboard \
+  dask worker --scheduler-file "$file" --dashboard-address 127.0.0.1:0 \
   --nworkers "$SLURM_CPUS_PER_TASK" --nthreads 1 &
 python cluster_sweep.py dask --folder sweep-dask --scheduler-file "$file"
 status=$?
