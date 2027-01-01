@@ -90,7 +90,10 @@ class Cell:
         if tol is not None:
             _bisect.check_positive("tol", tol)
         for name in ("data", "files"):
-            object.__setattr__(self, name, copy.deepcopy(getattr(self, name)))
+            given = getattr(self, name)
+            if isinstance(given, Mapping):  # any Mapping, held as a dict
+                given = dict(given)
+            object.__setattr__(self, name, copy.deepcopy(given))
 
 
 def _frozen(value: Any) -> Any:
@@ -166,6 +169,13 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
             "settles at",
             _common.NotAtRestWarning,
         )
+
+
+def _look_for_drift(held: _Held, tol: float | None) -> None:
+    """_warn_of_drift, once per resolved cell: before its first run."""
+    if not held.looked:
+        held.looked = True
+        _warn_of_drift(held, tol)
 
 
 @_checks.model
@@ -270,9 +280,6 @@ def run_cell(
         () if s.events is None else s.events["t"], start, until, t_end
     )
     cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
-    if not cell.looked:  # once per resolved cell, before its first run
-        cell.looked = True
-        _warn_of_drift(cell, tol)
     prepared = _common.Prepared(
         general.native,
         cell.build().native,
@@ -287,6 +294,10 @@ def run_cell(
         ),
         from_start=True,  # as the kind says
     )
+    # what run_prepared refuses, before the look for a drift
+    _common.check_steps(t_end, prepared.max_step)
+    _common._stops(node - 1, stop_on_spike, stop_when_settled, stim, s, 0.0)
+    _look_for_drift(cell, tol)
     return _common.run_prepared(
         prepared, (stim, amp, max_step, syn), s, t_end, cuts, start, stop,
         until, stop_on_spike, stop_when_settled, _decide, _own,
@@ -321,7 +332,7 @@ class _GeneralKind(models._Kind):
         kw: Mapping[str, Any],
     ) -> None:
         """Warns of a drift where a kept result makes no run."""
-        _warn_of_drift(kw["cell"], kw.get("tol"))
+        _look_for_drift(kw["cell"], kw.get("tol"))
 
     def owned(
         self,
