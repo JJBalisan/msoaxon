@@ -692,9 +692,9 @@ def test_a_file_changed_after_the_cell_was_built_changes_nothing():
     general = _general.General(cells.small(), files)
     want = general.rest()
     m = files["na"].versions["code"].gates["m"]
-    m.parts["inf"]["mid_mv"] = 50.0
+    cells.forced(m.parts["inf"], "mid_mv", 50.0)
     assert np.array_equal(general.rest(), want)
-    files["na"].versions["code"].gates.clear()
+    dict.clear(files["na"].versions["code"].gates)
     assert np.array_equal(general.rest(), want)
     # and the state is still the settled one of the run
     assert np.abs(general(0.0, general.rest())[3:]).max() <= 1e-13
@@ -703,13 +703,13 @@ def test_a_file_changed_after_the_cell_was_built_changes_nothing():
 def test_a_file_changed_after_it_was_loaded_is_checked_as_a_file_is():
     files = copy.deepcopy(cells.FILES)
     tau = files["na"].versions["code"].gates["m"].parts["tau_ms"]
-    tau["function"] = "bogus"
+    cells.forced(tau, "function", "bogus")
     said = "cell: channels[0] (na): versions.code.gates.m.tau_ms"
     with pytest.raises(ValueError, match=re.escape(said)):
         _general.General(cells.small(), files)
     files = copy.deepcopy(cells.FILES)
     h = files["na"].versions["code"].gates["h"].parts["inf"]
-    h["slope_mv"] = 0.0
+    cells.forced(h, "slope_mv", 0.0)
     said = "cell: channels[0] (na): versions.code.gates.h.inf.slope_mv"
     with pytest.raises(ValueError, match=re.escape(said)):
         _general.General(cells.small(), files)

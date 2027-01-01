@@ -1,4 +1,4 @@
-"""Makes today's channels as channel files (#613): tests/data/channels.
+"""Makes today's channels as channel files (#613): msoaxon/data/channels.
 
     uv run scripts/channel_files.py            says which files differ
     uv run scripts/channel_files.py --write    writes them
@@ -17,7 +17,12 @@ import pathlib
 
 from msoaxon import _channel_file, constants
 
-FOLDER = pathlib.Path(__file__).parents[1] / "tests" / "data" / "channels"
+FOLDER = pathlib.Path(__file__).parents[1] / "msoaxon" / "data" / "channels"
+# of every file: the files are msoaxon's own writing of a paper's equations
+LICENCE = (
+    "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and "
+    "numbers are the paper's."
+)
 ONE = {"base": 0.0, "scale": 1.0}  # a steady state from 0 to 1
 KHURANA = constants.IH_TWO_GATE_KHURANA_2011
 
@@ -329,8 +334,11 @@ def files() -> dict[str, str]:
             "format": _channel_file.FORMAT,
             "version": _channel_file.VERSION,
             "name": name,
-            **content,
         }
+        for key, value in content.items():
+            data[key] = value
+            if key == "source":  # the licence stands after it
+                data["licence"] = LICENCE
         _channel_file.parse(data, f"{name}.json")
         out[f"{name}.json"] = json.dumps(data, indent=2) + "\n"
     return out

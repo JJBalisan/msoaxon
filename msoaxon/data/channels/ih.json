@@ -5,6 +5,7 @@
   "ion": "nonspecific",
   "reversal_mv": -35.0,
   "source": "Baumann et al. 2013, their dorsal fit (constants.ainf and taua).",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
   "notes": "Measured at 32 C. The reversal potential is msoAxon.m's.",
   "default": "paper",
   "versions": {

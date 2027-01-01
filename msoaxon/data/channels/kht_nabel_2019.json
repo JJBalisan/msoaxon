@@ -4,6 +4,7 @@
   "name": "kht_nabel_2019",
   "ion": "k",
   "source": "Nabel et al. 2019, Methods, Compartmental Modeling: constants.KHT_NABEL_2019 and KHT_TAU_NABEL_2019.",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
   "notes": "The time constant is one they assumed (they ran 0.8 and 1.5 ms and report 0.8's results).",
   "default": "paper",
   "versions": {
