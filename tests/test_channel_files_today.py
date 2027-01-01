@@ -1,6 +1,6 @@
 """Today's channels as channel files equal msoaxon.constants (#613).
 
-tests/data/channels has Na, KHT, KLT, Ih and the M current of `Multi` and
+msoaxon/data/channels has Na, KHT, KLT, Ih and the M current of `Multi` and
 `Two` as files of #612's format, and two of the presets (Nabel et al. 2019's
 KHT and Khurana et al. 2011's two-gate h) for the forms the five do not
 need: a constant time constant, a squared gate, two gates in one channel and
@@ -22,7 +22,8 @@ import pytest
 
 from msoaxon import _channel_file, constants, multi
 
-FOLDER = pathlib.Path(__file__).parents[1] / "msoaxon" / "data" / "channels"
+# of the package that is imported, which may be an installed one
+FOLDER = pathlib.Path(_channel_file.__file__).parent / "data" / "channels"
 # [mV]: the grid of #613, then every zero point of a linoid (-30, -60, -59)
 # and two midpoints, each with neighbours an ulp or more away
 GRID = np.round(np.arange(-120.0, 60.0005, 0.001), 3)

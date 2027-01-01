@@ -19,7 +19,8 @@ from msoaxon import (
     synaptic,
 )
 
-FOLDER = pathlib.Path(__file__).parents[1] / "msoaxon" / "data" / "channels"
+# of the package that is imported, which may be an installed one
+FOLDER = pathlib.Path(_channel_file.__file__).parent / "data" / "channels"
 FILES = {
     path.stem: _channel_file.load(path)
     for path in sorted(FOLDER.glob("*.json"))
