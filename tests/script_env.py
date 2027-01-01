@@ -3,6 +3,7 @@
 import atexit
 import functools
 import os
+import shutil
 import tempfile
 
 # Passed on from the caller when set: how many threads each process may start,
@@ -17,14 +18,22 @@ LIMITS = (
 )
 
 
+def _delete(folder: str, maker: int) -> None:
+    """Deletes the folder, if this is the process that made it."""
+    if os.getpid() == maker:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 @functools.cache
 def _matplotlib_folder() -> str:
-    """Returns this process's folder for matplotlib, deleted when it ends."""
-    folder = tempfile.TemporaryDirectory(
-        prefix="msoaxon-mpl-", ignore_cleanup_errors=True
-    )
-    atexit.register(folder.cleanup)
-    return folder.name
+    """Returns this process's folder for matplotlib, deleted when it ends.
+
+    Not a TemporaryDirectory: a forked child has a copy of that object, and
+    deletes the folder when it drops the copy (#549).
+    """
+    folder = tempfile.mkdtemp(prefix="msoaxon-mpl-")
+    atexit.register(_delete, folder, os.getpid())
+    return folder
 
 
 def script_env() -> dict[str, str]:
