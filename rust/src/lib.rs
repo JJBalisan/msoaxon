@@ -1428,8 +1428,24 @@ fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
-/// A spike stop from Python: (axon_col, factor, base), as `integrate::Spike`.
-type SpikeArg = (usize, f64, Option<f64>);
+/// A spike stop from Python, as `integrate::Spike`: the pair
+/// (axon_col, factor) as it was, or with a base as a third item.
+#[derive(Clone, Copy)]
+struct SpikeArg(usize, f64, Option<f64>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for SpikeArg {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok((axon_col, factor, base)) = ob.extract::<(usize, f64, Option<f64>)>() {
+            return Ok(SpikeArg(axon_col, factor, base));
+        }
+        // what is no triple is refused as the pair always was
+        let (axon_col, factor) = ob.extract::<(usize, f64)>()?;
+        Ok(SpikeArg(axon_col, factor, None))
+    }
+}
+
 type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
 /// `v` as numpy should hold it: without the spare capacity that growing left,
@@ -1921,7 +1937,7 @@ impl Integrator {
         if let Some(&edge) = edges.iter().find(|e| !e.is_finite()) {
             return Err(refused(py, "every edge", "finite", edge));
         }
-        if let Some((_, factor, _)) = spike.filter(|s| s.1.is_nan()) {
+        if let Some(SpikeArg(_, factor, _)) = spike.filter(|s| s.1.is_nan()) {
             return Err(refused(py, "the spike factor", "a number", factor));
         }
         if let Some(base) = spike.and_then(|s| s.2) {
@@ -1941,7 +1957,7 @@ impl Integrator {
         let y0 = to_vec(&y0)?;
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
-            spike: spike.map(|(axon_col, factor, base)| integrate::Spike {
+            spike: spike.map(|SpikeArg(axon_col, factor, base)| integrate::Spike {
                 axon_col,
                 factor,
                 base,
