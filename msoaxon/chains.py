@@ -211,7 +211,8 @@ def _drive(
 
     The run is msoaxon.run(cell, "Events", 0.0, 0.0, 1.0, t_end, syn=
     SynParams(t_end=t_end, events=events)), with NO_INPUT if there is no
-    event. The spikes are trains.crossing_times at the cell's node.
+    event. The spikes are trains.crossing_times at the cell's node,
+    measured from what the cell's kind says (models._Kind.from_start).
 
     The time the events start matters: a default Multi is still settling
     early in a run, so events before the usual 5 ms can give another
@@ -219,8 +220,9 @@ def _drive(
     """
     syn = synaptic.SynParams(t_end=t_end, events=events or (NO_INPUT,))
     t, x = _dispatch.run(cell, "Events", 0.0, 0.0, 1.0, t_end, syn=syn)
-    site = _dispatch.axon_column(cell) + 1
-    return t, x, trains.crossing_times(t, x, site, criterion=criterion)
+    read, column = _dispatch.compared(cell, x)
+    times = trains.crossing_times(t, read, column + 1, criterion=criterion)
+    return t, x, times
 
 
 def _compartments(cell: models.Cell) -> int:

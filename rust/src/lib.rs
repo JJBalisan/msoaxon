@@ -1304,7 +1304,7 @@ impl AnyIntegrator {
         stops: (integrate::Spike, bool),
         epsg_tau: (f64, f64),
         trials: &[(f64, f64, f64)],
-        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+        prefix: impl FnMut(f64) -> Result<Option<Vec<f64>>, integrate::RunError>,
     ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
             AnyIntegrator::Multi(it) => {
@@ -1327,7 +1327,7 @@ impl AnyIntegrator {
         t_end: f64,
         tols: (f64, f64, f64),
         stops: (integrate::Spike, bool),
-        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+        prefix: impl FnMut(f64) -> Result<Option<Vec<f64>>, integrate::RunError>,
     ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
             AnyIntegrator::Multi(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
@@ -1428,6 +1428,38 @@ fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
+/// A spike stop from Python, as `integrate::Spike`: the pair
+/// (axon_col, factor) as it was, or with a base as a third item.
+#[derive(Clone, Copy)]
+struct SpikeArg(usize, f64, Option<f64>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for SpikeArg {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok((axon_col, factor, base)) = ob.extract::<(usize, f64, Option<f64>)>() {
+            return Ok(SpikeArg(axon_col, factor, base));
+        }
+        // what is no triple is refused as the pair always was
+        let (axon_col, factor) = ob.extract::<(usize, f64)>()?;
+        Ok(SpikeArg(axon_col, factor, None))
+    }
+}
+
+/// The one place that refuses a spike's base (#621): one that is no
+/// finite number, and one with a settled stop, in either form (the stop's
+/// numbers, or the flag of the searches and trials): that stop compares
+/// with the soma alone.
+fn check_base(py: Python<'_>, spike: SpikeArg, settled: bool) -> PyResult<()> {
+    match spike.2 {
+        Some(base) if !base.is_finite() || settled => {
+            let wanted = "finite, with no settled stop";
+            Err(refused(py, "the spike base", wanted, base))
+        }
+        _ => Ok(()),
+    }
+}
+
 type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
 /// `v` as numpy should hold it: without the spare capacity that growing left,
@@ -1502,7 +1534,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<RunArrays<'py>> {
         let (run, _, n) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
@@ -1523,7 +1555,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(bool, f64, f64)> {
         let tols = (rtol, atol, max_step);
@@ -1551,7 +1583,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
         prefix_peak: f64,
         guess: f64,
@@ -1587,7 +1619,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
         max_i: f64,
         zoom: f64,
@@ -1623,7 +1655,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         start: f64,
         epsg_tau: (f64, f64),
@@ -1645,6 +1677,7 @@ impl Integrator {
             return Err(refused(py, "start", "finite", start));
         }
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
         let spike = events.spike.expect("given");
         let found = py.detach(|| -> Result<_, Busy> {
@@ -1673,13 +1706,14 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         epsg_tau: (f64, f64),
         trials: Seq<(f64, f64, f64)>,
         quiet: Bound<'py, Integrator>,
     ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         // as `coincidence` refuses them (a delay must be finite): an onset
@@ -1696,7 +1730,7 @@ impl Integrator {
             let none = integrate::Events::default();
             let prefix = |b: f64| {
                 let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
-                last_state(&run, y0.len(), b)
+                usable(&run, y0.len(), b, &stops.0)
             };
             Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
         })?;
@@ -1758,11 +1792,12 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         tables: Seq<Columns>,
     ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let n = y0.len();
@@ -1777,7 +1812,7 @@ impl Integrator {
             let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
-                last_state(&run, n, b)
+                usable(&run, n, b, &stops.0)
             };
             let tables = tables
                 .0
@@ -1889,7 +1924,7 @@ impl Integrator {
         y0: Arr1<'_, f64>,
         edges: &[f64],
         (rtol, atol, max_step): (f64, f64, f64),
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events, usize)> {
         let (y0, events) = self.checked(y0, edges, (rtol, atol, max_step), spike, settled)?;
@@ -1911,7 +1946,7 @@ impl Integrator {
         y0: Arr1<'_, f64>,
         edges: &[f64],
         tols: (f64, f64, f64),
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(Vec<f64>, integrate::Events)> {
         let py = y0.py();
@@ -1919,8 +1954,11 @@ impl Integrator {
         if let Some(&edge) = edges.iter().find(|e| !e.is_finite()) {
             return Err(refused(py, "every edge", "finite", edge));
         }
-        if let Some((_, factor)) = spike.filter(|s| s.1.is_nan()) {
+        if let Some(SpikeArg(_, factor, _)) = spike.filter(|s| s.1.is_nan()) {
             return Err(refused(py, "the spike factor", "a number", factor));
+        }
+        if let Some(spike) = spike {
+            check_base(py, spike, settled.is_some())?;
         }
         if let Some((t_off, _, _)) = settled.filter(|s| s.0.is_nan()) {
             // no time is after it: the run would never stop as settled
@@ -1932,7 +1970,11 @@ impl Integrator {
         let y0 = to_vec(&y0)?;
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
-            spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
+            spike: spike.map(|SpikeArg(axon_col, factor, base)| integrate::Spike {
+                axon_col,
+                factor,
+                base,
+            }),
             settled: settled.map(|(t_off, axon_col, threshold)| {
                 integrate::Settled::new(t_off, axon_col, threshold)
             }),
@@ -2061,6 +2103,22 @@ fn cubic_spline<'py>(
 /// an error over [0, b] if the copy does not fit.
 fn last_state(run: &integrate::Run, n: usize, b: f64) -> Result<Vec<f64>, integrate::RunError> {
     try_copy(&run.y[run.y.len() - n..]).map_err(|_| (0.0, b, integrate::no_memory(n)))
+}
+
+/// A trial's quiet prefix, for its run to start from: `last_state`, or
+/// None where a spike with a base drifted above the criterion in it
+/// (`integrate::Run::drifts`), so that the trial runs from 0 and stops
+/// there, as the run it stands for does.
+fn usable(
+    run: &integrate::Run,
+    n: usize,
+    b: f64,
+    spike: &integrate::Spike,
+) -> Result<Option<Vec<f64>>, integrate::RunError> {
+    if run.drifts(n, spike) {
+        return Ok(None);
+    }
+    last_state(run, n, b).map(Some)
 }
 
 /// `initiation::find_spikes`'s error, or a spline's: MemoryError for what

@@ -1637,6 +1637,7 @@ mod solver_tests {
             spike: Some(Spike {
                 axon_col: 2,
                 factor: 30.0,
+                base: None,
             }),
             settled: None,
         };
@@ -1672,6 +1673,7 @@ mod solver_tests {
             spike: Some(Spike {
                 axon_col: n,
                 factor: 30.0,
+                base: None,
             }),
             settled: None,
         };

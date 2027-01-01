@@ -548,9 +548,19 @@ class _Kind:
             warned of when it was resolved.
         silent_events: Whether a search's probe at zero runs with the
             protocol's events at no conductance (_dispatch.Stretch).
+        from_start: What a spike criterion in mV is measured from (#621).
+            False: the soma's voltage at that time, the papers' rule of
+            Multi and Two. True: the voltage that the compared
+            compartment has at the start of the run, so a cell read at
+            its soma has a spike test too. That is the voltage at
+            t = 0, not the one just before the input: a cell that drifts
+            above the criterion with no input has spiked, in a run and
+            in a search alike (_bisect.check_drift). Its run says so as
+            well (_common.Prepared.from_start).
         lacks: What a protocol needs and the kind's cells cannot do
             (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
-            _GNA2) with the reason in words, which the protocol raises
+            _GNA2, _PARTS) with the reason in words, which the protocol
+            raises
             before any run (lack).
     """
 
@@ -561,6 +571,7 @@ class _Kind:
     column: int | None = None
     rest_warning: Callable[..., None] | None = None
     silent_events = False
+    from_start = False
     lacks: Mapping[str, str] = {}
 
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
@@ -657,6 +668,7 @@ _SPIKE_TEST = "spike test"  # a compartment to compare with the soma
 _AXON = "axon"  # an axon of several compartments, in a Morphology
 _SECOND_SITE = "second site"  # a second site of the plain pair
 _GNA2 = "gNa2"  # an axonal sodium conductance to calibrate
+_PARTS = "parts"  # fields that batch_part can save in a file
 
 
 def _differing(

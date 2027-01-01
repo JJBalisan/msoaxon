@@ -27,9 +27,7 @@ def _row(
     An error of a `fatal` type is raised instead: batch_part's.
     """
     quantity, cell, seed, kw = task
-    row: dict[str, Any] = {
-        "model": "multi" if isinstance(cell, models.Multi) else "two"
-    }
+    row: dict[str, Any] = {"model": models._of(cell).name}
     row |= {f.name: getattr(cell, f.name) for f in dataclasses.fields(cell)}
     row["seed"] = seed
     try:
@@ -77,7 +75,7 @@ def checked(
     """
     cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
-        if not isinstance(cell, models.Multi | models.Two):
+        if models._class_kind(cell) is None:
             raise TypeError(f"cells must be Multi or Two, got {cell!r}")
     seed = _checks.check_seed("seed", seed, where, generator=False)
     _checks.only_plain("workers", workers, where, whole=True, single=True)

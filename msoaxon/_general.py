@@ -645,6 +645,11 @@ class General:
         """Returns dy/dt at time t [ms] for the state y."""
         return self._rhs(_finite("t", t), self._state("y", y))
 
+    @property
+    def native(self) -> _fast.Native:
+        """The cell as _solve.integrate runs it (_common.Prepared)."""
+        return self._native
+
     def described(self) -> dict[str, Any]:
         """Returns the cell as the Rust side holds it, every number.
 

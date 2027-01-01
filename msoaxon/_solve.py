@@ -4,6 +4,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 (the other MATLAB files: the same address with their name)
 """
 
+import dataclasses
 from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -183,6 +184,23 @@ class SpikeStop(NamedTuple):
     factor: float  # axon - soma [mV]
 
 
+@dataclasses.dataclass(frozen=True)
+class BaseStop:
+    """Stops a run where a compartment rises `factor` mV above `base`.
+
+    For a cell whose kind measures from the voltage that its read
+    compartment starts at (models._Kind.from_start, #621). A class of
+    its own, and no tuple: it is never equal to a SpikeStop.
+    """
+
+    axon_col: int  # the state column of the compared compartment
+    factor: float  # its voltage less the base [mV]
+    base: float  # [mV]
+
+
+Spike = SpikeStop | BaseStop
+
+
 @_checks.own
 class SettledStop(NamedTuple):
     """Stops a run once it has settled after t_off (settled_event)."""
@@ -192,10 +210,12 @@ class SettledStop(NamedTuple):
     below: float  # axon - soma has to be under this [mV]
 
 
-Event = SpikeStop | SettledStop
+Event = SpikeStop | BaseStop | SettledStop
 
 
-def spike_event(axon_col: int, factor: float) -> SpikeStop:
+def spike_event(
+    axon_col: int, factor: float, base: float | None = None
+) -> Spike:
     """Returns a stop where the axon rises `factor` mV above the soma.
 
     The continuous-time version of count_spikes' first detection.
@@ -203,8 +223,11 @@ def spike_event(axon_col: int, factor: float) -> SpikeStop:
     Args:
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
+        base: The voltage to measure from in place of the soma's [mV].
     """
-    return SpikeStop(axon_col, factor)
+    if base is None:
+        return SpikeStop(axon_col, factor)
+    return BaseStop(axon_col, factor, base)
 
 
 def settled_event(t_off: float, axon_col: int, factor: float) -> SettledStop:
@@ -383,9 +406,15 @@ def integrate(
         )
         y = prefix[1][:, -1]
         edges = edges[1:]
-        if not decide and _crosses(prefix, stop_event, t_end):
+        # (asked in this order: a deciding run of the papers' rule does
+        # not read the prefix here)
+        if (not decide or (decide is True and _based(stop_event))) and _crosses(
+            prefix, stop_event, t_end
+        ):
             # the cell crosses before its input (a cell that is not at
-            # rest): the prefix has no event, so it ran on past it
+            # rest): the prefix has no event, so it ran on past it. A
+            # deciding run of the papers' rule does not look there; one
+            # with a base does, so that it answers as the run does
             prefix, y, edges = None, np.asarray(y0, dtype=float), [0.0, *edges]
     spike = _spike_stop(stop_event) if decide else None
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
@@ -420,6 +449,11 @@ def integrate(
                 edges = [arm[1], *(e for e in edges if e > arm[1])]
                 y = part[1][:, -1]
                 early = np.max([early, _prefix_peak(part, spike, t_end)])
+        if isinstance(spike, BaseStop):
+            # with a base, a drift above the criterion is a spike too:
+            # in the stretch that no probe watches (a stretch that a
+            # probe does watch fires its run at zero)
+            _bisect.check_drift(first, early, spike.factor, no_input=none)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -454,7 +488,7 @@ def _unwatched(
     y: np.ndarray,
     arm: float,
     tols: tuple[float, float, float],
-    spike: SpikeStop,
+    spike: Spike,
     mine: dict[str, Any],
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """A search's run from its first edge to `arm`, solved with no event.
@@ -485,6 +519,12 @@ def _unwatched(
     return t, x.T
 
 
+def _based(stop_event: Event | list[Event] | None) -> bool:
+    """Whether a run's spike event measures from a base (BaseStop)."""
+    events = stop_event if isinstance(stop_event, list) else [stop_event]
+    return any(isinstance(event, BaseStop) for event in events)
+
+
 def _crosses(
     prefix: tuple[np.ndarray, np.ndarray],
     stop_event: Event | list[Event] | None,
@@ -495,20 +535,23 @@ def _crosses(
     return any(
         _prefix_peak(prefix, event, t_end) >= event.factor
         for event in events
-        if isinstance(event, SpikeStop)
+        if isinstance(event, Spike)
     )
 
 
 def _prefix_peak(
     prefix: tuple[np.ndarray, np.ndarray] | None,
-    spike: SpikeStop,
+    spike: Spike,
     t_end: float,
 ) -> float:
     """The largest axon - soma in integrate()'s quiet prefix, or -inf."""
     if prefix is None:
         return -np.inf
     t, y = prefix
-    return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
+    return spike_decision(
+        *(t, y.T, spike.axon_col, spike.factor, t_end),
+        getattr(spike, "base", None),
+    ).peak
 
 
 @_checks.own
@@ -572,7 +615,7 @@ def start_up_spike(
     return StartUp(k + 1, float(t[i]), float(rise[k, i]), float(upstroke[n]))
 
 
-def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
+def _spike_stop(stop_event: Event | list[Event] | None) -> Spike:
     """The spike event of stop_event, for integrate(decide=True).
 
     Raises:
@@ -580,13 +623,18 @@ def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
     """
     events = stop_event if isinstance(stop_event, list) else [stop_event]
     for event in events:
-        if isinstance(event, SpikeStop):
+        if isinstance(event, Spike):
             return event
     raise ValueError("decide=True needs a spike_event in stop_event")
 
 
-def spike_decision(
-    t: np.ndarray, y: np.ndarray, axon_col: int, factor: float, t_end: float
+def spike_decision(  # noqa: PLR0913
+    t: np.ndarray,
+    y: np.ndarray,
+    axon_col: int,
+    factor: float,
+    t_end: float,
+    base: float | None = None,
 ) -> Decision:
     """Reads a run that stops on spikes.
 
@@ -600,7 +648,8 @@ def spike_decision(
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
         t_end: End of the run [ms].
+        base: The voltage to measure from in place of the soma's [mV].
     """
-    margin = y[:, axon_col] - y[:, 0]
+    margin = y[:, axon_col] - (y[:, 0] if base is None else base)
     spiked = bool(t[-1] < t_end and margin[-1] > SPIKE_TEST_FRACTION * factor)
     return Decision(spiked, float(margin.max()), float(t[-1]))

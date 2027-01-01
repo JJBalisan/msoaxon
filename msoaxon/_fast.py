@@ -1006,8 +1006,10 @@ def _specs(events: object) -> tuple[tuple | None, tuple | None]:
     if events is None:
         events = []
     for event in events if isinstance(events, list) else [events]:
-        if isinstance(event, _solve.SpikeStop):
+        if isinstance(event, _solve.Spike):
             spike = (int(event.axon_col), float(event.factor))
+            if isinstance(event, _solve.BaseStop):  # the pair, and its base
+                spike = (*spike, float(event.base))
         elif isinstance(event, _solve.SettledStop):
             settled = (
                 float(event.t_off),
@@ -1022,23 +1024,14 @@ def _specs(events: object) -> tuple[tuple | None, tuple | None]:
     return spike, settled
 
 
-def _build(
+def stimulus(
     stim_type: str,
     s: _common.Stimulus,
     input_node: int,
-    active: tuple[bool, ...],
-    mem: 'multi.Membrane',
-    morph: 'multi.Morphology',
     input_node2: int | None = None,
-    gating: dict[str, float] | None = None,
     whole: bool = False,
-) -> Rhs:
-    """The right-hand side alone: f(t, x) -> dx/dt, for one run.
-
-    The arguments are build_native()'s; every per-run constant is copied into
-    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
-    """
-    _checks.check_environment()
+) -> dict[str, object]:
+    """Returns a stimulus as the keywords of MultiRhs and GeneralRhs."""
     stim = {
         "stim_type": stim_type,
         "start": float(s.start),
@@ -1068,6 +1061,27 @@ def _build(
                 for name, a in s.events.items()
             }
         )
+    return stim
+
+
+def _build(
+    stim_type: str,
+    s: _common.Stimulus,
+    input_node: int,
+    active: tuple[bool, ...],
+    mem: 'multi.Membrane',
+    morph: 'multi.Morphology',
+    input_node2: int | None = None,
+    gating: dict[str, float] | None = None,
+    whole: bool = False,
+) -> Rhs:
+    """The right-hand side alone: f(t, x) -> dx/dt, for one run.
+
+    The arguments are build_native()'s; every per-run constant is copied into
+    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
+    """
+    _checks.check_environment()
+    stim = stimulus(stim_type, s, input_node, input_node2, whole)
     return _ext.MultiRhs(
         g_na=_f64(mem.g_na),
         g_kht=_f64(mem.g_kht),

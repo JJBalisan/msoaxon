@@ -75,6 +75,7 @@ def _classes() -> dict[str, type]:
     for name in (
         "_channel_file",
         "_general",
+        "_general_cell",
         "_cable",
         "_swc",
         "resonance",
@@ -543,11 +544,15 @@ def _described(
     shapes: dict[str, Any] = {}
     of: dict[int, str] = {}
     for i, cell in enumerate(cells):
-        if type(cell) is not models.Multi and type(cell) is not models.Two:
+        kind = models._own_kind(cell)
+        if kind is None:
             raise TypeError(
                 f"cells of batch_part must be Multi or Two itself, "
                 f"not a subclass, got {type(cell).__name__}"
             )
+        reason = kind.lack(models._PARTS, "batch_part", cell)
+        if reason is not None:  # before a folder is made
+            raise TypeError(reason)
         row = {f.name: getattr(cell, f.name) for f in dataclasses.fields(cell)}
         row["model"] = type(cell).__name__
         shape = row.get("morph")

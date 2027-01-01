@@ -292,6 +292,9 @@ def _check_elsewhere(
             node met the criterion in that run: what `error` makes of
             the sentence that says so and of the advice (_give).
     """
+    # This reads the other compartments above the soma, whatever the cell
+    # measures its criterion from (models._Kind.from_start): comparing the
+    # kinds by one rule is #626's work, and until then it stays the papers'.
     run = largest.run(ceiling)
     if run is None:
         return
@@ -2770,8 +2773,8 @@ def _spike_height(
         input_node=input_node,
         syn=syn,
     )
-    axon = _dispatch.axon_column(cell)
-    height = float((x[:, axon] - x[:, 0]).max())
+    read, axon = _dispatch.compared(cell, x)
+    height = float((read[:, axon] - read[:, 0]).max())
     # not if another thread changed the cell or a constant during the runs
     if key == _height_key(model, node, v0, epsg_tau, model_kw, **site):
         _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
@@ -3131,8 +3134,8 @@ def _source_height(
         input_node=1,
         syn=synaptic.event_syn(source, 0.0, HEIGHT_AT * th, T_END),
     )
-    axon = _dispatch.axon_column(cell)
-    height = float((x[:, axon] - x[:, 0]).max())
+    read, axon = _dispatch.compared(cell, x)
+    height = float((read[:, axon] - read[:, 0]).max())
     if made == key():  # see _spike_height
         _solve.store(_HEIGHTS, _HEIGHTS_SIZE, made, height)
     return height
