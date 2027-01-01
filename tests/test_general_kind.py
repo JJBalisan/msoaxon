@@ -455,3 +455,32 @@ def test_a_drift_above_the_criterion_ends_a_search_in_words():
         ):
             somatic.rheobase_current(low, criterion=under)
         assert 0 < somatic.rheobase_current(low, criterion=over) < np.inf
+
+
+def test_a_search_warns_of_a_drift_once(moved):
+    # a search in Python makes many runs of the one resolved cell
+    weak = (synaptic.Event(5.0, 1, 1.0, (0.1, 0.2), 0.0),)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        found = somatic.rheobase_current(moved, events=weak, criterion=40.0)
+    assert 0 < found < np.inf
+    drifts = [w for w in seen if w.category is msoaxon.NotAtRestWarning]
+    assert len(drifts) == 1
+
+
+def test_a_kept_result_warns_of_the_drift_again():
+    drifting = _general_cell.Cell(cells.small(), cells.FILES, 3)
+    for _ in range(2):  # the second is found by the cell's keywords
+        with pytest.warns(msoaxon.NotAtRestWarning, match="^a general cell"):
+            assert coincidence.axon_spike_height(drifting) > 0
+
+
+def test_a_link_s_site_is_a_compartment_of_the_cell(cell):
+    fibres = trains.Train("a", "fibres", (5.0,))
+    for site, fits in ((3, True), (4, False)):
+        link = chains.Link("a", "c", delay=1.0, strength=1.0, site=site)
+        if fits:
+            chains.Chain({"a": fibres, "c": cell}, [link])
+            continue
+        with pytest.raises(ValueError, match="site"):
+            chains.Chain({"a": fibres, "c": cell}, [link])
