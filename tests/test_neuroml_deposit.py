@@ -299,6 +299,41 @@ def test_zenodos_title_and_description(ready, tmp_path):
     assert "opyright" not in json.dumps(record)
 
 
+def test_the_readme_is_for_a_reader_not_a_history(ready, tmp_path):
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    readme = (tmp_path / "d/README.md").read_text("utf-8")
+    sections = re.findall(r"^## (.+)$", readme, re.M)
+    assert sections == [
+        "The models",
+        "Agreement with msoaxon",
+        "msoaxon's own curves",
+        "Checks for OMV",
+        "How to cite",
+        "Credits",
+        "Licence",
+        "Checksums",
+    ]
+    # what msoaxon held while its solver was ported is the documentation's
+    for gone in ("scipy", "BDF", "ported", "numpy", "| Protocol |"):
+        assert gone not in readme, gone
+    assert f"/blob/v{msoaxon.__version__}/docs/models.md" in readme
+    # how close the files are, and when: the documentation's own paragraph
+    said = readme.partition("## Agreement with msoaxon")[2].partition("\n## ")[
+        0
+    ]
+    models = (ROOT / "docs/models.md").read_text("utf-8")
+    paragraph = said.strip().partition("\n\n")[0]
+    assert paragraph.startswith("NEURON 9.0.2 (through jNeuroML 0.14.0")
+    assert f"\n\n{paragraph}\n\n" in models
+    for number in ("0.0007", "0.007", "0.02", "0.106", "0.095", "1.5", "0.17"):
+        assert f"{number} mV" in paragraph, number
+    assert "11 mV (`multi`, node 45)" in paragraph
+    assert "fixed step of 0.5 µs" in paragraph
+    # and no other number on the agreement than that paragraph's
+    rest = said.replace(paragraph, "").replace(msoaxon.__version__, "")
+    assert re.findall(r"\d+\.\d+", rest) == ["0.2"]  # of EDEN 0.2.3
+
+
 def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         deposit, "not_the_release", lambda *_: ["not the release"]
