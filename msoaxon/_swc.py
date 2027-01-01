@@ -68,7 +68,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _general
+from msoaxon import _checks, _general
 
 MAX_BYTES = 64 * 2**20  # of a file
 MAX_POINTS = _general.MAX_COMPARTMENTS
@@ -271,6 +271,24 @@ def _counts(parts: dict[str, Any], rule: dict[str, Any]) -> np.ndarray:
     return parts["L"] / (fraction * constant)
 
 
+def _runs(parts: dict[str, Any]) -> tuple[np.ndarray, list, list]:
+    """The piece each piece hangs on, the runs, and each piece's run."""
+    up = np.array([0, *parts["parents"]]) - 1  # the piece each hangs on
+    forks = np.bincount(up[1:], minlength=len(up))
+    runs: list[list[int]] = []
+    run_of = [-1] * len(up)
+    for i in range(1, len(up)):
+        p = int(up[i])
+        same = parts["roles"][p] == parts["roles"][i]
+        if p and forks[p] == 1 and same:
+            run_of[i] = run_of[p]
+            runs[run_of[i]].append(i)
+        else:
+            run_of[i] = len(runs)
+            runs.append([i])
+    return up, runs, run_of
+
+
 def merge(
     parts: dict[str, Any],
     longest: float | None = None,
@@ -297,29 +315,24 @@ def merge(
         most: How many compartments the cell may have.
 
     Returns:
-        What read() returns, of the new compartments. "ids" is the id
-        of the point at or after the far end of each.
+        What read() returns, of the new compartments, but no "radii":
+        a merged shape is not cut again. "ids" is the id of the point
+        at or after the far end of each.
 
     Raises:
-        ValueError: For a rule that is not as described, and for a cut
-            that needs more than `most` compartments.
+        ValueError: For a rule that is not as described, for a cut
+            that needs more than `most` compartments, and for parts
+            that merge() itself returned.
         TypeError: For a value that is no plain number.
     """
+    if "radii" not in parts:
+        raise ValueError(
+            "parts must be what read() returned: merge() cuts no shape twice"
+        )
+    most = _checks.count("most", most)
     rule = {"longest": longest, "fraction": fraction, "frequency": frequency}
     asked = _counts(parts, {**rule, "Ra": Ra, "cm": cm})
-    up = np.array([0, *parts["parents"]]) - 1  # the piece each hangs on
-    forks = np.bincount(up[1:], minlength=len(up))
-    runs: list[list[int]] = []
-    run_of = [-1] * len(up)
-    for i in range(1, len(up)):
-        p = int(up[i])
-        same = parts["roles"][p] == parts["roles"][i]
-        if p and forks[p] == 1 and same:
-            run_of[i] = run_of[p]
-            runs[run_of[i]].append(i)
-        else:
-            run_of[i] = len(runs)
-            runs.append([i])
+    up, runs, run_of = _runs(parts)
     counts = [max(1, math.ceil(asked[run].sum() - 1e-9)) for run in runs]
     if odd:
         counts = [count + 1 - count % 2 for count in counts]
@@ -328,9 +341,8 @@ def merge(
             f"the cut needs {1 + sum(counts)} compartments, more than "
             f"{most}: take a larger longest or fraction"
         )
-    new: dict[str, list] = {
-        key: [parts[key][0]] for key in parts if key != "side"
-    }
+    kept = ("roles", "L", "diam", "distance", "axial", "ids")
+    new: dict[str, list] = {key: [parts[key][0]] for key in kept}
     new["parents"] = []
     last: list[int] = []  # the last new compartment of each run, 0-based
     for run, count in zip(runs, counts, strict=True):
@@ -338,16 +350,18 @@ def merge(
         r1, r2 = parts["radii"][run].T
         x = np.concatenate([[0.0], np.cumsum(h)])
         slant = math.pi * (r1 + r2) * np.hypot(h, r1 - r2)  # a piece's side
-        area = np.concatenate([[0.0], np.cumsum(slant)])
-        axial = np.concatenate([[0.0], np.cumsum(h / (math.pi * r1 * r2))])
+        sides = np.concatenate([[0.0], np.cumsum(slant)])
+        along = np.concatenate([[0.0], np.cumsum(h / (math.pi * r1 * r2))])
         # the ends and the middles of the new compartments, along the run
         q = x[-1] * np.arange(2 * count + 1) / (2 * count)
         k = np.clip(np.searchsorted(x, q, side="left") - 1, 0, len(h) - 1)
-        t = (q - x[k]) / h[k]  # how far into its piece, 0 to 1
+        k[-1] = len(h) - 1  # the run's end is the end of its last piece
+        t = np.clip((q - x[k]) / h[k], 0.0, 1.0)  # how far into its piece
         r = r1[k] + (r2[k] - r1[k]) * t
         # a part of a cone is a cone: its side and its resistance
-        area = area[k] + slant[k] * t * (r1[k] + r) / (r1[k] + r2[k])
-        axial = axial[k] + t * h[k] / (math.pi * r1[k] * r)
+        area = sides[k] + slant[k] * t * (r1[k] + r) / (r1[k] + r2[k])
+        axial = along[k] + t * h[k] / (math.pi * r1[k] * r)
+        area[-1], axial[-1] = sides[-1], along[-1]  # the whole run, exactly
         length = x[-1] / count
         near = parts["distance"][run[0]][0]
         first = len(new["L"])
@@ -363,9 +377,8 @@ def merge(
         new["axial"] += zip(
             axial[1::2] - axial[:-1:2], axial[2::2] - axial[1::2], strict=True
         )
-        new["radii"] += zip(r[:-1:2], r[2::2], strict=True)
         new["ids"] += [parts["ids"][run[j]] for j in k[2::2]]
-    arrays = ("L", "diam", "distance", "axial", "radii")
+    arrays = ("L", "diam", "distance", "axial")
     return {
         **{
             key: np.array(new[key]) if key in arrays else new[key]

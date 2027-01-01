@@ -351,5 +351,12 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
     if "axial" in parts:  # pieces that taper (_swc): their own halves
         half = np.asarray(parts["axial"]) * ra[:, None] * 1e4  # [Ohm]
         up = np.array(parts["parents"], dtype=int) - 1
-        made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
+        with np.errstate(all="ignore"):
+            made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
+        ok = np.isfinite(made["g_ax"]) & (made["g_ax"] > 0.0)
+        for i in np.flatnonzero(~ok):
+            raise ValueError(
+                f"g_ax of part {i + 2} must be finite and above 0, got "
+                f"{made['g_ax'][i]}"
+            )
     return made
