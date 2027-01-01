@@ -391,3 +391,303 @@ def test_parse_names_the_field_of_a_huge_value_and_prints_it_short(path, huge):
     said = str(error.value)
     assert said.startswith("example.json: ") and f"{path[-1]}: " in said
     assert len(said) < 300
+
+
+# --- a gate's limits hold at every voltage, not only at whole mV ------------
+
+LOW, HIGH = -200.0, 100.0
+
+
+def gaussian(base, scale, mid=-50.5, width=800.0):
+    return {
+        "function": "gaussian",
+        "base": base,
+        "scale": scale,
+        "mid_mv": mid,
+        "width_mv2": width,
+    }
+
+
+def exponential(scale, mid, slope):
+    return {
+        "function": "exponential",
+        "scale": scale,
+        "mid_mv": mid,
+        "slope_mv": slope,
+    }
+
+
+def constant(value):
+    return {"function": "constant", "value": value}
+
+
+def rates(numerator, base, *terms):
+    return {
+        "mode": "inf_rates",
+        "inf": dict(SIGMOID),
+        "numerator_ms": numerator,
+        "base_ms": base,
+        "terms": list(terms),
+    }
+
+
+# Each passed the check at whole mV and then went wrong at -50.5 mV.
+BETWEEN_WHOLE_MV = {
+    "a pole": rates(0.01, 10.0, constant(-1.0), exponential(1.0, -50.5, 10.0)),
+    "0 / 0": {
+        "mode": "alpha_beta",
+        "alpha_per_ms": gaussian(1.0, -1.0),
+        "beta_per_ms": gaussian(1.0, -1.0),
+    },
+    "a narrow peak": {
+        "mode": "inf_tau",
+        "inf": gaussian(0.5, 1e9, width=1e-6),
+        "tau_ms": gaussian(1.0, -1.0, width=1e-6),
+    },
+    "an overflow": rates(
+        1e9, 0.0, gaussian(1.0, -1.0, width=1e-6), constant(1e-305)
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "gate", BETWEEN_WHOLE_MV.values(), ids=BETWEEN_WHOLE_MV
+)
+def test_a_gate_that_fails_between_two_whole_mv_is_refused(gate):
+    with pytest.raises(_channel_file.ChannelFileError, match="must stay"):
+        _channel_file.parse(changed(X, gate), "example.json")
+
+
+def _voltages(rng, mids=()):
+    """The range's ends, the midpoints, their neighbours and 2,000 others."""
+    points = [LOW, HIGH, *mids]
+    near = [p + s * d for p in points for d in (1e-13, 1e-9) for s in (1, -1)]
+    near += [np.nextafter(LOW, 0.0), np.nextafter(HIGH, 0.0)]
+    v = np.concatenate([points, near, rng.uniform(LOW, HIGH, 2000)])
+    return v[(v >= LOW) & (v <= HIGH)]
+
+
+MIDS = (LOW, -50.5, HIGH)  # a midpoint, or a linoid's zero point, at an end
+SLOPES = (0.5, -0.5, 7.0, -7.0, 1000.0, -1000.0)
+FUNCTIONS = [
+    *(
+        {
+            **SIGMOID,
+            "base": b,
+            "scale": s,
+            "mid_mv": m,
+            "slope_mv": k,
+            "power": p,
+        }
+        for b in (0.0, 0.3)
+        for s in (1.0, -0.7)
+        for m in MIDS
+        for k in SLOPES
+        for p in (1.0, 1e-3, 0.25, 3.0, 8.0)
+    ),
+    *(exponential(s, m, k) for s in (2.0, -2.0) for m in MIDS for k in SLOPES),
+    *(
+        {**LINOID, "scale_per_mv": s, "mid_mv": m, "slope_mv": k}
+        for s in (0.1, -0.1)
+        for m in MIDS
+        for k in SLOPES
+    ),
+    *(
+        gaussian(b, s, m, w)
+        for b in (0.0, 2.0)
+        for s in (1.0, -1.0)
+        for m in MIDS
+        for w in (1e-6, 1.0, 800.0, 1e6)
+    ),
+    constant(-3.0),
+]
+
+
+def test_the_range_of_each_function_is_at_the_ends_or_at_its_midpoint():
+    # The claim the check of a gate rests on: the lowest and the highest
+    # value from -200 to 100 mV are at an end, or at a Gaussian's mid_mv.
+    rng = np.random.default_rng(612)
+    for f in FUNCTIONS:
+        low, high = _channel_file._range(f)
+        v = _voltages(rng, [f.get("mid_mv", 0.0)])
+        y = _channel_file.value(f, v)
+        assert np.isfinite(low) and np.isfinite(high), f
+        # To the last bit with NumPy 2.5.3 on x86-64. The 2 ulp are for
+        # another exp, and for the linoid's quotient, which rounds twice.
+        room = 2 * np.spacing(max(abs(low), abs(high)))
+        assert low - room <= y.min() and y.max() <= high + room, f
+
+
+def _random_function(rng, positive):
+    sign = 1.0 if positive or rng.random() < 0.5 else -1.0
+    size = sign * 10.0 ** rng.uniform(-4, 3)
+    mid = float(rng.choice([*MIDS, rng.uniform(LOW, HIGH)]))
+    slope = float(rng.choice([-1, 1]) * 10.0 ** rng.uniform(np.log10(0.5), 3))
+    kind = rng.choice(list(_channel_file._FUNCTIONS))
+    if kind == "constant":
+        return constant(size)
+    if kind == "exponential":
+        return exponential(size, mid, slope)
+    if kind == "linoid":
+        # its sign is the one of scale_per_mv * slope_mv
+        return {
+            **LINOID,
+            "scale_per_mv": size,
+            "mid_mv": mid,
+            "slope_mv": slope,
+        }
+    base = float(rng.choice([0.0, 10.0 ** rng.uniform(-4, 3)]))
+    if kind == "gaussian":
+        return gaussian(base, size, mid, 10.0 ** rng.uniform(-6, 6))
+    power = float(rng.choice([1.0, rng.uniform(1e-3, 8.0)]))
+    return {
+        **SIGMOID,
+        "base": base,
+        "scale": size,
+        "mid_mv": mid,
+        "slope_mv": slope,
+        "power": power,
+    }
+
+
+def _random_gate(rng):
+    positive = rng.random() < 0.8
+    inf = {
+        **SIGMOID,
+        "mid_mv": rng.uniform(LOW, HIGH),
+        "slope_mv": float(rng.choice(SLOPES)),
+        "power": float(rng.choice([1.0, 0.25, 4.0])),
+    }
+    if rng.random() < 0.2:
+        inf = _random_function(rng, positive)
+    mode = rng.choice(list(_channel_file._MODES))
+    if mode == "inf_tau":
+        gate = {"inf": inf, "tau_ms": _random_function(rng, positive)}
+    elif mode == "inf_rates":
+        terms = [
+            _random_function(rng, positive) for _ in range(rng.integers(1, 4))
+        ]
+        gate = rates(10.0 ** rng.uniform(-3, 6), rng.choice([0.0, 1.5]), *terms)
+        gate["inf"] = inf
+    else:
+        gate = {
+            "alpha_per_ms": _random_function(rng, positive),
+            "beta_per_ms": _random_function(rng, positive),
+        }
+    scales = [
+        None,
+        {"kind": "times", "value": 10.0 ** rng.uniform(-6, 6)},
+        {"kind": "over", "value": 10.0 ** rng.uniform(-6, 6)},
+        {"kind": "q10", "q10": 3.0, "measured_c": 22.0, "target_c": 37.0},
+    ]
+    scale = scales[rng.integers(4)]
+    return {
+        "mode": str(mode),
+        **gate,
+        **({"tau_scale": scale} if scale else {}),
+    }
+
+
+def test_whatever_gate_loads_is_finite_and_in_its_limits_at_any_voltage():
+    rng = np.random.default_rng(612)
+    loaded = 0
+    for _ in range(3000):
+        gate = _random_gate(rng)
+        try:
+            c = _channel_file.parse(changed(X, gate), "example.json")
+        except _channel_file.ChannelFileError:
+            continue
+        loaded += 1
+        x = c.version().gates["x"]
+        mids = [f["mid_mv"] for f in _functions(gate) if "mid_mv" in f]
+        v = _voltages(rng, mids)
+        with np.errstate(divide="raise", over="raise", invalid="raise"):
+            inf, tau = x.inf(v), x.tau_ms(v)
+        assert np.all((inf >= 0.0) & (inf <= 1.0)), gate
+        assert np.all((tau >= 1e-9) & (tau <= 1e12)), gate
+    # 1,680 of the 3,000 gates of this seed load
+    assert loaded >= 1000
+
+
+def _functions(gate):
+    for part in gate.values():
+        for f in part if isinstance(part, list) else [part]:
+            if isinstance(f, dict) and "function" in f:
+                yield f
+
+
+def hodgkin_huxley():
+    """The three gates of Hodgkin and Huxley 1952, at rest -65 mV."""
+
+    def linoid(scale, mid):
+        return {
+            **LINOID,
+            "scale_per_mv": scale,
+            "mid_mv": mid,
+            "slope_mv": 10.0,
+        }
+
+    def gate(alpha, beta):
+        return {
+            "mode": "alpha_beta",
+            "alpha_per_ms": alpha,
+            "beta_per_ms": beta,
+        }
+
+    return {
+        "m": gate(linoid(0.1, -40.0), exponential(4.0, -65.0, -18.0)),
+        "h": gate(
+            exponential(0.07, -65.0, -20.0),
+            {**SIGMOID, "mid_mv": -35.0, "slope_mv": -10.0},
+        ),
+        "n": gate(linoid(0.01, -55.0), exponential(0.125, -65.0, -80.0)),
+    }
+
+
+def test_the_equations_of_hodgkin_and_huxley_load():
+    data = changed(GATES, hodgkin_huxley())
+    data["versions"]["paper"]["open"] = [
+        {"weight": 0.5, "powers": {"m": 3, "h": 1}},
+        {"weight": 0.5, "powers": {"n": 4}},
+    ]
+    gates = _channel_file.parse(data, "hh.json").version().gates
+    # at rest: m 0.0529, h 0.596, n 0.318
+    rest = [gates[name].inf(-65.0) for name in "mhn"]
+    np.testing.assert_allclose(rest, [0.05293, 0.59612, 0.31768], rtol=1e-4)
+
+
+# (gate, what the refusal must say to change)
+TOO_STRICT_FOR = [
+    # never negative in total, but one term is
+    (
+        rates(1.0, 0.0, constant(2.0), gaussian(0.0, -1.0)),
+        "terms[1] goes down to -1 there, and must not be negative",
+    ),
+    # two steep rates that are never small at the same voltage: the rule
+    # adds the lowest value of each
+    (
+        rates(
+            1.0,
+            0.0,
+            exponential(1.0, -50.0, 3.0),
+            exponential(1.0, -50.0, -3.0),
+        ),
+        "Raise the lowest value of one of them",
+    ),
+    (
+        {
+            "mode": "alpha_beta",
+            "alpha_per_ms": constant(1.0),
+            "beta_per_ms": constant(-0.5),
+        },
+        "beta_per_ms goes down to -0.5 there, and must not be negative",
+    ),
+]
+
+
+@pytest.mark.parametrize(("gate", "said"), TOO_STRICT_FOR)
+def test_a_refused_gate_is_told_what_to_change(gate, said):
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.parse(changed(X, gate), "example.json")
+    assert said in str(error.value)
+    assert "from -200 to 100 mV" in str(error.value)
