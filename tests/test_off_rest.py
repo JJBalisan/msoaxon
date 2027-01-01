@@ -82,8 +82,8 @@ def test_the_call_of_the_issue_is_refused_and_says_where_the_cell_fires():
         "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
         "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
         "spike here is a rise of at least 30 mV with an upstroke of at least "
-        "100 mV/ms, whatever the search's criterion), so there is no smallest "
-        "input that fires."
+        "100 mV/ms that reaches -30 mV or more, whatever the search's "
+        "criterion), so there is no smallest input that fires."
     )
     # what the text says was measured, in a run with no input
     t, x = run(OFF, "step", 5.0, 5.0, 0.0, 5.0)
