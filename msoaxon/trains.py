@@ -9,21 +9,18 @@ crosses the criterion. So the time depends little on where the solver's
 steps fall: it moved by under a microsecond at a tenth of the tolerance
 in every case tried, most for a cell that barely fires (docs/networks.md).
 
-Files. save and load take two formats, chosen by the file's ending:
-
-- `.csv`: the header `source,population,time_ms`, then one row for each
-  spike, its time as repr writes a float. A source without spikes has one
-  row with an empty time, and no other.
-- `.npz`: as numpy.savez writes it, with `source` and `population` (one
-  text for each train), `count` (its number of spikes, int64) and
-  `time_ms` (all times, train after train, float64).
+Files. save and load write and read CSV files: the header
+`source,population,time_ms`, then one row for each spike, its time as repr
+writes a float. A source without spikes has one row with an empty time,
+and no other. load also takes a time as other programs write a decimal
+number (1E-05, +5.0, .5, spaces around it) and a UTF-8 byte order mark.
+From a NumPy array, make a Train: Train("cell", "MSO", array).
 
 The unit is in the name `time_ms`. A file without that name is refused:
 nothing else says what its numbers mean. A file is input that msoaxon does
-not trust. load checks its size, its names, its types and every time before
-it returns. It never reads pickled data: it reads an array's header itself
-and takes the data only if the type and the size are right (_array). A
-name is kept as it is, also one that a spreadsheet would read as a formula.
+not trust. load checks its size, its names and every time before it
+returns. A name is kept as it is, also one that a spreadsheet would read
+as a formula.
 """
 
 import csv
@@ -32,7 +29,6 @@ import io
 import os
 import pathlib
 import re
-import zipfile
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -44,16 +40,14 @@ from msoaxon._removed import register as _register
 
 _register(__name__)  # batch_part saves a Train
 
-# the columns of a CSV file and the arrays of an .npz file
 CSV_COLUMNS = ("source", "population", "time_ms")
-NPZ_ARRAYS = ("count", "population", "source", "time_ms")
-# a time as save writes it (repr of a float): no sign but "-", no spaces,
-# no digits but 0 to 9
-_TIME = re.compile(r"-?[0-9]+(\.[0-9]+)?(e[-+][0-9]+)?")
+# a time: a decimal number in ASCII digits, with or without a sign, a
+# point and an exponent. Not nan, inf, "_" or hex, which float() takes.
+_TIME = re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?")
 # What load refuses beyond, so that a wrong or hostile file cannot fill the
 # memory. These are limits of the file format, not of the science: a file
 # of 64 MiB holds about two million spikes as text.
-MAX_BYTES = 64 * 2**20  # the file, and an .npz file's unpacked arrays
+MAX_BYTES = 64 * 2**20  # the file
 MAX_SPIKES = 5_000_000  # in one file
 MAX_TRAINS = 100_000  # in one file
 MAX_NAME = 200  # characters of a source's or a population's name
@@ -239,57 +233,48 @@ def _trains(trains: Iterable[Train]) -> tuple[Train, ...]:
     return trains
 
 
-def _format(path: Any) -> str:
-    """Returns "csv" or "npz", by the ending of the file's name."""
-    ending = os.path.splitext(os.fspath(path))[1].lower()
-    if ending not in (".csv", ".npz"):
+def _csv_only(path: Any) -> None:
+    """Raises for a file whose name does not end in .csv."""
+    if os.path.splitext(os.fspath(path))[1].lower() != ".csv":
         raise ValueError(
-            f"the file's name must end in .csv or .npz, got {path!r}"
+            f"the file's name must end in .csv, got {path!r}: save and load "
+            "write and read CSV files only"
         )
-    return ending[1:]
 
 
 def save(path: str | os.PathLike, trains: Iterable[Train]) -> None:
-    """Writes trains to a .csv or an .npz file, as the name ends.
+    """Writes trains to a .csv file.
 
     The times are written in full, so load returns the same floats. See
-    the module's docstring for the two formats. The file is written
-    whole or not at all: one that exists is replaced only by a complete
-    new one.
+    the module's docstring for the format. The file is written whole or
+    not at all: one that exists is replaced only by a complete new one.
 
     Args:
         path: The file; one that exists is replaced.
         trains: The Train objects; a (source, population) only once.
 
     Raises:
-        ValueError: For another ending, a source that is twice in one
-            population, or more trains or spikes than a file holds.
+        ValueError: For a name that does not end in .csv, a source that
+            is twice in one population, or more trains, spikes or bytes
+            than load reads. An old file is then as it was.
         TypeError: For what is no Train.
         OSError: If the file cannot be written; an old file is then as
             it was.
     """
-    trains = _trains(trains)
-    if _format(path) == "npz":
-        times = [time for train in trains for time in train.times_ms]
-        data = io.BytesIO()
-        np.savez(
-            data,
-            source=np.array([train.source for train in trains], dtype=str),
-            population=np.array(
-                [train.population for train in trains], dtype=str
-            ),
-            count=np.array([len(train.times_ms) for train in trains], "<i8"),
-            time_ms=np.array(times, dtype="<f8"),
-        )
-        _parts._written(pathlib.Path(path), data.getvalue())
-        return
+    _csv_only(path)
     text = io.StringIO(newline="")
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
-    for train in trains:
+    for train in _trains(trains):
         for time in map(repr, train.times_ms) if train.times_ms else ("",):
             writer.writerow((train.source, train.population, time))
-    _parts._written(pathlib.Path(path), text.getvalue().encode("utf-8"))
+    data = text.getvalue().encode("utf-8")
+    if len(data) > MAX_BYTES:
+        raise ValueError(
+            f"the file would have {len(data)} bytes, and load reads at most "
+            f"{MAX_BYTES}: write the trains to more than one file"
+        )
+    _parts._written(pathlib.Path(path), data)
 
 
 def _refuse(path: Any, why: str) -> ValueError:
@@ -308,7 +293,8 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
     """Reads a CSV file's rows; Train checks the names and the times."""
     times: dict[tuple[str, str], list[float]] = {}
     silent, spikes = set(), 0
-    with open(path, encoding="utf-8", newline="") as file:
+    # utf-8-sig: with or without a byte order mark, as Excel writes one
+    with open(path, encoding="utf-8-sig", newline="") as file:
         rows = csv.reader(file, strict=True)
         try:
             header = next(rows, [])
@@ -321,7 +307,7 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
             for number, row in enumerate(rows, start=2):
                 if len(row) != 3:
                     raise _refuse(path, f"row {number} has {len(row)} fields")
-                key, time = (row[0], row[1]), row[2]
+                key, time = (row[0], row[1]), row[2].strip(" ")
                 if key in silent or (not time and key in times):
                     raise _refuse(
                         path,
@@ -333,7 +319,8 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
                 elif not _TIME.fullmatch(time):
                     raise _refuse(
                         path,
-                        f"row {number}: {time!r} is no time as save writes one",
+                        f"row {number}: {time!r} is no time. A time is a "
+                        "decimal number in ms, for example 5.25 or 1e-05",
                     )
                 else:
                     spikes += 1
@@ -351,95 +338,8 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
     return tuple(Train(*key, value) for key, value in times.items())
 
 
-def _array(
-    packed: zipfile.ZipFile, info: zipfile.ZipInfo, kind: str, most: int
-) -> np.ndarray:
-    """Reads one array of an .npz file, its header checked first.
-
-    NumPy's own reader makes an array of the size that the header says
-    before it reads any data. Here the header is read alone (no code of
-    it runs: it is a literal), and the data only if the array is
-    one-dimensional, of the type `kind` ("<i8", "<f8", or "<U" for text
-    of 1 to MAX_NAME characters), of at most `most` entries, and exactly
-    as long as the member.
-
-    Raises:
-        ValueError: For anything else.
-    """
-    with packed.open(info) as member:
-        version = np.lib.format.read_magic(member)
-        if version not in ((1, 0), (2, 0)):
-            raise ValueError(f"an array of format {version}")
-        first = version == (1, 0)
-        read = np.lib.format.read_array_header_1_0
-        if not first:
-            read = np.lib.format.read_array_header_2_0
-        shape, _, dtype = read(member)
-        size = dtype.itemsize
-        text = kind == "<U" and 4 <= size <= 4 * MAX_NAME
-        if not (
-            len(shape) == 1
-            and shape[0] <= most
-            and (dtype.str == kind or (text and dtype.str.startswith("<U")))
-            and member.tell() + shape[0] * size == info.file_size
-        ):
-            raise ValueError(
-                f"{info.filename} must be one-dimensional, of type {kind}, "
-                f"with at most {most} entries and nothing after them; its "
-                f"header says {dtype.str} and {shape}"
-            )
-        data = member.read(shape[0] * size)
-    if len(data) != shape[0] * size:
-        raise ValueError(f"{info.filename} is cut off")
-    return np.frombuffer(data, dtype)
-
-
-def _load_npz(path: Any) -> tuple[Train, ...]:
-    """Reads an .npz file's arrays; Train checks the names and the times."""
-    kinds = {
-        "count": ("<i8", MAX_TRAINS),
-        "population": ("<U", MAX_TRAINS),
-        "source": ("<U", MAX_TRAINS),
-        "time_ms": ("<f8", MAX_SPIKES),
-    }
-    try:
-        with zipfile.ZipFile(path) as packed:
-            members = {m.filename: m for m in packed.infolist()}
-            names = sorted(m.filename for m in packed.infolist())
-            if "time_ms.npy" not in names:
-                raise _no_unit(path, names)
-            if names != [f"{name}.npy" for name in NPZ_ARRAYS]:
-                raise _refuse(
-                    path, f"its arrays must be {NPZ_ARRAYS}, got {names}"
-                )
-            if sum(m.file_size for m in members.values()) > MAX_BYTES:
-                raise _refuse(
-                    path, f"its arrays are larger than {MAX_BYTES} bytes"
-                )
-            count, population, source, time_ms = (
-                _array(packed, members[f"{name}.npy"], *kinds[name])
-                for name in NPZ_ARRAYS
-            )
-    except (OSError, zipfile.BadZipFile, EOFError, SyntaxError) as error:
-        raise _refuse(path, str(error)) from None
-    # as Python's whole numbers: a sum of int64 can wrap round
-    counts = count.tolist()
-    if not len(source) == len(population) == len(counts) or any(
-        not 0 <= k <= len(time_ms) for k in counts
-    ):
-        raise _refuse(path, "its arrays are not one entry for each train")
-    if sum(counts) != len(time_ms):
-        raise _refuse(path, "count does not add up to the number of times")
-    out, end = [], 0
-    names_of = zip(source.tolist(), population.tolist(), counts, strict=True)
-    for name, group, k in names_of:
-        out.append(Train(name, group, time_ms[end : end + k]))
-        end += k
-    return tuple(out)
-
-
 def load(path: str | os.PathLike) -> tuple[Train, ...]:
-    """Reads the trains of a .csv or an .npz file that save wrote.
+    """Reads the trains of a .csv file.
 
     The file is not trusted: see the module's docstring. Nothing of it is
     returned unless all of it passes.
@@ -451,18 +351,18 @@ def load(path: str | os.PathLike) -> tuple[Train, ...]:
         The trains, in the file's order.
 
     Raises:
-        ValueError: For another ending, a file larger than 64 MiB, one
-            whose times have no unit (no `time_ms`), another layout or
-            type, pickled data, or a train that Train refuses.
+        ValueError: For a name that does not end in .csv, a file larger
+            than 64 MiB, one whose times have no unit (no `time_ms`),
+            another layout, a time that is no decimal number, or a train
+            that Train refuses.
         OSError: If the file cannot be read.
     """
-    kind = _format(path)
+    _csv_only(path)
     size = os.path.getsize(path)
     if size > MAX_BYTES:
         raise _refuse(path, f"it has {size} bytes, more than {MAX_BYTES}")
     try:
-        trains = _load_npz(path) if kind == "npz" else _load_csv(path)
-        return _trains(trains)
+        return _trains(_load_csv(path))
     except (TypeError, ValueError) as error:
         if "is no file of spike times" in str(error):
             raise

@@ -1,5 +1,7 @@
 """A one-way chain of cells, linked by their spikes (#611)."""
 
+import warnings
+
 import numpy as np
 import pytest
 import test_trains
@@ -288,3 +290,80 @@ def test_a_link_with_an_event_in_the_run_or_a_silent_source_does_not_warn():
 @pytest.mark.repository("docs/")
 def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
     test_trains.check_examples("A chain of cells", tmp_path, monkeypatch)
+
+
+# The second review: one warning, through the route of the other warnings.
+
+
+def stimulus_warnings(call):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = call()
+    kept = [w for w in caught if w.category is msoaxon.StimulusWarning]
+    return result, [str(w.message) for w in kept]
+
+
+def late_chain(strength=120.0):
+    fibres = {name: trains.Train(name, "input", [15.0, 40.0]) for name in "fgh"}
+    links = [
+        link(name, cell, 0.5, strength) for name in fibres for cell in "ab"
+    ]
+    return chains.Chain(fibres | {"a": Two(), "b": Two()}, links)
+
+
+def test_links_that_give_no_input_warn_once_in_a_run():
+    _, texts = stimulus_warnings(lambda: late_chain().run(10.0))
+    assert len(texts) == 1  # six links give no input
+    assert "at or after the end" in texts[0]
+    assert "certain" not in texts[0]
+
+
+def test_a_link_of_strength_zero_does_not_warn():
+    _, texts = stimulus_warnings(lambda: late_chain(0.0).run(10.0))
+    assert texts == []
+
+
+def test_a_cell_that_fires_late_does_not_warn():
+    # the spike of a cell is a result, not an input with a unit to mistake
+    fibre = trains.Train("f", "input", [9.0])
+    chain = chains.Chain(
+        {"f": fibre, "a": Two(), "b": Two()},
+        [link("f", "a", 0.1), link("a", "b", hypothesis=True)],
+    )
+    runs, texts = stimulus_warnings(lambda: chain.run(10.0))
+    assert len(runs["a"].train.times_ms) == 1
+    assert runs["b"].events == ()
+    assert texts == []
+
+
+def warned_in_a_row(cell):
+    return len(late_chain().run(10.0))
+
+
+def test_the_warning_reaches_the_caller_of_a_batch_with_a_pool():
+    rows, texts = stimulus_warnings(
+        lambda: msoaxon.batch(warned_in_a_row, [Two(), Two()], workers=2)
+    )
+    assert [row["error"] for row in rows] == [None, None]
+    assert len(texts) >= 1
+    assert "at or after the end" in texts[0]
+
+
+class WithAxon(Multi):
+    """A Multi whose morphology is an attribute of the class."""
+
+    morph = multi.with_axon(ais_start=10.0)
+    node = 4
+
+    def __init__(self):
+        """Sets nothing: every setting is the class's."""
+
+
+def test_a_morphology_of_the_class_sets_the_sites():
+    fibre = trains.Train("f", "input", [5.0])
+    cell = WithAxon()
+    assert "morph" not in vars(cell)
+    chain = chains.Chain({"f": fibre, "s": cell}, [link("f", "s", site=46)])
+    assert chain.run(10.0)["s"].events[0].node == 46
+    with pytest.raises(ValueError, match="site"):
+        chains.Chain({"f": fibre, "s": cell}, [link("f", "s", site=47)])

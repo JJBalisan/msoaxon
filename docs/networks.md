@@ -42,16 +42,22 @@ cell 1 MSO left [5.321, 9.336]
 For a `Multi`, `site` is the cell's `node` (3 by default). Another
 `criterion` is a keyword, in mV.
 
-The file's name chooses the format:
+The file is a CSV file, and its name ends in `.csv`. The first row is
+`source,population,time_ms`. Then there is one row for each spike. A source
+without spikes has one row with an empty time, and no other row.
 
-| Ending | Layout |
-|---|---|
-| `.csv` | The first row is `source,population,time_ms`. Then one row for each spike. A source without spikes has one row with an empty time, and no other row. A time is written as Python writes a number, such as `5.25` or `1e-05`. |
-| `.npz` | NumPy's format, as `numpy.savez` writes it, with four arrays: `source` and `population` (one text for each train), `count` (its number of spikes, as 64-bit whole numbers) and `time_ms` (all times, train after train, as 64-bit floats). |
-
-Both keep every digit, so a file gives back the same numbers. `trains.save`
+`trains.save` writes a time as Python writes a number, such as `5.25` or
+`1e-05`. It keeps every digit, so a file gives back the same numbers. It
 writes a file whole or not at all: if it fails, a file that was there
 before is still as it was.
+
+`trains.load` also reads a time as other programs write a decimal number:
+`1E-05`, `+5.0`, `.5`, or with spaces around it. It reads a file with a
+UTF-8 byte order mark, as Excel writes one. It refuses `nan`, `inf`, `_`
+in a number and hex numbers.
+
+There is no NumPy file format. To use an array of times, make a `Train` of
+it: `trains.Train("cell 1", "MSO left", array)`.
 
 **The unit is part of the format.** Times are in ms, under the name
 `time_ms`. A file without that name is refused. msoaxon does not guess a
@@ -65,9 +71,9 @@ returns anything:
 - times that are finite, from 0 to 10^9 ms, and rising within a train;
 - a size of at most 64 MiB, 5 million spikes and 100 000 trains.
 
-It never loads pickled data. Such a file is refused, and nothing in it runs.
-In an `.npz` file it reads the header of each array first, and the data only
-if the type and the size are right.
+It reads text only. It never loads pickled data, and nothing in a file
+runs. `trains.save` refuses to write a file that is larger than
+`trains.load` reads.
 
 **Names are kept as they are.** A spreadsheet program reads a cell that
 starts with `=`, `+`, `-` or `@` as a formula. msoaxon does not change such
@@ -135,9 +141,11 @@ What to know:
   above.
 - **Units are yours to check.** Times and `delay` are in ms, `strength` in
   nS, the criterion in mV. msoaxon does not judge whether a number is
-  plausible. It warns in one case that is certainly a mistake: a link whose
-  source fires, and whose events would all start after the end of the run
-  (`msoaxon.StimulusWarning`). A delay of 500 for 500 µs does that.
+  plausible. It warns once in a run (`msoaxon.StimulusWarning`) if a link
+  from a fibre that fires gives no input: every event of it would start at
+  or after the end of the run. That can be what you want. It is also what
+  a delay of 500 for 500 µs gives. `runs[name].events` shows the events
+  that a cell got.
 - A link's `site` must be a compartment of its target. This is checked when
   the chain is made.
 - An event that would start at the end of the run or later is left out.

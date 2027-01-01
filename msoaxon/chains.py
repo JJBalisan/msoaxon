@@ -24,9 +24,10 @@ What a link stands for, and what msoaxon does not know:
   link that is marked so.
 
 Units are not checked against biology: delay and times are in ms, strength
-in nS, the criterion in mV. One mistake is certain and is reported
-(msoaxon.StimulusWarning): a link whose source fires, and whose events
-would all start after the end of the run.
+in nS, the criterion in mV. One thing is reported, once in a run
+(msoaxon.StimulusWarning): a link from a fibre that fires, whose events
+would all start at or after the end of the run. That can be meant, and
+it is also what a time or a delay in another unit gives.
 """
 
 import dataclasses
@@ -138,8 +139,6 @@ def _link_events(
 
     Link after link in the order given, spike after spike. An event that
     would start at t_end or later is left out: the run is over by then.
-    If that leaves a link whose source fires without any event, it warns
-    (msoaxon.StimulusWarning): a delay or the times are probably not in ms.
 
     Args:
         links: The links into one cell.
@@ -152,20 +151,35 @@ def _link_events(
     out = []
     for link in links:
         delay, strength, site = link.delay, link.strength, link.site
-        fired = spikes[link.source].times_ms
-        before = len(out)
-        for spike in fired:
+        for spike in spikes[link.source].times_ms:
             if _checks.starts_in_run(spike + delay, t_end):
                 out.append(synaptic.Event(spike + delay, site, strength))
-        if fired and len(out) == before:
-            _common.warn_outside(
-                f"the link from {link.source!r} to {link.target!r} gives no "
-                f"input: its source fires from {fired[0]:g} ms and its delay "
-                f"is {delay:g} ms, so every event would start after the end "
-                f"of the run ({t_end:g} ms). Times and delays are in ms.",
-                _common.StimulusWarning,
-            )
     return tuple(out)
+
+
+# one text for every run, so that it is shown once (_common.warn_deferred)
+_LATE = (
+    "a link from a fibre that fires gives no input: every event of it would "
+    "start at or after the end of the run. Times and delays are in ms. A "
+    "run's events (Run.events, Population.inputs) show what each cell got."
+)
+
+
+def _warn_late(
+    links: Iterable[Link], fibres: Mapping[str, trains.Train], t_end: float
+) -> None:
+    """Warns once if a link from a fibre that fires makes no event.
+
+    Not for a link of strength 0, which gives no input at any time, and
+    not for a link from a cell: when a cell fires is a result.
+    """
+    for link in links:
+        fired = fibres[link.source].times_ms if link.source in fibres else ()
+        # the times rise: if the first is late, all are
+        late = fired and not _checks.starts_in_run(fired[0] + link.delay, t_end)
+        if late and link.strength:
+            _common.warn_deferred(_LATE, _common.StimulusWarning)
+            return
 
 
 def _drive(
@@ -198,7 +212,9 @@ def _compartments(cell: models.Cell) -> int:
     """
     if isinstance(cell, models.Two):
         return constants.N_CPT
-    morph = multi._read_once(vars(cell).get("morph") or multi.LUMPED)
+    # the keywords of the cell's run: also a morphology of its class
+    given = models._resolve(cell).kw
+    morph = multi._read_once(given.get("morph") or multi.LUMPED)
     return morph.n
 
 
@@ -368,8 +384,9 @@ class Chain:
             ValueError: If t_end is not above 0, and as msoaxon.run.
 
         Warns:
-            msoaxon.StimulusWarning: For a link whose source fires, and
-                whose events would all start after the end of the run.
+            msoaxon.StimulusWarning: Once, if a link from a fibre that
+                fires has a strength above 0 and no event before the end
+                of the run.
         """
         _checks.finite("Chain.run", t_end=t_end, criterion=criterion)
         if not t_end > 0:
@@ -380,6 +397,7 @@ class Chain:
             for name, node in self.cells.items()
             if not _is_cell(node)
         }
+        _warn_late(self.links, spikes, t_end)
         runs = {}
         for name in self.order:
             events = (
