@@ -13,7 +13,9 @@ import numbers
 import operator
 import os
 import reprlib
+import signal
 import sys
+import threading
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -40,6 +42,79 @@ def scalar(value: Any) -> Any:
 def internal(module: str) -> bool:
     """Returns whether a module name is msoaxon's own."""
     return module == "msoaxon" or module.startswith("msoaxon.")
+
+
+def from_handler(error: BaseException) -> bool:
+    """Whether `error` came out of a signal handler.
+
+    One rule for every error that msoaxon catches (#646). A signal's
+    handler can raise an error of any class with any text while msoaxon
+    works, also one of msoaxon's own that it saved from an earlier call.
+    Such an error is the caller's, and goes back as it is.
+
+    Python calls a handler with the signal's number and the frame that it
+    interrupted, and the error then leaves the handler into that frame. So
+    the error is a handler's if a function in its traceback holds, as two
+    arguments side by side (also in *args), the number of a signal and the
+    frame of an entry further out in the same traceback. How the handler
+    is made does not matter: a method, a partial, a decorated function, an
+    object. Handlers run in the main thread only: in any other thread the
+    answer is no. Functions of msoaxon itself are not looked at.
+
+    A false no, and the error is then read as before: a handler written in
+    C, one that rebinds or deletes one of the two arguments before it
+    raises, one that takes them by keyword only or in another order, and
+    an error that a handler raised and another thread reads. A false yes
+    needs a function of the caller's that is given a signal's number and
+    then a frame that the error later passes, as a handler is.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    left: list[Any] = []  # the frames further out
+    step = error.__traceback__
+    while step is not None:
+        frame = step.tb_frame
+        step = step.tb_next
+        code = frame.f_code
+        name = frame.f_globals.get("__name__")
+        if (
+            left
+            # a handler takes two arguments or more, or *args
+            and (code.co_argcount > 1 or code.co_flags & inspect.CO_VARARGS)
+            and not (isinstance(name, str) and internal(name))
+        ):
+            held = frame.f_locals
+            names = code.co_varnames
+            given = [held.get(name) for name in names[: code.co_argcount]]
+            if code.co_flags & inspect.CO_VARARGS:
+                more = held.get(
+                    names[code.co_argcount + code.co_kwonlyargcount]
+                )
+                if type(more) is tuple:
+                    given += more
+            for number, there in zip(given, given[1:], strict=False):
+                if (
+                    type(there) is types.FrameType
+                    and isinstance(number, int)
+                    and type(number) is not bool  # True is 1
+                    and any(there is outer for outer in left)
+                    and number in signal.valid_signals()
+                ):
+                    return True
+        left.append(frame)
+    return False
+
+
+def let_handlers_pass() -> None:
+    """Raises the error being handled again if a signal handler raised it.
+
+    The first line of every `except` of msoaxon (tests/
+    test_handler_places.py looks): before the error is read, changed,
+    replaced, swallowed or taken for a reason to try again.
+    """
+    error = sys.exception()
+    if error is not None and from_handler(error):
+        raise  # noqa: PLE0704  (the caller's, as it is)
 
 
 MODE_ENV = "MSOAXON_MODE"
@@ -102,12 +177,14 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*args, **kw)
         except TypeError as error:
+            let_handlers_pass()
             better = _renamed(error, checked, kw, names)
             if better is None:
                 name_caller(error, found)
                 raise
             raise better from None
         except ValueError as error:
+            let_handlers_pass()
             name_caller(error, found)
             raise
 
@@ -561,6 +638,7 @@ def _text_converts(value: Any, whole: bool) -> bool:
     try:
         number = (int if whole else float)(value)
     except ValueError:
+        let_handlers_pass()
         return False
     if whole or math.isnan(number):  # "nan" is a nan
         return True
@@ -584,6 +662,7 @@ def _keeps(text: Any, number: float) -> bool:
     try:
         exact = decimal.Decimal(text.strip())
     except decimal.InvalidOperation:
+        let_handlers_pass()
         return False
     return exact.is_infinite() if math.isinf(number) else exact.is_zero()
 
@@ -788,6 +867,7 @@ def _hints(obj: Any) -> dict[str, Any]:
     try:
         return typing.get_type_hints(obj)
     except Exception:  # noqa: BLE001  (any name in an annotation may fail)
+        let_handlers_pass()
         return {}
 
 
@@ -1362,6 +1442,7 @@ def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return fn(*args, **kw)
         except TypeError as error:
+            let_handlers_pass()
             better = _renamed(error, named, kw, names)
             if better is None:
                 raise
@@ -1398,12 +1479,14 @@ def numbers_first(
         try:
             return fn(*args, **kw)
         except TypeError as error:
+            let_handlers_pass()
             better = _renamed(error, checked, kw, names)
             if better is None:
                 name_caller(error, found)
                 raise
             raise better from None
         except ValueError as error:
+            let_handlers_pass()
             name_caller(error, found)
             raise
 
@@ -1423,6 +1506,7 @@ def numbers_first(
         try:
             return fn(*args, **kw)
         except (TypeError, ValueError) as error:
+            let_handlers_pass()
             name_caller(error, found)
             raise
 
@@ -1533,6 +1617,7 @@ def _fields_of(obj: Any, cls: type, name: str, where: str) -> None:
         try:
             _plain_field(cls, name, where, field, value, whole, single)
         except TooDeepError:
+            let_handlers_pass()
             if id(cls) not in PARTLY_USED:
                 raise
     for field, expected in others:
@@ -1570,6 +1655,7 @@ def _plain_field(
     try:
         only_plain(field, value, cls.__name__, whole=whole, single=single)
     except (TypeError, ValueError) as error:
+        let_handlers_pass()
         settle(error)
         raise
 
@@ -1775,12 +1861,15 @@ def field_1x(cls: type, obj: Any, field: str) -> Any:
         try:
             return getattr(obj, field)
         except AttributeError:
+            let_handlers_pass()
             try:
                 getattr(obj, old)
             except AttributeError:
+                let_handlers_pass()
                 if not _is_there(obj, old):
                     old = None
             except Exception:  # noqa: BLE001, S110  (it is there, and fails)
+                let_handlers_pass()
                 pass
             if old is None:
                 raise
@@ -1814,6 +1903,7 @@ def _converted(cls: type, obj: Any) -> Any:
         try:
             value = field_1x(cls, obj, f.name)
         except AttributeError:
+            let_handlers_pass()
             if _is_there(obj, f.name):
                 raise  # the field is there: an error of its property
             if f.default is dataclasses.MISSING:
@@ -1846,6 +1936,7 @@ def _converted_field(where: str, field: str, kind: type, value: Any) -> Any:
     try:
         items = iter(value)
     except TypeError as error:
+        let_handlers_pass()
         raise TypeError(
             f"events must be a list or a tuple of events, got {shown(value)} "
             f"(events of {where}.of())"
@@ -1857,6 +1948,7 @@ def _converted_field(where: str, field: str, kind: type, value: Any) -> Any:
             try:
                 made[id(item)] = _converted(kind, item)
             except Exception as error:
+                let_handlers_pass()
                 error.add_note(f"(events[{i}] of {where}.of())")
                 raise
     return tuple(made[id(item)] for item in items)
@@ -1952,8 +2044,10 @@ def number_1x(**values: Any) -> None:
             if not isinstance(held, np.ndarray):
                 float(held)
         except OverflowError:  # an int past any float: a number
+            let_handlers_pass()
             pass
         except TypeError:
+            let_handlers_pass()
             raise ValueError(
                 f"{name} must be a number, got {value!r}"
             ) from None
@@ -2028,8 +2122,10 @@ def number(name: str, value: Any) -> float | None:
         if not isinstance(held, np.ndarray):
             return float(held)
     except OverflowError:  # an int past any float: a number
+        let_handlers_pass()
         pass
     except TypeError:
+        let_handlers_pass()
         raise ValueError(f"{name} must be a number, got {value!r}") from None
     return None
 
@@ -2119,6 +2215,7 @@ def default_rng(seed: Any) -> np.random.Generator:
     try:
         return np.random.default_rng(seed)
     except TypeError:
+        let_handlers_pass()
         if isinstance(seed, np.random.RandomState):
             return np.random.Generator(seed._bit_generator)
         raise
@@ -2249,6 +2346,7 @@ def _not_finite(value: Any) -> Any:
             if all(map(math.isfinite, value)):
                 return _FINE
         except (TypeError, OverflowError):  # nested, None, a huge int
+            let_handlers_pass()
             pass
         for item in value:
             bad = _not_finite(item)
@@ -2430,6 +2528,7 @@ def as_arrays(*values: Any) -> tuple[Any, ...]:
             try:
                 made = np.asarray(value)
             except (ValueError, TypeError, OverflowError):  # ragged, 10**400
+                let_handlers_pass()
                 return values
             if made.dtype.kind not in "fiu":
                 return values

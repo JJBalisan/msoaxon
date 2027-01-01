@@ -138,7 +138,7 @@ jobs:
           done
           # its own tests, all but the slow ones: a test that needs a left-out
           # file fails here until it is marked `repository`
-          uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py
+          uv pip install --python venv-3.14/bin/python pytest pytest-xdist h5py pyyaml
           cd msoaxon-*/
           # the tests have to import the installed package, so its source goes
           # out of their way; the two must hold the same files

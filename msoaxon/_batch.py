@@ -175,6 +175,7 @@ def _hint(
                     f"{name!r}. {said}"
                 )
     except Exception:  # noqa: BLE001
+        _checks.let_handlers_pass()
         # Deliberate: the hint is an aid, and must never take the place of
         # the real error. _owned makes this unreachable for what the caller
         # defines (it is tested without this guard); only Exception, since
@@ -214,6 +215,7 @@ def checked(
         seeded = "seed" in sig.parameters
         sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
     except (TypeError, ValueError):
+        _checks.let_handlers_pass()
         hint = _hint(quantity, kw)
         if hint is None:
             raise  # Python's own refusal, as for any quantity not msoaxon's
