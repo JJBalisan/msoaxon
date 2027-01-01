@@ -6,6 +6,7 @@ given no criterion takes a Cell's own, 23.5 mV; a Multi and a Two keep
 10 mV.
 """
 
+import contextlib
 import copy
 import dataclasses
 import inspect
@@ -23,6 +24,7 @@ from msoaxon import (
     _cell,
     _common,
     _general_cell,
+    _parts,
     chains,
     channels,
     coincidence,
@@ -499,3 +501,274 @@ def test_the_private_cell_takes_a_nested_mapping_of_any_kind():
     assert np.array_equal(
         msoaxon.run(cell, *STEP)[1], msoaxon.run(want, *STEP)[1]
     )
+
+
+# --- review c622: what a cell is given --------------------------------------
+
+
+def test_the_marked_default_is_saved_and_comes_back_as_itself(tmp_path):
+    assert _parts._unpack(_parts._pack(somatic.FACTOR)) is somatic.FACTOR
+    msoaxon.batch_part(
+        somatic.rheobase_current,
+        [msoaxon.Two()],
+        *(tmp_path / "parts", 0, 1),
+        workers=1,
+        criterion=somatic.FACTOR,
+    )
+    (row,) = msoaxon.join_batch(tmp_path / "parts")
+    assert row["error"] is None
+    assert row["value"] == somatic.rheobase_current(msoaxon.Two())
+
+
+@pytest.mark.parametrize("cell", [msoaxon.Multi(), msoaxon.Two()])
+def test_the_height_of_a_multi_or_a_two_is_a_plain_ten(cell):
+    height = models._height(cell, _common.FACTOR)
+    assert (type(height), height) == (float, 10.0)
+    assert models._height(small(), _common.FACTOR) == 23.5
+    assert models._code(_common.FACTOR) == "10.0"
+
+
+def test_a_ten_that_the_caller_gave_a_cell_is_in_the_message():
+    drifting = small(v0=-88.0)  # rises more than 10 mV with no input
+    somatic.rheobase_current(drifting)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        somatic.rheobase_current(drifting, criterion=10.0)
+    assert ", criterion=10.0)" in str(caught.value)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        coincidence.coincident_threshold(drifting, 0.1, criterion=10.0)
+    assert "delay=0.1, criterion=10.0)" in str(caught.value)
+
+
+def test_a_ten_that_the_caller_gave_a_multi_is_its_default_still():
+    assert coincidence._is_default(_common.FACTOR, _common.FACTOR)
+    multi = models._resolve(msoaxon.Multi())
+    assert coincidence._own_height(multi, 10.0)
+    assert coincidence._own_height(multi, 10)
+    assert not coincidence._own_height(multi, 23.5)
+    cell = models._resolve(small())
+    assert coincidence._own_height(cell, 23.5)
+    assert not coincidence._own_height(cell, 10.0)
+
+
+def _klt(**given):
+    return [{"channel": F["klt"], **given}]
+
+
+# (a cell that is taken, the same with True for 1 or False for 0)
+BOOLS = [
+    ({"g_pas": 1.0}, {"g_pas": True}),
+    ({}, {"sections": [{**SOMA, "nseg": True}, AXON]}),
+    ({}, {"sections": [SOMA, {**AXON, "parent": True}]}),
+    (
+        {"sections": [{**SOMA, "L": 1.0}, AXON]},
+        {"sections": [{**SOMA, "L": True}, AXON]},
+    ),
+    ({"channels": _klt(gbar=1.0)}, {"channels": _klt(gbar=True)}),
+    (
+        {"channels": _klt(g=[1.0, 0.0, 0.0, 0.0])},
+        {"channels": _klt(g=[True, False, False, False])},
+    ),
+    (
+        {"g_pas": {"rule": "constant", "gbar": 1.0}},
+        {"g_pas": {"rule": "constant", "gbar": True}},
+    ),
+    ({"Ra": 1.0}, {"Ra": True}),
+    ({"celsius": 1.0}, {"celsius": True}),
+    ({"node": 1}, {"node": True}),
+]
+
+
+@pytest.mark.parametrize(("good", "bad"), BOOLS)
+def test_a_bool_is_no_number_of_a_cell_whatever_was_built_before(good, bad):
+    with pytest.warns() if "Ra" in good else contextlib.nullcontext():
+        taken = small(**good)
+    assert _cell.built.cache_info().currsize == 1
+    with pytest.raises(TypeError):
+        small(**bad)
+    assert taken == small(**good)
+
+
+def test_one_and_one_point_nought_are_not_built_as_each_other():
+    small()
+    with pytest.raises((TypeError, ValueError)):
+        small(sections=[SOMA, {**AXON, "nseg": 3.5}])
+    kinds = _cell._kinds(small(sections=[{**SOMA, "nseg": 1.0}, AXON]))
+    assert kinds != _cell._kinds(small())
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "kind"),
+    [
+        ("v0", -68.0, float),
+        ("ena", 69.0, float),
+        ("ek", -90.0, float),
+        ("celsius", 35.0, float),
+        ("tol", 1e-7, float),
+        ("node", 4, int),
+    ],
+)
+def test_a_number_in_an_array_or_of_numpy_is_the_number(name, value, kind):
+    want = small(**{name: value})
+    for given in (np.array(value), np.float32(value), np.int16(value)):
+        if kind is float and given.dtype.kind != "f" and value != int(value):
+            continue
+        cell = small(**{name: given})
+        assert type(getattr(cell, name)) in (float, int)
+        assert hash(cell) is not None
+        if float(given) == value:
+            assert cell == want
+    assert type(small(**{name: np.array(value)}).__getattribute__(name)) is kind
+
+
+MASKED = [
+    {"g_pas": np.ma.masked_array([5e-5] * 4, mask=[True, False, False, False])},
+    {"g_pas": np.ma.masked_array(5e-5, mask=True)},
+    {"g_pas": np.ma.masked_array([5e-5] * 4)},
+    {
+        "channels": [
+            {
+                "channel": F["klt"],
+                "gbar": np.ma.masked_array([0.015] * 4, mask=[1, 0, 0, 0]),
+            }
+        ]
+    },
+    {"sections": [{**SOMA, "L": np.ma.masked_array(20.0, mask=True)}, AXON]},
+    {"Ra": np.ma.masked_array([150.0] * 4, mask=[True, False, False, False])},
+    {"e_pas": np.ma.masked_array(-68.0, mask=True)},
+    {"v0": np.ma.masked_array(-68.0, mask=True)},
+    {"celsius": np.ma.masked_array(35.0, mask=True)},
+    {"tol": np.ma.masked_array(1e-7, mask=True)},
+    {"node": np.ma.masked_array(4, mask=True)},
+    {"ena": np.ma.masked_array(69.0, mask=True)},
+]
+
+
+@pytest.mark.parametrize("changes", MASKED)
+def test_a_masked_array_is_refused(changes):
+    (name,) = changes
+    with pytest.raises((TypeError, ValueError), match=f"{name}.*masked"):
+        small(**changes)
+
+
+def test_g_takes_no_rule_and_says_what_is_below_nought_in_ns():
+    rule = {"rule": "constant", "gbar": 100.0}
+    with pytest.raises(TypeError, match=r"channels\[1\]: g must be one num"):
+        small(channels=[{"channel": F["klt"], "g": rule}])
+    with pytest.raises(ValueError, match=r"channels\[1\]: g: .*-5\.0 nS"):
+        small(channels=[{"channel": F["klt"], "g": -5.0}])
+
+
+def test_a_density_that_is_given_is_checked_where_the_role_leaves_it_out():
+    entry = {"channel": F["na"], "gbar": [-999.0, 0.4, 0.4, 0.4]}
+    with pytest.raises(ValueError, match="compartment 1 must be 0 or above"):
+        small(channels=[{**entry, "role": "axon"}])
+    with pytest.raises(ValueError, match="finite"):
+        small(channels=[{**entry, "gbar": [math.inf, 0.4, 0.4, 0.4]}])
+    whole = [0.0, 1.0, 1.0, 1.0]
+    with pytest.raises(ValueError, match=r"g: .*compartment 1 .*-1\.0 nS"):
+        small(
+            channels=[
+                {"channel": F["na"], "g": [-1.0, 1, 1, 1], "role": "axon"}
+            ]
+        )
+    small(channels=[{"channel": F["na"], "g": whole, "role": "axon"}])
+
+
+def test_a_rule_is_asked_only_where_its_role_is():
+    # below 0 in the soma alone, which the role leaves out
+    rule = {"rule": "line", "gbar": -0.001, "slope": 0.0002}
+    sections = [SOMA, DEND]
+    entry = {"channel": F["klt"], "gbar": rule, "role": "dendrite"}
+    cell = small(sections=sections, channels=[entry], node=1)
+    density = _cell.built(cell)[0]["channels"][0]["density"]
+    assert sorted(density) == [1, 2, 3, 4, 5]
+    middles = 10.0 + 10.0 * np.arange(5) + 5.0
+    want = 10.0 * (-0.001 + 0.0002 * middles)
+    assert [density[k] for k in range(1, 6)] == pytest.approx(want)
+    with pytest.raises(ValueError, match=r"channels\[1\]: gbar"):
+        small(sections=sections, channels=[{**entry, "role": None}], node=1)
+
+
+def test_a_channel_twice_in_one_compartment_is_refused():
+    twice = [{"channel": F["na"], "gbar": 0.2, "role": "axon"}] * 2
+    text = (
+        r"channels\[2\]: the channel na is in compartment 2 already, by "
+        r"channels\[1\]\. Give one entry per place"
+    )
+    with pytest.raises(ValueError, match=text):
+        small(channels=twice)
+    with pytest.raises(ValueError, match="na is in compartment 2 already"):
+        small(channels=[twice[0], {"channel": F["na"], "gbar": 0.02}])
+    small()  # the axon and the soma: two places
+
+
+CELLS_WORDS = [
+    ({"Ra": 0.0}, "Ra must be above 0 in every compartment"),
+    ({"Ra": [150.0, 150.0]}, "Ra must have one number per compartment: 4"),
+    ({"cm": -1.0}, "cm must be above 0 in every compartment"),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 0.4, "version": "nope"}]},
+        r"channels\[1\]: na has no version 'nope'",
+    ),
+    (
+        {"channels": [{"channel": F["klt"], "g": 1e-6}] * 65},
+        "channels must be a list of at most 64 dicts, got 65",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changes", "text"), CELLS_WORDS)
+def test_a_message_is_in_the_words_of_a_cell(changes, text):
+    with pytest.raises(ValueError, match=text) as caught:
+        small(**changes)
+    for private in ("cylinders", "gbar_lk", "cell:", "[0]"):
+        assert private not in str(caught.value)
+
+
+def test_a_warning_is_in_the_words_of_a_cell():
+    with pytest.warns(UserWarning) as caught:
+        small(g_pas=20.0)
+    (text,) = [str(w.message) for w in caught if "S/cm^2" in str(w.message)]
+    assert text.startswith("g_pas of compartment 1 is 20.0 S/cm^2, outside")
+    assert "cylinders" not in text
+    assert "gbar_lk" not in text
+    with pytest.warns(UserWarning, match=r"gbar_lk of part 1 .*cylinders\(\)"):
+        msoaxon.multi.cylinders(
+            parents=[], L=[20.0], diam=[20.0], Ra=150.0, cm=1.0, gbar_lk=20.0
+        )
+
+
+def test_a_run_s_keyword_of_a_multi_is_not_said_to_be_the_cell_s():
+    text = "unexpected keyword argument 'model_type': a Cell has no model_type"
+    with pytest.raises(TypeError, match=text) as caught:
+        msoaxon.run(small(), *STEP, model_type="passive")
+    assert "_simulate" not in str(caught.value)
+    with pytest.raises(TypeError, match=r"as in Cell\(v0=-60.0\)"):
+        msoaxon.run(small(), *STEP, v0=-60.0)
+
+
+def test_a_class_derived_from_cell_is_told_of_cell(tmp_path):
+    class Mine(msoaxon.Cell):
+        pass
+
+    with pytest.raises(TypeError, match="must be Cell itself, not a subclass"):
+        msoaxon.batch_part(
+            somatic.rheobase_current,
+            [Mine(**GIVEN)],
+            *(tmp_path / "parts", 0, 1),
+            workers=1,
+        )
+
+
+def test_a_cell_s_copy_of_a_channel_file_is_its_own():
+    file = copy.deepcopy(F["klt"])
+    cell = small(channels=[{"channel": file, "gbar": 0.015}])
+    kept = copy.deepcopy(file)
+    want = msoaxon.run(cell, *STEP)[1]
+    object.__setattr__(file, "name", "other")
+    object.__setattr__(file, "default", "none")
+    (held,) = [dict(entry)["channel"] for entry in cell.channels]
+    assert held is not file
+    assert held == kept
+    _cell.built.cache_clear()
+    assert np.array_equal(msoaxon.run(cell, *STEP)[1], want)

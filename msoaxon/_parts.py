@@ -32,6 +32,7 @@ from msoaxon import (
     _batch,
     _channel_file,
     _checks,
+    _common,
     _fast,
     _namespaces,
     _parallel,
@@ -42,6 +43,8 @@ from msoaxon import (
 )
 
 _ATOMS = (str, int, bool)  # as they are in JSON
+# floats saved by their bits, each under its own name
+_FLOATS = (float, synaptic.DefaultTEnd, _common._PapersHeight)
 _LIMIT = 64 * 1024 * 1024  # the most bytes of one row, or of one manifest
 _DTYPES = {np.dtype(kind).str for kind in np.typecodes["AllInteger"] + "?efdFD"}
 _NAME = re.compile(r"(0|[1-9][0-9]*)(\.json|-[0-9a-f]{16}\.rows)")
@@ -149,7 +152,7 @@ def _pack(value: Any, name: str = "") -> Any:  # noqa: PLR0911, PLR0912
     kind = type(value)
     if value is None or any(kind is c for c in _ATOMS):
         return value
-    if kind is float or kind is synaptic.DefaultTEnd:
+    if any(kind is c for c in _FLOATS):
         return [kind.__name__, struct.pack(">d", value).hex()]
     if kind is complex:
         return ["complex", struct.pack(">dd", value.real, value.imag).hex()]
@@ -224,8 +227,10 @@ def _unpack(value: Any) -> Any:  # noqa: PLR0911
     if value is None or any(type(value) is c for c in _ATOMS):
         return value
     match value:
-        case ["float" | "DefaultTEnd" as kind, str(bits)]:
+        case ["float" | "DefaultTEnd" | "_PapersHeight" as kind, str(bits)]:
             number = struct.unpack(">d", bytes.fromhex(bits))[0]
+            if kind == "_PapersHeight":  # the default itself, as it was
+                return _common.FACTOR
             return number if kind == "float" else synaptic.DefaultTEnd(number)
         case ["complex", str(bits)]:
             return complex(*struct.unpack(">dd", bytes.fromhex(bits)))
@@ -554,8 +559,11 @@ def _described(
     for i, cell in enumerate(cells):
         kind = models._own_kind(cell)
         if kind is None:
+            base = models._class_kind(cell)
+            papers = base is None or base.name in ("multi", "two")
+            own = "Multi or Two" if papers else base.cls.__name__
             raise TypeError(
-                f"cells of batch_part must be Multi or Two itself, "
+                f"cells of batch_part must be {own} itself, "
                 f"not a subclass, got {type(cell).__name__}"
             )
         reason = kind.lack(models._PARTS, "batch_part", cell)
