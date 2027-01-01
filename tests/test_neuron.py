@@ -16,12 +16,21 @@ NEURON's tolerance a hundred times smaller, so what is left is msoaxon's
 own tolerance. With 1 % more KLT at the soma the two are 0.04 to 0.9 mV
 apart, 38 to 1440 times the tolerance.
 
-To see the job turn red, start nightly.yml by hand with neuron_plant
-(NEURON_PLANT=1 here): the cell that NEURON gets then has that 1 % more
-KLT, and the six comparisons fail.
+WARM is a cell for what the other three do not use: 30 C, the h of
+Khurana 2011 and an M current (a linoid, rates alpha and beta), and an
+axon that starts at another voltage than the soma. It has not run with
+NEURON yet: its first run is the job's on GitHub, and the numbers above
+are not of it.
+
+To see the job turn red, start nightly.yml by hand on a branch, never on
+main, with neuron_plant (NEURON_PLANT=1 here): the cell that NEURON gets
+then has that 1 % more KLT, and the comparisons fail. The red run opens
+an issue (nightly-report.yml).
 """
 
+import copy
 import os
+import re
 import warnings
 
 import neuron_cell
@@ -31,9 +40,21 @@ import rebuilt_cells
 import rebuilt_compare as compare
 import test_rebuilt_cells as core
 
-from msoaxon import _general, models
+from msoaxon import _channel_file, _general, models, multi
 
-CELLS = ("Multi, rebalanced", "Multi, dendrites", "Two")
+WARM = "Multi, 30 C, Khurana 2011 h, M current, axon at its own rest"
+OWN = {
+    WARM: lambda: models.Multi(
+        v0=-60.0,
+        membrane={
+            **multi.KHURANA_2011_H,
+            **{"temperature": 30.0, "rebalance_rest": True},
+            **{"axon_rest": -66.0, "soma_m_density": 1.0},
+            "node_m_density": 1.0,
+        },
+    )
+}
+CELLS = ("Multi, rebalanced", "Multi, dendrites", "Two", WARM)
 SHARE = 0.1  # of #623's rule: the tolerance of this comparison
 # of the tolerance: the least that a planted error must show; seen 38
 PLANTED = 10.0
@@ -44,21 +65,101 @@ def _made(name):
     """core.made() without the cells' warnings of their rest."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        if name in OWN:
+            cell = OWN[name]()
+            return cell, rebuilt_cells.of(cell)
         return core.made(name)
+
+
+def _eval(text, **names):
+    """A piece of neuron_cell's own NMODL text as Python reads it."""
+    names = {"exp": np.exp, "fabs": np.abs, **names}
+    source = text.replace("^", "**")
+    return eval(source, {"__builtins__": {}}, names)  # noqa: S307
+
+
+def _linoid(x):
+    """The FUNCTION linoid of the mod files, from its text as it is."""
+    form = (
+        r"FUNCTION linoid\(x\) \{\s*if \((.+?)\) \{\s*linoid = (.+?)\s*"
+        r"\} else \{\s*linoid = (.+?)\s*\}\s*\}\s*"
+    )
+    test, small, large = re.fullmatch(form, neuron_cell._LINOID).groups()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(_eval(test, x=x), _eval(small, x=x), _eval(large, x=x))
 
 
 def _curve(text, v):
     """An NMODL expression of neuron_cell at the voltages v, by Python."""
+    return _eval(text, linoid=_linoid, v=v)
 
-    def linoid(x):
-        series = 1.0 + x / 2.0
-        with np.errstate(divide="ignore", invalid="ignore"):
-            return np.where(np.abs(x) < 1e-6, series, x / (1.0 - np.exp(-x)))
 
-    names = {"exp": np.exp, "linoid": linoid, "v": v}
-    # the text is neuron_cell's own: numbers, v, + - * / ^, exp, linoid
-    source = text.replace("^", "**")
-    return eval(source, {"__builtins__": {}}, names)  # noqa: S307
+def test_the_linoid_of_the_mod_files_is_x_over_1_minus_exp_of_minus_x():
+    x = np.array([-30.0, -1.0, -1e-5, -1e-7, 0.0, 1e-9, 2e-6, 0.5, 40.0])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        exact = np.where(x == 0.0, 1.0, x / -np.expm1(-x))
+    np.testing.assert_allclose(_linoid(x), exact, rtol=1e-11)
+    used = [
+        name
+        for name, channel in rebuilt_cells.FILES.items()
+        if "linoid("
+        in neuron_cell.mod_text(channel.version(), 1.0).split(
+            "FUNCTION linoid"
+        )[0]
+    ]
+    assert sorted(used) == ["ih_khurana_2011", "kv7"]
+
+
+def test_a_power_of_a_sigmoid_is_in_the_text():
+    raw = copy.deepcopy(rebuilt_cells.RAW["klt"])
+    raw["versions"]["code"]["gates"]["w"]["inf"]["power"] = 2.0
+    gate = _channel_file.parse(raw, "klt").version().gates["w"]
+    plain = rebuilt_cells.FILES["klt"].version().gates["w"]
+    v = np.linspace(-120.0, 60.0, 361)
+    inf, _ = neuron_cell.gate_text(gate, 1.0)
+    assert "^(2.0)" in inf
+    np.testing.assert_allclose(_curve(inf, v), gate.inf(v), rtol=1e-11)
+    np.testing.assert_allclose(_curve(inf, v), plain.inf(v) ** 2, rtol=1e-11)
+
+
+def _taus(placed):
+    """Each time constant of a cell's mod files: (entry, gate) -> text."""
+    return {
+        (i, name): text
+        for i, (_, mod, _, _) in enumerate(placed)
+        for name, text in re.findall(r"(\w+)_tau = (.+)", mod)
+    }
+
+
+@pytest.mark.parametrize(("celsius", "q10"), [(25.0, 3.0), (45.0, 2.0)])
+def test_a_cell_s_temperature_is_in_its_time_constants(celsius, q10):
+    """Every time constant is the file's over q10 ** ((T - 35) / 10)."""
+    _, rebuilt = _made("Multi, rebalanced")
+    warm = {**rebuilt.data, "temperature_c": celsius, "q10": q10}
+    placed = neuron_cell._placed(warm, rebuilt.files)
+    plain = neuron_cell._placed(rebuilt.data, rebuilt.files)
+    rate = q10 ** ((celsius - 35.0) / 10.0)
+    v = np.linspace(-120.0, 60.0, 361)
+    texts, at_35 = _taus(placed), _taus(plain)
+    assert len(texts) == len(at_35) >= 6  # Na 2, KHT 1, KLT 2, h 1
+    for key, text in texts.items():
+        np.testing.assert_allclose(
+            _curve(text, v) * rate, _curve(at_35[key], v), rtol=1e-12
+        )
+    for (suffix, _, e_mv, _), (was, _, e_was, _) in zip(
+        placed, plain, strict=True
+    ):
+        assert suffix != was and e_mv == e_was
+
+
+def test_the_warm_cell_is_what_the_other_cells_are_not():
+    _, rebuilt = _made(WARM)
+    data = rebuilt.data
+    assert data["temperature_c"] == 30.0
+    used = {entry["channel"] for entry in data["channels"]}
+    assert {"ih_khurana_2011", "kv7"} <= used
+    rest = np.asarray(data["rest_mv"])
+    assert rest.min() < -65.0 and rest.max() == -60.0
 
 
 def _versions():
@@ -74,7 +175,8 @@ def test_the_generated_curves_are_the_files():
     """Each gate's NMODL text gives the file's own curves.
 
     At 361 voltages from -120 to 60 mV, which has the midpoints where a
-    linoid is 0 / 0, and with the rate of 35 C and of 25 C.
+    linoid is 0 / 0, and with the rate of 35 C and of 25 C. A linoid is
+    the text of the mod files' own FUNCTION (_linoid).
     """
     assert neuron_cell.FILES_C == _general.FILES_C
     assert neuron_cell.Q10 == _general.Q10

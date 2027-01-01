@@ -14,7 +14,8 @@ on:
       neuron_plant:
         description: >-
           Give NEURON a cell with 1 % more KLT at the soma: the job
-          `neuron` must then fail (#635)
+          `neuron` must then fail (#635). Start it on a branch, never on
+          main: the red run opens an issue (nightly-report.yml)
         type: boolean
         default: false
 
@@ -156,7 +157,8 @@ jobs:
   # group and not in uv.lock, and its version is pinned here. Its wheels are
   # for Linux and macOS; nrnivmodl compiles the generated mod files with the
   # runner's gcc. Without NEURON these tests skip, so a skip fails this job.
-  # To see it turn red, start this workflow by hand with neuron_plant.
+  # To see it turn red, start this workflow by hand with neuron_plant, on
+  # a branch and never on main: the red run opens an issue.
   neuron:
     if: github.ref_type != 'tag'
     runs-on: >-
