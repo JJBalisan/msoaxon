@@ -181,17 +181,14 @@ goes back to about −68 mV within 5 ms, and from a v0 of about −62 mV up
 that start fires a spike in its far axon; other settings can change both
 (with `klt_to_leak="chord"` from −60 mV the soma falls to −81.7 mV and no
 spike is fired). A search (a threshold, a rheobase, a window) refuses a
-cell that fires so, with `FiresWithoutInputError`: it looks at every
+cell that fires so, with `FiresWithoutInputError`. It looks at every
 compartment before the input starts, not only at the cell's `node`, and
-counts one as having crossed the criterion if it has risen above its own
-starting voltage, and above the soma by more than it stood above it at the
-start, both by more than the criterion (a criterion on voltages: a slow
-drift that large is refused too, and a spike with which the soma rises can
-be missed). A cell at rest whose far axon rests above its soma is not
-refused by this, nor one whose soma only falls; the older check at the
-cell's own `node` has no such allowance, and refuses
+counts as a spike a rise of at least 30 mV above the compartment's own
+starting voltage with an upstroke of at least 100 mV/ms, whatever the
+search's criterion is. A slow drift is searched, with the warning
+above. So is a cell at rest whose axon rests above its soma, such as
 `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
-rests 11.82 mV above its soma. `ap_amplitude` measures a
+rests 11.82 mV above it. `ap_amplitude` measures a
 cell off its rest by `peak_above_rest` from the soma's voltage just before
 the step, since the soma has left v0 by then; where the cell starts at
 rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:
@@ -578,17 +575,18 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of the same scipy runs, except
-for the
-45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
-(`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
-of 1e-10 they are 0.011 and 0.009 mV. The same runs against
-version 2's solver (2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) are within
-0.0007 mV for `two_node3`, 0.007 mV for `multi` and 0.02 mV for every other
-variant, again except for the 45-compartment Kv7 variants' spikes: 0.106 and
-0.095 mV. The files themselves ask for a fixed step of 0.5 µs, and NEURON then
-uses a first-order method: the axon's spike is up to 1.5 mV (`two_node3`) and
-11 mV (`multi`, node 45) off, everything else up to 0.17 mV.
+by hand for every variant, is within 0.0007 mV of msoaxon's own voltages
+(version 2's solver, 2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) for
+`two_node3`, 0.007 mV for `multi` and 0.02 mV for every other variant, except
+for the 45-compartment Kv7 variants' spikes at node 45: 0.106 (`klt_density`)
+and 0.095 mV (`jing_21.9nS`). The files themselves ask for a fixed step of
+0.5 µs, and NEURON then uses a first-order method: the axon's spike is up to
+1.5 mV (`two_node3`) and 11 mV (`multi`, node 45) off, everything else up to
+0.17 mV.
+
+Against the scipy runs of the table, the same runs in NEURON are within
+0.02 mV, with the same exception: 0.10 and 0.09 mV. That is NEURON's
+integration error: at a tolerance of 1e-10 they are 0.011 and 0.009 mV.
 
 On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
 fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
@@ -598,7 +596,11 @@ container.
 `scripts/neuroml_deposit.py` builds the folder that is published: every variant
 with msoaxon's own voltage curves and check files for Open Source Brain's OMV, a
 README, the licence (`GPL-3.0-only`), the metadata for citing it and checksums.
-The steps of publishing are at the top of the script.
+The steps of publishing are at the top of the script. The folder will be a
+repository of its own, `JJBalisan/msoaxon-neuroml` on GitHub, and a record on
+Zenodo. Neither exists yet. Besides the sources of the two models, the folder
+cites Scott et al. 2010 and Jing et al. 2025, which its `scott_na`,
+`klt_to_m` and `kv7_deprivation` variants take values from.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The
@@ -691,8 +693,16 @@ input.
 
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
-the axon stood the criterion above the soma and above its own start (#506). It
-can also come from an input at the soma: with a short AIS
+the axon stood the criterion above the soma and above its own start at one
+moment (#506). That must come from the input: the cell is run once more without
+it, and only what stands the criterion higher than in that run counts (#476). A
+spike that the input only moves to another time does not. To tell, the peaks of
+the two runs are matched by height, the highest with the highest and so on, and
+one of them must be the criterion above its match. So a drift, a spike or
+repeated firing that the axon has by itself also gives `inf`: with
+`Multi(v0=-60.0)`, `events=synaptic.PairSource(start=0.1)` and `ceiling=0.3` the
+answer is `inf`, although compartment 45 spikes. The error can
+also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the
 criterion by the input alone, with no spike. `inf` stays the answer where no

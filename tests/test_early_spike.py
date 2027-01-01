@@ -75,8 +75,8 @@ SEARCHES = {
 def test_a_search_raises_if_the_cell_fires_before_the_input(name):
     with pytest.raises(
         _bisect.FiresWithoutInputError,
-        match=r"before the input starts, at t = 5 ms, axon - soma has already "
-        r"reached 108\.\d mV \(the criterion is 10 mV\)",
+        match=r"before the input starts, at t = 5 ms, compartment 45 has "
+        r"already spiked\. At t = 0\.8\d+ ms it stood 119\.\d mV",
     ):
         SEARCHES[name](EARLY)
 
@@ -104,22 +104,19 @@ def test_single_runs_and_trials_do_not_raise():
     assert not hits.any()
 
 
-def test_the_criterion_decides_what_counts_as_an_early_spike():
+def test_the_criterion_does_not_decide_what_counts_as_an_early_spike():
     """The default cell settles by a fraction of a mV, as any other may."""
     # the far axon rises 2.0 mV before the input, 6.4 mV more than the soma,
-    # and the cell's node 0.2 mV: every compartment counts, by its own rise
-    # and by its rise over the soma (#430). Until then the cell here was
-    # Multi(v0=-55.0), 6.5 mV at its node, whose far axon fires a spike at
-    # the start: every search refuses it now
+    # and the cell's node 0.2 mV: a drift, no spike (#476)
     cell = models.Multi(v0=-63.0)
     assert np.isfinite(coincidence.coincident_threshold(cell, rel_tol=0.01))
     assert np.isfinite(coincidence.coincident_threshold(cell, criterion=6.0))
-    with pytest.raises(
-        _bisect.FiresWithoutInputError, match="compartment 45 .* stood 2.03"
-    ):
-        coincidence.coincident_threshold(cell, criterion=1.5)
-    with pytest.raises(_bisect.FiresWithoutInputError, match="grown by 112.4"):
-        coincidence.coincident_threshold(models.Multi(v0=-55.0))
+    assert np.isfinite(coincidence.coincident_threshold(cell, criterion=1.5))
+    for criterion in (6.0, 10.0, 130.0):
+        with pytest.raises(_bisect.FiresWithoutInputError, match="108.9 mV"):
+            coincidence.coincident_threshold(
+                models.Multi(v0=-55.0), criterion=criterion
+            )
 
 
 @pytest.mark.parametrize("events", [None, synaptic.PairSource()])
@@ -129,7 +126,7 @@ def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     monkeypatch.setattr(
         _bisect,
         "check_quiet_prefix",
-        lambda *a: (checks.append(a), check(*a))[1],
+        lambda *a, **kw: (checks.append(a), check(*a, **kw))[1],
     )
     monkeypatch.setattr(
         _fast.Native,
@@ -138,7 +135,7 @@ def test_the_cell_is_checked_once_not_per_probe(events, monkeypatch):
     )
     coincidence.coincident_threshold(models.Two(), 0.1, events=events)
     assert len(checks) == 1
-    assert checks[0][1:] == (10.0, 5.0, None)  # a Two: only its node
+    assert checks[0] == (5.0, None)  # at rest: no spike
     assert len(prefixes) == 1  # no probe comes back to Python
 
 
@@ -224,7 +221,7 @@ def test_an_inert_event_does_not_hide_a_moving_onset(source, guess):
     ):
         with pytest.raises(
             _bisect.FiresWithoutInputError,
-            match="at t = 5 ms, compartment 45 has already crossed",
+            match="at t = 5 ms, compartment 45 has already spiked",
         ):
             search()
 
@@ -279,13 +276,12 @@ def test_a_window_checks_each_delays_onset():
 
 def test_the_error_survives_a_worker_process():
     with pytest.raises(_bisect.FiresWithoutInputError) as err:
-        _bisect.check_quiet_prefix(12.0, 10.0, 5.0)
+        _bisect.check_quiet_prefix(5.0, (45, 0.4, 111.4, 1907.0))
     again = pickle.loads(pickle.dumps(err.value))  # noqa: S301
     assert type(again) is _bisect.FiresWithoutInputError
     assert str(again) == str(err.value)
     assert "rebalance_rest" in str(again)
-    _bisect.check_quiet_prefix(9.99, 10.0, 5.0)
-    _bisect.check_quiet_prefix(-np.inf, 10.0, 5.0)  # no stretch to look at
+    _bisect.check_quiet_prefix(5.0, None)
 
 
 def test_a_delay_only_the_grid_tries_is_checked(monkeypatch):
@@ -524,23 +520,17 @@ def test_the_probe_at_zero_is_the_run_of_the_list_with_its_inert_events(
     for source in (exact, compact):
         syn = synaptic.event_syn(source, delay, 0.0, coincidence.T_END)
         until = stretch.of(syn.events, 0.0, coincidence.T_END)
-        try:
-            runs.append(
-                _dispatch.response(
-                    cell,
-                    "Events",
-                    0.0,
-                    0.0,
-                    1.0,
-                    coincidence.T_END,
-                    syn=syn,
-                    factor=10.0,
-                    check_quiet=until,
-                )  # fmt: skip
+        runs.append(
+            _dispatch.response(
+                cell,
+                "Events",
+                0.0,
+                0.0,
+                1.0,
+                coincidence.T_END,
+                syn=syn,
+                factor=10.0,
+                check_quiet=until,
             )
-        except _bisect.FiresWithoutInputError as e:
-            # the node's own check, on the stretch before the input: the
-            # cell whose node rests 11.82 mV above its soma (as on main)
-            runs.append(str(e))
+        )
     assert runs[0] == runs[1]  # spiked and peak, to the bit
-    assert isinstance(runs[0], str) == (cell is RESTS_HIGH and start > 0)

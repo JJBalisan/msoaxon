@@ -314,16 +314,18 @@ def test_a_morphology_class_is_not_asked_for_equality():
 def test_the_extra_run_is_the_searchs_largest(runs):
     with pytest.raises(ValueError, match=ELSEWHERE):
         coincidence.coincident_threshold(Multi(), input_node=4, ceiling=321.0)
-    (*_, amp, t_end), kw = runs[-1]
-    assert (amp, t_end) == (321.0, coincidence.T_END)
-    assert "_decide" not in kw and kw["input_node"] == 4
-    assert sum("_decide" not in kw for _, kw in runs) == 1
+    # and the same run without the input, to compare it with (#476)
+    whole = [(args, kw) for args, kw in runs if "_decide" not in kw]
+    assert whole == runs[-2:]
+    for ((*_, amp, t_end), kw), given in zip(whole, (321.0, 0.0), strict=True):
+        assert (amp, t_end) == (given, coincidence.T_END)
+        assert kw["input_node"] == 4
     with pytest.raises(ValueError, match=ELSEWHERE):
         coincidence.coincident_threshold(
             Multi(), events=synaptic.PairSource(node=4), ceiling=321.0
         )
-    _, kw = runs[-1]
-    assert [e.g for e in kw["syn"].events] == [321.0, 321.0]
+    given = [[e.g for e in kw["syn"].events] for _, kw in runs[-2:]]
+    assert given == [[321.0, 321.0], [0.0, 0.0]]
 
 
 def test_a_failure_in_rust_on_the_extra_run_leaves_inf(monkeypatch):

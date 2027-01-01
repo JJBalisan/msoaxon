@@ -265,11 +265,13 @@ def _lead(lead: float) -> float:
         _checks.check_finite_or_inf(lead=lead)
         _checks.check_not_negative(lead=lead)
     except ArithmeticError:  # comparing Decimal("NaN")
+        _checks.let_handlers_pass()
         raise ValueError(f"lead must be a number, got {lead!r}") from None
     try:
         out = float(lead)
         fits = not math.isinf(out) or bool(lead == out)  # Decimal("1e999")
     except (OverflowError, TypeError, ValueError):
+        _checks.let_handlers_pass()
         fits = False
     if not fits:
         raise ValueError(

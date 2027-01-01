@@ -1,0 +1,135 @@
+{
+  "format": "msoaxon-channel",
+  "version": 1,
+  "name": "na",
+  "ion": "na",
+  "source": "Scott, Mathews & Golding 2010 (J Neurosci 30:2039), as msoAxon.m and TwoCpt.m of msoaxon 1.x have it (Lehnert et al. 2014, J Neurosci 34:5370).",
+  "notes": "0.7% of the channels do not inactivate: the open fraction is m^4 (0.993 h + 0.007). Both time constants are divided by 3, as constants.taum and tauh divide them.",
+  "default": "code",
+  "why": "constants.py records -62.5 mV as the inactivation midpoint of msoAxon.m and TwoCpt.m, and every default of msoaxon uses it.",
+  "versions": {
+    "code": {
+      "gates": {
+        "m": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -46.0,
+            "slope_mv": -11.0
+          },
+          "tau_ms": {
+            "function": "sigmoid",
+            "base": 0.141,
+            "scale": -0.0826,
+            "mid_mv": -20.5,
+            "slope_mv": -10.8
+          },
+          "tau_scale": {
+            "kind": "over",
+            "value": 3.0
+          }
+        },
+        "h": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -62.5,
+            "slope_mv": 7.77
+          },
+          "tau_ms": {
+            "function": "sigmoid",
+            "base": 4.0,
+            "scale": -3.74,
+            "mid_mv": -40.6,
+            "slope_mv": -5.05
+          },
+          "tau_scale": {
+            "kind": "over",
+            "value": 3.0
+          }
+        }
+      },
+      "open": [
+        {
+          "weight": 0.993,
+          "powers": {
+            "m": 4,
+            "h": 1
+          }
+        },
+        {
+          "weight": 0.007,
+          "powers": {
+            "m": 4
+          }
+        }
+      ]
+    },
+    "scott_2010": {
+      "gates": {
+        "m": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -46.0,
+            "slope_mv": -11.0
+          },
+          "tau_ms": {
+            "function": "sigmoid",
+            "base": 0.141,
+            "scale": -0.0826,
+            "mid_mv": -20.5,
+            "slope_mv": -10.8
+          },
+          "tau_scale": {
+            "kind": "over",
+            "value": 3.0
+          }
+        },
+        "h": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -77.0,
+            "slope_mv": 7.77
+          },
+          "tau_ms": {
+            "function": "sigmoid",
+            "base": 4.0,
+            "scale": -3.74,
+            "mid_mv": -40.6,
+            "slope_mv": -5.05
+          },
+          "tau_scale": {
+            "kind": "over",
+            "value": 3.0
+          }
+        }
+      },
+      "open": [
+        {
+          "weight": 0.993,
+          "powers": {
+            "m": 4,
+            "h": 1
+          }
+        },
+        {
+          "weight": 0.007,
+          "powers": {
+            "m": 4
+          }
+        }
+      ],
+      "note": "The inactivation midpoint that Scott et al. 2010 measured at the soma, -77 mV."
+    }
+  }
+}
