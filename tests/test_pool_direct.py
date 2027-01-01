@@ -196,6 +196,7 @@ def test_an_end_while_a_task_cannot_be_sent_does_not_wait_for_ever(
 
 INTERRUPTED = """
     import faulthandler
+    import linecache
     import os
     import sys
     import time
@@ -215,7 +216,12 @@ INTERRUPTED = """
 
     def lines(frame, event, arg):
         # the first line of the pool's code or msoaxon's, in this thread,
-        # once the first two tasks have run: in the middle of the call
+        # once the first two tasks have run: in the middle of the call. Not
+        # where a with block ends: a tracer's exception there leaves the
+        # block's lock locked, which a real Ctrl-C does not do
+        here = linecache.getline(frame.f_code.co_filename, frame.f_lineno)
+        if here.lstrip().startswith("with "):
+            return lines
         if event == "line" and os.path.exists(os.path.join(HERE, "start-1")):
             sys.settrace(None)
             raise KeyboardInterrupt
