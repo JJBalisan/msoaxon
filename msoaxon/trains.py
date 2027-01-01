@@ -334,6 +334,7 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
                         f"{MAX_TRAINS} trains",
                     )
         except (csv.Error, UnicodeDecodeError) as error:
+            _checks.let_handlers_pass()
             raise _refuse(path, str(error)) from None
     return tuple(Train(*key, value) for key, value in times.items())
 
@@ -364,6 +365,7 @@ def load(path: str | os.PathLike) -> tuple[Train, ...]:
     try:
         return _trains(_load_csv(path))
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         if "is no file of spike times" in str(error):
             raise
         raise _refuse(path, str(error)) from None
