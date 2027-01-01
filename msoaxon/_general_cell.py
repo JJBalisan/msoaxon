@@ -139,6 +139,8 @@ class _Held:
         general = _general.General(self.data, self.files)
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
+        # how its maker starts it at rest, for the warning of a drift
+        self.advice = "rest_mv the voltages that the cell settles at"
         rest = general.rest()
         self.soma_mv = float(rest[0])
         # the Rust side's cell, and the state that a run starts at
@@ -180,8 +182,7 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
             f"{A_CELL} starts away from its rest: with no input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            "start at rest, give rest_mv the voltages that the cell "
-            "settles at",
+            f"start at rest, give {held.advice}",
             _common.NotAtRestWarning,
         )
 
@@ -428,7 +429,11 @@ class _CellKind(_GeneralKind):
         """The cell of its sections, checked and copied."""
         data, files = _cell.built(cell)
         own = Cell(data, files, cell.node, cell.tol)
-        return super().resolve(own, mem, seen, uncalibrated)
+        resolved = super().resolve(own, mem, seen, uncalibrated)
+        resolved.kw[
+            "cell"
+        ].advice = 'the cell hold="offset", or the v0 that it settles at'
+        return resolved
 
 
 models._KINDS[KIND] = _GeneralKind()

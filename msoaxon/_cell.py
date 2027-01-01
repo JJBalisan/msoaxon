@@ -236,6 +236,14 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
         if value is not None:
             data[f"e_{ion}_mv"] = value
     _general._checked(data, files)
+    if cell.hold == "offset":
+        # A constant current into a compartment is a moved leak reversal:
+        # g (V - e) - I = g (V - (e + I / g)). The current is the one
+        # that stops the voltage at v0, every gate settled there:
+        # cap dV/dt of the cell as it is.
+        still = _general.General(data, files)
+        slope = still(0.0, still.rest())[:n]  # [mV/ms]
+        data["vlk"] = data["vlk"] - data["cap"] * slope / data["g_lk"]
     return data, files
 
 
@@ -295,6 +303,13 @@ class Cell:
         node: The compartment where a spike is read, counted from 1.
         tol: The solver's relative and absolute tolerance, above 0;
             None is the package's.
+        hold: None, or "offset". A cell rests where its currents
+            cancel, which need not be v0: it then drifts from v0 before
+            any input, and its first run warns
+            (msoaxon.NotAtRestWarning). "offset" adds to each
+            compartment the constant current that cancels the others
+            at v0, so that v0 is a rest. That current is in no paper;
+            whether the rest is stable is not checked.
 
     Raises:
         ValueError: For a value that is not as described; the message
@@ -314,6 +329,7 @@ class Cell:
     celsius: float = _general.FILES_C
     node: int = 1
     tol: float | None = None
+    hold: str | None = None
 
     def __post_init__(self) -> None:
         """Keeps the values as the cell's own, and checks the cell."""
@@ -329,6 +345,10 @@ class Cell:
         for name in ("ena", "ek"):
             if getattr(self, name) is not None:
                 _general._number(name, getattr(self, name), -200.0, 200.0)
+        if self.hold is not None and self.hold != "offset":
+            raise ValueError(
+                f'hold must be None or "offset", got {self.hold!r}'
+            )
         if self.tol is not None:
             _bisect.check_positive("tol", self.tol)
         built(self)
