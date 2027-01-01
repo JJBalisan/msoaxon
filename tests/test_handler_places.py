@@ -9,9 +9,21 @@ would take such an error for its own. So each begins with
 Three kinds of test: the rule itself (_checks.from_handler), the source (no
 catch without the call or a reason), and each catch with a real handler
 that raises in its `try`.
+
+What the third kind shows differs by place. The handler raises an error of
+the class the place catches, once with a plain text and once with a text
+as msoaxon's own about an argument ("cell must ..."). Where the place
+would change, replace or swallow such an error, the test fails without the
+call. About twenty places ask for more than a class and a text: an error
+that the search itself kept (Own.failed), a mark, or they only keep the
+error and raise it again. There the test shows only that the error comes
+back as it is, which it also would without the call; the source test is
+what holds the call in place. The tests with a marked error below cover
+the three of them where a handler's error was read as the solver's.
 """
 
 import ast
+import builtins
 import dataclasses
 import functools
 import importlib.metadata
@@ -53,7 +65,6 @@ from msoaxon import (
 
 HOME = pathlib.Path(msoaxon.__file__).parent
 POOL = "another lane's file (#372, #607): not changed here, see the report"
-MARK = "asks nothing of the error but a mark that only msoaxon sets"
 
 # catches without the call: "file:function:classes" -> why
 EXEMPT = {
@@ -74,17 +85,17 @@ EXEMPT = {
 
 
 class Site:
-    """One `except` clause of msoaxon/."""
+    """One place of msoaxon/ that catches: an `except` or a suppress()."""
 
-    def __init__(self, path, names, handler, attempt):
-        self.file = path.name
+    def __init__(self, home, path, names, kind, line, body=()):
+        self.file = path.relative_to(home).as_posix()
         self.path = str(path)
-        self.kind = ast.unparse(handler.type) if handler.type else "all"
-        self.key = f"{self.file}:{'.'.join(names)}:{self.kind}"
-        self.line = attempt.body[0].lineno  # the first line of its `try`
-        first = handler.body[0]
-        if ast.unparse(first) == "from msoaxon import _checks":
-            first = handler.body[1]  # a module that _checks itself imports
+        self.kind = kind
+        self.key = f"{self.file}:{'.'.join(names)}:{kind}"
+        self.line = line  # the first line of its `try`
+        first = body[0] if body else None
+        if first and ast.unparse(first) == "from msoaxon import _checks":
+            first = body[1]  # a module that _checks itself imports
         self.guarded = (
             isinstance(first, ast.Expr)
             and isinstance(first.value, ast.Call)
@@ -92,35 +103,72 @@ class Site:
             == "let_handlers_pass()"
         )
 
-    def error(self):
+    def error(self, text):
         """An error of the first class that this clause catches."""
-        module = sys.modules[f"msoaxon.{self.file.removesuffix('.py')}"]
-        kind = eval(self.kind, vars(module))  # noqa: S307  (msoaxon's source)
+        name = self.file.removesuffix(".py").replace("/", ".")
+        scope = {**vars(builtins), **vars(sys.modules[f"msoaxon.{name}"])}
+        kind = eval(self.kind, scope)  # noqa: S307  (msoaxon's source)
         while isinstance(kind, tuple):
             kind = kind[0]
-        return kind("raised by a signal handler")
+        return kind(text)
 
 
-def _sites():
+def _suppress(tree):
+    """The names that contextlib.suppress has in a module."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {
+                f"{alias.asname or alias.name}.suppress"
+                for alias in node.names
+                if alias.name == "contextlib"
+            }
+        elif isinstance(node, ast.ImportFrom) and node.module == "contextlib":
+            names |= {
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "suppress"
+            }
+    return names
+
+
+def _sites(home=HOME):
     found, keys = [], {}
-    for path in sorted(HOME.glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
 
-        def walk(node, names, path=path):
+    def add(site):
+        n = keys[site.key] = keys.get(site.key, 0) + 1
+        if n > 1:
+            site.key += f"#{n}"
+        found.append(site)
+
+    for path in sorted(home.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        swallows = _suppress(tree)
+
+        def walk(node, names, path=path, swallows=swallows):
             for child in ast.iter_child_nodes(node):
-                inner = names
+                inner, where = names, names[-2:]
                 if isinstance(
                     child,
                     (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
                 ):
                     inner = [*names, child.name]
-                if isinstance(child, ast.Try):
+                if isinstance(child, (ast.Try, ast.TryStar)):
                     for handler in child.handlers:
-                        site = Site(path, names[-2:], handler, child)
-                        n = keys[site.key] = keys.get(site.key, 0) + 1
-                        if n > 1:
-                            site.key += f"#{n}"
-                        found.append(site)
+                        kind = (
+                            ast.unparse(handler.type)
+                            if handler.type
+                            else "BaseException"
+                        )
+                        line = child.body[0].lineno
+                        add(Site(home, path, where, kind, line, handler.body))
+                if (
+                    isinstance(child, ast.Call)
+                    and ast.unparse(child.func) in swallows
+                ):  # it swallows, and nothing can be called before it does
+                    kinds = ", ".join(map(ast.unparse, child.args))
+                    kind = f"suppress({kinds})"
+                    add(Site(home, path, where, kind, child.lineno))
                 walk(child, inner)
 
         walk(tree, [])
@@ -150,6 +198,35 @@ def test_the_list_of_exempt_catches_names_only_what_is_there():
         key for key in EXEMPT if key not in SITES or SITES[key].guarded
     )
     assert not stale
+
+
+SOURCE = """
+import contextlib as cl
+from contextlib import suppress as quiet
+def f():
+    with cl.suppress(KeyError), quiet(OSError, ValueError):
+        pass
+    try:
+        pass
+    except* TypeError:
+        pass
+    try:
+        pass
+    except:
+        _checks.let_handlers_pass()
+"""
+
+
+def test_the_scan_sees_every_way_to_catch_and_every_folder(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "deep.py").write_text(SOURCE, encoding="utf-8")
+    found = _sites(tmp_path)
+    assert {key: site.guarded for key, site in found.items()} == {
+        "sub/deep.py:f:suppress(KeyError)": False,
+        "sub/deep.py:f:suppress(OSError, ValueError)": False,
+        "sub/deep.py:f:TypeError": False,
+        "sub/deep.py:f:BaseException": True,
+    }
 
 
 # --- the rule ---------------------------------------------------------------
@@ -300,6 +377,26 @@ def test_the_stated_limits_of_the_rule(handler):
     with pytest.raises(KeyError) as caught:
         signal.raise_signal(signal.SIGINT)
     assert not _checks.from_handler(caught.value)
+
+
+def test_a_flag_is_no_signals_number(handler, monkeypatch):
+    """True is 1, and 1 is a signal where there is a SIGHUP."""
+    monkeypatch.setattr(signal, "valid_signals", lambda: {1, signal.SIGINT})
+    handler(_raise)
+    here = sys._getframe()
+    assert not _checks.from_handler(_raised(lambda: _raise(True, here)))
+    assert _checks.from_handler(_raised(lambda: _raise(1, here)))
+
+
+def test_a_module_whose_name_is_no_text_is_looked_at_as_any_other(handler):
+    scope = {"__name__": 646, "_raise": _raise}
+    exec("def call(a, b): _raise(a, b)", scope)  # noqa: S102
+    handler(_raise)
+    here = sys._getframe()
+    assert not _checks.from_handler(_raised(lambda: scope["call"]("a", 2)))
+    assert _checks.from_handler(
+        _raised(lambda: scope["call"](int(signal.SIGINT), here))
+    )
 
 
 # --- each catch, with a real handler ----------------------------------------
@@ -536,7 +633,6 @@ TOURS = {
         )
     ),
     "the package": lambda: (
-        plotting.version(),
         _fast._import_ext(),
         _fast._installed("msoaxon", importlib.metadata.version),
         synaptic._loaded(pathlib.Path(np.__file__)),
@@ -577,7 +673,27 @@ def _parts_tour():
             )
 
 
+def _version_tour():
+    """Asks a git that is not there about a folder with a .git in it.
+
+    So the tour is the same with and without git, and in a copy of the
+    source that is no checkout (an sdist, an installed package).
+    """
+    real = plotting.shutil.which, plotting._is_checkout
+    with tempfile.TemporaryDirectory() as folder:
+        pathlib.Path(folder, ".git").mkdir()
+        plotting._is_checkout(pathlib.Path(folder))  # no pyproject.toml
+        plotting.shutil.which = lambda name: str(pathlib.Path(folder, name))
+        plotting._is_checkout = lambda top: True
+        try:
+            plotting.version()
+        finally:
+            plotting.shutil.which, plotting._is_checkout = real
+            plotting.version.cache_clear()
+
+
 TOURS |= {
+    "the version": _version_tour,
     "a constant set": _constant_tour,
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
@@ -692,13 +808,22 @@ def _in_the_try(key, error, entered, handler):
     assert not getattr(error, "__notes__", None)
 
 
+# the argument that an error's text names, where the place takes no `cell`
+ARGUMENT = {
+    "measure.py:soma_voltage:(TypeError, ValueError)": "t",
+    "synaptic.py:interp_g:ValueError": "t",
+}
+
+
 @pytest.mark.parametrize("key", PLACES)
 def test_a_handlers_error_in_the_try_of_a_catch_comes_back_as_it_is(
     key, entered, handler
 ):
     if key in NOT_ENTERED:
         pytest.skip(NOT_ENTERED[key])
-    _in_the_try(key, SITES[key].error(), entered, handler)
+    about = ARGUMENT.get(key, "cell")
+    for text in ("raised by a signal handler", f"{about} must be so"):
+        _in_the_try(key, SITES[key].error(text), entered, handler)
 
 
 @pytest.mark.parametrize(
