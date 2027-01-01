@@ -10,9 +10,10 @@ The names, the papers' DOIs and the package's address are read from
 CITATION.cff, the agreement with msoaxon from docs/models.md. The two papers
 that only some of the models take values from are PAPERS below: the deposit
 cites them, the package's CITATION.cff does not. The author's
-ORCID iD and affiliation are ORCID and AFFILIATION below and nowhere else:
-they go into the folder's files, once in each, and not into the package's
-own CITATION.cff. The licence is LICENCE, whatever another file of the
+ORCID iD and affiliation are ORCID and AFFILIATION below: they go into the
+folder's files, once in each. The iD is also in the package's own
+CITATION.cff, and a test keeps the two the same; the affiliation is in no
+other file. The licence is LICENCE, whatever another file of the
 repository says. Without --preview nothing is written unless the folder can be
 published as it is. It needs a checkout: the source package has neither of
 the two files.

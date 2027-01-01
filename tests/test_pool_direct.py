@@ -517,7 +517,9 @@ def test_a_shutdown_still_cancels_what_no_worker_has(tmp_path):
     pool = _parallel.process_pool(1)
     try:
         sent = [pool.submit(_wait_for, go)]
+        limit = time.monotonic() + 60  # s
         while not sent[0].running():  # handed on: it cannot be cancelled
+            assert not sent[0].done() and time.monotonic() < limit
             time.sleep(0.01)
         sent += [pool.submit(_wait_for, go) for _ in range(5)]
         pool.shutdown(wait=False, cancel_futures=True)
@@ -672,11 +674,14 @@ def test_ctrl_c_while_the_queued_tasks_are_cancelled_still_ends_the_pool(
     monkeypatch.setattr(futures.Future, "cancel", cancel)
     with pytest.raises(KeyboardInterrupt), _parallel._ended(pool):
         running = pool.submit(go.wait, 60)
-        while not running.running():
+        limit = time.monotonic() + 60  # s
+        while not running.running() and time.monotonic() < limit:
             time.sleep(0.01)
+        runs = running.running()
         for i in range(3):
             pool.submit(started.append, i)
         raise ValueError("a task's error")
+    assert runs
     assert not started
     assert "submit" not in vars(pool)
     with pytest.raises(RuntimeError, match="after shutdown"):
