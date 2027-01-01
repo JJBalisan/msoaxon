@@ -15,8 +15,10 @@ that room: 1 or less holds the rule.
 
 A threshold is searched here, for both forms alike, with the rule of the
 two papers: a spike is the read compartment rising FACTOR above the soma.
-The public searches cannot do that for a general cell yet: they read a
-spike as a height above the run's start (_general_cell).
+The public searches read a general cell by another rule, a height above
+the run's start (_general_cell): with 23.5 mV their rheobase is within
+1 % of the model's (tests/test_rebuilt_cells_slow.py), but it is not the
+same number, so they cannot show that two forms agree to 1e-4.
 """
 
 import dataclasses
