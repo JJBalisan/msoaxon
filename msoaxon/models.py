@@ -559,7 +559,8 @@ class _Kind:
             well (_common.Prepared.from_start).
         lacks: What a protocol needs and the kind's cells cannot do
             (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
-            _GNA2) with the reason in words, which the protocol raises
+            _GNA2, _PARTS) with the reason in words, which the protocol
+            raises
             before any run (lack).
     """
 
@@ -667,6 +668,7 @@ _SPIKE_TEST = "spike test"  # a compartment to compare with the soma
 _AXON = "axon"  # an axon of several compartments, in a Morphology
 _SECOND_SITE = "second site"  # a second site of the plain pair
 _GNA2 = "gNa2"  # an axonal sodium conductance to calibrate
+_PARTS = "parts"  # fields that batch_part can save in a file
 
 
 def _differing(

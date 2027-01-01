@@ -306,6 +306,10 @@ class _GeneralKind(models._Kind):
             "the parts of its axon from"
         ),
         models._GNA2: f"{{fn}} needs a Two: {A_CELL} has no gNa2 to calibrate",
+        models._PARTS: (
+            "{fn} saves a cell's fields in a file, and cannot save "
+            f"those of {A_CELL} yet: use batch"
+        ),
     }
 
     @property
