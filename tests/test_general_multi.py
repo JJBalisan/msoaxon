@@ -1,7 +1,7 @@
 """The default Multi, written as a general cell, is Multi (#618).
 
 multi.mso_axon's cell (45 compartments, its own numbers and start) is
-written as a general cell with today's channel files (tests/data/channels,
+written as a general cell with today's channel files (msoaxon/data/channels,
 #613) and run by the general equations. It is compared with mso_axon
 itself: at rest, below threshold, with a spike and with a pair of EPSGs;
 and the same with the M current in place of KLT and with the two-gate h
