@@ -706,6 +706,31 @@ def _node(cell: models.AnyCell) -> int:
     return _checks.whole_1x("node", node)
 
 
+def compared(cell: models.AnyCell, x: np.ndarray) -> tuple[np.ndarray, int]:
+    """Returns a cell's trace as the readers of a bare trace take it.
+
+    The one place that reads a finished trace for what a criterion is
+    compared with (#621). Every reader of a bare trace subtracts column 0
+    from a compartment's column, the papers' rule of axon - soma.
+
+    Args:
+        cell: The cell that made the trace.
+        x: Its states over time, a run's x.
+
+    Returns:
+        (trace, column): trace[:, column] - trace[:, 0] is the rise that
+        the cell's criterion is compared with. For a Multi and a Two, x
+        itself and the axon's column. For a kind that measures from its
+        start (models._Kind.from_start), the read compartment beside its
+        own voltage at the start of the run, in the soma's place.
+    """
+    column = axon_column(cell)
+    if not models._of(cell).from_start:
+        return x, column
+    own = x[:, column]
+    return np.column_stack([np.full_like(own, own[0]), own]), 1
+
+
 def check_spike_site(cell: models.AnyCell) -> None:
     """Raises if the cell's spike test would compare the soma with itself.
 
@@ -909,9 +934,8 @@ def _margin_run(
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
-        col = axon_column(cell)
-        base = out[1][0, col] if models._of(cell).from_start else None
-        out = _solve.spike_decision(*out, col, factor, t_end, base)
+        t, x = out
+        out = _solve.spike_decision(t, *compared(cell, x), factor, t_end)
     return out.spiked, out.peak
 
 

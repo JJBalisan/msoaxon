@@ -10,6 +10,8 @@ run that does not stop.
 """
 
 import dataclasses
+import functools
+import inspect
 
 import numpy as np
 import pytest
@@ -17,14 +19,19 @@ import test_core_input as core
 
 import msoaxon
 from msoaxon import (
+    _bisect,
     _common,
     _dispatch,
     _solve,
     chains,
     coincidence,
     constants,
+    initiation,
+    measure,
     models,
     multi,
+    populations,
+    resonance,
     somatic,
     synaptic,
     trains,
@@ -35,14 +42,23 @@ HEIGHT = 20.0  # [mV]: a value for these tests, not the package's
 nan, inf = float("nan"), float("inf")
 
 
-def from_start(run):
-    """A model's function whose runs measure from the start voltage."""
+def from_start(run, lift=0.0):
+    """A model's function whose runs measure from the start voltage.
 
+    With a lift, the compared compartment starts that far above the
+    voltage that the model gives it [mV]: above the soma's start.
+    """
+
+    @functools.wraps(run)  # a model's function, with its list of numbers
     def made(*args, **kw):
         real = _common.run_prepared
 
         def started(prepared, *rest, **more):
             prepared = dataclasses.replace(prepared, from_start=True)
+            if lift:
+                y0 = np.array(prepared.y0, dtype=float)
+                y0[prepared.column] += lift
+                prepared = dataclasses.replace(prepared, y0=y0)
             return real(prepared, *rest, **more)
 
         with pytest.MonkeyPatch.context() as patch:
@@ -440,3 +456,299 @@ def test_the_papers_rule_does_not_look_before_the_input():
     assert stopped[-1] < somatic.START
     assert not somatic.step_fires(cell, 0.0, criterion=level)
     assert 0 < somatic.rheobase_current(cell, criterion=level) < inf
+
+
+# Every protocol that decides on a spike, walked with a cell that is read
+# at its soma and measures from its start. Code that subtracts the soma
+# from the read compartment reads nothing but zeros of such a cell: a
+# height of 0, no spike, a threshold of inf. Each entry returns a number
+# that is finite and above zero only if the protocol saw the cell fire.
+HALF = coincidence.Relative(0.5)
+SOURCE = synaptic.PairSource()
+STRONG = 20000.0  # [pA]: a step that fires the cell
+
+
+def _fires(found):
+    return float(np.mean(np.asarray(found, dtype=float)))
+
+
+def _chain_spikes(cell):
+    link = chains.Link("a", "c", delay=1.0, strength=400.0)
+    run = chains.Chain({"a": FIBRES, "c": cell}, [link]).run(20.0)
+    return float(len(run["c"].train.times_ms))
+
+
+def _population_spikes(cell):
+    link = chains.Link("a", "c", delay=1.0, strength=400.0)
+    rates = populations.Population(
+        {"c": cell}, {"c": "left"}, [FIBRES], [link]
+    ).run(20.0, workers=1)
+    return float(len(rates.spikes[0].times_ms))
+
+
+WALK = {
+    "somatic.step_fires": lambda c: _fires(
+        somatic.step_fires(c, STRONG, criterion=HALF)
+    ),
+    "somatic.step_response": lambda c: _fires(
+        somatic.step_response(c, STRONG, criterion=HALF).spiked
+    ),
+    "somatic.rheobase_current": lambda c: somatic.rheobase_current(
+        c, criterion=HALF
+    ),
+    "somatic.ap_amplitude": lambda c: _fires(
+        somatic.ap_amplitude(c, STRONG, criterion=HALF).fired
+    ),
+    "coincidence.axon_spike_height": coincidence.axon_spike_height,
+    "coincidence.spike_criterion": lambda c: coincidence.spike_criterion(
+        c, HALF
+    ),
+    "coincidence.coincident_threshold": lambda c: (
+        coincidence.coincident_threshold(c, 0.1, criterion=HALF)
+    ),
+    "coincidence.coincident_threshold_curve": lambda c: _fires(
+        coincidence.coincident_threshold_curve(
+            c, [0.0, 0.2], criterion=HALF, workers=1
+        )
+    ),
+    "coincidence.coincidence_window": lambda c: (
+        coincidence.coincidence_window(c, 0.1, criterion=HALF).width
+    ),
+    "coincidence.lowest_threshold": lambda c: (
+        coincidence.lowest_threshold(
+            c, events=SOURCE, criterion=HALF, delay_tol=0.05
+        ).threshold
+    ),
+    "coincidence.coincidence_window_edges": lambda c: (
+        coincidence.coincidence_window_edges(
+            c, 0.1, events=SOURCE, criterion=HALF
+        ).width
+    ),
+    "coincidence.spike_probability": lambda c: _fires(
+        coincidence.spike_probability(
+            c, [0.0], 400.0, n_trials=2, criterion=HALF, workers=1
+        )
+    ),
+    "coincidence.spiking_trials": lambda c: _fires(
+        coincidence.spiking_trials(
+            c,
+            [[dataclasses.replace(e, g=400.0) for e in PAIR]],
+            criterion=HALF,
+            workers=1,
+        )
+    ),
+    "coincidence.bilateral_spike_probability": lambda c: _fires(
+        coincidence.bilateral_spike_probability(
+            c, [0.0], n_trials=2, criterion=HALF, workers=1, g=400.0
+        )
+    ),
+    "coincidence.fibre_window": lambda c: _fires(
+        coincidence.fibre_window(
+            c, [0.0], n_trials=2, repeats=1, workers=1, g=400.0
+        ).probability
+    ),
+    "coincidence.itd_tuning": lambda c: _fires(
+        coincidence.itd_tuning(c, [0.0], n_trials=2, g=40.0).probability
+    ),
+    "coincidence.prepulse_coincident_thresholds": lambda c: _fires(
+        coincidence.prepulse_coincident_thresholds(
+            c, (-1.0,), criterion=HALF, workers=1
+        ).thresholds
+    ),
+    "resonance.sine_threshold_current": lambda c: (
+        resonance.sine_threshold_current(c, 300.0)
+    ),
+    "resonance.epsg_train_threshold_conductance": lambda c: (
+        resonance.epsg_train_threshold_conductance(c, 300.0)
+    ),
+    "resonance.spike_resonance_scan": lambda c: _fires(
+        resonance.spike_resonance_scan(
+            c, freqs=(200.0, 300.0, 400.0), workers=1, n_fine=3
+        ).thresholds
+    ),
+    "resonance.epsg_resonance_scan": lambda c: _fires(
+        resonance.epsg_resonance_scan(
+            c, freqs=(200.0, 300.0, 400.0), workers=1, n_fine=3
+        ).thresholds
+    ),
+    "chains.Chain": _chain_spikes,
+}
+# a Population takes a third kind once batch asks the kind (#622): it is
+# walked there, with a general cell
+LATER = {"populations.Population": _population_spikes}
+# these take a cell and decide on no spike by a criterion: they read the
+# soma's voltage itself, hand the cell on, or are not for such a cell
+NO_CRITERION = {
+    "msoaxon.run",
+    "msoaxon.batch",
+    "msoaxon.batch_part",
+    "coincidence.calibrated_gna2",
+    "initiation.initiation_fractions",
+    "measure.passive_response",
+    "measure.train_resistance",
+    "resonance.soma_impedance",
+    "resonance.subthreshold_resonance_scan",
+    "resonance.best_frequency",
+}
+
+
+def test_the_walk_names_every_public_function_that_takes_a_cell():
+    found = set()
+    modules = (
+        msoaxon, somatic, coincidence, resonance, measure, initiation
+    )  # fmt: skip
+    for module in modules:
+        short = module.__name__.rpartition(".")[2]
+        for name, fn in vars(module).items():
+            if name.startswith("_") or not inspect.isfunction(fn):
+                continue
+            if module is not msoaxon and fn.__module__ != module.__name__:
+                continue
+            if {"cell", "cells"} & set(inspect.signature(fn).parameters):
+                found.add(f"{short}.{name}")
+    classes = {"chains.Chain", "populations.Population"}
+    assert found | classes == set(WALK) | set(LATER) | NO_CRITERION
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+@pytest.mark.parametrize("name", WALK)
+def test_a_protocol_sees_a_cell_fire_that_is_read_at_its_soma(name):
+    found = WALK[name](CELLS["soma"])
+    assert 0 < found < inf, name
+
+
+# A cell whose compartments start at different voltages: the base is the
+# read compartment's start, not the soma's.
+LIFT = 4.0  # [mV]
+
+
+class Lifted(Started):
+    pass
+
+
+class LiftedKind(_StartedKind):
+    name, cls, like, column = "lifted two", Lifted, "two", 1
+    run = staticmethod(from_start(two.two_cpt, LIFT))
+    rest_warning = staticmethod(two.warn_rest)
+
+    def event_nodes(self, given):
+        return constants.N_CPT
+
+
+@pytest.fixture
+def lifted(monkeypatch):
+    monkeypatch.setitem(models._KINDS, "lifted two", LiftedKind())
+    return Lifted(models.Two())
+
+
+def own_site(cell, *stim, **kw):
+    """The read compartment's whole trace, of the cell's own run."""
+    t, x = msoaxon.run(cell, *stim, **kw)
+    assert x[0, 1] - x[0, 0] == LIFT
+    return t, x[:, 1]
+
+
+@pytest.mark.parametrize("stand_in", [False, True])
+def test_the_base_is_the_read_compartment_s_start_not_the_soma_s(
+    lifted, monkeypatch, stand_in
+):
+    # a height that the cell reaches without a spike, so that the step
+    # found depends on the base
+    low = 6.0
+    amp = somatic.rheobase_current(lifted, criterion=low)
+    assert 0 < amp < inf
+    if stand_in:
+        real = _dispatch._run
+
+        def plain(*args, **kw):  # a run's (t, x), which _dispatch reads
+            kw.pop("_decide", None)
+            return real(*args, **kw)
+
+        monkeypatch.setattr(_dispatch, "_run", plain)
+    for part, fires in ((0.99, False), (1.01, True)):
+        stim = ("step", somatic.START, somatic.STOP, part * amp, somatic.T_END)
+        _, v = own_site(lifted, *stim)
+        rise = float((v - v[0]).max())
+        # the soma's start as the base would add LIFT to this rise
+        assert (rise > low) is fires
+        assert abs(rise - low) < LIFT / 2
+        spiked, peak = _dispatch.response(lifted, *stim, factor=low)
+        assert spiked is fires
+        if not fires:
+            assert peak == pytest.approx(rise, abs=1e-6)
+
+
+def test_a_chain_s_times_are_above_the_read_compartment_s_start(lifted):
+    link = [chains.Link("a", "c", delay=1.0, strength=60.0)]
+    run = chains.Chain({"a": FIBRES, "c": lifted}, link).run(
+        20.0, criterion=HEIGHT
+    )["c"]
+    v = run.x[:, 1]
+    assert v[0] - run.x[0, 0] == LIFT
+    found = rises_in(v, v[0] + HEIGHT, v[0])
+    assert found and len(run.train.times_ms) == len(found)
+    for time, i in zip(run.train.times_ms, found, strict=True):
+        assert run.t[i - 1] <= time <= run.t[i]
+        # where the trace stands HEIGHT above the compartment's own start
+        at = np.interp(time, run.t, v) - v[0]
+        assert at == pytest.approx(HEIGHT, abs=0.5)
+
+
+def test_the_drift_s_error_says_where_and_how_far():
+    _bisect.check_drift(5.0, 9.99, 10.0)  # under the criterion: nothing
+    _bisect.check_drift(5.0, nan, 10.0)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as e:
+        _bisect.check_drift(5.0, 10.0, 10.0)  # at the criterion: a spike
+    assert "before the input starts, at t = 5 ms," in str(e.value)
+    assert "up to 10 mV above" in str(e.value)
+    assert "the criterion is 10 mV" in str(e.value)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as e:
+        _bisect.check_drift(110.0, 12.5, 10.0, no_input=True)
+    assert "with no input, by t = 110 ms," in str(e.value)
+    assert "before the input starts" not in str(e.value)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_a_drift_after_an_event_of_no_conductance_ends_a_search_too():
+    # the first event listed has no conductance, so the stretch that all
+    # probes share ends there; the drift crosses later, before the input
+    cell, level = drifting(-80.0), 5.0
+    at = drift_of(cell, level)
+    events = (
+        synaptic.Event(at / 2, 1, 0.0, (0.1, 0.2), 0.0),
+        synaptic.Event(5.0, 1, 1.0, (0.1, 0.2), 0.0),
+    )
+    for search in (somatic.rheobase_current, coincidence.coincident_threshold):
+        with pytest.raises(msoaxon.FiresWithoutInputError, match=DRIFT_TEXT):
+            search(cell, events=events, criterion=level)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_a_spike_s_amplitude_is_not_read_from_a_drift():
+    # the drift reaches the criterion 0.3 ms into the run, before the step
+    cell, level = drifting(-80.0), 5.0
+    assert drift_of(cell, level) < somatic.START - 2.0
+    with pytest.raises(msoaxon.FiresWithoutInputError, match=DRIFT_TEXT):
+        somatic.ap_amplitude(cell, STRONG, criterion=level)
+    # above every drift, the step's own spike is read
+    assert somatic.ap_amplitude(cell, STRONG, criterion=30.0).t_spike > 5.0
+
+
+def test_nor_from_a_crossing_in_the_last_ms_before_the_step(monkeypatch):
+    # no cell of these tests crosses that late with no input, so the
+    # first run's answer is put in its place: a stop at 4 ms, where the
+    # second run would have samples after the step's start to read
+    cell, real = CELLS["multi"], _dispatch._run
+
+    def early(*args, **kw):
+        if kw.get("_decide") or args[0].kw.get("_decide"):
+            return _solve.Decision(True, HEIGHT, 4.0)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(_dispatch, "_run", early)
+    with pytest.raises(msoaxon.FiresWithoutInputError, match=DRIFT_TEXT):
+        somatic.ap_amplitude(cell, STRONG, criterion=HEIGHT)
+    # the papers' rule reads what it read: its first run does not look
+    # before the step, so a stop there is not a drift to report
+    spike = somatic.ap_amplitude(cell.inner, STRONG, criterion=HEIGHT)
+    assert spike.t_spike < somatic.START

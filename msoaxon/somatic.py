@@ -619,6 +619,10 @@ def ap_amplitude(
         ts = np.float64(first.t_last)  # the type a run's last time has
     else:  # a stand-in's (t, x)
         ts = first[0][-1]
+    if ts <= START and models._of(cell).from_start:
+        # the run stopped before the step: the cell met the criterion
+        # with no input, and there is no spike of the step to read
+        _bisect.check_drift(START, factor, factor)
     if ts >= T_END:
         return SpikeAmplitude(
             amplitude=math.nan,
