@@ -52,8 +52,10 @@ class WrappedKind(models._Kind):
     cls = Wrapped
     run = staticmethod(two.two_cpt)
     column = 1
-    event_nodes = constants.N_CPT
     rest_warning = staticmethod(two.warn_rest)
+
+    def event_nodes(self, given):
+        return constants.N_CPT
 
     def keywords(self, *four):
         return models._KINDS["two"].keywords(*four)

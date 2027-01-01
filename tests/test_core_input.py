@@ -8,18 +8,28 @@ MemoryError instead of the end of the process.
 """
 
 import dataclasses
+import functools
 import pathlib
 import re
 import subprocess
 import sys
 import warnings
 
+import general_cells
 import numpy as np
 import pytest
 import test_fast_arrays
 
 import msoaxon
-from msoaxon import _common, _fast, initiation, spiking, synaptic, two
+from msoaxon import (
+    _common,
+    _fast,
+    _general,
+    initiation,
+    spiking,
+    synaptic,
+    two,
+)
 
 pytestmark = [pytest.mark.usefixtures("fresh_quiet_cache")]
 
@@ -496,8 +506,31 @@ def _with_a_sequence(name, seq):
         "crossing": lambda: ext.crossing(
             lambda x: (x > 1.0, x), 0.0, 2.0, lambda a, b: 0.1, 1.0, seq
         ),
+        # the general cell's channels, and the sequences inside one
+        "GeneralRhs channels": lambda: _general_rhs(lambda ch: seq),
+        "GeneralRhs gates": lambda: _general_rhs(lambda ch: [(seq, *ch[1:])]),
+        "GeneralRhs open": lambda: _general_rhs(
+            lambda ch: [(ch[0], seq, *ch[2:])]
+        ),
+        "GeneralRhs factors": lambda: _general_rhs(
+            lambda ch: [(ch[0], [(1.0, seq)], *ch[2:])]
+        ),
     }
     return calls[name]()
+
+
+@functools.cache
+def _general_cell():
+    """The keywords of a small general cell, as the Rust side gives them."""
+    cell = general_cells.small()
+    return _general.General(cell, general_cells.FILES).described()
+
+
+def _general_rhs(channels):
+    """A GeneralRhs whose channels are `channels(its first channel)`."""
+    cell = _general_cell()
+    changed = {**cell, "channels": channels(cell["channels"][0])}
+    return _fast._ext.GeneralRhs(**changed, stim_type="none")
 
 
 SEQUENCES = [
@@ -515,6 +548,10 @@ SEQUENCES = [
     "input_end",
     "pre_stimulus_is_quiet",
     "crossing",
+    "GeneralRhs channels",
+    "GeneralRhs gates",
+    "GeneralRhs open",
+    "GeneralRhs factors",
 ]
 
 
