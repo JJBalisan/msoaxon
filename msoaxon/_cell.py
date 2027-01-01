@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import functools
 import importlib.util
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -23,12 +24,13 @@ from msoaxon import (
     _checks,
     _common,
     _general,
+    multi,
 )
 
 _SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
 _PLACED = frozenset(("channel", "version", "gbar", "g", "role"))
 _S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
-_KEPT = (bool, int, float, str)  # what a cell keeps as it is
+_KEPT = (int, float, str)  # what a cell keeps as it is
 _REVERSALS = {"na": "ena", "k": "ek"}  # of an ion: the cell's argument
 
 
@@ -37,9 +39,18 @@ def _own(where: str, value: Any) -> Any:
 
     A dict is its sorted (key, value) pairs, a list or an array a tuple,
     a NumPy number Python's, and a channel file a copy.
+
+    Raises:
+        TypeError: For a masked array, whose numbers may be hidden ones,
+            for True and False, which are no numbers, and for any other
+            value that is none of these.
     """
     if isinstance(value, _channel_file.Channel):
         return copy.deepcopy(value)
+    if isinstance(value, np.ma.MaskedArray):
+        raise TypeError(
+            f"{where}: a masked array is not taken: fill or compress it first"
+        )
     if isinstance(value, Mapping):
         if not all(type(key) is str for key in value):
             raise TypeError(f"{where}: every key must be text")
@@ -53,6 +64,8 @@ def _own(where: str, value: Any) -> Any:
     kind = type(value)  # the class itself: no == of a class is asked
     if value is None or any(kind is plain for plain in _KEPT):
         return value
+    if kind is bool:
+        raise TypeError(f"{where}: {value} is no number: give 1 or 0")
     raise TypeError(
         f"{where} must be a number, text, or a list or a dict of them, "
         f"got {value!r}"
@@ -88,16 +101,29 @@ def _is_rule(value: Any) -> bool:
     )
 
 
-def _dense(where: str, value: Any, parts: dict[str, Any]) -> np.ndarray:
+def _number(value: Any) -> Any:
+    """Returns a number as Python's own: of a 0-d array or of NumPy."""
+    value = _checks.scalar(value)
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _dense(
+    where: str,
+    value: Any,
+    parts: dict[str, Any],
+    has: np.ndarray | None = None,
+) -> np.ndarray:
     """Returns a density in each compartment [S/cm^2].
 
-    Of one number, one number per compartment, or a rule (_cable).
+    Of one number, one number per compartment, or a rule (_cable). A
+    rule is asked only in the compartments of `has` (None: in all), and
+    gives the others 0; numbers are given back for every compartment.
     """
     if _is_rule(value):
         rule = dict(value)
         take = rule.pop("take", "mean")
         try:
-            return _cable.density(rule, parts["distance"], take)
+            return _cable.density(rule, parts["distance"], take, has)
         except (TypeError, ValueError) as error:
             _checks.let_handlers_pass()
             raise type(error)(f"{where}: {error}") from None
@@ -150,10 +176,13 @@ def _placed(
             f"{where} needs one of gbar, a density [S/cm^2], and g, the "
             "whole conductance of each compartment [nS]"
         )
-    if "gbar" in entry:
-        density = _dense(f"{where}: gbar", entry["gbar"], parts) * _S_CM2
-    else:
-        density = _dense(f"{where}: g", entry["g"], parts) / sa
+    version = entry.get("version")
+    known = type(version) is str and version in file.versions
+    if version is not None and not known:
+        raise ValueError(
+            f"{where}: {file.name} has no version {version!r}. Its versions "
+            f"are {', '.join(file.versions)}"
+        )
     role = entry.get("role")
     has = np.array([role in (None, r) for r in parts["roles"]])
     if not has.any():
@@ -161,11 +190,22 @@ def _placed(
             f"{where}: no section has the role {role!r}. The cell's roles "
             f"are {', '.join(sorted(set(parts['roles'])))}"
         )
-    for k in np.flatnonzero(has & ~(density >= 0.0)):
-        raise ValueError(
-            f"{where}: the density of compartment {k + 1} must be 0 or "
-            f"above, got {density[k] / _S_CM2} S/cm^2"
+    key, what, unit = "g", "g: the conductance", "nS"
+    if "gbar" in entry:
+        key, what, unit = "gbar", "the density", "S/cm^2"
+    elif _is_rule(entry["g"]):
+        raise TypeError(
+            f"{where}: g must be one number or one number per compartment "
+            "[nS]: a rule is for gbar"
         )
+    given = _dense(f"{where}: {key}", entry[key], parts, has)
+    # every number that was given, also where the role leaves it out
+    for k in np.flatnonzero(given < 0.0):
+        raise ValueError(
+            f"{where}: {what} of compartment {k + 1} must be 0 or above, "
+            f"got {given[k]} {unit}"
+        )
+    density = given * _S_CM2 if key == "gbar" else given / sa
     held = {k: float(density[k]) for k in np.flatnonzero(has & (density > 0))}
     if not held:
         raise ValueError(f"{where} puts the channel in no compartment")
@@ -173,21 +213,48 @@ def _placed(
         "channel": file.name,
         "density": {int(k): v for k, v in held.items()},
     }
-    if entry.get("version") is not None:
-        out["version"] = entry["version"]
+    if version is not None:
+        out["version"] = version
     return file, out
 
 
-@functools.lru_cache(maxsize=64)
+def _cells_words(text: str) -> str:
+    """Returns a warning of multi.cylinders() in the words of a Cell."""
+    text = re.sub(r" \(\w+ of cylinders\(\)\)$", "", text)
+    return text.replace("gbar_lk", "g_pas").replace(" part ", " compartment ")
+
+
+def _kinds(cell: "Cell") -> Any:
+    """Returns the type of every value of a cell, in its fields' order."""
+    return _types(
+        tuple(getattr(cell, field.name) for field in dataclasses.fields(cell))
+    )
+
+
+def _types(value: Any) -> Any:
+    if type(value) is tuple:
+        return tuple(_types(item) for item in value)
+    return type(value)
+
+
 def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
     """Returns a cell as _general.General takes it: (cell, files).
 
     Checks everything that making the compartments can find. Kept per
-    cell: equal cells are built once. The caller must not change it.
+    cell and per type of each of its values: 1, 1.0 and True are equal
+    and hash alike, so a cell with one is equal to a cell with another,
+    and each is still built and checked for itself. The caller must not
+    change what comes back.
 
     Raises:
         ValueError, TypeError: For a cell that is not as Cell describes.
     """
+    return _built(cell, _kinds(cell))
+
+
+@functools.lru_cache(maxsize=64)
+def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """built() for a cell and the types of its values: the cache's key."""
     parts = _cable.split([dict(section) for section in cell.sections])
     n = len(parts["L"])
     node = cell.node
@@ -201,14 +268,30 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
             f"g_pas must be above 0 in every compartment, since the leak "
             f"holds the cell's rest: got {leak[k]} in compartment {k + 1}"
         )
-    passive = {
-        name: list(value) if isinstance(value, tuple) else value
-        for name, value in (("Ra", cell.Ra), ("cm", cell.cm))
-    }
-    made = _cable.cylinders(parts, **passive, gbar_lk=leak)
+    passive = {}
+    for name, value in (("Ra", cell.Ra), ("cm", cell.cm)):
+        given = list(value) if isinstance(value, tuple) else value
+        a = _general._floats(name, given, n, "compartment", fill=True)
+        for k in np.flatnonzero(a <= 0.0):
+            raise ValueError(
+                f"{name} must be above 0 in every compartment: got {a[k]} "
+                f"in compartment {k + 1}"
+            )
+        passive[name] = a
+    words = multi._words.set(_cells_words)  # its warnings, as a Cell's
+    try:
+        made = _cable.cylinders(parts, **passive, gbar_lk=leak)
+    finally:
+        multi._words.reset(words)
+    if len(cell.channels) > _general.MAX_CHANNELS:
+        raise ValueError(
+            f"channels must be a list of at most {_general.MAX_CHANNELS} "
+            f"dicts, got {len(cell.channels)}"
+        )
     e_pas = list(cell.e_pas) if isinstance(cell.e_pas, tuple) else cell.e_pas
     files: dict[str, Any] = {}
     channels = []
+    places: dict[str, dict[int, int]] = {}  # of a channel: who has it where
     reversals = {"na": cell.ena, "k": cell.ek}
     for i, pairs in enumerate(cell.channels):
         file, entry = _placed(i, dict(pairs), parts, made["sa"], reversals)
@@ -217,6 +300,15 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
                 f"channels[{i + 1}]: another channel file of this cell is "
                 f"named {file.name!r} too, and is not the same file"
             )
+        here = places.setdefault(file.name, {})
+        for k in entry["density"]:
+            if here.setdefault(k, i) != i:
+                raise ValueError(
+                    f"channels[{i + 1}]: the channel {file.name} is in "
+                    f"compartment {k + 1} already, by channels[{here[k] + 1}]"
+                    ". Give one entry per place: add the densities up, or "
+                    "give each entry its own role"
+                )
         channels.append(entry)
     data = {
         "cap": made["cap"],
@@ -235,6 +327,10 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
             data[f"e_{ion}_mv"] = value
     _general._checked(data, files)
     return data, files
+
+
+built.cache_clear = _built.cache_clear  # type: ignore[attr-defined]
+built.cache_info = _built.cache_info  # type: ignore[attr-defined]
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -282,8 +378,11 @@ class Cell:
             [um]. A rule gives a compartment the mean over its length;
             "take": "centre" in the rule gives the value at its middle.
             g: in place of gbar, the whole conductance of each
-            compartment [nS]. role: only the sections of that role;
-            left out, everywhere.
+            compartment [nS]: one number, or one for each compartment.
+            role: only the sections of that role; left out, everywhere.
+            A rule is asked only there; numbers must be 0 or above in
+            every compartment. A channel has one entry per compartment:
+            two entries for it must have separate places.
         ena: Reversal of the sodium channels [mV]; needed if the cell
             has one.
         ek: Reversal of the potassium channels [mV], likewise.
@@ -322,6 +421,8 @@ class Cell:
         for name in ("Ra", "cm", "g_pas", "e_pas"):
             put(name, _own(name, getattr(self, name)))
         put("node", _checks.whole("node", self.node, "Cell"))
+        for name in ("v0", "celsius", "ena", "ek", "tol"):
+            put(name, _number(getattr(self, name)))
         _common.check_v0(self.v0, "Cell")
         _general._number("celsius", self.celsius, *_general._CELSIUS)
         for name in ("ena", "ek"):

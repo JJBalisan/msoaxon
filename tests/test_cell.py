@@ -598,7 +598,7 @@ def test_a_number_in_an_array_or_of_numpy_is_the_number(name, value, kind):
         cell = small(**{name: given})
         assert type(getattr(cell, name)) in (float, int)
         assert hash(cell) is not None
-        if given.dtype != np.float32 or value == np.float32(value):
+        if float(given) == value:
             assert cell == want
     assert type(small(**{name: np.array(value)}).__getattribute__(name)) is kind
 
@@ -637,7 +637,7 @@ def test_g_takes_no_rule_and_says_what_is_below_nought_in_ns():
     rule = {"rule": "constant", "gbar": 100.0}
     with pytest.raises(TypeError, match=r"channels\[1\]: g must be one num"):
         small(channels=[{"channel": F["klt"], "g": rule}])
-    with pytest.raises(ValueError, match=r"channels\[1\]: g .*-5\.0 nS"):
+    with pytest.raises(ValueError, match=r"channels\[1\]: g: .*-5\.0 nS"):
         small(channels=[{"channel": F["klt"], "g": -5.0}])
 
 
@@ -648,7 +648,7 @@ def test_a_density_that_is_given_is_checked_where_the_role_leaves_it_out():
     with pytest.raises(ValueError, match="finite"):
         small(channels=[{**entry, "gbar": [math.inf, 0.4, 0.4, 0.4]}])
     whole = [0.0, 1.0, 1.0, 1.0]
-    with pytest.raises(ValueError, match=r"g .*compartment 1.*-1\.0 nS"):
+    with pytest.raises(ValueError, match=r"g: .*compartment 1 .*-1\.0 nS"):
         small(
             channels=[
                 {"channel": F["na"], "g": [-1.0, 1, 1, 1], "role": "axon"}
@@ -722,9 +722,10 @@ def test_a_warning_is_in_the_words_of_a_cell():
 
 
 def test_a_run_s_keyword_of_a_multi_is_not_said_to_be_the_cell_s():
-    with pytest.raises(TypeError) as caught:
+    text = "unexpected keyword argument 'model_type': a Cell has no model_type"
+    with pytest.raises(TypeError, match=text) as caught:
         msoaxon.run(small(), *STEP, model_type="passive")
-    assert "Cell(model_type" not in str(caught.value)
+    assert "_simulate" not in str(caught.value)
     with pytest.raises(TypeError, match=r"as in Cell\(v0=-60.0\)"):
         msoaxon.run(small(), *STEP, v0=-60.0)
 

@@ -983,8 +983,8 @@ def _is_default(value: object, default: object) -> bool:
     """
     if value is default:
         return True
-    if value is None or default is None:
-        return False
+    if value is None or default is None or default is FACTOR:
+        return False  # a criterion that was given: the cell says (_own_height)
     if type(default) is tuple:  # time constants, as a tuple or a list
         if type(value) is not tuple and type(value) is not list:
             return False
@@ -997,6 +997,16 @@ def _is_default(value: object, default: object) -> bool:
     except Exception:  # noqa: BLE001  (then it is no default)
         _checks.let_handlers_pass()
         return False
+
+
+def _own_height(cell: models.AnyCell, criterion: object) -> bool:
+    """Whether a criterion is the height that the cell has without one.
+
+    10 mV for a Multi and a Two, 23.5 mV for a Cell. A message's call
+    leaves such a one out, as it leaves out a default: it is the same
+    call. A 10.0 that a Cell was given is shown.
+    """
+    return _is_default(criterion, float(models._height(cell, FACTOR)))
 
 
 def _plain(value: object) -> bool:
@@ -1144,6 +1154,8 @@ def _fires_alone(
     settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
     cell = cell._replace(kw=kw)
     criterion, more = settings.get("criterion"), ""
+    if "criterion" in settings and _own_height(cell, criterion):
+        del settings["criterion"]
     if isinstance(criterion, Relative):
         del settings["criterion"]
         shown = models._code(
