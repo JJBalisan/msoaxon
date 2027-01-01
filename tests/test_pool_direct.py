@@ -336,8 +336,22 @@ FROM_A_HANDLER = """
         ),
         # the pool's shutdown reads these as the pipe of a broken pool
         ("OSError", '"super().shutdown(" in here', 2),
+        # the worker runs, and the pool has not noted it yet
+        ("OSError", '"._processes[p.pid] = p" in here', 16),
+        (
+            "OSError",
+            '"._processes[p.pid] = p" in here'
+            ' and frame.f_locals["self"]._processes',
+            16,
+        ),
     ],
-    ids=["as the first task is sent", "among the results", "in the shutdown"],
+    ids=[
+        "as the first task is sent",
+        "among the results",
+        "in the shutdown",
+        "as the first worker starts",
+        "as the second worker starts",
+    ],
 )
 def test_a_handlers_error_of_the_pools_kind_passes_and_the_pool_ends(
     tmp_path, kind, when, tasks

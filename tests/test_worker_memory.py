@@ -120,7 +120,8 @@ def is_limited(found):
 
 def test_a_callers_function_has_the_threads_it_always_had():
     before = plain(seen, [0])[0]
-    assert before[0] == {}
+    # a job can have set them for its whole run, as that of the wheels does
+    assert before[0] == seen()[0]
     assert msoaxon.map_tasks(seen, [0, 1], workers=2) == [before, before]
     with msoaxon.process_pool(1) as pool:
         assert pool.submit(seen).result() == before

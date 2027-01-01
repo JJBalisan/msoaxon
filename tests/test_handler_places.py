@@ -76,6 +76,10 @@ EXEMPT = {
     ),
     "_parallel.py:_runs:ProcessLookupError": WATCHER,
     "_parallel.py:_runs:OSError": WATCHER,
+    "_parallel.py:_Pool._spawn_process:BaseException": (
+        "it raises the same error again, and first notes the worker that "
+        "runs already, so that the pool ends it (test_pool_direct.py)"
+    ),
     "_parallel.py:_Pool.shutdown:(OSError, TypeError)": (
         "the pool must end first: it is shut down again, and only then "
         "is a handler's error raised as it is (test_pool_direct.py)"

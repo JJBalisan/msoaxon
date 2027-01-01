@@ -62,8 +62,8 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   does the same for your own functions (#372).
 - Worker processes end when the process that started them is killed (#504).
 - `batch`, `map_tasks` and the searches no longer wait for ever when two tasks
-  cannot be sent to their workers. Ctrl-C while their workers end no longer
-  leaves one running (#607).
+  cannot be sent to their workers. Ctrl-C while their workers start or end no
+  longer hangs or leaves one running (#607).
 - `batch(msoaxon.run, ...)` refuses a keyword that `run` does not take before
   the first row. Before, it put the error in every row.
 - An error that a signal handler raises while msoaxon works comes back as it

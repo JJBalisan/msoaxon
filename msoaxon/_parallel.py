@@ -553,9 +553,35 @@ class _Pool(futures.ProcessPoolExecutor):
     pipes that the start of a worker still uses, which was an OSError
     ("handle is closed"), a TypeError or a RuntimeError.
 
-    `_broken` and `_processes` are the standard library's private names. A
-    Python without them has a pool that works as its own does.
+    `_broken`, `_processes`, `_mp_context` and `_spawn_process` are the
+    standard library's private names. A Python without them has a pool that
+    works as its own does.
     """
+
+    def _spawn_process(self) -> None:
+        """Starts a worker, which the pool then knows even after Ctrl-C.
+
+        The standard library starts it and then notes it. Ctrl-C between the
+        two left a worker that nobody ended: it took the word to end that was
+        meant for another, and the pool waited for that one without end.
+        """
+        context = self._mp_context
+        made = []
+
+        def process(*args: Any, **kw: Any) -> Any:
+            made.append(context.Process(*args, **kw))
+            return made[-1]
+
+        self._mp_context = types.SimpleNamespace(Process=process)
+        try:
+            super()._spawn_process()  # type: ignore[misc]
+        except BaseException:
+            for worker in made:
+                if worker.pid is not None:
+                    self._processes[worker.pid] = worker
+            raise
+        finally:
+            self._mp_context = context
 
     def submit(  # type: ignore[override]
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
