@@ -171,6 +171,60 @@ def test_the_private_cell_keeps_its_own_words_about_a_drift():
         msoaxon.run(moved, *made.STEP)
 
 
+# --- whether a held rest is stable -----------------------------------------
+
+PUSH = ("step", 5.0, 5.2, 1.0, 60.0)  # 1 pA for 0.2 ms
+
+
+def test_a_held_rest_that_is_unstable_warns_at_the_first_run():
+    cell = made.small(v0=-60.0, hold="offset")  # making it warns of nothing
+    with pytest.warns(msoaxon.UnstableRestWarning) as seen:
+        _, x = msoaxon.run(cell, *PUSH)
+    (warning,) = [w for w in seen if w.category is msoaxon.UnstableRestWarning]
+    text = str(warning.message)
+    assert text.startswith(
+        'the rest that hold="offset" gives the cell at v0 = -60.0 mV is '
+        "unstable: the leading eigenvalue is +0.25"
+    )
+    # and it is: the smallest push makes the cell fire
+    assert (x[:, 3] + 60.0).max() > 80.0
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+def test_a_held_rest_that_is_stable_does_not_warn_and_comes_back():
+    cell = made.small(hold="offset")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.UnstableRestWarning)
+        _, x = msoaxon.run(cell, *PUSH)
+    assert np.abs(x[:, :4] + 68.0).max() < 0.1
+    assert np.abs(x[-1, :4] + 68.0).max() < 1e-3
+
+
+def test_only_a_held_cell_is_judged():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.UnstableRestWarning)
+        warnings.simplefilter("ignore", msoaxon.NotAtRestWarning)
+        msoaxon.run(made.small(v0=-60.0), *PUSH)
+
+
+def test_a_protocol_warns_of_it_too_and_once():
+    cell = made.small(v0=-60.0, hold="offset")
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        somatic.step_fires(cell, 100.0)
+    unstable = [w for w in seen if w.category is msoaxon.UnstableRestWarning]
+    assert len(unstable) == 1
+
+
+def test_a_cell_of_many_states_is_not_judged(monkeypatch):
+    monkeypatch.setattr(_general_cell, "STABILITY_STATES", 19)  # it has 20
+    _general_cell._leading.cache_clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", msoaxon.UnstableRestWarning)
+        msoaxon.run(made.small(v0=-60.0, hold="offset"), *PUSH)
+    _general_cell._leading.cache_clear()
+
+
 # --- review c622: a hold that holds ------------------------------------------
 
 

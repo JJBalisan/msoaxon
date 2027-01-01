@@ -458,8 +458,10 @@ class Cell:
             any input, and its first run warns
             (msoaxon.NotAtRestWarning). "offset" adds to each
             compartment the constant current that cancels the others
-            at v0, so that v0 is a rest. That current is in no paper;
-            whether the rest is stable is not checked.
+            at v0, so that v0 is a rest. That current is in no paper.
+            If that rest is unstable, the first run warns
+            (msoaxon.UnstableRestWarning); a cell of more than 2000
+            state variables, its compartments and gates, is not judged.
 
     Raises:
         ValueError: For a value that is not as described; the message
