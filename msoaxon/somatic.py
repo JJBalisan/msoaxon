@@ -37,7 +37,7 @@ from msoaxon import (
 )
 
 START, STOP, T_END = _common.START, 105.0, 110.0
-FACTOR = _common.FACTOR  # spike = axon rises this far above soma
+FACTOR = coincidence.FACTOR  # spike = axon rises this far above soma
 CHARGING = 0.15  # ms after step onset excluded from the inflection search
 LOOKBACK = 0.5  # ms before the spike-detection time searched for the takeoff
 # Smallest d2V/dt2 at the inflection [mV/ms^2] that counts as a distinct one.
@@ -114,7 +114,7 @@ def step_fires(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> bool:
@@ -205,7 +205,7 @@ def step_response(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> Response:
@@ -239,7 +239,7 @@ def step_response(
 def rheobase_current(
     cell: models.Cell,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     rel_tol: float = 1e-4,
     guess: float = 2000.0,
     ceiling: float = 1e6,
@@ -361,7 +361,7 @@ def rheobase_current(
                 e,
                 given=given,
                 more=_shown(
-                    criterion=FACTOR
+                    criterion=_common.FACTOR
                     if coincidence._own_height(cell, criterion)
                     else criterion,
                     rel_tol=rel_tol,
@@ -539,7 +539,7 @@ def ap_amplitude(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     with_trace: bool = False,
     max_step: float | None = None,
 ) -> SpikeAmplitude:

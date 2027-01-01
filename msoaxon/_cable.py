@@ -229,8 +229,11 @@ def density(
         lo, hi, width = lo[wide], hi[wide], (far - near)[wide]
         if take == "mean":
             found[wide] = _mean(own, lo, hi) * ((hi - lo) / width)
-        # a line can fall below 0 inside a compartment whose mean is above
-        least[wide] = np.minimum(_value(own, lo), _value(own, hi, left=True))
+            # a line can fall below 0 inside a compartment whose mean is
+            # above. "centre" asks the rule at the centres only
+            least[wide] = np.minimum(
+                _value(own, lo), _value(own, hi, left=True)
+            )
     least = np.minimum(least, found)
     for i in np.flatnonzero(~(np.isfinite(found) & (least >= 0.0))):
         raise ValueError(
@@ -283,7 +286,7 @@ def split(sections: Any) -> dict[str, Any]:
     roles, parents, lengths, diams, ends, side = [], [], [], [], [], []
     first: list[int] = []  # the first compartment of each section, 0-based
     for i, section in enumerate(sections):
-        where = f"sections[{i + 1}]"
+        where = f"section {i + 1}"
         _general._keys(section, where, *_SECTION)
         nseg = _checks.count(f"{where}: nseg", section["nseg"])
         role = section["role"]
@@ -365,11 +368,11 @@ def _axial(
         if AXIAL in section:
             if i == 0 or first[i + 1] - first[i] != 1:
                 raise ValueError(
-                    f"sections[{i + 1}]: {AXIAL} needs nseg 1 and is not "
+                    f"section {i + 1}: {AXIAL} needs nseg 1 and is not "
                     "for the soma: it is of the two halves of one "
                     "compartment"
                 )
-            given[first[i]] = _halves(f"sections[{i + 1}]", section[AXIAL])
+            given[first[i]] = _halves(f"section {i + 1}", section[AXIAL])
     if not given:
         return {}
     diam = np.repeat(parts["diam"][:, None], 2, axis=1)  # [um]

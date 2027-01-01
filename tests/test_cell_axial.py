@@ -131,17 +131,15 @@ def test_a_side_branch_has_its_own_near_half_alone():
 def test_a_wrong_value_is_refused_by_its_section(value, error, said):
     with pytest.raises(error, match=said) as refused:
         built(chain(**{KEY: value}))
-    assert "sections[2]" in str(refused.value)
+    assert "section 2" in str(refused.value)
 
 
 def test_it_needs_one_compartment_and_is_not_for_the_soma():
     sections = chain(**{KEY: [3.0, 1.5]})
     sections[1]["nseg"] = 2
-    with pytest.raises(
-        ValueError, match="sections.2.: axial_diam needs nseg 1"
-    ):
+    with pytest.raises(ValueError, match="section 2: axial_diam needs nseg 1"):
         built(sections)
-    with pytest.raises(ValueError, match="sections.1.: .*not for the soma"):
+    with pytest.raises(ValueError, match="section 1: .*not for the soma"):
         built([SOMA | {KEY: [20.0, 20.0]}, *chain()[1:]])
 
 

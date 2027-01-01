@@ -584,6 +584,24 @@ class _Kind:
     height_mv: float | None = None
     lacks: Mapping[str, str] = {}
 
+    def of(self, cell: "_Resolved") -> "_Kind":
+        """The kind of a resolved cell whose `model` is this kind's name.
+
+        Itself, but for a name that two kinds share: a msoaxon.Cell runs
+        as a general cell, and batch's `model` column says "general".
+        """
+        del cell
+        return self
+
+    def rest_advice(self, cell: Any) -> str | None:
+        """What to give `cell` so that it starts at rest, after "give".
+
+        None: a Multi's own advice, _bisect.REST_HINT, stands
+        (_dispatch.named).
+        """
+        del cell
+        return None
+
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
         """Returns why the kind's cells lack an ability, or None if not.
 
@@ -741,7 +759,7 @@ def _of(cell: AnyCell) -> _Kind:
         ValueError: For a _Resolved of a model that is no kind's name.
     """
     if isinstance(cell, _Resolved):
-        return _by_name(cell.model)
+        return _by_name(cell.model).of(cell)
     kind = _class_kind(cell)
     if kind is None:
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")

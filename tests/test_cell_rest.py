@@ -276,3 +276,66 @@ def test_hold_is_kept_as_plain_text(tmp_path):
     )
     (row,) = msoaxon.join_batch(tmp_path / "parts")
     assert (row["error"], row["hold"]) == (None, "offset")
+
+
+def test_the_warning_of_an_unstable_held_rest_is_good_english():
+    with pytest.warns(msoaxon.UnstableRestWarning) as seen:
+        msoaxon.run(made.small(v0=-60.0, hold="offset"), *QUIET)
+    (text,) = {str(w.message) for w in seen if "unstable" in str(w.message)}
+    assert "and the cell can then fire with no input" in text
+
+
+# --- review f22b: a held cell is never advised the hold it has ---------------
+
+
+def kinds_of(cell):
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        msoaxon.run(cell, *QUIET)
+    return [(w.category, str(w.message)) for w in seen]
+
+
+def strong(**more):
+    """A cell with much sodium in its axon: at -50 mV it does not stay."""
+    given = {
+        "sections": [
+            {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1},
+            {"role": "axon", "L": 30.0, "diam": 1.0, "nseg": 3, "parent": 1},
+        ],
+        "Ra": 150.0,
+        "cm": 1.0,
+        "g_pas": 5e-5,
+        "e_pas": -68.0,
+        "v0": -50.0,
+        "channels": [
+            {"channel": "na", "gbar": 0.4, "role": "axon"},
+            {"channel": "na", "gbar": 0.02, "role": "soma"},
+            {"channel": "klt", "gbar": 0.015},
+            {"channel": "ih", "gbar": 0.002},
+        ],
+        "ena": 69.0,
+        "ek": -90.0,
+        "node": 4,
+    }
+    return msoaxon.Cell(**{**given, **more})
+
+
+def test_a_held_cell_at_an_unstable_rest_gets_that_warning_alone():
+    # it moves 90 mV within 50 ms: of the unstable rest, not of no hold
+    seen = kinds_of(strong(hold="offset"))
+    assert [kind for kind, _ in seen] == [msoaxon.UnstableRestWarning]
+    assert 'give the cell hold="offset"' not in seen[0][1]
+
+
+def test_a_held_cell_that_drifts_is_not_advised_the_hold_it_has(monkeypatch):
+    # as for a cell too large to look at its stability
+    monkeypatch.setattr(_general_cell, "_leading", lambda held: None)
+    ((kind, text),) = kinds_of(strong(hold="offset"))
+    assert kind is msoaxon.NotAtRestWarning
+    assert 'hold="offset"' not in text.split("To start at rest")[1]
+    assert text.endswith("give the cell a v0 that it stays at")
+    # a cell that is not held is advised the hold, as before
+    ((kind, text),) = kinds_of(strong())
+    assert text.endswith(
+        'give the cell hold="offset", or the v0 that it settles at'
+    )
