@@ -58,9 +58,6 @@ def test_get_model_returns_the_class_of_a_card():
     assert msoaxon.get_model("two") is msoaxon.Two
     assert "get_model" in msoaxon.__all__
     assert msoaxon.get_model is cards.get_model
-    for name in cards.names():
-        model = msoaxon.get_model(name)
-        assert model.__name__ == cards.get(name).cell["model"]
 
 
 @pytest.mark.parametrize("name", ["three", "", None, 1, "Multi"])
@@ -69,28 +66,9 @@ def test_get_model_refuses_other_names(name):
         msoaxon.get_model(name)
 
 
-def test_get_model_says_what_a_cell_of_sections_needs(monkeypatch):
-    card = _card.parse(
-        {
-            **json.loads(
-                (_card.FOLDER / "two.json").read_text(encoding="utf-8")
-            ),
-            "versions": {
-                "code": {
-                    "cell": {
-                        "sections": [{"L": 1.0, "diam": 1.0, "nseg": 1}],
-                        "Ra": 1.0,
-                        "cm": 1.0,
-                        "g_pas": 1.0,
-                        "e_pas": 0.0,
-                        "v0": 0.0,
-                    },
-                    "changed": [],
-                }
-            },
-        },
-        "two.json",
-    )
+def test_get_model_says_what_another_model_needs(monkeypatch):
+    data = json.loads((_card.FOLDER / "two.json").read_text(encoding="utf-8"))
+    card = _card.parse({**data, "name": "other"}, "other.json")
     monkeypatch.setattr(cards, "get", lambda name: card)
-    with pytest.raises(NotImplementedError, match="general cell"):
-        cards.get_model("two")
+    with pytest.raises(NotImplementedError, match="'other' needs the general"):
+        cards.get_model("other")

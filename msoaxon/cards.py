@@ -17,6 +17,8 @@ the default version was checked.
     card.cell, card.changed, card.targets   # of the default version
     card.at_least("targets")
 
+    msoaxon.get_model("multi")     # the model itself: msoaxon.Multi
+
 The levels, each with the ones before it: "values", "runs", "targets" and
 "parity".
 
@@ -26,13 +28,17 @@ is a ValueError. Its message names the file and the place in it, as
 """
 
 import os
+from typing import Any
 
-from msoaxon import _card
+from msoaxon import _card, models
 
 Card = _card.Card
 CardError = _card.CardError
 
-__all__ = ["Card", "CardError", "get", "load", "names"]
+__all__ = ["Card", "CardError", "get", "get_model", "load", "names"]
+
+# the models that are classes of msoaxon, by their card's name
+_CLASSES = {"multi": models.Multi, "two": models.Two}
 
 
 def load(path: str | os.PathLike[str]) -> Card:
@@ -75,3 +81,31 @@ def get(name: str) -> Card:
             f"{', '.join(names())}. Your own file: cards.load(path)"
         )
     return _card.get(name)
+
+
+def get_model(name: str) -> Any:
+    """Returns the model that a card of msoaxon describes.
+
+    For "multi" and "two" that is the class, msoaxon.Multi or msoaxon.Two:
+    call it as before, as get_model("multi")(). It is also
+    msoaxon.get_model.
+
+    Args:
+        name: One of names().
+
+    Returns:
+        The class of the model.
+
+    Raises:
+        ValueError: For a name that is none of names().
+        CardError: If the file in the installed package is damaged.
+        NotImplementedError: For a card of another model: that needs
+            the general cell, which this version does not have.
+    """
+    card = get(name)
+    if card.name not in _CLASSES:
+        raise NotImplementedError(
+            f"the model {card.name!r} needs the general cell, which "
+            "this version of msoaxon does not have"
+        )
+    return _CLASSES[card.name]

@@ -193,6 +193,15 @@ holds one channel's gates and open fraction, its paper and its licence.
 ```{public-api} msoaxon.channels
 ```
 
+## msoaxon.cards
+
+Model cards: what each model of msoaxon is, where its values are from
+and how far it was checked. `msoaxon.get_model(name)` returns the
+model that a card describes.
+
+```{public-api} msoaxon.cards
+```
+
 ## Builders
 
 These make the settings of a cell or the input of a search. The keywords of
