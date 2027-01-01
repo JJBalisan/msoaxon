@@ -55,8 +55,9 @@ def test_ctrl_c_stops_a_run_and_the_next_is_as_if_nothing_had_stopped():
     edges, kw = LONG
     with pytest.raises(KeyboardInterrupt), ctrl_c() as calls:
         general.run(edges, **kw)
-    # it ended at the third press, not after the million steps
-    assert len(calls) == 3
+    # it ended at the third press, not after the million steps (a
+    # fourth can come while the third is raised)
+    assert 3 <= len(calls) <= 4
     got = general.run([0.0, 1.0, 4.0, 6.0])
     assert all(np.array_equal(a, b) for a, b in zip(want, got, strict=True))
 

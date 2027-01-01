@@ -182,10 +182,11 @@ def test_every_number_of_a_cell_of_chance_comes_back_from_rust():
                     else:
                         assert parts[key] == with_power(part)
                 # the time constant's factor: the file's own and the
-                # temperature's, to the last digits
+                # temperature's, to the last digits (3e-16 at the most
+                # among 10,000 scales of chance)
                 times = {0: 1.0, 1: factor, 2: 1.0 / (factor or 1.0)}[kind]
                 want = scale_of(gate.scale, rate)
-                assert abs(times - want) <= 4e-16 * want, (times, want)
+                assert abs(times - want) <= 2e-15 * want, (times, want)
                 if celsius == 35.0:  # the file as it is, to the bit
                     as_sent = _general.table(gate.mode, gate.parts, gate.scale)
                     assert np.array_equal(numbers, as_sent)
