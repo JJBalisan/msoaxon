@@ -2583,6 +2583,7 @@ def cylinders(
     gbar_klt: float | np.ndarray | Sequence[float] = 0.0,
     gbar_h: float | np.ndarray | Sequence[float] = 0.0,
     gbar_lk: float | np.ndarray | Sequence[float],
+    side: Sequence[int] = (),
 ) -> dict[str, np.ndarray]:
     """Turns the geometry of a tree of cylinders into what tree() takes.
 
@@ -2602,7 +2603,10 @@ def cylinders(
       centre, half of each part in series, as NEURON connects the end of
       a section to the end of its parent: 1 / (r(part) + r(parent)),
       with r = Ra * (L / 2) / (pi * diam^2 / 4) [Ohm], the lengths in cm
-      (1 um = 1e-4 cm). Each half has the Ra of its own part.
+      (1 um = 1e-4 cm). Each half has the Ra of its own part. A part
+      named in `side` is a side branch: it leaves the middle of its
+      parent, so only its own half is in series, 1 / r(part), as NEURON
+      connects a section to the middle of a segment.
     - Capacitance [ms nS/um^2]: cm * 0.01 (1 uF/cm^2 = 0.01 ms nS/um^2).
     - Channel densities [nS/um^2]: gbar * 10 (1 S/cm^2 = 10 nS/um^2).
 
@@ -2623,6 +2627,12 @@ def cylinders(
         gbar_h: h density [S/cm^2].
         gbar_lk: Leak density [S/cm^2]: one number, or one for each part;
             above 0, since the rest of a cell is held by its leak.
+        side: The numbers of the parts (1-indexed, as in parents) that
+            are side branches: each leaves the middle of its parent and
+            not its far end. Name a part so when the parent goes on past
+            it, as an axon on the middle of a dendrite. Then a cable cut
+            into shorter parts nears the true cable with the square of
+            their length, and not only with the length. None by default.
 
     Returns:
         The keywords of tree() but for roles, labels and key: "parents",
@@ -2632,6 +2642,7 @@ def cylinders(
     Raises:
         TypeError: For values that are not plain numbers.
         ValueError: For parents that do not form a tree (as tree()), a
+            side that names no part after the soma or one twice, a
             count of values that is not that of the parts, a value that
             is not finite, L, diam, Ra, cm or gbar_lk that is not
             > 0, and another density below 0: what tree() refuses, in
@@ -2662,6 +2673,16 @@ def cylinders(
         )
     n = lengths.size
     up = _tree_parents(parents, n, "cylinders")
+    aside = _doubles("side", side, "cylinders")
+    known = aside.ndim == 1 and np.isin(aside, np.arange(2, n + 1)).all()
+    if not known or len(set(aside.tolist())) < aside.size:
+        raise _checks.fault(
+            ValueError,
+            f"side must name parts after the soma, 2..{n}, each once, got "
+            f"{aside.tolist()}",
+            "side",
+            "cylinders",
+        )
     L, diam, Ra, cm = (
         _per_cylinder(name, value, n, zero=False)
         for name, value in (("L", L), ("diam", diam), ("Ra", Ra), ("cm", cm))
@@ -2669,8 +2690,10 @@ def cylinders(
     with np.errstate(all="ignore"):  # inf and 0 are refused below
         # half of each cylinder along its axis [Ohm], lengths in cm
         half = Ra * (L * 1e-4 / 2) / (np.pi * (diam * 1e-4) ** 2 / 4)
+        above = half[up]  # of the parent: none for a side branch
+        above[aside.astype(int) - 2] = 0.0
         found = {
-            "g_ax": 1 / (half[1:] + half[up]),
+            "g_ax": 1 / (half[1:] + above),
             "sa": np.pi * diam * L,
             "cap": cm * 0.01,
         }
