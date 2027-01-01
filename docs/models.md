@@ -575,17 +575,18 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of the same scipy runs, except
-for the
-45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
-(`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
-of 1e-10 they are 0.011 and 0.009 mV. The same runs against
-version 2's solver (2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) are within
-0.0007 mV for `two_node3`, 0.007 mV for `multi` and 0.02 mV for every other
-variant, again except for the 45-compartment Kv7 variants' spikes: 0.106 and
-0.095 mV. The files themselves ask for a fixed step of 0.5 µs, and NEURON then
-uses a first-order method: the axon's spike is up to 1.5 mV (`two_node3`) and
-11 mV (`multi`, node 45) off, everything else up to 0.17 mV.
+by hand for every variant, is within 0.0007 mV of msoaxon's own voltages
+(version 2's solver, 2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) for
+`two_node3`, 0.007 mV for `multi` and 0.02 mV for every other variant, except
+for the 45-compartment Kv7 variants' spikes at node 45: 0.106 (`klt_density`)
+and 0.095 mV (`jing_21.9nS`). The files themselves ask for a fixed step of
+0.5 µs, and NEURON then uses a first-order method: the axon's spike is up to
+1.5 mV (`two_node3`) and 11 mV (`multi`, node 45) off, everything else up to
+0.17 mV.
+
+Against the scipy runs of the table, the same runs in NEURON are within
+0.02 mV, with the same exception: 0.10 and 0.09 mV. That is NEURON's
+integration error: at a tolerance of 1e-10 they are 0.011 and 0.009 mV.
 
 On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
 fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
@@ -595,7 +596,11 @@ container.
 `scripts/neuroml_deposit.py` builds the folder that is published: every variant
 with msoaxon's own voltage curves and check files for Open Source Brain's OMV, a
 README, the licence (`GPL-3.0-only`), the metadata for citing it and checksums.
-The steps of publishing are at the top of the script.
+The steps of publishing are at the top of the script. The folder will be a
+repository of its own, `JJBalisan/msoaxon-neuroml` on GitHub, and a record on
+Zenodo. Neither exists yet. Besides the sources of the two models, the folder
+cites Scott et al. 2010 and Jing et al. 2025, which its `scott_na`,
+`klt_to_m` and `kv7_deprivation` variants take values from.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The
