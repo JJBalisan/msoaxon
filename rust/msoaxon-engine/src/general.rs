@@ -384,8 +384,8 @@ impl GeneralRhs {
 mod tests {
     use super::*;
     use crate::channel::tests::{today, two_gate, Rng};
-    use crate::core::tests::model_params;
-    use crate::core::{MultiRhs, Params};
+    use crate::core::tests::{events_table, gating, model_params};
+    use crate::core::{Gating, MultiRhs, Params};
     use crate::two_gate_h::tests::khurana;
     use crate::two_gate_h::TwoGateH;
 
@@ -476,16 +476,26 @@ mod tests {
 
     /// A cell of `MultiRhs` and the same as a general cell, with the place
     /// in `MultiRhs`'s state of each number of the general cell's.
-    struct Pair {
-        multi: MultiRhs,
-        general: GeneralRhs,
-        from: Vec<usize>,
+    pub(super) struct Pair {
+        pub(super) multi: MultiRhs,
+        pub(super) general: GeneralRhs,
+        pub(super) from: Vec<usize>,
     }
 
-    fn pair(params: Params, h: Option<TwoGateH>, everywhere: bool) -> Pair {
+    pub(super) fn pair(params: Params, h: Option<TwoGateH>, everywhere: bool) -> Pair {
+        pair_with(params, h, everywhere, &spec())
+    }
+
+    /// [`pair`] with the stimulus of `spec`.
+    pub(super) fn pair_with(
+        params: Params,
+        h: Option<TwoGateH>,
+        everywhere: bool,
+        spec: &StimSpec,
+    ) -> Pair {
         let (cell, blocks) = general(&params, h, everywhere);
-        let multi = MultiRhs::new(params, &spec()).unwrap().with_two_gate_h(h);
-        let general = GeneralRhs::new(cell, &spec()).unwrap();
+        let multi = MultiRhs::new(params, spec).unwrap().with_two_gate_h(h);
+        let general = GeneralRhs::new(cell, spec).unwrap();
         let n = multi.n();
         let mut from: Vec<usize> = (0..n).collect();
         let mut blocks = blocks.iter();
@@ -579,6 +589,45 @@ mod tests {
             println!("{name}: {worst:e} of the block's largest value");
             assert!(worst <= 1e-12, "{name}: {worst:e}");
         }
+    }
+
+    #[test]
+    fn a_squared_gate_and_events_are_those_of_multi_rhs() {
+        // the KHT gate squared, as that of Nabel et al 2019 is
+        let squared = Params {
+            gating: Gating {
+                kht_power: 2.0,
+                ..gating()
+            },
+            ..model_params()
+        };
+        // events keep a work space between calls, which each call clears
+        let events = StimSpec {
+            stim_type: "Events".to_string(),
+            amp: 3.0,
+            events: Some(events_table()),
+            ..StimSpec::default()
+        };
+        let cases = [
+            ("a squared gate", pair(squared, None, true)),
+            ("events", pair_with(model_params(), None, false, &events)),
+        ];
+        for (name, pair) in &cases {
+            let worst = worst(pair);
+            println!("{name}: {worst:e} of the block's largest value");
+            assert!(worst <= 1e-12, "{name}: {worst:e}");
+        }
+    }
+
+    #[test]
+    fn a_gate_number_of_any_size_is_no_gate_and_no_panic() {
+        let general = pair(model_params(), None, true).general;
+        // the first channel is sodium, of two gates
+        assert!(general.block(0, 1).is_some());
+        for gate in [2, usize::MAX / 45, usize::MAX / 2, usize::MAX] {
+            assert_eq!(general.block(0, gate), None, "{gate}");
+        }
+        assert_eq!(general.block(usize::MAX, 0), None);
     }
 
     #[test]
