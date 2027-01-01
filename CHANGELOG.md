@@ -7,6 +7,8 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
+## Unreleased
+
 ## 2.0.0rc2 (1 Jan 2027)
 
 A second trial version of 2.0.0, with two repairs and shorter documentation. No
