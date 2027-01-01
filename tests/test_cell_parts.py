@@ -363,6 +363,8 @@ def test_a_value_that_is_not_finite_is_refused(name, bad):
     )
 
 
+# docs/ is not in the source package, where this test is skipped
+@pytest.mark.repository("docs/")
 def test_the_reference_lists_tree_and_compartments():
     # the owner approved the names (#609): they are stable, in docs/api.md
     ext = pathlib.Path(__file__).parents[1] / "docs" / "_ext" / "public_api.py"
