@@ -12,6 +12,14 @@ missing.
 
 Nothing here is public, and nothing here is used by the package.
 
+What a comparison of a model with its cell from here cannot see: the
+shape and every parameter of the cell are read from the model's own
+multi.membrane() and two.get_params(), so an error there is in both. A
+Multi and its cell also share the code of the stimulus (a Two has its
+own), and all of them the solver. What is compared is the equations of
+the channels and of the cable: the files and the general engine against
+the models' own.
+
 A Two is two compartments of area 1 um^2 each, so that a density is the
 whole conductance in nS and a capacitance is in pF. Three things of a Two
 are written in another form that is the same equation:
