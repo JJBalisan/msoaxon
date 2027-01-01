@@ -241,7 +241,7 @@ def test_any_conductance_1_percent_off_shows_in_the_derivatives(
     wrong = compare.planted(rebuilt, channel, at)
     apart = compare.derivatives_apart(cell, wrong, STEP)
     print(f"{name}, {channel} at {at}: {apart:.1e}")
-    # the smallest seen is 2.2e-6, the leak of a Multi.s first AIS part
+    # the smallest seen is 2.2e-6, the leak of a Multi's first AIS part
     assert apart > 100.0 * DERIVATIVES
 
 
@@ -333,6 +333,57 @@ def test_what_a_general_cell_cannot_say_is_refused_in_words(key):
     words = rebuilt_cells.CANNOT[key].split("{")[0][:30]
     with pytest.raises(rebuilt_cells.CannotSayError, match=words):
         rebuilt_cells.of(CANNOT[key]())
+
+
+_SINE = synaptic.SynParams(sine_freq=300.0)
+# every kind of input of a Two, where the two sets of rules are one
+TWO_INPUTS = {
+    "step at the axon": Input("step", 5.0, 15.0, 300.0, node=2),
+    "ramp from 5 ms": Input("ramp", 5.0, 12.0, 4000.0),
+    "ramp from 7 ms": Input("ramp", 7.0, 12.0, 4000.0),
+    "ramp2 from 5 ms": Input("ramp2", 5.0, 12.0, 4000.0),
+    "sine": Input("sine", 5.0, 15.0, 2000.0, syn=_SINE),
+    "Synaptic": Input("Synaptic", 5.0, 15.0, 1.0),
+    "SynapticPair": Input("SynapticPair", 5.0, 15.0, 1.0),
+    "EPSG to the end": Input("EPSG", 5.0, 20.0, 5.0),
+}
+# and where they are not (rebuilt_cells.TWO_INPUTS)
+TWO_INPUTS_APART = {
+    "ramp before 5 ms": Input("ramp", 3.0, 12.0, 4000.0),
+    "ramp2 not from 5 ms": Input("ramp2", 7.0, 12.0, 4000.0),
+    "EPSG that stops early": Input("EPSG", 5.0, 6.0, 5.0),
+}
+_TIMES = (4.0, 5.1, 5.5, 6.3, 9.0, 14.0, 16.0)
+
+
+@pytest.mark.parametrize("name", TWO_INPUTS)
+def test_an_input_of_a_two_is_its_cells_where_the_rules_are_one(name):
+    cell, rebuilt = made("Two")
+    given = TWO_INPUTS[name]
+    apart = compare.derivatives_apart(cell, rebuilt, given, _TIMES)
+    share = compare.both(cell, given, rebuilt).share
+    print(f"{name}: derivatives {apart:.1e}, run {share:.3f} of the rule")
+    assert apart <= DERIVATIVES
+    assert share <= 1.0
+
+
+def test_every_input_rule_that_differs_has_a_case():
+    assert set(TWO_INPUTS_APART) == set(rebuilt_cells.TWO_INPUTS)
+
+
+@pytest.mark.parametrize("name", TWO_INPUTS_APART)
+def test_an_input_of_a_two_is_a_multis_in_its_cell_where_they_differ(name):
+    """The cell is the Two; its input follows msoAxon.m's rules.
+
+    Seen: the derivatives 9.8e-2 (ramp), 1.2e-2 (ramp2) and 7.6e-6 (the
+    EPSG's tail after its stop) of the largest derivative apart, a
+    million times the limit and more; the ramps' runs 2.5 and 3.9 mV.
+    """
+    cell, rebuilt = made("Two")
+    given = TWO_INPUTS_APART[name]
+    apart = compare.derivatives_apart(cell, rebuilt, given, _TIMES)
+    print(f"{name}: derivatives {apart:.1e}")
+    assert apart > 1e-8
 
 
 def test_of_takes_a_multi_or_a_two_only():

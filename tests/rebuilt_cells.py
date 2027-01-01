@@ -66,6 +66,19 @@ CANNOT = {
     "compartment",
 }
 
+# Inputs that a Two takes by TwoCptODE.m's rules and a general cell by
+# msoAxon.m's, which are a Multi's (two.py has the table of the two).
+# The cell is the same; the run is another. Missing for each: the Two's
+# own rule as a choice of the general cell's stimulus.
+TWO_INPUTS = {
+    "ramp before 5 ms": "a Two's ramp rises from its start. A Multi's "
+    "is on only after 5 ms, so a start before 5 ms is cut",
+    "ramp2 not from 5 ms": "a Two's ramp2 rises from 5 ms whatever its "
+    "start is. A Multi's rises from its start",
+    "EPSG that stops early": "a Two's EPSG is never cut off. A Multi's "
+    "ends at `stop`",
+}
+
 
 class CannotSayError(ValueError):
     """A setting that a general cell cannot say yet (CANNOT)."""
