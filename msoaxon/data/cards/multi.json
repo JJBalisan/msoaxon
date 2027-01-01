@@ -9,19 +9,19 @@
   },
   "licence": "GPL-3.0-only: the MATLAB code is part of msoaxon. From the paper only numbers and equations were taken.",
   "sources": [
-    "msoAxon.m and Constants.m, the MATLAB code of 2019 that msoaxon/multi.py is a port of; read in full",
+    "msoAxon.m and Constants.m of the 2020 MATLAB files (tag v1.14.0), which msoaxon/multi.py is a port of; read in full",
     "Lehnert et al. 2014, Table 2: the channel densities, as msoaxon/constants.py cites them",
     "docs/models.md, '45-compartment model': each value with its source"
   ],
   "level": "parity",
-  "parity": "The MATLAB code of 2019 (docs/compare-matlab.md, docs/validation.md) and the reference in tests/reference (tests/test_reference.py, tests/test_golden.py).",
+  "parity": "The 2020 MATLAB files at tag v1.14.0 (docs/compare-matlab.md, docs/validation.md) and the reference in tests/reference (tests/test_reference.py, tests/test_golden.py).",
   "changed": [],
   "readings": [
     "Each compartment is a cylinder with the compartment's area: its diameter is area / (pi L), as Constants.m's axial resistance has it.",
     "A run of msoaxon.Multi starts from msoAxon.m's rounded gates (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), not from settled ones.",
     "msoaxon.Multi divides a current by the soma's area."
   ],
-  "notes": "changed is against the MATLAB code, the first source. docs/validation.md, 'Deliberate differences', lists where the port departs from it; none is a value of this cell.",
+  "notes": "changed is against the MATLAB files, the first source. docs/validation.md, 'Deliberate differences', lists where the port departs from it; none is a value of this cell.",
   "cell": {
     "sections": [
       {

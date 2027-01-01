@@ -67,7 +67,7 @@ def multi_cell():
         ],
         "ena": multi.V_NA,
         "ek": multi.V_K,
-        "celsius": float(dict(mem.settings)["temperature"]),
+        "celsius": float(dict(mem.settings).get("temperature", 35.0)),
         "v0": cell.v0,
         "node": cell.node,
     }
@@ -245,7 +245,7 @@ def test_a_card_without_paper_licence_or_sources_is_refused(field):
         (lambda d: d.update(level="perfect"), "level: must be one of values"),
         (lambda d: d.update(colour="red"), "colour: unknown field"),
         (lambda d: d.update(version=2), "format: must be"),
-        (lambda d: d.update(name="Small"), "name: must be a lower-case"),
+        (lambda d: d.update(name="Small"), "name: must be a name"),
         (lambda d: d.pop("changed"), "changed: missing"),
         (
             lambda d: d.update(changed=[{"value": "g", "from": 1, "to": 2}]),
@@ -254,7 +254,7 @@ def test_a_card_without_paper_licence_or_sources_is_refused(field):
         (lambda d: d.update(default="a"), "default: needs versions"),
         (
             lambda d: d.update(versions={"a": "as printed"}, default="b"),
-            "default: must be one of the versions",
+            "default: must be one of a",
         ),
         (lambda d: d.update(level="targets"), "needs at least one target"),
         (lambda d: d.update(level="parity"), "parity: missing"),

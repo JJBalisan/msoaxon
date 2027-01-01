@@ -30,8 +30,21 @@ The cell is either the keywords that msoaxon's general cell will take
 (`sections` and the names of _CELL, NEURON's names and units), or, for a
 model that is a class of msoaxon, `model` (its class), `settings` (its
 keywords) and `values` (its numbers, by name, for a reader and for the
-test that compares them with the code). This module checks the cell's
-form only; the cell's own checks are the general cell's.
+test that compares them with the code).
+
+Two rules hold for the whole document, whatever the field (_walk):
+every value is text of 1 to 2,000 characters, a finite number of at most
+1e15 in size, a list or an object; true and false stand only in a
+target's `met`; null stands nowhere; a count (version, nseg, parent, at,
+node) is a whole number; nothing is nested deeper than MAX_DEPTH, and no
+list or object has more than MAX_ITEMS entries. And every name that can
+become a path (the card's, a version's, a channel's and its version's)
+is a name as a channel file's is: a lower-case letter, then up to 31
+letters, digits or _.
+
+Beyond that, this module checks the cell's form only: which fields it
+has. What a length, a density or a rule may be is the general cell's to
+check, when the cell is built, and is not checked twice.
 
 The levels, each with the ones before it:
 
@@ -57,7 +70,12 @@ FORMAT = "msoaxon-model-card"
 VERSION = 1
 LEVELS = ("values", "runs", "targets", "parity")
 MODELS = ("Multi", "Two")
-MAX_ITEMS = 64  # of any list of a card
+MAX_ITEMS = 256  # of any list or object of a card
+MAX_DEPTH = 8  # lists and objects inside each other
+MAX_SIZE = 1e15  # of any number
+# where a whole number must stand, and where true or false may
+_COUNT = re.compile(r"version|cell\.node|cell\.sections\.\d+\.(nseg|parent|at)")
+_BOOL = re.compile(r"targets\.\d+\.met")
 FOLDER = pathlib.Path(__file__).parent / "data" / "cards"
 _DOI = re.compile(r"10\.\d{4,9}/\S+")
 _NEEDED = (
@@ -92,17 +110,16 @@ _CELL = (
     "spike",
 )
 _CELL_NEEDED = ("sections", "Ra", "cm", "g_pas", "e_pas", "v0")
-_SIZE = (1e-9, 1e9)
 
 
 class CardError(ValueError):
     """A card is refused: the card, the field, then what is wrong."""
 
 
-_fields, _text, _number = (
+_fields, _text, _show = (
     _channel_file._fields,
     _channel_file._text,
-    _channel_file._number,
+    _channel_file._show,
 )
 
 
@@ -151,13 +168,73 @@ class Card:
         return LEVELS.index(self.level) >= LEVELS.index(level)
 
 
-def _items(obj: dict, key: str, least: int = 0) -> list:
+def _walk(x: Any, where: str = "", depth: int = 0) -> None:
+    """Checks every value of a card by the rules of the module's text."""
+    if isinstance(x, (dict, list)):
+        if depth == MAX_DEPTH:
+            raise CardError(f"{where}: is nested deeper than {MAX_DEPTH}")
+        if len(x) > MAX_ITEMS:
+            raise CardError(
+                f"{where}: must have at most {MAX_ITEMS} entries, got {len(x)}"
+            )
+        for key in x if isinstance(x, dict) else ():
+            if not isinstance(key, str) or not 0 < len(key) <= 2000:
+                raise CardError(
+                    f"{where}: the key {_show(key)} must be text of 1 to "
+                    "2,000 characters"
+                )
+        items = x.items() if isinstance(x, dict) else enumerate(x)
+        for key, y in items:
+            _walk(y, f"{where}.{key}" if where else str(key), depth + 1)
+    else:
+        _leaf(x, where)
+
+
+def _leaf(x: Any, where: str) -> None:
+    """Checks one value that is no list and no object."""
+    if isinstance(x, bool):
+        if not _BOOL.fullmatch(where):
+            raise CardError(f"{where}: must not be true or false")
+    elif isinstance(x, str):
+        if not 0 < len(x) <= 2000:
+            raise CardError(
+                f"{where}: must be text of 1 to 2,000 characters, got "
+                f"{_show(x)}"
+            )
+    elif isinstance(x, (int, float)):
+        if not abs(x) <= MAX_SIZE:  # not for NaN either
+            raise CardError(
+                f"{where}: must be a finite number of at most "
+                f"{MAX_SIZE:g} in size, got {_show(x)}"
+            )
+        if _COUNT.fullmatch(where) and type(x) is not int:
+            raise CardError(f"{where}: must be a whole number, got {_show(x)}")
+    elif x is None:
+        raise CardError(f"{where}: must not be null")
+    else:  # not from JSON: given to parse()
+        raise CardError(
+            f"{where}: must be text, a number, a list or an object, got "
+            f"{_show(x)}"
+        )
+
+
+def _name(x: Any, where: str) -> str:
+    """Returns the name x: the only text that may become a path."""
+    if not isinstance(x, str) or not _channel_file._NAME.fullmatch(x):
+        raise CardError(
+            f"{where}: must be a name: a lower-case letter, then up to 31 "
+            f"letters, digits or _, got {_show(x)}"
+        )
+    return x
+
+
+def _items(obj: dict, key: str, least: int = 0, where: str = "") -> list:
     """Returns the list obj[key] of `least` to MAX_ITEMS entries."""
     x = obj[key]
     if not isinstance(x, list) or not least <= len(x) <= MAX_ITEMS:
         raise CardError(
-            f"{key}: must be a list of {least} to {MAX_ITEMS} entries, got "
-            f"{_channel_file._show(x)}"
+            f"{where}{key}: must be a list of {least} to {MAX_ITEMS} "
+            f"entries, got {_show(x)}"
         )
     return x
 
@@ -168,10 +245,16 @@ def _texts(obj: dict, key: str, least: int = 0) -> tuple[str, ...]:
     return tuple(_text({i: x}, i, f"{key}.") for i, x in enumerate(items))
 
 
-def _rows(obj: dict, key: str, needed: tuple[str, ...]) -> list[dict]:
+def _rows(
+    obj: dict, key: str, needed: tuple[str, ...], where: str = ""
+) -> list[dict]:
     """Returns the list of objects obj[key], each with `needed` only."""
-    items = _items(obj, key)
-    return [_fields(x, f"{key}.{i}", needed) for i, x in enumerate(items)]
+    items = _items(obj, key, 0, where)
+    allowed = () if needed else None
+    return [
+        _fields(x, f"{where}{key}.{i}", needed, allowed)
+        for i, x in enumerate(items)
+    ]
 
 
 def _paper(obj: Any) -> tuple[str, str]:
@@ -190,14 +273,11 @@ def _changed(data: dict) -> tuple[dict[str, Any], ...]:
     """Returns the changed values: each has value, from, to and why."""
     rows = _rows(data, "changed", ("value", "from", "to", "why"))
     for i, row in enumerate(rows):
-        where = f"changed.{i}."
-        _text(row, "value", where)
-        _text(row, "why", where)
+        for key in ("value", "why"):
+            _text(row, key, f"changed.{i}.")
         for key in ("from", "to"):
-            if isinstance(row[key], bool) or not isinstance(
-                row[key], (int, float, str)
-            ):
-                raise CardError(f"{where}{key}: must be a number or text")
+            if isinstance(row[key], (dict, list)):
+                raise CardError(f"changed.{i}.{key}: must be a number or text")
     return tuple(rows)
 
 
@@ -222,68 +302,53 @@ def _targets(data: dict, level: str) -> tuple[Target, ...]:
     return tuple(Target(**row) for row in rows)
 
 
-def _sections(cell: dict) -> None:
-    """Checks the form of a cell that is written as sections."""
-    _fields(cell, "cell", _CELL_NEEDED, _CELL)
-    for i, section in enumerate(_items(cell, "sections", 1)):
-        where = f"cell.sections.{i}"
-        _fields(section, where, ("L", "diam", "nseg"), ("role", "parent", "at"))
-        for key in ("L", "diam", "nseg"):
-            _number(section[key], f"{where}.{key}", _SIZE)
-    for i, channel in enumerate(cell.get("channels", [])):
-        where = f"cell.channels.{i}"
-        _fields(channel, where, ("channel",), ("version", "gbar", "g", "role"))
-        _text(channel, "channel", f"{where}.")
-        if ("gbar" in channel) == ("g" in channel):
-            raise CardError(f"{where}: must have gbar or g, and not both")
-
-
 def _cell(cell: Any) -> dict[str, Any]:
     """Returns the cell: sections, or a model with settings and values."""
     _fields(cell, "cell", (), None)
     if ("sections" in cell) == ("model" in cell):
         raise CardError("cell: must have sections or model, and not both")
-    if "sections" in cell:
-        _sections(cell)
+    if "model" in cell:
+        _fields(cell, "cell", ("model", "settings", "values"))
+        _channel_file._choice(cell, "model", "cell", MODELS)
+        for key in ("settings", "values"):
+            _fields(cell[key], f"cell.{key}", (), None)
         return cell
-    _fields(cell, "cell", ("model", "settings", "values"))
-    _channel_file._choice(cell, "model", "cell", MODELS)
-    _fields(cell["settings"], "cell.settings", (), None)
-    for key, x in _fields(cell["values"], "cell.values", (), None).items():
-        one = x if isinstance(x, list) else [x]
-        for y in one:
-            if y is not None and not isinstance(y, (str, int, float)):
-                raise CardError(
-                    f"cell.values.{key}: must be a number, text, null or "
-                    "a list of them"
-                )
+    _fields(cell, "cell", _CELL_NEEDED, _CELL)
+    for i, section in enumerate(_items(cell, "sections", 1, "cell.")):
+        _fields(section, f"cell.sections.{i}", (), None)
+    channels = (
+        _rows(cell, "channels", (), "cell.") if "channels" in cell else []
+    )
+    for i, channel in enumerate(channels):
+        where = f"cell.channels.{i}"
+        _name(
+            _fields(channel, where, ("channel",), None)["channel"],
+            f"{where}.channel",
+        )
+        if "version" in channel:
+            _name(channel["version"], f"{where}.version")
     return cell
 
 
 def _card(data: Any) -> Card:
     """Returns the card of what a file holds."""
     _fields(data, "", _NEEDED, _TEXTS + _LISTS + _OTHER)
+    _walk(data)
     if data["format"] != FORMAT or data["version"] != VERSION:
         raise CardError(
             f"format: must be {FORMAT!r} with version {VERSION}, got "
-            f"{_channel_file._show((data['format'], data['version']))}"
+            f"{_show((data['format'], data['version']))}"
         )
-    name = _text(data, "name", "")
-    if not _channel_file._NAME.fullmatch(name):
-        raise CardError(
-            "name: must be a lower-case letter, then up to 31 letters, "
-            "digits or _"
-        )
+    name = _name(data["name"], "name")
     citation, doi = _paper(data["paper"])
     level = _channel_file._choice(data, "level", "", LEVELS)
-    versions = _fields(data.get("versions", {}), "versions", (), None)
-    for key in versions:
-        _text(versions, key, "versions.")
-    if versions and data.get("default") not in versions:
-        raise CardError(
-            f"default: must be one of the versions ({', '.join(versions)})"
-        )
-    if "default" in data and not versions:
+    versions = {}
+    if "versions" in data:
+        versions = _channel_file._named(data["versions"], "versions")
+        for key in versions:
+            _text(versions, key, "versions.")
+        _channel_file._choice(data, "default", "", versions)
+    elif "default" in data:
         raise CardError("default: needs versions")
     measured = []
     if "measured" in data:
