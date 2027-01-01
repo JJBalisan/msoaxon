@@ -307,7 +307,7 @@ def test_one_licence_one_name_and_the_credits(ready, tmp_path):
     assert "Balisanyuka-Smith, Julius John. " in readme
     # the years of the package's own notice
     own = (ROOT / "README.md").read_text("utf-8")
-    years = re.search(r"^Copyright \(C\) (\d{4}-\d{4}) JJ ", own, re.M)[1]
+    years = re.search(r"^Copyright \(C\) (\d{4}-\d{4}) Julius ", own, re.M)[1]
     assert f"Copyright (C) {years} Julius John Balisanyuka-Smith" in readme
     credited = readme.partition("## Credits")[2].partition("\n## ")[0]
     for person in ("Goldwyn", "Remme", "Rinzel", "Madison Shoraka"):
