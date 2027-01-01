@@ -64,8 +64,8 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `batch`, `map_tasks` and the searches no longer wait for ever when two tasks
   cannot be sent to their workers. Ctrl-C while their workers end no longer
   leaves one running (#607).
-- `batch`, the scans and `best_frequency` refuse a keyword that nothing takes
-  before any run starts. Before, `batch` could put the error in every row.
+- `batch(msoaxon.run, ...)` refuses a keyword that `run` does not take before
+  the first row. Before, it put the error in every row.
 - An error that a signal handler raises while msoaxon works comes back as it
   is, and is not taken for one of msoaxon's own (#646).
 - Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
