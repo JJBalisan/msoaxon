@@ -17,15 +17,18 @@ import msoaxon
 from msoaxon import (
     _dispatch,
     _solve,
+    chains,
     coincidence,
     constants,
     initiation,
     measure,
     models,
     multi,
+    populations,
     resonance,
     somatic,
     synaptic,
+    trains,
     two,
 )
 
@@ -409,4 +412,141 @@ def test_every_second_site_of_a_one_site_kind_is_refused_before_any_run(
     cell = kind_of(OneSiteKind)
     with pytest.raises(ValueError, match="^a Wrapped has one input site$"):
         SECOND[name](cell)
+    assert RUNS == []
+
+
+# Each of #620's hooks, with a kind that answers otherwise than a Two
+# (B-F4). One kind in a test: the first of a class is the cell's.
+
+
+class ShownKind(WrappedKind):
+    name = "shown"
+
+    def described(self, cell, kw):
+        return ["inner=a Two"], {"tol": kw["tol"]}
+
+
+class FewKind(WrappedKind):
+    name = "few"
+
+    def event_nodes(self, given):
+        return 2
+
+
+class ShortKind(CountedKind):
+    name = "short"
+    lacks = {models._AXON: "{fn} needs an axon"}
+
+
+class SilentKind(CountedKind):
+    name = "silent"
+    silent_events = True
+
+
+class FarKind(WrappedKind):
+    name = "far"
+
+    def site(self, node):
+        return node + 10
+
+
+FIBRES = trains.Train("a", "fibres", (5.0, 5.2))
+
+
+def chain(cell, site=1):
+    link = chains.Link("a", "c", delay=1.0, strength=60.0, site=site)
+    return chains.Chain({"a": FIBRES, "c": cell}, [link])
+
+
+def population(cell):
+    return populations.Population(
+        {"c": cell, "d": cell},
+        {"c": "left", "d": "right"},
+        [FIBRES],
+        [
+            chains.Link("a", "c", delay=1.0, strength=60.0),
+            chains.Link("a", "d", delay=1.0, strength=20.0),
+        ],
+    )
+
+
+def test_a_kind_says_what_is_shown_of_its_cell(kind_of):
+    assert _dispatch.describe(kind_of(ShownKind), x=1) == (
+        "Wrapped(v0=-60.0, node=5, inner=a Two), tol=1e-08, x=1"
+    )
+
+
+def test_a_chain_and_a_population_take_a_cell_of_the_kind(kind_of):
+    cell = kind_of(CountedKind)
+    ours, theirs = chain(cell).run(20.0)["c"], chain(cell.inner).run(20.0)["c"]
+    assert same((ours.t, ours.x), (theirs.t, theirs.x))
+    assert ours.train == theirs.train
+    assert RUNS
+    # its run is a row of msoaxon.batch, which asks the class until #622
+    assert population(cell).cells == {"c": cell, "d": cell}
+
+
+def test_a_link_enters_where_the_kind_takes_an_event(kind_of):
+    cell = kind_of(FewKind)
+    chain(cell, site=2)
+    with pytest.raises(ValueError, match="takes an event at 1 to 2$"):
+        chain(cell, site=3)
+
+
+@pytest.mark.parametrize(("kind", "more"), [(CountedKind, 1), (ShortKind, 0)])
+def test_only_a_kind_with_an_axon_is_run_once_more_for_a_spike_elsewhere(
+    kind_of, kind, more
+):
+    cell = kind_of(kind)
+    low = {"ceiling": 5.0}  # nothing fires below it
+    coincidence.coincident_threshold(cell.inner, 0.1, **low)
+    assert coincidence.coincident_threshold(cell, 0.1, **low) == np.inf
+    assert len(RUNS) == 1 + more
+
+
+def test_an_event_of_a_class_of_the_caller_s_enters_where_the_kind_says(
+    kind_of,
+):
+    class Mine(synaptic.Event):
+        pass
+
+    kind_of(FarKind)
+    events = [Mine(5.0, 3, 30.0, (0.1, 0.2), 0.0)]
+    assert coincidence._events_pair(events, "far")[1:] == (13, None)
+    assert coincidence._events_pair(events, "two")[1:] == (2, None)
+
+
+def test_a_one_site_kind_keeps_an_event_reference_as_a_two_does(kind_of):
+    cell = kind_of(OneSiteKind)
+    split = synaptic.PairSource(node=1, node2=3)
+    four = ((0.1, 0.2), "EPSGbilateral", 1, None)
+    ours = coincidence._reference("one site", split, *four)
+    assert ours == coincidence._reference("two", split, *four)
+    assert ours != coincidence._reference("multi", split, *four)
+    more = {"criterion": REL, "events": split}
+    assert coincidence.coincident_threshold(
+        cell, 0.0, **more
+    ) == coincidence.coincident_threshold(cell.inner, 0.0, **more)
+    assert RUNS
+
+
+def quiet(delay, g):
+    """A source that leaves out at zero the events it scales."""
+    return [dataclasses.replace(e, g=g) for e in EVENTS if g]
+
+
+@pytest.mark.parametrize("kind", [SilentKind, CountedKind])
+def test_a_probe_at_zero_has_the_silent_events_if_the_kind_takes_them(
+    kind_of, kind
+):
+    cell = models._resolve(kind_of(kind))
+    stretch = _dispatch.Stretch()
+    stretch.of(quiet(0.0, 30.0), 30.0, somatic.T_END)  # the protocol
+    probe = (cell, 0.0, 10.0, quiet, stretch)
+    if kind.silent_events:
+        assert somatic._response(*probe) == (False, 0.0)
+        assert len(RUNS) == 1
+        return
+    with pytest.raises(ValueError, match="needs at least one Event"):
+        somatic._response(*probe)
     assert RUNS == []
