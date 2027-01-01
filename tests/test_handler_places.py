@@ -722,6 +722,18 @@ TOURS |= {
     "parts": _parts_tour,
     "a channel file": _channel_tour,
     "a file of spike times": _trains_tour,
+    # multi._doubles, which tree() and cylinders() read their numbers with
+    "a tree of cylinders": lambda: multi.tree(
+        roles=("soma", "axon"),
+        **multi.cylinders(
+            parents=[1],
+            L=[20.0, 100.0],
+            diam=[20.0, 2.0],
+            Ra=100.0,
+            cm=1.0,
+            gbar_lk=0.0002,
+        ),
+    ),
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),
