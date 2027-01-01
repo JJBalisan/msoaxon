@@ -333,6 +333,16 @@ READS = {
     "coincidence.py::_threshold": (OTHER, ["_bisect.start"]),
     "constants.py::<module>": (OTHER, ["pathlib.Path(__file__).parent"]),
     "initiation.py::Fractions.distal": (OTHER, ["self.node2"]),
+    # the cell's connections, for the order along the axon (#666): of
+    # msoaxon's copy only, a class of the caller's is not asked
+    "initiation.py::_along": (
+        BUNDLE,
+        ["morph.chain", "morph.labels", "morph.n"],
+    ),
+    "initiation.py::_towards_soma": (
+        BUNDLE,
+        ["morph.child", "morph.n", "morph.parent"],
+    ),
     "initiation.py::_ais_led": (
         OWN_SPIKES,
         ["s.compartment", "s.times", "wide.compartment", "wide.times"],

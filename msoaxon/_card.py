@@ -471,15 +471,17 @@ def load(path: str | pathlib.Path) -> Card:
     """Reads and checks a card.
 
     Args:
-        path: The file, strict JSON as _channel_file._read takes it. Its
+        path: The file, strict JSON as _channel_file.load takes it. Its
             name without ".json" must be the card's `name`.
 
     Raises:
         CardError: If it is not such a file, or as parse.
     """
     path = pathlib.Path(path)
+    with path.open("rb") as file:
+        raw = file.read(_channel_file.MAX_BYTES + 1)
     try:
-        data = _channel_file._read(path)
+        data = _channel_file._decode(raw, path.name)
     except _channel_file.ChannelFileError as error:
         _checks.let_handlers_pass()
         raise CardError(str(error)) from None

@@ -66,7 +66,8 @@ packages = ["msoaxon"]
 include = [
   "/msoaxon/**/*.py",
   "/msoaxon/data/*.json",
-  "/msoaxon/data/cards/*.json",
+  "/msoaxon/data/cards/*.json",  # msoaxon.cards
+  "/msoaxon/data/channels/*.json",  # msoaxon.channels
   "/msoaxon/msoaxon.mplstyle",
   "/scripts/*.py",
   "/scripts/planted_faults.toml",

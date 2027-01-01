@@ -1,12 +1,13 @@
 """Channel files: one ion channel's gates and open fraction, as data (#612).
 
-Private: no name here is public before the general cell is (#622), and the
-models do not read these files yet. A file is strict JSON, one channel:
+Private, but for Channel and ChannelFileError, which msoaxon.channels
+hands out (#622). A file is strict JSON, one channel:
 
     format, version   "msoaxon-channel" and 1
     name, ion         ion is na or k (the cell has the reversal potential),
                       or nonspecific, which needs reversal_mv
     source, notes     where the numbers are from; notes may be left out
+    licence           under which the file may be used; may be left out
     versions          one or more, by name: where a paper and its code
                       disagree, both are kept; `default` names the one a
                       cell takes and `why` says why (needed with several)
@@ -88,6 +89,7 @@ Left out, each for the reason given:
 
 import dataclasses
 import json
+import os
 import pathlib
 import re
 from collections.abc import Mapping, Sequence
@@ -435,6 +437,41 @@ def _limits(gate: "Gate", where: str) -> None:
         )
 
 
+class Fixed(dict):
+    """A dict that cannot be changed: each mapping inside a Channel.
+
+    It is a dict for a reader: equal to the dict of the same items, and
+    as fast. Its hash is that of its items, in any order. Only dict's own
+    methods, called on the class, get past it (dict.__setitem__).
+    """
+
+    __slots__ = ()
+
+    def _refuse(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise TypeError(
+            "a channel cannot be changed: load another file, or make "
+            "another with dataclasses.replace"
+        )
+
+    __setitem__ = __delitem__ = __ior__ = _refuse
+    clear = pop = popitem = setdefault = update = _refuse
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def __reduce__(self) -> tuple:
+        return type(self), (dict(self),)
+
+
+def _fixed(x: Any) -> Any:
+    """Returns x with each mapping as a Fixed and each list as a tuple."""
+    if isinstance(x, Mapping):
+        return Fixed({key: _fixed(item) for key, item in x.items()})
+    if isinstance(x, list | tuple):
+        return tuple(_fixed(item) for item in x)
+    return x
+
+
 @dataclasses.dataclass(frozen=True)
 class Gate:
     """One gate: its mode, that mode's checked fields and its tau_scale."""
@@ -442,6 +479,11 @@ class Gate:
     mode: str
     parts: Mapping[str, Any]
     scale: Mapping[str, Any] | None
+
+    def __post_init__(self) -> None:
+        """Keeps the fields as the gate's own, which cannot be changed."""
+        object.__setattr__(self, "parts", _fixed(self.parts))
+        object.__setattr__(self, "scale", _fixed(self.scale))
 
     def _rates(self, v: np.ndarray | float) -> tuple:
         p = self.parts
@@ -478,6 +520,11 @@ class Version:
     terms: tuple[tuple[float, tuple[tuple[str, int], ...]], ...]
     note: str
 
+    def __post_init__(self) -> None:
+        """Keeps the gates and terms as its own, which cannot be changed."""
+        object.__setattr__(self, "gates", _fixed(self.gates))
+        object.__setattr__(self, "terms", _fixed(self.terms))
+
     def open(self, gates: Mapping[str, Any]) -> np.ndarray | float:
         """Returns the open fraction for the gates' values, by name."""
         total = None
@@ -491,13 +538,20 @@ class Version:
 
 @dataclasses.dataclass(frozen=True)
 class Channel:
-    """A channel file's content, checked."""
+    """A channel file's content, checked.
+
+    It cannot be changed, and neither can what is inside it: each mapping
+    is a Fixed and each list a tuple, down to a gate's functions. So it
+    has one hash for as long as it lives, and so have a Version and a
+    Gate.
+    """
 
     name: str
     ion: str
     reversal_mv: float | None
     source: str
     notes: str
+    licence: str
     default: str
     why: str
     versions: Mapping[str, Version]
@@ -505,6 +559,26 @@ class Channel:
     def version(self, name: str | None = None) -> Version:
         """Returns the named version, or the default one."""
         return self.versions[self.default if name is None else name]
+
+    def __post_init__(self) -> None:
+        """Keeps the versions as its own, which cannot be changed."""
+        object.__setattr__(self, "versions", _fixed(self.versions))
+
+    def __repr__(self) -> str:
+        shown = {
+            "name": self.name,
+            "ion": self.ion,
+            "versions": list(self.versions),
+            "default": self.default,
+            "source": self.source,
+            "licence": self.licence,
+        }
+        return f"Channel({', '.join(f'{k}={v!r}' for k, v in shown.items())})"
+
+
+# public as msoaxon.channels.Channel and ChannelFileError: a pickle and a
+# traceback name them so
+Channel.__module__ = ChannelFileError.__module__ = "msoaxon.channels"
 
 
 def _gate(obj: Any, where: str) -> Gate:
@@ -574,7 +648,8 @@ def _version(obj: Any, where: str) -> Version:
 
 def _channel(data: Any) -> Channel:
     needed = ("format", "version", "name", "ion", "source", "default")
-    _fields(data, "", (*needed, "versions"), ("notes", "why", "reversal_mv"))
+    optional = ("notes", "why", "reversal_mv", "licence")
+    _fields(data, "", (*needed, "versions"), optional)
     if data["format"] != FORMAT:
         raise ChannelFileError(
             f"format: must be {FORMAT!r}, got {_show(data['format'])}"
@@ -609,6 +684,7 @@ def _channel(data: Any) -> Channel:
         else None,
         source=_text(data, "source", ""),
         notes=_text(data, "notes", "") if "notes" in data else "",
+        licence=_text(data, "licence", "") if "licence" in data else "",
         default=default,
         why=_text(data, "why", "") if "why" in data else "",
         versions={
@@ -662,20 +738,18 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def _read(path: pathlib.Path) -> Any:
-    """Returns what a file of strict JSON holds (model cards read so too).
+def _decode(raw: bytes, name: str) -> Any:
+    """Returns what the bytes of a file of strict JSON hold.
+
+    Model cards are read so too. See load for what is refused.
 
     Args:
-        path: The file: JSON in UTF-8 of at most MAX_BYTES, in which no key
-            is there twice, no number is NaN or infinite and nothing is
-            nested deeper than Python's decoder goes. A whole number of
-            more than 15 digits is read as a float.
+        raw: The file's bytes.
+        name: The file's name, for the messages.
 
     Raises:
-        ChannelFileError: If it is not such a file; the message names it.
+        ChannelFileError: If they are not such a file; the message names it.
     """
-    with path.open("rb") as file:
-        raw = file.read(MAX_BYTES + 1)
     try:
         if len(raw) > MAX_BYTES:
             raise ChannelFileError(f": larger than {MAX_BYTES} bytes")
@@ -688,22 +762,41 @@ def _read(path: pathlib.Path) -> Any:
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         _checks.let_handlers_pass()
         raise ChannelFileError(
-            f"{path.name}: is not JSON in UTF-8: {error}"
+            f"{name}: is not JSON in UTF-8: {error}"
         ) from None
     except RecursionError:  # of the decoder, at about a thousand levels
         _checks.let_handlers_pass()
-        raise ChannelFileError(f"{path.name}: is nested too deeply") from None
+        raise ChannelFileError(f"{name}: is nested too deeply") from None
     except ChannelFileError as error:
         _checks.let_handlers_pass()
-        raise ChannelFileError(f"{path.name}{error}") from None
+        raise ChannelFileError(f"{name}{error}") from None
     return data
 
 
-def load(path: str | pathlib.Path) -> Channel:
+def read(raw: bytes, name: str) -> Channel:
+    """Checks the bytes of a channel file.
+
+    Args:
+        raw: The file's bytes (see load).
+        name: The file's name, for the messages.
+
+    Returns:
+        The channel.
+
+    Raises:
+        ChannelFileError: If they are not such a file, or as parse.
+    """
+    return parse(_decode(raw, name), name)
+
+
+def load(path: str | os.PathLike[str]) -> Channel:
     """Reads and checks a channel file.
 
     Args:
-        path: The file, as _read takes it.
+        path: The file: JSON in UTF-8 of at most MAX_BYTES, in which no key
+            is there twice, no number is NaN or infinite and nothing is
+            nested deeper than Python's decoder goes. A whole number of
+            more than 15 digits is read as a float.
 
     Returns:
         The channel.
@@ -712,4 +805,6 @@ def load(path: str | pathlib.Path) -> Channel:
         ChannelFileError: If it is not such a file, or as parse.
     """
     path = pathlib.Path(path)
-    return parse(_read(path), path.name)
+    with path.open("rb") as file:
+        raw = file.read(MAX_BYTES + 1)
+    return read(raw, path.name)

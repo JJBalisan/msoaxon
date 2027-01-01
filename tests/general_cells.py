@@ -2,7 +2,7 @@
 
 today's channel files, a small cell, and a cell of multi.mso_axon written
 as a general cell: the same compartments, passive numbers and densities,
-its channels from the files of tests/data/channels.
+its channels from the files of msoaxon/data/channels.
 """
 
 import pathlib
@@ -19,11 +19,23 @@ from msoaxon import (
     synaptic,
 )
 
-FOLDER = pathlib.Path(__file__).parent / "data" / "channels"
+# of the package that is imported, which may be an installed one
+FOLDER = pathlib.Path(_channel_file.__file__).parent / "data" / "channels"
 FILES = {
     path.stem: _channel_file.load(path)
     for path in sorted(FOLDER.glob("*.json"))
 }
+
+
+def forced(mapping, key, value):
+    """Puts a value into a mapping of a file, past its guard.
+
+    A loaded file cannot be changed by its own methods. Only dict's, on
+    the class, still reach it: what a test of a cell's own copy needs.
+    """
+    dict.__setitem__(mapping, key, value)
+
+
 # the sodium file's version for each midpoint that Na inactivation has in
 # a Membrane (which holds it negated)
 NA_VERSIONS = {

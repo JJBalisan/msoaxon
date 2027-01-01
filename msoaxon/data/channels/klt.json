@@ -4,6 +4,7 @@
   "name": "klt",
   "ion": "k",
   "source": "Mathews et al. 2010, as msoAxon.m has it (constants.winf, tauw, zinf, tauz).",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
   "notes": "27% of the channels do not inactivate: z never falls below 0.27. The two-compartment model holds z at rest.",
   "default": "code",
   "versions": {

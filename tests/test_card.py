@@ -25,7 +25,7 @@ from msoaxon import (
     two,
 )
 
-CHANNELS = pathlib.Path(__file__).parent / "data" / "channels"
+CHANNELS = pathlib.Path(_card.__file__).parent / "data" / "channels"
 S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
 UF_CM2 = 0.01  # 1 uF/cm^2 in the unit of multi.CAP
 # the channel files and versions that are the Multi's own curves

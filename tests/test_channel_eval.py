@@ -5,7 +5,7 @@ numbers (rust/msoaxon-engine/src/channel.rs describes it; _general.table
 writes it), and its curves come back from a function that is there for these
 tests only.
 
-Every gate of every file of tests/data/channels, of the example file and of
+Every gate of every file of msoaxon/data/channels, of the example file and of
 Hodgkin and Huxley's, every function of test_channel_file's list and 3,000
 gates of chance are compared from -200 to +100 mV. The limit is 1e-12 of the
 value, or of its function's base where that is larger: the float order is
