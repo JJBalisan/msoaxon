@@ -24,6 +24,7 @@ Which page answers your question?
 | choose between the two models | [The models](models.md) |
 | choose a model, set its shape, channels or rest | [Choose a cell](cells.md) |
 | build a neuron of another shape, with channels from files | [A cell of your own shape](general-cell.md) |
+| write the file of an ion channel of your own | [Write a channel file](channel-files.md) |
 | apply a current or search with synaptic inputs | [Choose an input](inputs.md) |
 | know what a word means here: node, EPSG, rheobase, 3% window | [Glossary](glossary.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
@@ -57,6 +58,7 @@ quickstart
 coming-from-neuron
 cells
 general-cell
+channel-files
 inputs
 glossary
 port

@@ -54,11 +54,23 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `msoaxon.channels` holds the ion channels as files: `names()` and `get(name)`
   for the seven that msoaxon ships, `load(path)` for your own, which is
   checked the same way (#622).
-- A `Cell` that starts away from its rest warns at its first run
-  (`NotAtRestWarning`). `hold="offset"` adds the constant current that makes
+- A `Cell` that starts away from its rest warns once in every call that
+  runs it (`NotAtRestWarning`). `hold="offset"` adds the constant current that makes
   `v0` a rest, and the cell is refused if its leak cannot pass it (#622).
-- A `Cell` with `hold="offset"` whose rest is unstable warns at its first run
-  (`UnstableRestWarning`), as a `Multi` does (#622).
+- A `Cell` with `hold="offset"` whose rest is unstable warns once in every
+  call that runs it (`UnstableRestWarning`), as a `Multi` does (#622).
+- [Write a channel file](docs/channel-files.md) gives the format of a channel
+  file, field by field, with a file to copy (#622).
+- `msoaxon.trains` holds spike times with their source: `crossing_times`
+  reads them from a run, and `save` and `load` keep them in a CSV file (#610).
+- `msoaxon.chains` runs cells that drive each other in one direction, linked
+  by their spikes (#611).
+- `msoaxon.populations` runs many cells that share input fibres, and gives
+  the spikes of each cell and the summed rate of each side (#633).
+- `multi.tree` builds a cell from a list of compartments with their parents,
+  and `multi.compartments` and `multi.ROLES` name the parts of a cell (#609).
+- `multi.cylinders` gives `multi.tree` its numbers from lengths and diameters
+  (#609). With `side=` a part leaves the middle of its parent (#667).
 - `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
   `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
   for a sweep that is split over the jobs of a cluster's queue. Each row is

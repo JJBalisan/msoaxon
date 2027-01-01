@@ -99,7 +99,9 @@ def test_a_batch_in_parts_says_that_it_cannot_save_a_general_cell(
 
 
 def test_what_is_no_cell_is_refused_as_before(cell):
-    with pytest.raises(TypeError, match="^cells must be Multi or Two, got 3"):
+    with pytest.raises(
+        TypeError, match="^cells must be Multi, Two or Cell, got 3"
+    ):
         msoaxon.batch(somatic.rheobase_current, [cell, 3], workers=1)
 
 

@@ -56,7 +56,8 @@ message names the entry in words and counts from 1, such as
 - `node` is the compartment where a spike is read, and `v0` the voltage
   that every compartment starts at.
 - `Ra`, `cm`, `g_pas` and `e_pas` take one number, or one for each
-  compartment.
+  compartment. `g_pas` also takes a rule of the distance from the soma,
+  as a channel's `gbar` does ([Channels](#channels)).
 
 Two cells with the same values are equal. A cell cannot be changed: for
 another condition make another cell, for example with
@@ -78,8 +79,10 @@ print(gate.inf(-60.0), gate.tau_ms(-60.0))
 ```
 
 In `channels` of a cell, `channel` is one of these names, or a file of
-your own that `channels.load(path)` has read. `version` picks one of the
-file's versions; left out, it is the file's default.
+your own that `channels.load(path)` has read:
+[Write a channel file](channel-files.md) gives the format, with a file to
+copy. `version` picks one of the file's versions; left out, it is the
+file's default.
 
 `gbar` is the density. It is one number, one number for each compartment,
 or a rule of the distance from the middle of the soma:
@@ -109,10 +112,35 @@ cell = Cell(
 print(cell.node, len(cell.sections))
 ```
 
-The rules are `"constant"`, `"step"` (with `gbar_far` and `at`), `"line"`
-(with `slope`, per um) and `"exponential"` (with `length`), each with an
-optional `begin` and `end` in um. A rule gives a compartment the mean over
-its length. With `"take": "centre"` it gives the value at its middle.
+A rule is a dict. Its density at the distance x, in um, along the cell
+from the middle of the soma:
+
+| `rule` | Its keys | The density at x |
+|---|---|---|
+| `"constant"` | `gbar` | `gbar` |
+| `"step"` | `gbar`, `gbar_far`, `at` | `gbar` before x = `at`, `gbar_far` from there on |
+| `"line"` | `gbar`, `slope` | `gbar` + `slope` times x |
+| `"exponential"` | `gbar`, `length` | `gbar` times exp(-x / `length`) |
+
+`gbar` and `gbar_far` are in S/cm^2, `slope` in S/cm^2 per um, `at` and
+`length` in um. A `length` below 0 makes a density that grows with the
+distance. Its size is from 0.001 to 1e6 um.
+
+Every rule can have `begin` and `end`, in um: before `begin` and after
+`end` the density is 0. Left out, the rule holds everywhere.
+
+A rule gives a compartment the mean of the density over its length: the
+integral of the rule from the compartment's near end to its far end,
+over the length. So the whole conductance of a stretch is the rule's, for
+any `nseg`. Where `begin` or `end` falls inside a compartment, the part
+outside counts as 0.
+
+With `"take": "centre"` in the rule, a compartment gets the value at its
+middle, or 0 if its middle is before `begin` or after `end`. For a
+constant and a line the two are the same number.
+
+A rule that gives a density below 0 anywhere in a compartment is refused,
+and so is a rule that reaches no compartment.
 
 `role` keeps an entry to the sections of that role. A rule is asked only
 there. Numbers that you give must be finite and 0 or above in every
@@ -129,8 +157,8 @@ constant is divided by `3 ** ((celsius - 35) / 10)`.
 ## Rest
 
 A cell rests where its currents cancel. That need not be `v0`. A cell
-that starts away from its rest drifts before any input, and its first run
-warns with a `NotAtRestWarning`. You can then give the `v0` that it
+that starts away from its rest drifts before any input, and every call
+that runs it warns once with a `NotAtRestWarning`. You can then give the `v0` that it
 settles at, or `hold="offset"`:
 
 ```python
@@ -164,8 +192,8 @@ print("held, it moves", round(abs(x[-1, 0] - x[0, 0]), 6), "mV")
 cancels the others at `v0`, so that `v0` is a rest. That current is not
 in any paper: it is a choice of yours, and it makes another cell. If the
 leak of a compartment is too small to pass it, the cell is refused. If
-the rest it makes is unstable, the first run warns with an
-`UnstableRestWarning`.
+the rest it makes is unstable, every call that runs it warns once with
+an `UnstableRestWarning`.
 
 ## What counts as a spike
 

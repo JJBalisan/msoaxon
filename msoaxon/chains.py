@@ -5,7 +5,9 @@ A Link says: each spike of its source gives its target one synaptic event
 (msoaxon.Event), `delay` ms later, with a peak of `strength` nS, in
 compartment `site`. The chain runs every cell once, each after all the
 cells that drive it, so a loop of links is refused. A cell's spikes are
-trains.crossing_times at the cell's own `node`.
+trains.crossing_times at the cell's own `node`, by the cell's own rule:
+for a Multi and a Two the node above the soma, for a msoaxon.Cell the
+node above its voltage at the start of the run.
 
 Nothing here is new physics. A cell's run is msoaxon.run with the "Events"
 stimulus: first the cell's own events, then the events of the links, link
@@ -24,7 +26,8 @@ What a link stands for, and what msoaxon does not know:
   from one mature MSO cell to another was found. That was a study of
   models, not a survey of the anatomy. So such a link is a hypothesis. It
   is taken only with hypothesis=True, and Chain.hypotheses lists every
-  link that is marked so.
+  link that is marked so. A link between two msoaxon.Cell objects is
+  treated the same: msoaxon does not know which neurons they stand for.
 
 Units are not checked against biology: delay and times are in ms, strength
 in nS, the criterion in mV. One thing is reported, once in a run
@@ -271,7 +274,8 @@ class Chain:
         """Checks the members and the links, and finds the order of the runs.
 
         Args:
-            cells: The members by name: a Multi or a Two is a cell, and a
+            cells: The members by name: a Multi, a Two or a msoaxon.Cell
+                is a cell, and a
                 trains.Train is an input fibre with fixed spike times. A
                 link names a member by its name here.
             links: The Link objects. Their order is the order of a cell's
@@ -299,7 +303,8 @@ class Chain:
                 _dispatch.check_spike_site(node)
             elif type(node) is not trains.Train:
                 raise TypeError(
-                    f"{name!r} must be a Multi, a Two or a Train, got {node!r}"
+                    f"{name!r} must be a Multi, a Two, a Cell or a Train, "
+                    f"got {node!r}"
                 )
         self.inputs = {
             name: tuple(events) for name, events in (inputs or {}).items()
@@ -336,9 +341,10 @@ class Chain:
         if _is_cell(self.cells[link.source]) and not link.hypothesis:
             raise ValueError(
                 f"the link from {link.source!r} to {link.target!r} joins two "
-                "MSO cells. In the models and abstracts read for #608, no "
+                "cells. In the models and abstracts read for #608, no "
                 "published evidence of functional synapses between mature "
-                "MSO cells was found, so it is a hypothesis: say so with "
+                "MSO cells was found, and msoaxon does not know which "
+                "neurons a Cell stands for. So it is a hypothesis: say so with "
                 "hypothesis=True"
             )
         if link.target not in sizes:
