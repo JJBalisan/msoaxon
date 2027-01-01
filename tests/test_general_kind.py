@@ -7,6 +7,7 @@ run (#621: the base belongs to the cell), so a cell is read at its soma
 too, and a cell of one compartment has a spike test.
 """
 
+import copy
 import dataclasses
 import warnings
 
@@ -20,6 +21,7 @@ from msoaxon import (
     _general,
     _general_cell,
     _solve,
+    chains,
     coincidence,
     initiation,
     measure,
@@ -27,6 +29,7 @@ from msoaxon import (
     multi,
     somatic,
     synaptic,
+    trains,
 )
 
 TOL = {"rtol": multi.RTOL, "atol": multi.ATOL}
@@ -47,15 +50,28 @@ def cell(data):
 
 @pytest.fixture
 def runs(monkeypatch):
+    """Every run that starts: a model's, and the general cell's own."""
     made = []
-    run = _common.run_prepared
+    run, own = _common.run_prepared, _general.General.run
 
     def counted(*args, **kw):
         made.append(args[1][0])  # the stimulus of a run that starts
         return run(*args, **kw)
 
+    def solved(self, edges, *args, **kw):
+        made.append((list(edges), kw))  # also the look for a drift
+        return own(self, edges, *args, **kw)
+
     monkeypatch.setattr(_common, "run_prepared", counted)
+    monkeypatch.setattr(_general.General, "run", solved)
+    _general_cell._drift.cache_clear()  # no answer kept from another test
     return made
+
+
+@pytest.fixture
+def moved():
+    """A cell that starts 8 mV above its rest, and drifts back."""
+    return _general_cell.Cell(cells.small(rest_mv=-60.0), cells.FILES, 3)
 
 
 def direct(data, stim, start, stop, amp, t_end, syn=None, nodes=(1, 1)):
@@ -287,3 +303,155 @@ def test_the_kind_is_the_package_s_only_once_the_module_is_loaded(cell):
     assert resolved.model == _general_cell.KIND
     assert models._KINDS[resolved.model].cls is _general_cell.Cell
     assert list(models._KINDS)[:2] == ["multi", "two"]
+
+
+# What the review of the first attempt found (review-622).
+
+
+def test_a_result_that_is_kept_is_given_again(cell):
+    # the second call finds the first one's result by the cell's keywords
+    height = coincidence.axon_spike_height(cell)
+    assert height > 0
+    assert coincidence.axon_spike_height(cell) == height
+    half = coincidence.Relative(0.5)
+    assert coincidence.spike_criterion(cell, half) == 0.5 * height
+    found = somatic.rheobase_current(cell, criterion=half)
+    assert somatic.rheobase_current(cell, criterion=half) == found
+    assert found == somatic.rheobase_current(cell, criterion=0.5 * height)
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_a_refusal_comes_before_the_look_for_a_drift(moved, runs, name):
+    fn, error, text = REFUSED[name]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nor is the drift warned of
+        with pytest.raises(error, match=text):
+            fn(moved)
+    assert runs == []
+
+
+def test_a_chain_looks_for_no_drift_until_it_runs(moved, runs):
+    fibres = trains.Train("a", "fibres", (5.0,))
+    link = chains.Link("a", "c", delay=1.0, strength=1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        chain = chains.Chain({"a": fibres, "c": moved}, [link])
+    assert runs == []
+    with pytest.warns(msoaxon.NotAtRestWarning, match="^a general cell"):
+        chain.run(20.0)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("tol", [None, 1e-5])
+def test_the_drift_is_looked_for_once_at_the_cell_s_tolerance(moved, runs, tol):
+    step = ("step", 5.0, 10.0, 100.0, 20.0)
+    loose = dataclasses.replace(moved, tol=tol)
+    msoaxon.run(loose, *step)
+    msoaxon.run(loose, *step)
+    want = multi.RTOL if tol is None else tol
+    span = [0.0, _general_cell.DRIFT_MS]
+    # the look, just before the first run, then the two runs themselves
+    assert runs == [(span, {"rtol": want, "atol": want}), "step", "step"]
+
+
+def test_a_cell_keeps_its_numbers_when_what_it_was_made_from_changes(data):
+    given, files = copy.deepcopy(data), copy.deepcopy(cells.FILES)
+    mine = _general_cell.Cell(given, files, 3)
+    step = ("step", 5.0, 10.0, 6000.0, 20.0)
+    before = msoaxon.run(mine, *step)
+    given["cap"][0] *= 2.0
+    given["channels"][0]["density"][2] = 0.0
+    # a gate's time constant: nothing of the start changes with it
+    files["klt"].versions["code"].gates["w"].parts["numerator_ms"] *= 50.0
+    after = msoaxon.run(mine, *step)
+    assert np.array_equal(before[0], after[0])
+    assert np.array_equal(before[1], after[1])
+    changed = msoaxon.run(_general_cell.Cell(given, files, 3), *step)
+    assert not np.array_equal(before[1][-1], changed[1][-1])
+
+
+def test_an_unknown_keyword_s_list_leaves_out_what_the_cell_holds(cell):
+    with pytest.raises(TypeError, match="bogus") as e:
+        msoaxon.run(cell, "step", 5.0, 10.0, 100.0, 20.0, bogus=1)
+    listed = str(e.value).split("The keywords are:")[1]
+    assert "input_node" in listed
+    assert "cell" not in listed
+    with pytest.raises(TypeError, match="cell"):
+        msoaxon.run(cell, "step", 5.0, 10.0, 100.0, 20.0, cell=cell)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+def test_an_input_is_scaled_by_area_unless_the_call_says_not(cell, data):
+    step = ("step", 5.0, 10.0, 900.0, 20.0)
+    whole = msoaxon.run(cell, *step, input_node=2, input_scaling="none")
+    by_area = msoaxon.run(cell, *step, input_node=2)
+    assert not np.array_equal(whole[1][-1], by_area[1][-1])
+    # the whole current enters compartment 2: the general cell's own run
+    kw, _ = cells.stimulus(*step, None, (2, 1))
+    t, y, _ = _general.General(data, cells.FILES, {**kw, "whole": True}).run(
+        [0.0, 5.0, 10.0, 20.0], max_step=multi.MAX_STEP_FRACTION * 20.0, **TOL
+    )
+    assert np.array_equal(whole[0], t)
+    assert np.array_equal(whole[1], y)
+
+
+def test_its_v0_is_the_voltage_that_the_soma_starts_at(cell, data):
+    assert models._resolve(cell).v0 == data["rest_mv"][0]
+    assert data["rest_mv"][0] != data["rest_mv"][2]
+
+
+def test_an_event_at_a_compartment_that_is_none_is_refused(cell, runs):
+    late = (synaptic.Event(5.0, 4, 1.0, (0.1, 0.2), 0.0),)
+    for search in (somatic.rheobase_current, coincidence.coincident_threshold):
+        with pytest.raises(ValueError, match="node"):
+            search(cell, events=late)
+    assert runs == []
+    inside = (synaptic.Event(5.0, 3, 1.0, (0.1, 0.2), 0.0),)
+    assert 0 < coincidence.coincident_threshold(cell, events=inside) < np.inf
+
+
+def test_a_run_is_solved_at_the_cell_s_tolerance(cell, data):
+    step = ("step", 5.0, 10.0, 6000.0, 20.0)
+    loose = msoaxon.run(dataclasses.replace(cell, tol=1e-5), *step)
+    kw, _ = cells.stimulus(*step)
+    t, y, _ = _general.General(data, cells.FILES, kw).run(
+        [0.0, 5.0, 10.0, 20.0],
+        max_step=multi.MAX_STEP_FRACTION * 20.0,
+        rtol=1e-5,
+        atol=1e-5,
+    )
+    assert np.array_equal(loose[0], t)
+    assert np.array_equal(loose[1], y)
+    assert len(t) < len(msoaxon.run(cell, *step)[0])
+
+
+@pytest.mark.parametrize(
+    ("stim", "second"),
+    [("EPSGbilateral", None), ("EPSGbilateral", 4), ("EPSGpair", 2)],
+)
+def test_a_second_site_is_the_bilateral_pair_s_and_inside_the_cell(
+    cell, runs, stim, second
+):
+    with pytest.raises(ValueError, match="^input_node2 is for stim"):
+        msoaxon.run(cell, stim, 5.0, 5.1, 30.0, 20.0, input_node2=second)
+    assert runs == []
+
+
+def test_a_drift_above_the_criterion_ends_a_search_in_words():
+    # the base is the start of the run (#621): this cell starts 8 mV below
+    # its rest and rises to it with no input
+    low = _general_cell.Cell(cells.small(rest_mv=-76.0), cells.FILES, 3)
+    general = _general.General(low.data, cells.FILES)
+    _, y, _ = general.run([0.0, somatic.T_END])
+    top = float((y[:, 2] - y[0, 2]).max())  # the most that it rises
+    assert top > 5.0
+    under, over = top - 2.0, top + 2.0
+    with pytest.warns(msoaxon.NotAtRestWarning):
+        assert somatic.step_fires(low, 0.0, criterion=under)
+        assert not somatic.step_fires(low, 0.0, criterion=over)
+        with pytest.raises(
+            msoaxon.FiresWithoutInputError,
+            match="drifts above the criterion from its start voltage",
+        ):
+            somatic.rheobase_current(low, criterion=under)
+        assert 0 < somatic.rheobase_current(low, criterion=over) < np.inf
