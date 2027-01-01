@@ -778,6 +778,14 @@ def best_frequency(
     _checks.check_increasing("freqs", freqs)
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
+        # any keyword fn does not take: each run would refuse it, but
+        # only once the pool is up. Not model, which was fn's own first
+        # argument and is refused as given twice (_check_scan_keys)
+        refusal = _keywords.unknown(
+            fn, {k: 0 for k in kw if type(k) is not str or k != "model"}
+        )
+        if refusal is not None:
+            raise refusal
         _checks.handed_on("kw", kw, "best_frequency", fn)
         _check_scan_keys(fn, kw)
         if fn is soma_impedance and "cycles" in kw:
@@ -854,7 +862,7 @@ def _dip(r: Scan) -> ThresholdResonance:
 
 def _scan_on(
     fn: Callable[..., Any],
-    names: tuple[str, str],
+    name: str,
     cell: models.Cell,
     freqs: tuple[float, ...] | np.ndarray | None,
     maximum: bool,
@@ -864,25 +872,25 @@ def _scan_on(
 ) -> Scan:
     """best_frequency of fn on cell, after the checks every scan makes.
 
-    names: (the scan's name, for errors; the grid's name in kw, "freqs" or
-    "rates"). options: (workers, executor, n_fine). kw: fn's own keywords.
+    name: the scan's name. options: (workers, executor, n_fine). kw: fn's
+    own keywords.
 
     A kw that gives model_kw, workers, executor, n_fine, v0 or node is a
     TypeError before anything else is looked at (#323), and after
-    MSOAXON_MODE so is one that gives model, or the grid when freqs is
-    given too. With freqs None the grid may come in kw (epsg's rates=).
+    MSOAXON_MODE so is one that neither the scan nor fn takes
+    (_keywords.unknown), and then one that gives model.
     """
-    name, grid = names
     on = models._enter(
         cell,
         kw,
         fn=name,
         early=("model_kw", "workers", "executor", "n_fine", "v0", "node"),
-        late=("model", grid) if freqs is not None else ("model",),
+        late=("model",),
+        takes=globals()[name],
     )
     kw = dict(kw)
     if freqs is None:
-        freqs = kw.pop(grid, _GRIDS[fn])
+        freqs = _GRIDS[fn]
     workers, executor, n_fine = options
     try:
         return best_frequency(
@@ -916,14 +924,20 @@ def _scan_refusal(
     found = _keywords.refused_by(error, fn)
     if found is None or found not in kw:
         return None
-    own = _keywords.keywords(globals()[name])
-    # not fn's cell and frequency, which the scan sets
-    skip = {*own, "freq"}
-    handed = [k for k in _keywords.keywords(fn) if k not in skip]
-    valid = _keywords.describe(found, [*own, *handed])
+    valid = _keywords.describe(found, _scan_keywords(globals()[name], fn))
     return TypeError(
         f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
+
+
+def _scan_keywords(
+    scan: Callable[..., Any], fn: Callable[..., Any]
+) -> list[str]:
+    """The keywords a scan takes: its own, then those it hands on to fn."""
+    own = _keywords.keywords(scan)
+    # not fn's cell and frequency, which the scan sets
+    skip = {*own, "freq"}
+    return [*own, *(k for k in _keywords.keywords(fn) if k not in skip)]
 
 
 def _given(kw: dict[str, Any], **options: float | None) -> dict[str, Any]:
@@ -977,7 +991,7 @@ def subthreshold_resonance_scan(
     """
     r = _scan_on(
         soma_impedance,
-        ("subthreshold_resonance_scan", "freqs"),
+        "subthreshold_resonance_scan",
         cell,
         freqs,
         True,
@@ -1045,7 +1059,7 @@ def spike_resonance_scan(
     return _dip(
         _scan_on(
             sine_threshold_current,
-            ("spike_resonance_scan", "freqs"),
+            "spike_resonance_scan",
             cell,
             freqs,
             False,
@@ -1079,8 +1093,7 @@ def epsg_resonance_scan(
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for
-            epsg_train_threshold_conductance(); with freqs None, also
-            rates, another name of freqs. With ceiling=inf, as
+            epsg_train_threshold_conductance(). With ceiling=inf, as
             spike_resonance_scan(): inf and a warning, or the solver's
             RuntimeError where the run at the guess fails or something
             spikes next to a failed run.
@@ -1096,7 +1109,7 @@ def epsg_resonance_scan(
     return _dip(
         _scan_on(
             epsg_train_threshold_conductance,
-            ("epsg_resonance_scan", "rates"),
+            "epsg_resonance_scan",
             cell,
             freqs,
             False,
@@ -1105,5 +1118,17 @@ def epsg_resonance_scan(
         )
     )
 
+
+# what each scan takes through its **: so that it, and batch, can refuse
+# any other keyword before a pool starts. The cell's parts are refused in
+# the scan's own words (_scan_on).
+for _scan, _fn in (
+    (subthreshold_resonance_scan, soma_impedance),
+    (spike_resonance_scan, sine_threshold_current),
+    (epsg_resonance_scan, epsg_train_threshold_conductance),
+):
+    _keywords.through(
+        _scan, _scan_keywords(_scan, _fn), ("model", "model_kw", "v0", "node")
+    )
 
 _namespaces.register(__name__)

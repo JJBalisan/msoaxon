@@ -7,6 +7,7 @@ gone in 2.0.0; before they went, the new names gave their results to the bit.
 """
 
 import inspect
+import re
 from concurrent import futures
 
 import numpy as np
@@ -160,7 +161,7 @@ def test_the_scans_refuse_a_mode():
         R.epsg_resonance_scan,
     ):
         with pytest.raises(TypeError, match="keyword argument 'mode'"):
-            scan(Two(), freqs=(1.0, 3.0), workers=1, mode="exact")
+            scan(Two(), freqs=(3.0, 1.0), mode="exact")
     with pytest.raises(TypeError, match="keyword argument 'mode'"):
         R.best_frequency(
             R.soma_impedance,
@@ -294,6 +295,43 @@ def test_best_frequency_refuses_what_the_cell_gives_too(fn, name):
         best(fn, (280.0, 350.0), **{THRESHOLDS[fn][1]: 1.0})
 
 
+UNKNOWN = "got an unexpected keyword argument 'mode'"
+
+
+@pytest.mark.parametrize("fn", THRESHOLDS, ids=lambda f: f.__name__)
+def test_best_frequency_refuses_in_this_order(fn, monkeypatch):
+    # a duplicate the cell gives, then MSOAXON_MODE, then the grid, then a
+    # keyword fn does not take, then a duplicate of fn's own
+    with pytest.raises(TypeError, match=DUPLICATE.format("v0")):
+        best(fn, (3.0, 1.0), v0=1, mode="exact")
+    with pytest.raises(ValueError, match="freqs must be in increasing"):
+        best(fn, (3.0, 1.0), mode="exact", model=1)
+    for kw in ({"mode": "exact", "model": 1}, {"model": 1, "mode": "exact"}):
+        with pytest.raises(TypeError, match=UNKNOWN):
+            best(fn, (280.0, 350.0), **kw)
+    monkeypatch.setenv(_checks.MODE_ENV, "exact")
+    with pytest.raises(TypeError, match=DUPLICATE.format("node")):
+        best(fn, (3.0, 1.0), node=1)
+    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact"):
+        best(fn, (3.0, 1.0), model=1)
+
+
+@pytest.mark.parametrize("fn", SCANS, ids=lambda f: f.__name__)
+def test_a_scan_refuses_in_this_order(fn, monkeypatch):
+    # MSOAXON_MODE, then a keyword nothing takes, then the model given
+    # again; each before the grid is looked at
+    given = {"model": "two"}
+    with pytest.raises(TypeError, match=DUPLICATE.format("model")):
+        scan(fn, (3.0, 1.0), **given)
+    with pytest.raises(TypeError, match=UNKNOWN):
+        scan(fn, (3.0, 1.0), mode="exact", **given)
+    with pytest.raises(TypeError, match=UNKNOWN):
+        scan(fn, (3.0, 1.0), **given, mode="exact")
+    monkeypatch.setenv(_checks.MODE_ENV, "exact")
+    with pytest.raises(ValueError, match="^MSOAXON_MODE=exact"):
+        scan(fn, (3.0, 1.0), mode="exact", **given)
+
+
 @pytest.mark.parametrize("fn", SCANS, ids=lambda f: f.__name__)
 @pytest.mark.parametrize("name", ["v0", "node", "model_kw"])
 def test_a_scan_refuses_what_the_cell_gives_too_first(fn, name, monkeypatch):
@@ -303,12 +341,14 @@ def test_a_scan_refuses_what_the_cell_gives_too_first(fn, name, monkeypatch):
             scan(fn, freqs, mode="exact", **{name: 1})
 
 
-def test_epsg_resonance_scan_still_takes_rates():
-    kw = {"workers": 1, "n_fine": 1, **SHORT}
-    rates = (280.0, 350.0)
-    got = R.epsg_resonance_scan(Two(), rates=rates, **kw)
-    assert got == R.epsg_resonance_scan(Two(), freqs=rates, **kw)
-    assert got.freqs == list(rates)
+def test_epsg_resonance_scan_takes_its_rates_as_freqs_only():
+    # rates= was another name of freqs until 2.1.0: now any unknown keyword
+    text = "epsg_resonance_scan() got an unexpected keyword argument 'rates'"
+    for freqs in ({}, {"freqs": (280.0, 350.0)}):
+        with pytest.raises(TypeError, match=f"^{re.escape(text)}"):
+            R.epsg_resonance_scan(
+                Two(), rates=(280.0, 350.0), executor=Pool(), **freqs
+            )
 
 
 def test_best_frequency_runs_on_a_copy_of_kw():

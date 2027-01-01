@@ -10,7 +10,8 @@ import difflib
 import functools
 import inspect
 import re
-from collections.abc import Callable, Iterable
+import types
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, TypeVar
 
 from msoaxon import _checks
@@ -72,6 +73,55 @@ def describe(name: str, valid: Iterable[str]) -> str:
     ordered = nearest_first(name, valid)
     guess = f"Did you mean {ordered[0]!r}? " if _close(name, ordered) else ""
     return f"{guess}The keywords are: {', '.join(ordered)}."
+
+
+# What a function takes through its **, where that is known before the
+# call: the function -> (every keyword it takes, in the order an error
+# lists them; names that something else refuses, in its own words). The
+# modules that define such functions fill it, once, as they are imported.
+_THROUGH: dict[Any, tuple[list[str], tuple[str, ...]]] = {}
+
+
+def through(
+    fn: Callable[..., Any], names: list[str], elsewhere: Iterable[str] = ()
+) -> None:
+    """Notes what fn, which has a **, takes by keyword (for unknown)."""
+    _THROUGH[fn] = (list(names), tuple(elsewhere))
+
+
+def unknown(
+    fn: Callable[..., Any], given: Mapping[Any, Any]
+) -> TypeError | None:
+    """The refusal of the first keyword of `given` that fn does not take.
+
+    Whatever the keyword is: it is looked up in fn's own signature, or for
+    a function with a ** in what that was noted to take (through). So a
+    function can refuse before it starts any work what a run would refuse
+    only inside it. The keys are read as _checks.refused reads them: no
+    method of a caller's key runs.
+
+    Returns:
+        A TypeError worded as the call's own refusal is (explain), or
+        None: if every keyword is taken, and where that cannot be known
+        here (a ** that is not noted, a key that is no plain str).
+    """
+    names = _checks.taken(fn)
+    listed = None
+    if names is None:
+        noted = _THROUGH.get(fn) if type(fn) is types.FunctionType else None
+        if noted is None:
+            return None
+        listed = noted[0]
+        names = frozenset((*listed, *noted[1]))
+    found = _checks.refused(given, names)
+    if found is None:
+        return None
+    if listed is None:
+        listed = keywords(fn)
+    return TypeError(
+        f"{fn.__name__}() got an unexpected keyword argument {found!r}. "
+        f"{describe(found, listed)}"
+    )
 
 
 def _wrappers(fn: Callable[..., Any]) -> set[Any]:

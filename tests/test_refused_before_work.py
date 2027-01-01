@@ -69,9 +69,7 @@ def unexpected(fn, name):
 
 @pytest.mark.parametrize("name", WRONG)
 @pytest.mark.parametrize("scan", SCANS, ids=lambda f: f.__name__)
-def test_a_scan_refuses_an_unknown_keyword_before_any_work(
-    scan, name, no_work
-):
+def test_a_scan_refuses_an_unknown_keyword_before_any_work(scan, name, no_work):
     with pytest.raises(TypeError, match=unexpected(scan, name)) as caught:
         scan(Two(), freqs=(280.0, 350.0), workers=2, **{name: 1.0})
     assert " The keywords are: " in str(caught.value)
@@ -137,7 +135,12 @@ def test_batch_refuses_an_unknown_keyword_of_a_quantity_with_stars(
     for given in (
         (quantity, {**own, name: 1.0}),
         (functools.partial(quantity, **{name: 1.0}), own),
-        (functools.partial(functools.partial(quantity, **own), **{name: 1.0}), {}),
+        (
+            functools.partial(
+                functools.partial(quantity, **own), **{name: 1.0}
+            ),
+            {},
+        ),
     ):
         with pytest.raises(TypeError) as caught:
             msoaxon.batch(given[0], cells, workers=2, **given[1])

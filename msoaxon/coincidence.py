@@ -3140,7 +3140,20 @@ def _drive_refusal(
         return None
     if code is not _BILATERAL_CODE:
         return None
-    own = _keywords.keywords(globals()[name])
+    valid = _drive_keywords(globals()[name], sets)
+    return TypeError(
+        f"{name}() got an unexpected keyword argument {found[1]!r}. "
+        f"{_keywords.describe(found[1], valid)}"
+    )
+
+
+def _drive_keywords(fn: Callable[..., Any], sets: tuple[str, ...]) -> list[str]:
+    """The keywords of a public name whose ** ends in the fibres' drive.
+
+    Its own, then those it hands on, but not `sets`, which it gives
+    itself.
+    """
+    own = _keywords.keywords(fn)
     # what _bilateral_probability takes beyond the cell, the delays and
     # the trials, then what the drive takes but its delay, rng and node
     sides = _keywords.keywords(synaptic.bilateral_events, ("delay", "rng"))
@@ -3153,11 +3166,7 @@ def _drive_refusal(
             synaptic.fibre_events, ("n", "rng", "node", *sides)
         ),
     ]
-    valid = [*own, *(k for k in handed if k not in {*own, *sets})]
-    return TypeError(
-        f"{name}() got an unexpected keyword argument {found[1]!r}. "
-        f"{_keywords.describe(found[1], valid)}"
-    )
+    return [*own, *(k for k in handed if k not in {*own, *sets})]
 
 
 _BILATERAL_CODE = synaptic.bilateral_events.__code__
@@ -4353,6 +4362,7 @@ def bilateral_spike_probability(
         fn="bilateral_spike_probability",
         late=("model", "node", "v0", "model_kw"),
         run={"max_step": max_step},
+        takes=bilateral_spike_probability,
     )
     try:
         return _bilateral_probability(
@@ -4435,7 +4445,12 @@ def fibre_window(
             bilateral_spike_probability().
     """
     resolved = models._enter(
-        cell, kw, fn="fibre_window", run={"max_step": max_step}, **_PARTS
+        cell,
+        kw,
+        fn="fibre_window",
+        run={"max_step": max_step},
+        takes=fibre_window,
+        **_PARTS,
     )
     try:
         return FibreWindow(
@@ -4529,7 +4544,12 @@ def itd_tuning(
             "bilateral_spike_probability for separate repeats"
         )
     resolved = models._enter(
-        cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
+        cell,
+        kw,
+        fn="itd_tuning",
+        run={"max_step": max_step},
+        takes=itd_tuning,
+        **_PARTS,
     )
     try:
         return ItdTuning(
@@ -4641,5 +4661,16 @@ def prepulse_coincident_thresholds(
         )
     )
 
+
+# what each takes through its **: so that it, and batch, can refuse any
+# other keyword before a trial runs. The cell's parts, and what the drive
+# sets itself, are refused in the function's own words (_drive_refusal).
+_ELSEWHERE = ("model", "node", "v0", "model_kw", "n", "delay", "delays", "rng")
+for _fn, _sets in (
+    (bilateral_spike_probability, ()),
+    (fibre_window, ("n",)),
+    (itd_tuning, ("n",)),
+):
+    _keywords.through(_fn, _drive_keywords(_fn, _sets), _ELSEWHERE)
 
 _namespaces.register(__name__)

@@ -241,10 +241,11 @@ def test_batch_refuses_stop_on_spike_before_the_first_run(
     monkeypatch.setattr(_dispatch, "_run", run)
     with pytest.raises(TypeError) as direct:
         SCAN(Two(), stop_on_spike=10.0, workers=1)
-    assert "unexpected keyword argument 'stop_on_spike'" in str(direct.value)
-    rows = msoaxon.batch(quantity, [Two(), Two()], workers=1, **kw)
-    for row in rows:
-        assert row["error"] == f"TypeError: {direct.value}"
+    with pytest.raises(TypeError) as error:
+        msoaxon.batch(quantity, [Two(), Two()], workers=1, **kw)
+    text = str(error.value)
+    assert "unexpected keyword argument 'stop_on_spike'" in text
+    assert str(direct.value).startswith(text)
 
 
 def test_batch_still_hands_on_what_a_quantity_takes():

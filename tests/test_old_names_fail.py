@@ -24,7 +24,7 @@ from msoaxon import (
 
 HISTORY = ("msoaxon 2.0", "1.x", "renamed", "removed", "migration")
 RUN = ("step", 1.0, 2.0, 100.0, 3.0)
-SWEEP = ("step", 1, 3, 10.0, 5000.0)
+SWEEP = ("step", 0, 3, 10.0, 5000.0)  # no point: nothing would run
 WINDOW = coincidence.Window(0.2, 48.0)
 
 
@@ -130,16 +130,16 @@ def test_an_object_with_only_the_old_field_is_refused():
     plain(e)
 
 
-def test_an_old_keyword_in_batch_is_an_error_and_no_result():
+def test_an_old_keyword_in_batch_is_an_error_before_any_row():
     with pytest.raises(TypeError) as caught:
         msoaxon.batch(
             somatic.step_fires, [Two()], workers=1, amp=100.0, model="two"
         )
     assert "'model'" in plain(caught)
     scan = resonance.subthreshold_resonance_scan
-    (row,) = msoaxon.batch(scan, [Two()], workers=1, mode="exact")
-    assert row["error"].startswith("TypeError: ") and "'mode'" in row["error"]
-    assert not any(word in row["error"] for word in HISTORY)
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(scan, [Two()], workers=1, mode="exact")
+    assert "'mode'" in plain(caught)
 
 
 def test_a_mistyped_keyword_keeps_its_guess():

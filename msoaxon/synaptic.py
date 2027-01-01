@@ -1104,17 +1104,10 @@ class SynParams:
 
     of = _checks.of
 
-    def __setattr__(self, name: str, value: Any) -> None:
-        """Sets a field; a SynParams itself takes no other name.
-
-        No run reads a name that is no field, so one must not pass in
-        silence. An object of a class derived from it takes any name.
-        """
-        if type(self) is SynParams and name not in self.__dataclass_fields__:
-            raise AttributeError(
-                f"'SynParams' object has no attribute {name!r}"
-            )
-        object.__setattr__(self, name, value)
+    # no attributes (_checks.OLD_FIELDS), also of a derived class's object:
+    # one set there would never be read
+    freq = _checks.NoAttribute()
+    f = _checks.NoAttribute()
 
     def __setstate__(self, state: Any) -> None:
         """Loads a pickle or a copy, also one that msoaxon 1.x wrote.

@@ -864,6 +864,7 @@ def _enter(
     late: tuple[str, ...] = (),
     run: Mapping[str, Any] | None = None,
     uncalibrated: bool = False,
+    takes: Any = None,
 ) -> _Resolved:
     """Resolves a public function's cell and checks its further keywords.
 
@@ -873,6 +874,10 @@ def _enter(
     MSOAXON_MODE is checked (_checks.check_environment), and one it
     passes by position (`late`) after that. The first such keyword in
     given's order is named, with fn as the function.
+
+    `takes` is the public function itself: a keyword among `given` that
+    it does not take (_keywords.unknown) is refused here, after
+    MSOAXON_MODE and before anything runs.
 
     `uncalibrated` is _resolve's: calibrated_gna2's alone.
 
@@ -886,7 +891,8 @@ def _enter(
 
     Raises:
         TypeError: As _resolve, for a keyword of given in early or
-            late, or for a run option the cell's keywords already hold.
+            late or one that `takes` does not take, or for a run option
+            the cell's keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell, uncalibrated=uncalibrated)
@@ -897,6 +903,10 @@ def _enter(
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
+    if takes is not None:
+        refusal = _keywords.unknown(takes, given)
+        if refusal is not None:
+            raise refusal
     _twice(fn, given, late, "argument")
     return resolved
 

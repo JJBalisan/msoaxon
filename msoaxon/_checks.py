@@ -1662,6 +1662,39 @@ OLD_FIELDS: dict[str, dict[str, str]] = {
 }
 
 
+class NoAttribute:
+    """A name that no object of its class can read, set or delete.
+
+    Nor an object of a class derived from it: each is Python's
+    AttributeError. For the old name of a field (OLD_FIELDS): set on an
+    object of a derived class, it would be kept and never read, and the
+    run would use the field's default. A derived class that defines the
+    name itself hides this, and `field` refuses its objects.
+    """
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._name = name
+
+    def _error(self, kind: type, of_class: bool = False) -> AttributeError:
+        what = (
+            f"type object {kind.__name__!r}"
+            if of_class
+            else (f"{kind.__name__!r} object")
+        )
+        return AttributeError(f"{what} has no attribute {self._name!r}")
+
+    def __get__(self, obj: Any, kind: type | None = None) -> Any:
+        if obj is None:
+            raise self._error(kind or type(None), of_class=True)
+        raise self._error(type(obj))
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        raise self._error(type(obj))
+
+    def __delete__(self, obj: Any) -> None:
+        raise self._error(type(obj))
+
+
 def field(cls: type, obj: Any, name: str) -> Any:
     """Reads a field from an object of a class of the caller's, once.
 

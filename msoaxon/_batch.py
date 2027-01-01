@@ -6,6 +6,7 @@ one task per cell through _parallel.map_tasks.
 """
 
 import dataclasses
+import functools
 import inspect
 import types
 from collections.abc import Callable, Iterable, Sequence
@@ -14,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _namespaces, _parallel, models
+from msoaxon import _checks, _keywords, _namespaces, _parallel, models
 
 
 def _row(
@@ -85,7 +86,45 @@ def checked(
     sig = inspect.signature(quantity)
     seeded = "seed" in sig.parameters
     sig.bind(None, **kw, **({"seed": 0} if seeded else {}))  # not per row
+    refusal = _unknown(quantity, kw)
+    if refusal is not None:
+        raise refusal
     return cells, seed, seeded
+
+
+# how many partials, one around the other, are looked under: one can be
+# made its own func
+DEPTH = 16
+
+
+def _unknown(quantity: Any, kw: dict[str, Any]) -> TypeError | None:
+    """The refusal of a keyword that a quantity with a ** does not take.
+
+    Such a quantity binds any keyword, so batch would learn of a wrong one
+    only in each row. What it is known to take through its **
+    (_keywords.unknown) is checked here, before any run: the keywords of
+    the call, then those of each exact partial around the function. None
+    where that is not known: msoaxon.run, whose keywords the cell decides,
+    a function of the caller's, and anything that is no plain function
+    under exact partials; each row then holds the error.
+
+    Nothing of the caller's runs here: a key is asked for its type alone,
+    a partial's keywords are a plain dict, and only a plain function's
+    signature is read.
+    """
+    given = [kw]
+    for _ in range(DEPTH):
+        if type(quantity) is not functools.partial:
+            break
+        given.append(quantity.keywords)
+        quantity = quantity.func
+    if type(quantity) is not types.FunctionType:
+        return None
+    for keywords in given:
+        refusal = _keywords.unknown(quantity, keywords)
+        if refusal is not None:
+            return refusal
+    return None
 
 
 def batch(

@@ -465,10 +465,22 @@ def others(k, p):
     return [marker(k, p, False)] + [x for t in kinds for x in real.get(t, [])]
 
 
+# a keyword that each of these takes only through its **: they refuse any
+# other before they hand it on
+THROUGH = dict.fromkeys(
+    (
+        "coincidence.bilateral_spike_probability",
+        "coincidence.fibre_window",
+        "coincidence.itd_tuning",
+    ),
+    "t0",
+)
+
+
 def spread_names(name):
-    """Returns the words of Row.params, and an unknown keyword for a **."""
+    """Returns the words of Row.params, and a further keyword for a **."""
     names = TABLE[name].params.split()
-    return names + ["further"] * ("**" in names)
+    return names + [THROUGH.get(name, "further")] * ("**" in names)
 
 
 def choices(options):

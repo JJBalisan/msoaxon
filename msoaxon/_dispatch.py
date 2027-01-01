@@ -467,25 +467,25 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
     Python's own refusal named a private function and gave no way out:
     "_simulate() got multiple values for keyword argument 'tol'". tol,
     model_type, v0 and node are always the cell's; a morph, a membrane and
-    a Two's params are when the cell has them.
+    a Two's params are when the cell has them. The first four also for a
+    cell of a class derived from Multi or Two, which is not read here.
 
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
     """
-    if type(cell) is not models.Multi and type(cell) is not models.Two:
-        # _run says what a cell is; a cell of a class of the caller's is
-        # not read here, and Python's own refusal stays
-        return
-    kind = "Two" if type(cell) is models.Two else "Multi"
+    two_cell = _checks.is_a(cell, models.Two)
+    if not two_cell and not _checks.is_a(cell, models.Multi):
+        return  # _run says what a cell is
+    kind = "Two" if two_cell else "Multi"
     own = {
         name: f"{kind}({name}={models._code(kw[name])})"
         for name in ("tol", "model_type", "v0", "node")
         if name in kw
     }
-    if kind == "Two":
+    if type(cell) is models.Two:
         for name in dict(cell.params or ()):
             own[name] = f"Two(params={{{name!r}: ...}})"
-    else:
+    elif type(cell) is models.Multi:
         if cell.morph is not None:
             own["morph"] = "Multi(morph=...)"
         if cell.membrane is not None:
@@ -593,10 +593,14 @@ def run(
         _cells_own(cell, kw)
         for name in ("_until", "model"):
             # a search's own (Stretch), through response(), and _simulate's
-            if name in kw:
-                raise TypeError(
-                    f"run() got an unexpected keyword argument {name!r}"
-                )
+            if name not in kw:
+                continue
+            text = f"() got an unexpected keyword argument {name!r}"
+            if name == "model" and _checks.is_a(cell, models.Two):
+                _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+            if name == "model" and _checks.is_a(cell, models.Multi):
+                _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
+            raise TypeError(f"run{text}")
     # here, and not only in the model: that calls itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,
