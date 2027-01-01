@@ -78,6 +78,7 @@ def _classes() -> dict[str, type]:
         "_general_cell",
         "_cable",
         "_swc",
+        "channels",
         "resonance",
         "somatic",
         "threshold",
@@ -96,12 +97,16 @@ def _classes() -> dict[str, type]:
     }
 
 
+_FOLDERS = ("", "data/", "data/channels/")  # of the files that count
+
+
 def _files() -> str:
     """A digest of msoaxon's modules, data files and compiled part."""
     digest = hashlib.sha256()
     for module in (__file__, _fast._ext.__file__):
         folder = pathlib.Path(os.path.dirname(module))
-        for path in sorted([*folder.glob("[!.]*"), *folder.glob("data/[!.]*")]):
+        found = [folder.glob(f"{sub}[!.]*") for sub in _FOLDERS]
+        for path in sorted(path for paths in found for path in paths):
             if path.suffix in (".py", ".json", ".so", ".pyd"):
                 digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()

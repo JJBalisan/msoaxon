@@ -383,6 +383,12 @@ def test_the_drift_is_looked_for_once_at_the_cell_s_tolerance(moved, runs, tol):
     assert runs == [(span, {"rtol": want, "atol": want}), "step", "step"]
 
 
+def slow(klt):
+    """Makes the w gate of a loaded KLT file 50 times slower, by force."""
+    parts = klt.versions["code"].gates["w"].parts
+    cells.forced(parts, "numerator_ms", parts["numerator_ms"] * 50.0)
+
+
 def test_a_cell_keeps_its_numbers_when_what_it_was_made_from_changes(data):
     given, files = copy.deepcopy(data), copy.deepcopy(cells.FILES)
     mine = _general_cell.Cell(given, files, 3)
@@ -391,7 +397,7 @@ def test_a_cell_keeps_its_numbers_when_what_it_was_made_from_changes(data):
     given["cap"][0] *= 2.0
     given["channels"][0]["density"][2] = 0.0
     # a gate's time constant: nothing of the start changes with it
-    files["klt"].versions["code"].gates["w"].parts["numerator_ms"] *= 50.0
+    slow(files["klt"])
     after = msoaxon.run(mine, *step)
     assert np.array_equal(before[0], after[0])
     assert np.array_equal(before[1], after[1])
@@ -584,7 +590,7 @@ def test_a_resolved_cell_keeps_its_files_when_the_cell_s_change(data):
     step = ("step", 5.0, 10.0, 6000.0, 20.0)
     before = _dispatch._run(resolved, *step)
     # a gate's time constant, in the cell's own copy of the files
-    cell.files["klt"].versions["code"].gates["w"].parts["numerator_ms"] *= 50.0
+    slow(cell.files["klt"])
     after = _dispatch._run(resolved, *step)
     assert np.array_equal(before[1], after[1])
     changed = msoaxon.run(cell, *step)
@@ -597,7 +603,7 @@ def test_a_held_cell_has_its_own_copy_of_the_files(data):
     held = _general_cell._Held(cell)
     before = held.build().run([0.0, 5.0])
     gate = cell.files["klt"].versions["code"].gates["w"]
-    gate.parts["numerator_ms"] *= 50.0
+    slow(cell.files["klt"])
     mine = held.files["klt"].versions["code"].gates["w"]
     assert mine is not gate
     assert mine.parts["numerator_ms"] * 50.0 == gate.parts["numerator_ms"]
