@@ -120,8 +120,10 @@ What to know:
 - **`delay` and `strength` have no default.** You choose them, and you say
   where they come from.
 - **A link between two cells is a hypothesis.** `Multi` and `Two` are
-  models of MSO cells. No published evidence of synapses from one MSO cell
-  to another was found. msoaxon takes such a link only with
+  models of MSO cells. In the models and abstracts that were read for the
+  plan of this work, no published evidence of functional synapses from one
+  mature MSO cell to another was found. That was a study of published
+  models, not a survey of the anatomy. msoaxon takes such a link only with
   `hypothesis=True`, and `chain.hypotheses` lists these links. A link from
   a fibre needs no mark.
 - **Loops are refused.** A chain goes one way. A link back to an earlier
@@ -130,6 +132,13 @@ What to know:
   of [`Event`](events.md). There is no inhibitory link yet.
 - **A cell's spikes are read at its `node`**, by the rule of the section
   above.
+- **Units are yours to check.** Times and `delay` are in ms, `strength` in
+  nS, the criterion in mV. msoaxon does not judge whether a number is
+  plausible. It warns in one case that is certainly a mistake: a link whose
+  source fires, and whose events would all start after the end of the run
+  (`msoaxon.StimulusWarning`). A delay of 500 for 500 µs does that.
+- A link's `site` must be a compartment of its target. This is checked when
+  the chain is made.
 - An event that would start at the end of the run or later is left out.
   A cell that gets no event is run with one event of 0 nS, which is no
   input.
