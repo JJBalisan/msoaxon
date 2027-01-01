@@ -482,12 +482,15 @@ _RUN_TAKES = frozenset(
 
 @functools.cache
 def _takes(fn: Callable[..., Any]) -> frozenset[str]:
-    """The names of the arguments of a kind's run, found once."""
+    """The names of the arguments of a kind's run, found once.
+
+    Less a search's own _until, as _RUN_TAKES.
+    """
     return frozenset(
         name
         for name, p in inspect.signature(fn).parameters.items()
         if p.kind is not p.VAR_KEYWORD
-    )
+    ) - {"_until"}
 
 
 def _no_run_takes(
