@@ -61,6 +61,14 @@ MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
 # and a Two). No height fits every cell.
 SPIKE_MV = 23.5
 
+# A held rest is judged by the eigenvalues of the cell's equations there,
+# which are found for a cell of at most this many state variables (its
+# compartments and their gates): the work grows with their cube. Unstable
+# is a real part above STABLE_BELOW [1/ms], which is far above the error
+# of the differences that the equations' slopes are found with.
+STABILITY_STATES = 2000
+STABLE_BELOW = 1e-6
+
 # A cell drifts if, with no input, a compartment moves further than
 # DRIFT_MV from its start within DRIFT_MS. Not decided by the owner.
 DRIFT_MV = 0.1
@@ -139,6 +147,7 @@ class _Held:
         general = _general.General(self.data, self.files)
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
+        self.held = False  # whether an offset holds it at its start
         # how its maker starts it at rest, for the warning of a drift
         self.advice = "rest_mv the voltages that the cell settles at"
         rest = general.rest()
@@ -187,11 +196,52 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
         )
 
 
+@functools.lru_cache(maxsize=16)
+def _leading(held: _Held) -> float | None:
+    """Returns the largest real part of an eigenvalue at the start [1/ms].
+
+    Of the cell's equations with no input, at the state that a run
+    starts at: above 0, a small disturbance grows. The slopes are central
+    differences. None for a cell of more than STABILITY_STATES.
+    """
+    general = held.build()
+    start = general.rest()
+    if len(start) > STABILITY_STATES:
+        return None
+    slopes = np.empty((len(start), len(start)))
+    for j, value in enumerate(start):
+        step = 1e-6 * max(1.0, abs(value))
+        up, down = start.copy(), start.copy()
+        up[j], down[j] = value + step, value - step
+        slopes[:, j] = (general(0.0, up) - general(0.0, down)) / (2 * step)
+    return float(np.linalg.eigvals(slopes).real.max())
+
+
+def _warn_if_unstable(held: _Held) -> None:
+    """Warns if the rest that a held cell starts at is unstable."""
+    lead = _leading(held)
+    if lead is not None and lead > STABLE_BELOW:
+        _common.warn_deferred(
+            f'the rest that hold="offset" gives the cell at v0 = '
+            f"{held.soma_mv} mV is unstable: the leading eigenvalue is "
+            f"{lead:+.3g} /ms. A small disturbance can grow away from it, "
+            "and the cell then fire with no input. Choose a v0 nearer to "
+            "where the cell rests without the offset",
+            _common.UnstableRestWarning,
+        )
+
+
 def _look_for_drift(held: _Held, tol: float | None) -> None:
-    """_warn_of_drift, once per resolved cell: before its first run."""
+    """The warnings about a cell's start, once per resolved cell.
+
+    Before its first run: of a drift (_warn_of_drift), and for a cell
+    that is held at its start, of a rest that is unstable.
+    """
     if not held.looked:
         held.looked = True
         _warn_of_drift(held, tol)
+        if held.held:
+            _warn_if_unstable(held)
 
 
 @_checks.model
@@ -430,6 +480,7 @@ class _CellKind(_GeneralKind):
         data, files = _cell.built(cell)
         own = Cell(data, files, cell.node, cell.tol)
         resolved = super().resolve(own, mem, seen, uncalibrated)
+        resolved.kw["cell"].held = cell.hold == "offset"
         resolved.kw[
             "cell"
         ].advice = 'the cell hold="offset", or the v0 that it settles at'
