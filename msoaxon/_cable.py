@@ -28,6 +28,17 @@ its square (measured in the review of #629):
 - a soma that shrinks with the compartments, with a dendrite of another
   diameter on its end.
 
+A section is a cylinder. A piece that tapers has the area of one
+cylinder and the axial resistance of another, and a resistance for each
+of its halves. So a section of one compartment may have `axial_diam`:
+the diameters [um] of the two cylinders that have, over half its
+length, the axial resistance of its near and of its far half. Only the
+edges read it: the area, the capacitance, the densities and the length
+constant stay those of L and diam. The near half is in the edge to the
+section's parent, also for a side branch. The far half is in the edge
+to each section on its far end. A side branch on its middle takes
+neither. The soma has none: its near half would be in no edge.
+
 And the soma is one compartment (nseg 1). A soma of another size than
 its dendrites is so a lumped one: the cable converges with the square
 to that cell, not to a soma that is itself a cable.
@@ -73,7 +84,8 @@ RULES = {
     "line": ("slope",),
     "exponential": ("length",),
 }
-_SECTION = (("L", "diam", "nseg", "role"), ("parent", "at"))
+AXIAL = "axial_diam"  # the key's one name: see split()
+_SECTION = (("L", "diam", "nseg", "role"), ("parent", "at", AXIAL))
 _UM = (1e-3, 1e6)  # [um]: a length or a diameter; 0 to 1e6: a distance
 _DENSE = 1e3  # [S/cm^2]: a density, and a slope [S/cm^2 um], from -1e3
 
@@ -244,6 +256,10 @@ def split(sections: Any) -> dict[str, Any]:
                 as a side branch, 1 to the parent's nseg; left out: it
                 hangs on the parent's far end. So an axon hangs on any
                 compartment of a dendrite, or on the soma.
+            axial_diam: two numbers, for its near and its far half: the
+                diameter [um] of the cylinder that has, over half of L,
+                the axial resistance of that half. Left out: diam. It
+                needs nseg 1 and is not for the soma.
 
     Returns:
         "roles", "parents", "L" and "diam" of every compartment, and
@@ -251,7 +267,10 @@ def split(sections: Any) -> dict[str, Any]:
         for multi.tree(roles=roles, **cylinders(parts, ...)). And
         "distance": the (near, far) distances [um] of each compartment
         from the middle of the soma, for density(). The soma's is
-        (0, L / 2).
+        (0, L / 2). With an axial_diam in any section also "axial",
+        the integral of dx / (pi r^2) over the two halves of every
+        compartment [1/um], and "given", the compartments that have
+        the key (0-based).
 
     Raises:
         ValueError: For sections that are not as described, by number.
@@ -319,7 +338,7 @@ def split(sections: Any) -> dict[str, Any]:
             raise ValueError(
                 f"{where}: its far end is more than {_UM[1]:g} um from the soma"
             )
-    return {
+    parts = {
         "roles": roles,
         "parents": parents,
         "L": np.array(lengths),
@@ -327,6 +346,52 @@ def split(sections: Any) -> dict[str, Any]:
         "distance": np.array(ends),
         "side": side,
     }
+    return parts | _axial(sections, first, parts)
+
+
+def _axial(
+    sections: list[dict[str, Any]], first: list[int], parts: dict[str, Any]
+) -> dict[str, Any]:
+    """Returns split()'s "axial" and "given", if a section has AXIAL.
+
+    Args:
+        sections: The sections, checked but for AXIAL.
+        first: The first compartment of each section, 0-based, and
+            after the last the number of all.
+        parts: The other parts of split().
+    """
+    given: dict[int, tuple[float, float]] = {}
+    for i, section in enumerate(sections):
+        if AXIAL in section:
+            if i == 0 or first[i + 1] - first[i] != 1:
+                raise ValueError(
+                    f"sections[{i + 1}]: {AXIAL} needs nseg 1 and is not "
+                    "for the soma: it is of the two halves of one "
+                    "compartment"
+                )
+            given[first[i]] = _halves(f"sections[{i + 1}]", section[AXIAL])
+    if not given:
+        return {}
+    diam = np.repeat(parts["diam"][:, None], 2, axis=1)  # [um]
+    diam[list(given)] = list(given.values())
+    axial = 2.0 * parts["L"][:, None] / (math.pi * diam**2)  # [1/um]
+    return {"axial": axial, "given": list(given)}
+
+
+def _halves(where: str, value: Any) -> tuple[float, float]:
+    """Returns the two diameters of a section's axial_diam [um]."""
+    _checks.only_plain(f"{where}: {AXIAL}", value)
+    if hasattr(value, "tolist"):
+        value = value.tolist()
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        raise ValueError(
+            f"{where}: {AXIAL} must be two numbers [um], for the near "
+            f"and the far half, got {_checks.shown(value)}"
+        )
+    near, far = (
+        _general._number(f"{where}: {AXIAL}", one, *_UM) for one in value
+    )
+    return near, far
 
 
 def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
@@ -338,10 +403,13 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
 
     Returns:
         What multi.cylinders() returns, the side branches given to it
-        as its `side`. With
-        "axial" in the parts (_swc.read()), every edge is made of the
-        far half of the parent and the near half of the part as given
-        there [1/um], times Ra.
+        as its `side`. With "axial" in the parts (_swc.read(), or a
+        section with axial_diam), an edge is made of the far half of
+        the parent and the near half of the part as given there
+        [1/um], times Ra; for a side branch of its own near half
+        alone. With "given" in the parts only the edges of those
+        compartments are: every other edge is multi.cylinders()'s own,
+        to the bit.
     """
     names = ("parents", "L", "diam")
     side = [i + 1 for i in parts["side"]]
@@ -352,8 +420,19 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
     if "axial" in parts:  # pieces that taper (_swc): their own halves
         half = np.asarray(parts["axial"]) * ra[:, None] * 1e4  # [Ohm]
         up = np.array(parts["parents"], dtype=int) - 1
+        above = half[up, 1]  # the far half of each part's parent
+        branch = np.zeros(len(up) + 1, dtype=bool)
+        branch[parts["side"]] = True
+        above[branch[1:]] = 0.0  # a side branch: its own half alone
         with np.errstate(all="ignore"):
-            made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
+            edges = 1.0 / (half[1:, 0] + above)
+        if "given" in parts:  # only the edges that such a half is in
+            has = np.zeros(len(up) + 1, dtype=bool)
+            has[parts["given"]] = True
+            edges = np.where(
+                has[1:] | (has[up] & ~branch[1:]), edges, made["g_ax"]
+            )
+        made["g_ax"] = edges
         ok = np.isfinite(made["g_ax"]) & (made["g_ax"] > 0.0)
         for i in np.flatnonzero(~ok):
             raise ValueError(
