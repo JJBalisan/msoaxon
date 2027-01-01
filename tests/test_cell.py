@@ -11,7 +11,6 @@ import dataclasses
 import inspect
 import math
 import pickle
-import sys
 import types
 
 import general_cells as cells
@@ -25,6 +24,7 @@ from msoaxon import (
     _common,
     _general_cell,
     chains,
+    channels,
     coincidence,
     models,
     populations,
@@ -343,15 +343,27 @@ def test_a_name_is_one_of_the_package_s_channels(monkeypatch):
         {**entry, "channel": entry["channel"].name}
         for entry in GIVEN["channels"]
     ]
-    monkeypatch.setitem(sys.modules, "msoaxon.channels", None)  # not there
-    with pytest.raises(ValueError, match="no channel files of its own"):
-        small(channels=named)
-    there = types.SimpleNamespace(get=F.__getitem__, __spec__=True)
-    monkeypatch.setitem(sys.modules, "msoaxon.channels", there)
-    _cell.built.cache_clear()
+    assert [entry["channel"] for entry in named] == ["na", "na", "klt"]
     cell = small(channels=named)
     assert np.array_equal(
         msoaxon.run(cell, *STEP)[1], msoaxon.run(small(), *STEP)[1]
+    )
+    # the files are msoaxon.channels', read when the cell is built
+    data, files = _cell.built(cell)
+    assert files == {"na": channels.get("na"), "klt": channels.get("klt")}
+    seen = []
+    monkeypatch.setattr(
+        channels, "get", lambda name: seen.append(name) or F[name]
+    )
+    _cell.built.cache_clear()
+    small(channels=named)
+    assert seen == ["na", "na", "klt"]
+    with pytest.raises(ValueError) as refused:
+        small(channels=[{"channel": "kx", "gbar": 1.0}])
+    assert str(refused.value) == (
+        "channels[1]: msoaxon ships no channel 'kx': it has "
+        f"{', '.join(channels.names())}. Your own file: "
+        "msoaxon.channels.load(path)"
     )
 
 
