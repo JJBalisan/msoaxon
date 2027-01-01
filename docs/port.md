@@ -247,9 +247,9 @@ task each is running.
 **Memory of the workers.** The BLAS library of NumPy and SciPy (OpenBLAS in
 the usual wheels) can set memory aside for one thread per CPU: on Windows with
 24 CPUs, 1.5 GB for each worker process. In a pool that msoaxon makes for its
-own functions only (the scans and searches with `workers`, and `batch` or
-`map_tasks` with a function of msoaxon's), each worker has one BLAS thread, and
-takes about 0.1 GB. msoaxon's numbers are the same to the last digit (#372). A
+own functions only (the scans and searches with `workers`, and `batch`,
+`batch_part` or `map_tasks` with a function of msoaxon's), each worker has one
+BLAS thread, and takes about 0.1 GB. msoaxon's numbers are the same to the last digit (#372). A
 pool that may run code of yours keeps all threads: your own function, a source
 of events or a cell class that you wrote, and every `process_pool()`. For less
 memory there, ask for it:
