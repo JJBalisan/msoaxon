@@ -24,6 +24,17 @@ FILES = {
     path.stem: _channel_file.load(path)
     for path in sorted(FOLDER.glob("*.json"))
 }
+
+
+def forced(mapping, key, value):
+    """Puts a value into a mapping of a file, past its guard.
+
+    A loaded file cannot be changed by its own methods. Only dict's, on
+    the class, still reach it: what a test of a cell's own copy needs.
+    """
+    dict.__setitem__(mapping, key, value)
+
+
 # the sodium file's version for each midpoint that Na inactivation has in
 # a Membrane (which holds it negated)
 NA_VERSIONS = {
