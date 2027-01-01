@@ -161,5 +161,8 @@ exit "$status"
 The job ends when the sweep does, with its exit code, also when every row
 was saved before or the sweep stops with an error. The workers may print
 errors about a closed connection then. A worker that finds no scheduler for
-60 seconds ends by itself (`--death-timeout`). Not tried with Dask: several computers, more than two worker
-processes, more than one thread for each, and Windows.
+60 seconds ends by itself (`--death-timeout`).
+
+Not tried with Dask: a real `srun`, which must pass the stop on to its
+workers, several computers, more than two worker processes, more than one
+thread for each, and Windows.
