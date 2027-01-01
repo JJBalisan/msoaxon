@@ -230,6 +230,9 @@ READS = {
         OWN_SYN,
         ["s.events", "s.start", "syn.events"],
     ),
+    # compare's question "has it sodium": of what models._resolve made
+    "comparison.py::_dense": (BUNDLE, ["morph.g_na"]),
+    "comparison.py::_drives": (BUNDLE, ["kw['mem'].morph"]),
     "_fast.py::_build_two": (
         STIMULUS,
         ["s.VsynE", "s.diff", "s.epsg_tau", "s.events", "s.start", "s.t_end"],

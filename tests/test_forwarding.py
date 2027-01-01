@@ -629,6 +629,7 @@ EXPORTED = {
     "__version__",
     *("batch_part", "get_model", "join_batch"),
     *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
+    "compare",
 }
 
 
@@ -664,9 +665,9 @@ def test_every_new_name_has_a_row():
         if inspect.isfunction(f := getattr(msoaxon, k))
         and f not in OLD.values()
     }
-    # get_model has its test in test_cards.py
-    new = {"batch", "batch_part", "get_model", "join_batch", "run"}
-    assert top - kept == new
+    # get_model has its test in test_cards.py, compare in test_compare.py
+    new = {"batch", "batch_part", "compare", "get_model"}
+    assert top - kept == new | {"join_batch", "run"}
 
 
 RUN_ARGS = ("stim", "start", "stop", "amp", "t_end")

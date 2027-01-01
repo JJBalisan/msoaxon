@@ -704,6 +704,10 @@ NO_CALL = {
     # its threshold of a cell that fires alone is 0, not an error, and it
     # takes no criterion (test_a_calibration_reports_no_call)
     "coincidence.calibrated_gna2",
+    # it raises no error of a search: the search's message, with the
+    # search's own call, is the reason in a row of the table
+    # (test_compare.py, test_a_search_s_error_names_the_search_s_call)
+    "comparison.compare",
 }
 # what the error of one delay of a curve ends with
 ONE_DELAY = (

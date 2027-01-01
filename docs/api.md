@@ -14,7 +14,7 @@ builders return, may change in any version.
 
 The names `import msoaxon` provides: the cells (`Multi`, `Two`, and `Cell`,
 [a cell of your own shape](general-cell.md)), `run` and `batch`,
-`batch_part` and `join_batch`, the input, the warnings, and
+`batch_part` and `join_batch`, `compare`, the input, the warnings, and
 `FiresWithoutInputError`, the error of a search on a cell that fires before its
 input starts.
 
@@ -203,6 +203,38 @@ and how far it was checked. `msoaxon.get_model(name)` returns the
 model that a card describes.
 
 ```{public-api} msoaxon.cards
+```
+
+## msoaxon.comparison
+
+Several models measured with the same inputs, in one table: `msoaxon.compare`
+is `comparison.compare`. A row holds one number with the spike rule and the
+input scale it was found with, or the reason that there is none.
+
+A spike is read by two rules, and each row names its own. By the common rule
+the compartment `node` rises 23.5 mV above the voltage it had at the start of
+the run. A passive cell passes that height too with a large enough step, so a
+model with nothing that can drive a spike (no channel whose gates move in the
+run and whose reversal is above 0 mV: no sodium) has a reason in these rows
+and no number. Every other model has the plain number, and two things are
+then in it:
+
+- Near 23.5 mV the spike of a cell with weak sodium can be graded. Its height
+  grows with the step, and the threshold is where it passes 23.5 mV, not where
+  an all-or-none spike starts.
+- A cell that does not start at its rest (it gives `NotAtRestWarning`) moves
+  by itself as well. The rule reads from the start of the run, so the number
+  holds that movement and the step's together.
+
+```python
+import msoaxon
+
+table = msoaxon.compare({"multi": msoaxon.Multi(), "two": msoaxon.Two()})
+print(table)
+table.to_csv("models.csv")
+```
+
+```{public-api} msoaxon.comparison
 ```
 
 ## Builders
