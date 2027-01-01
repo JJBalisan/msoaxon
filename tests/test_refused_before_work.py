@@ -230,6 +230,16 @@ def test_run_refuses_what_no_model_takes_before_the_run(cell, name, no_run):
     )
 
 
+def test_run_names_the_wrong_cell_before_a_wrong_keyword():
+    with pytest.raises(TypeError, match="^cell must be a Multi or a Two"):
+        msoaxon.run("two", *RUN, mode="exact")
+
+
+def test_run_names_itself_for_a_private_keyword(no_run):
+    with pytest.raises(TypeError, match=r"^msoaxon\.run\(\) got .*'_bogus'$"):
+        msoaxon.run(Two(), *RUN, _bogus=1)
+
+
 # --- a derived SynParams cannot hold a frequency that nothing reads ---------
 
 

@@ -104,9 +104,9 @@ def _unknown(quantity: Any, kw: dict[str, Any]) -> TypeError | None:
     only in each row. What it is known to take through its **
     (_keywords.unknown) is checked here, before any run: the keywords of
     the call, then those of each exact partial around the function. None
-    where that is not known: msoaxon.run, whose keywords the cell decides,
-    a function of the caller's, and anything that is no plain function
-    under exact partials; each row then holds the error.
+    where that is not known: a function of the caller's, and anything that
+    is no plain function under exact partials; each row then holds the
+    error. So does a keyword of msoaxon.run that only the other model takes.
 
     Nothing of the caller's runs here: a key is asked for its type alone,
     a partial's keywords are a plain dict, and only a plain function's

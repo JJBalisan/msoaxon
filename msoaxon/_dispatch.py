@@ -536,6 +536,8 @@ def _no_run_takes(
     Raises:
         TypeError: Naming the keyword.
     """
+    if not _checks.is_a(cell, models.Two, models.Multi):
+        return  # the run says so
     for name in kw:
         if type(name) is not str:
             return
@@ -551,7 +553,7 @@ def _no_run_takes(
                 _held.reset(token)
         if name[:1] != "_" and _checks.is_a(cell, models.Multi):
             _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
-        raise TypeError(f"run{text}")
+        raise TypeError(f"msoaxon.run{text}")
 
 
 def run(
