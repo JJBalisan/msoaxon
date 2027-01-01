@@ -783,6 +783,7 @@ def _fresh():
     coincidence._HEIGHTS.clear()
     synaptic._table.cache_clear()
     plotting.version.cache_clear()
+    _watch._last = None
     for kept in (multi._M_JAC, multi._STABILITY, two._STABILITY):
         kept.clear()
 
