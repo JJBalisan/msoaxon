@@ -11,6 +11,8 @@ import copy
 import re
 import subprocess
 import sys
+import time
+import warnings
 
 import general_cells as cells
 import numpy as np
@@ -501,3 +503,214 @@ def test_nothing_of_it_is_public():
     public = set(dir(msoaxon))
     assert not public & {"General", "general", "run_task", "table"}
     assert "_general" not in getattr(msoaxon, "__all__", ())
+
+
+# The review of #618: the ways in that were open. A cell, a stimulus and a
+# run's numbers are taken in once, as plain numbers, by name.
+
+
+class Converts:
+    """No number: a conversion of the caller's, which must not run."""
+
+    def __float__(self):
+        raise AssertionError("the caller's __float__ ran")
+
+    __index__ = __float__
+
+
+def built(changes=None, stim=None):
+    return _general.General(one_of(changes or {}), cells.FILES, stim)
+
+
+EVENTS = {
+    "stim_type": "Events",
+    "ev_t": [1.0],
+    "ev_k": [0],
+    "ev_g": [5.0],
+    "ev_rise": [0.1],
+    "ev_decay": [0.2],
+    "ev_inv_peak": [1.0],
+    "ev_e_rev": [0.0],
+}
+RAGGED = [[0.008], [0.008, 0.009], [0.008]]
+WAYS_IN = {
+    "a compartment of 0.9": (
+        lambda: built(stim={**EVENTS, "ev_k": [0.9]}),
+        "stim: ev_k[0] must be a whole number, got 0.9",
+    ),
+    "a compartment that is not there": (
+        lambda: built(stim={**EVENTS, "ev_k": [3]}),
+        "stim: ev_k[0] is compartment 3, which does not exist",
+    ),
+    "a bool for a time": (
+        lambda: built(stim={**STEP, "start": False}),
+        "stim: start",
+    ),
+    "a bool for an amplitude": (
+        lambda: built(stim={**STEP, "amp": True}),
+        "stim: amp",
+    ),
+    "a bool for a compartment": (
+        lambda: built(stim={**STEP, "stim_type": "EPSG", "k": True}),
+        "stim: k",
+    ),
+    "a compartment of 0.5": (
+        lambda: built(stim={**STEP, "stim_type": "EPSG", "k": 0.5}),
+        "stim: k must be a whole number",
+    ),
+    "a conversion for an amplitude": (
+        lambda: built(stim={**STEP, "amp": Converts()}),
+        "stim: amp",
+    ),
+    "a number for whole": (
+        lambda: built(stim={**STEP, "whole": 1}),
+        "stim: whole must be True or False",
+    ),
+    "a stimulus that is no text": (
+        lambda: built(stim={"stim_type": 3}),
+        "stim: stim_type must be text",
+    ),
+    "one event column left out": (
+        lambda: built(stim={**EVENTS, "ev_t": None}),
+        "go together: pass all seven or none",
+    ),
+    "bools for edges": (lambda: built().run([False, True]), "edges"),
+    "text for edges": (lambda: built().run(["0.0", "1.0"]), "edges"),
+    "a conversion for an edge": (
+        lambda: built().run([0.0, Converts()]),
+        "edges",
+    ),
+    "edges that fall": (
+        lambda: built().run([10.0, 0.0]),
+        "edges must be two times or more, none before the one before it",
+    ),
+    "one edge": (lambda: built().run([1.0]), "edges must be two times"),
+    "an edge of nan": (
+        lambda: built().run([0.0, np.nan]),
+        "edges[1] must be finite, got nan",
+    ),
+    "bools for a state": (
+        lambda: built().run([0.0, 1.0], [True] * 18),
+        "y0",
+    ),
+    "a state too short": (
+        lambda: built().run([0.0, 1.0], [0.0] * 17),
+        "y0 must have one number per place of the state: 18, got 17",
+    ),
+    "a bool for a tolerance": (
+        lambda: built().run([0.0, 1.0], rtol=True),
+        "rtol",
+    ),
+    "a bool for a step": (
+        lambda: built().run([0.0, 1.0], max_step=True),
+        "max_step",
+    ),
+    "a bool for a time of a call": (
+        lambda: built()(True, built().rest()),
+        "t",
+    ),
+    "a compartment of 10**30": (
+        lambda: built({"parent": [0, 10**30]}),
+        "cell: parent[1] is compartment 1000000000000000019884624838656, "
+        "which does not exist: the cell has 3",
+    ),
+    "a compartment of 2**63": (
+        lambda: built({"parent": [0, 2**63]}),
+        "cell: parent[1] is compartment 9223372036854775808, which",
+    ),
+    "a list for one number": (
+        lambda: built({"e_na_mv": np.array([69.0])}),
+        "cell: e_na_mv must be from -200 to 200, got [69.]",
+    ),
+    "a list for a density": (
+        lambda: built({("channels", 0, "density"): {0: np.array([1.0])}}),
+        "cell: channels[0] (na): density[0] must be a finite number",
+    ),
+    "a ragged cap": (lambda: built({"cap": RAGGED}), "cell: cap"),
+    "a ragged vlk": (lambda: built({"vlk": RAGGED}), "cell: vlk"),
+    "a ragged rest": (lambda: built({"rest_mv": RAGGED}), "cell: rest_mv"),
+    "a cap too large for a float": (
+        lambda: built({"cap": [10**400, 0.008, 0.008]}),
+        "cell: cap",
+    ),
+    "a rest too large for a float": (
+        lambda: built({"rest_mv": 10**400}),
+        "cell: rest_mv",
+    ),
+    "a reversal too large for a float": (
+        lambda: built({"e_na_mv": 10**400}),
+        "cell: e_na_mv",
+    ),
+    "a density too large for a float": (
+        lambda: built({("channels", 0, "density"): {0: 10**400}}),
+        "cell: channels[0] (na): density[0]",
+    ),
+}
+
+
+@pytest.mark.parametrize("way", WAYS_IN)
+def test_a_way_in_is_closed_by_name(way):
+    call, said = WAYS_IN[way]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises((TypeError, ValueError), match=re.escape(said)):
+            call()
+
+
+def test_a_long_tree_is_checked_in_a_time_that_grows_with_it():
+    # a chain whose root is its last compartment, of the most compartments
+    # a cell may have: 0.1 s here, and 39 s when each step of a walk
+    # looked through the walk so far
+    n = _general.MAX_COMPARTMENTS
+    parent, child = np.arange(1, n), np.arange(n - 1)
+    began = time.perf_counter()
+    _general._tree(parent, child, n)
+    # its last edge from compartment 0: a ring of all but the root
+    ring = parent.copy()
+    ring[-1] = 0
+    with pytest.raises(ValueError, match="the edges make a loop through"):
+        _general._tree(ring, child, n)
+    # a chain from compartment 0 whose second half is a ring
+    parent, child = np.arange(n - 1), np.arange(1, n)
+    parent[n // 2] = n - 1
+    with pytest.raises(ValueError, match="the edges make a loop through"):
+        _general._tree(parent, child, n)
+    assert time.perf_counter() - began < 10.0
+
+
+def test_a_file_changed_after_the_cell_was_built_changes_nothing():
+    files = copy.deepcopy(cells.FILES)
+    general = _general.General(cells.small(), files)
+    want = general.rest()
+    m = files["na"].versions["code"].gates["m"]
+    m.parts["inf"]["mid_mv"] = 50.0
+    assert np.array_equal(general.rest(), want)
+    files["na"].versions["code"].gates.clear()
+    assert np.array_equal(general.rest(), want)
+    # and the state is still the settled one of the run
+    assert np.abs(general(0.0, general.rest())[3:]).max() <= 1e-13
+
+
+def test_a_file_changed_after_it_was_loaded_is_checked_as_a_file_is():
+    files = copy.deepcopy(cells.FILES)
+    tau = files["na"].versions["code"].gates["m"].parts["tau_ms"]
+    tau["function"] = "bogus"
+    said = "cell: channels[0] (na): versions.code.gates.m.tau_ms"
+    with pytest.raises(ValueError, match=re.escape(said)):
+        _general.General(cells.small(), files)
+    files = copy.deepcopy(cells.FILES)
+    h = files["na"].versions["code"].gates["h"].parts["inf"]
+    h["slope_mv"] = 0.0
+    said = "cell: channels[0] (na): versions.code.gates.h.inf.slope_mv"
+    with pytest.raises(ValueError, match=re.escape(said)):
+        _general.General(cells.small(), files)
+
+
+def test_what_a_cell_hands_out_cannot_be_written_to():
+    general = _general.General(cells.small(), cells.FILES)
+    want = general.rest()
+    where, _ = general.places[0, "m"]
+    with pytest.raises(ValueError, match="read-only"):
+        where[0] = 999
+    general.rest()[:] = 0.0  # a copy
+    assert np.array_equal(general.rest(), want)
