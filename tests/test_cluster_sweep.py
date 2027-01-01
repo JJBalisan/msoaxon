@@ -10,11 +10,10 @@ import os
 import pathlib
 import re
 import shutil
-import signal
-import subprocess
 import sys
 
 import numpy as np
+import own_group
 import pytest
 from test_batch_parts import bits
 
@@ -62,22 +61,14 @@ def job(name, folder, **slurm):
     )
     (folder / "shims.sh").write_text(shims, encoding="utf-8")
     path = f"{pathlib.Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
-    with subprocess.Popen(
+    done = own_group.run(
         ["/bin/bash", name],
+        120,  # s; then the workers are stopped too
         cwd=folder,
         env={**os.environ, "PATH": path, "BASH_ENV": "shims.sh", **slurm},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,  # so that a timeout stops the workers too
-    ) as done:
-        try:
-            out, err = done.communicate(timeout=120)
-        except subprocess.TimeoutExpired:
-            os.killpg(done.pid, signal.SIGKILL)
-            raise
-    assert done.returncode == 0, err
-    return out
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
 def test_the_parts_are_the_batch(load_script, tmp_path, capsys):
