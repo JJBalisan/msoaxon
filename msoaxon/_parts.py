@@ -32,8 +32,8 @@ from msoaxon import (
     _batch,
     _checks,
     _fast,
+    _namespaces,
     _parallel,
-    _removed,
     _version,
     models,
     multi,
@@ -76,7 +76,7 @@ def _classes() -> dict[str, type]:
         importlib.import_module(f"msoaxon.{name}")
     return {
         f"{c.__module__}.{c.__qualname__}": c
-        for held in _removed.NAMESPACES
+        for held in _namespaces.NAMESPACES
         for c in held.values()
         if isinstance(c, type)
         and _checks.internal(c.__module__)

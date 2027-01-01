@@ -2,9 +2,10 @@
 
 2.0.0 renames SynParams.freq to syn_freq and SynParams.f to sine_freq, and
 the argument rate of the functions of a regular train to freq. Every old
-name is an error that gives the new one: as a keyword, as an attribute that
-is read or set, in dataclasses.replace, in batch, in best_frequency's kw and
-in an object of a class of the caller's. No result changes.
+name is an error, as any unknown name is: as a keyword, as an attribute that
+is read or set, in dataclasses.replace and in batch. An object of a class of
+the caller's that has a field only under its old name is refused, since the
+field would be the default in silence. No result changes.
 """
 
 import copy
@@ -12,7 +13,6 @@ import dataclasses
 import inspect
 import pickle
 import re
-import traceback
 import types
 from concurrent import futures
 
@@ -24,7 +24,6 @@ from msoaxon import (
     Multi,
     SynParams,
     Two,
-    _removed,
     measure,
     resonance,
     synaptic,
@@ -58,18 +57,18 @@ class Pool(futures.Executor):
         raise AssertionError("the pool got work")
 
 
-def renamed(old, new):
+def only_old(old, new):
     return re.escape(
-        f"SynParams.{old} was renamed in msoaxon 2.0; use SynParams.{new} "
-        f"(see {_removed.GUIDE})"
+        f"has the field {old!r}, which nothing reads, and no {new!r}"
     )
 
 
-def keyword(old, new):
-    return re.escape(
-        f"got an unexpected keyword argument {old!r}. {old}= was renamed in "
-        f"msoaxon 2.0; use {new}= (see {_removed.GUIDE})."
-    )
+def no_attribute(old):
+    return re.escape(f"SynParams' object has no attribute {old!r}")
+
+
+def keyword(old):
+    return re.escape(f"got an unexpected keyword argument {old!r}")
 
 
 def run(cell, stim, syn):
@@ -94,7 +93,7 @@ def test_the_fields_keep_their_order():
 
 @FIELDS
 def test_the_constructor_refuses_an_old_name(old, new):
-    with pytest.raises(TypeError, match=r"^SynParams\(\) " + keyword(old, new)):
+    with pytest.raises(TypeError, match=keyword(old)):
         SynParams(**{old: 300.0})
     with pytest.raises(TypeError, match="unexpected keyword argument 'typo'"):
         SynParams(typo=1)
@@ -102,27 +101,24 @@ def test_the_constructor_refuses_an_old_name(old, new):
 
 @FIELDS
 def test_replace_refuses_an_old_name(old, new):
-    with pytest.raises(TypeError, match=keyword(old, new)):
+    with pytest.raises(TypeError, match=keyword(old)):
         dataclasses.replace(SynParams(), **{old: 300.0})
     changed = dataclasses.replace(SynParams(), **{new: 300.0})
     assert getattr(changed, new) == 300.0
 
 
 @FIELDS
-def test_reading_an_old_name_gives_the_new_one(old, new):
+def test_an_old_name_is_no_attribute(old, new):
     for owner in (SynParams(), SynParams):
-        with pytest.raises(AttributeError, match=renamed(old, new)) as caught:
+        with pytest.raises(AttributeError, match=f"has no attribute {old!r}"):
             getattr(owner, old)
-        # Python must not add a guess ("Did you mean: 'of'?")
-        shown = "".join(traceback.format_exception(caught.value))
-        assert "Did you mean" not in shown
         assert not hasattr(owner, old)
 
 
 @FIELDS
 def test_setting_an_old_name_makes_no_attribute(old, new):
     syn = SynParams()
-    with pytest.raises(AttributeError, match=renamed(old, new)):
+    with pytest.raises(AttributeError, match=no_attribute(old)):
         setattr(syn, old, 500.0)
     assert syn == SynParams()
     assert old not in vars(syn)
@@ -178,7 +174,7 @@ def derived(old):
 @pytest.mark.parametrize("cell", [Two(), Multi()], ids=["two", "multi"])
 def test_a_run_refuses_an_object_with_only_an_old_name(cell, old, new):
     for syn in (namespace(**{old: 300.0}), derived(old)):
-        with pytest.raises(TypeError, match=renamed(old, new)):
+        with pytest.raises(TypeError, match=only_old(old, new)):
             run(cell, READS[new], syn)
         run(cell, "step", syn)  # reads neither, as before
 
@@ -187,12 +183,12 @@ def test_a_run_refuses_an_object_with_only_an_old_name(cell, old, new):
 def test_of_refuses_an_object_with_only_an_old_name(old, new):
     alone = types.SimpleNamespace(**{old: 300.0})
     for obj in (alone, namespace(**{old: 300.0}), derived(old)):
-        with pytest.raises(TypeError, match=renamed(old, new)):
+        with pytest.raises(TypeError, match=only_old(old, new)):
             SynParams.of(obj)
 
 
 def test_synaptic_refuses_an_object_with_only_the_old_name():
-    with pytest.raises(TypeError, match=renamed("freq", "syn_freq")):
+    with pytest.raises(TypeError, match=only_old("freq", "syn_freq")):
         synaptic.synaptic(namespace(freq=300.0))
 
 
@@ -220,7 +216,7 @@ def test_a_train_s_frequency_is_freq(fn, before, after):
     names = inspect.signature(fn).parameters
     assert "freq" in names
     assert "rate" not in names
-    text = f"^{fn.__name__}\\(\\) " + keyword("rate", "freq")
+    text = f"^{fn.__name__}\\(\\) " + keyword("rate")
     with pytest.raises(TypeError, match=text):
         fn(*before, rate=300.0, **after)
     with pytest.raises(ValueError, match="^freq must be > 0"):
@@ -233,26 +229,22 @@ def test_a_train_s_frequency_is_freq(fn, before, after):
     [measure.train_resistance, resonance.epsg_train_threshold_conductance],
 )
 def test_batch_refuses_rate(fn, workers):
-    with pytest.raises(TypeError, match=keyword("rate", "freq")):
+    # (the second has no default for freq, which Python misses first)
+    text = keyword("rate") + "|missing a required argument: 'freq'"
+    with pytest.raises(TypeError, match=text):
         msoaxon.batch(fn, [Two()], workers=workers, rate=300.0)
 
 
-@pytest.mark.parametrize("name", ["rate", "freq"])
-def test_best_frequency_supplies_the_train_frequency(name):
-    with pytest.raises(TypeError, match=rf"leave {name} out of kw.*freqs"):
+def test_best_frequency_supplies_the_train_frequency():
+    with pytest.raises(TypeError, match=r"leave freq out of kw.*freqs"):
         resonance.best_frequency(
             resonance.epsg_train_threshold_conductance,
             Two(),
             (280.0, 350.0),
             maximum=False,
-            kw={name: 300.0},
+            kw={"freq": 300.0},
             executor=Pool(),
         )
-
-
-def test_the_scan_of_trains_refuses_rate():
-    with pytest.raises(TypeError, match="freqs="):
-        resonance.epsg_resonance_scan(Two(), rate=300.0, executor=Pool())
 
 
 def test_a_rate_that_is_no_train_s_frequency_keeps_its_name():
@@ -262,14 +254,40 @@ def test_a_rate_that_is_no_train_s_frequency_keeps_its_name():
 
 
 @FIELDS
-def test_deleting_an_old_field_gives_the_new_name(old, new):
-    with pytest.raises(AttributeError, match=renamed(old, new)):
+def test_deleting_an_old_field_is_an_error(old, new):
+    with pytest.raises(AttributeError, match=old):
         delattr(SynParams(), old)
 
 
 @dataclasses.dataclass
 class Child(SynParams):
     extra: int = 7
+
+
+def test_the_scan_of_trains_refuses_rate_before_any_work():
+    with pytest.raises(TypeError, match=keyword("rate")):
+        resonance.epsg_resonance_scan(Two(), rate=300.0, executor=Pool())
+
+
+@FIELDS
+def test_a_child_with_the_old_name_as_its_own_field_is_refused(old, new):
+    # its class holds the name, so the object can be made; no run takes it
+    own = dataclasses.make_dataclass(
+        "Own", [(old, float, dataclasses.field(default=100.0))], bases=(Child,)
+    )
+    syn = own(**{old: 300.0, "t_end": 5.0})
+    with pytest.raises(TypeError, match=only_old(old, new)):
+        SynParams.of(syn)
+    with pytest.raises(TypeError, match=only_old(old, new)):
+        run(Two(), "sine" if old == "f" else "Synaptic", syn)
+
+
+@FIELDS
+def test_a_child_cannot_be_given_the_old_name(old, new):
+    with pytest.raises(AttributeError, match=f"no attribute {old!r}"):
+        setattr(Child(), old, 300.0)
+    with pytest.raises(TypeError, match=keyword(old)):
+        Child(**{old: 300.0})
 
 
 @FIELDS
@@ -286,17 +304,8 @@ class Child(SynParams):
     ],
 )
 def test_a_dataclass_child_refuses_old_keywords(make, old, new):
-    with pytest.raises(TypeError, match=keyword(old, new)):
+    with pytest.raises(TypeError, match=keyword(old)):
         make(**{old: 300.0})
-
-
-def test_a_child_cannot_accept_an_old_keyword_as_its_own_field():
-    @dataclasses.dataclass
-    class Own(SynParams):
-        f: float = 100.0
-
-    with pytest.raises(TypeError, match=keyword("f", "sine_freq")):
-        Own(f=300.0)
 
 
 @FIELDS
@@ -314,11 +323,6 @@ def test_an_old_pickle_with_conflicting_frequencies_is_refused(old, new):
     vars(syn)[old] = 475.0
     with pytest.raises(ValueError, match=rf"'{old}'.*'{new}'"):
         pickle.loads(pickle.dumps(syn))  # noqa: S301
-
-
-def test_freq_advice_distinguishes_noise_from_a_sine():
-    with pytest.raises(TypeError, match="syn_freq=.*sine_freq="):
-        SynParams(freq=300.0)
 
 
 class Tone(SynParams):
@@ -347,7 +351,7 @@ def test_the_base_constructor_refuses_an_old_name_from_a_child():
         def __init__(self, hz):
             super().__init__(freq=hz)
 
-    with pytest.raises(TypeError, match=keyword("freq", "syn_freq")):
+    with pytest.raises(TypeError, match=keyword("freq")):
         Noise(300.0)
 
 
@@ -359,7 +363,7 @@ def test_forwarded_keywords_reach_the_base_constructor():
             received.append(kw)
             super().__init__(**kw)
 
-    with pytest.raises(TypeError, match=keyword("f", "sine_freq")):
+    with pytest.raises(TypeError, match=keyword("f")):
         Forward(f=300.0)
     assert received == [{"f": 300.0}]
 

@@ -187,7 +187,7 @@ NEW = {
 }
 STARS = ("bilateral_spike_probability", "fibre_window", "itd_tuning")
 PARTS = ("model", "node", "v0", "model_kw")
-MODE = "^mode= was removed in .*: native is the only mode"
+MODE = "got an unexpected keyword argument 'mode'"
 ENV = "^MSOAXON_MODE=exact: native is"
 
 
@@ -232,7 +232,7 @@ def test_a_part_of_the_cell_given_again_is_an_error(name, cell, no_runs):
 def test_the_old_modes_are_refused_before_a_run(
     name, cell, no_runs, monkeypatch
 ):
-    with pytest.raises(TypeError, match=MODE if name in STARS else "mode"):
+    with pytest.raises(TypeError, match=MODE):
         NEW[name](cell, mode="exact")
     monkeypatch.setenv(_checks.MODE_ENV, "exact")
     with pytest.raises(ValueError, match=ENV):
@@ -242,7 +242,8 @@ def test_the_old_modes_are_refused_before_a_run(
 @pytest.mark.parametrize(
     ("name", "kw", "env", "error"),
     [
-        # bilateral_spike_probability bound them by position: after the modes
+        # bilateral_spike_probability binds them by position: after a
+        # keyword it does not take
         (
             "bilateral_spike_probability",
             {"node": 4, "mode": "exact"},

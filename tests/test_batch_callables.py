@@ -1,10 +1,9 @@
 """batch() and best_frequency() with a quantity that is no plain function.
 
-Second review of #513: batch's hint for a keyword that 2.0.0 renamed or
-removed asked the quantity for its name, which a functools.partial and an
-object with __call__ do not have, and gave msoaxon's hint for a function
-of the caller's own. The hint is for msoaxon's own functions, under any
-partials; every other refusal is Python's own, as before the hint.
+A functools.partial, an object with __call__, a method: batch binds the
+call itself, and every refusal of a keyword is Python's own, for msoaxon's
+functions and the caller's alike. batch_part asks which functions are
+msoaxon's (_batch._held); that is tested here too.
 """
 
 import asyncio
@@ -24,9 +23,9 @@ import msoaxon
 from msoaxon import (
     Two,
     _batch,
-    _checks,
     _dispatch,
-    _removed,
+    _keywords,
+    _namespaces,
     _watch,
     coincidence as co,
     multi,
@@ -34,8 +33,6 @@ from msoaxon import (
     somatic,
     spiking,
 )
-
-GUIDE = "docs/migration-2.0.md"
 
 
 def metric(cell, scale=1.0):
@@ -75,45 +72,6 @@ def pythons(quantity, **kw):
     with pytest.raises(TypeError) as caught:
         inspect.signature(quantity).bind(None, **kw)
     return str(caught.value)
-
-
-def renamed(caught, where):
-    said = str(caught.value)
-    start = f"{where} got an unexpected keyword argument 'threshold0'. "
-    assert said.startswith(start), said
-    assert "threshold0= was renamed in msoaxon 2.0; use threshold= " in said
-    assert GUIDE in said
-    return True
-
-
-@pytest.mark.parametrize(
-    "window",
-    [
-        WINDOW,
-        functools.partial(WINDOW, max_delay=1.0),
-        functools.partial(functools.partial(co.coincidence_window), margin=0.1),
-    ],
-    ids=["partial", "partial of a partial", "partial of an empty partial"],
-)
-def test_batch_gives_the_new_keyword_under_a_partial(window):
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(window, [Two()], workers=1, threshold0=48.0)
-    assert renamed(caught, "coincidence_window()")
-
-
-def test_batch_gives_the_new_keyword_that_a_partial_holds():
-    window = functools.partial(co.coincidence_window, threshold0=48.0)
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(window, [Two()], margin=0.1, workers=1)
-    assert renamed(caught, "coincidence_window()")
-
-
-def test_batch_gives_the_new_keyword_that_an_inner_partial_holds():
-    inner = functools.partial(co.coincidence_window, threshold0=48.0)
-    window = functools.partial(inner, margin=0.1)
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(window, [Two()], workers=1)
-    assert renamed(caught, "coincidence_window()")
 
 
 def test_a_partial_with_any_other_wrong_keyword_is_refused_as_before():
@@ -162,42 +120,6 @@ def test_batch_runs_a_partial_of_msoaxons_own():
     assert row["error"] is None and row["threshold"] == 50.0
 
 
-@pytest.mark.parametrize(
-    "window",
-    [
-        functools.partial(co.coincidence_window, max_delay=1.0),
-        functools.partial(functools.partial(co.coincidence_window)),
-    ],
-    ids=["partial", "nested partial"],
-)
-def test_best_frequency_gives_the_new_keyword_under_a_partial(window):
-    with pytest.raises(TypeError) as caught:
-        resonance.best_frequency(
-            window,
-            Two(),
-            [0.1, 0.2],
-            maximum=True,
-            kw={"threshold0": 48.0},
-            workers=1,
-            key=lambda found: found.width,
-        )
-    assert renamed(caught, "coincidence_window()")
-
-
-def test_best_frequency_gives_the_new_keyword_that_a_partial_holds():
-    window = functools.partial(co.coincidence_window, threshold0=48.0)
-    with pytest.raises(TypeError) as caught:
-        resonance.best_frequency(
-            window,
-            Two(),
-            [0.1, 0.2],
-            maximum=True,
-            workers=1,
-            key=lambda found: found.width,
-        )
-    assert renamed(caught, "coincidence_window()")
-
-
 @pytest.mark.parametrize("kind", THEIRS)
 def test_best_frequency_refuses_a_keyword_of_theirs_as_python_does(kind):
     def scan(cell, freq, scale=1.0):
@@ -218,13 +140,6 @@ def test_best_frequency_refuses_a_keyword_of_theirs_as_python_does(kind):
 def hinted():
     """(function, old keyword) for each of msoaxon's that batch refuses."""
     found = {}
-    tables = [_removed.KEYWORDS, _removed.RENAMED_KEYWORDS]
-    for where in sorted({key for table in tables for key in table}):
-        module, name = where.rsplit(".", 1)
-        fn = getattr(importlib.import_module(f"msoaxon.{module}"), name)
-        for table in tables:
-            for old in table.get(where, {}):
-                found[f"{where} {old}"] = (fn, old)
     for info in pkgutil.iter_modules(msoaxon.__path__):
         if info.name.startswith("_"):
             continue
@@ -252,23 +167,6 @@ def wrapped(fn):
         return cell.v0
 
     return custom
-
-
-def test_the_cases_cover_the_tables_and_the_functions_of_a_cell():
-    assert len(HINTED) > 30
-    assert "coincidence.coincidence_window threshold0" in HINTED
-    assert "somatic.rheobase_current node" in HINTED
-
-
-@pytest.mark.parametrize("case", HINTED)
-def test_batch_gives_the_hint_for_each_of_msoaxons_own(case):
-    fn, old = HINTED[case]
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(fn, [Two()], workers=1, **{old: 1})
-    said = str(caught.value)
-    start = f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-    assert said.startswith(start + f"{old}= was "), said
-    assert "in msoaxon 2.0; " in said and GUIDE in said
 
 
 @pytest.mark.parametrize("case", HINTED)
@@ -369,10 +267,7 @@ def test_a_name_that_msoaxon_gives_twice_is_one_function():
     # module and the one at the top of the package are the same object
     assert msoaxon.run is _dispatch.run
     assert msoaxon.run.__module__ == "msoaxon._dispatch"
-    with pytest.raises(TypeError) as caught:
-        msoaxon.batch(msoaxon.run, [Two()], workers=1, node=1)
-    assert str(caught.value).startswith("run() got an unexpected keyword ")
-    assert "node= was removed in msoaxon 2.0" in str(caught.value)
+    assert _batch._held(msoaxon.run)
 
 
 # Fourth review of #513: deciding on a hint runs nothing of the caller's
@@ -383,8 +278,6 @@ def test_a_name_that_msoaxon_gives_twice_is_one_function():
 def mains(quantity, **kw):
     """(type, text) of what main's batch raises: its lines, in its order."""
     try:
-        if _checks.internal(getattr(quantity, "__module__", None) or ""):
-            _checks.refuse_mode(kw)
         sig = inspect.signature(quantity)
         seeded = "seed" in sig.parameters
         sig.bind(None, **kw, **({"seed": 0} if seeded else {}))
@@ -597,13 +490,7 @@ def test_batch_raises_what_main_raises_for_what_the_caller_defines(
 ):
     quantity = ODD[kind]()
     expected = mains(quantity, **kw)
-    if flattened(quantity) and ("node" in kw or "mode" in kw):
-        got = batchs(quantity, workers, **kw)
-        assert got[0] is TypeError and f"{[*kw][0]}= was removed in" in got[1]
-        return
     assert batchs(quantity, workers, **kw) == expected
-    if kw and expected is not None:
-        assert "node= was removed" not in expected[1]
 
 
 @pytest.mark.parametrize(
@@ -626,33 +513,10 @@ def test_what_sys_modules_holds_does_not_matter(module, kw, monkeypatch):
     monkeypatch.setitem(sys.modules, "msoaxon.somatic", module)
     assert batchs(RHEOBASE, **kw) == before
     assert before[0] is TypeError
-    assert ("node= was removed in msoaxon" in before[1]) is ("node" in kw)
 
 
 def test_a_module_that_no_longer_holds_the_function_gives_no_hint(monkeypatch):
     monkeypatch.setattr(somatic, "rheobase_current", metric)
-    got = batchs(RHEOBASE, node=1)
-    assert got == (TypeError, "got an unexpected keyword argument 'node'")
-
-
-def test_the_hint_looks_only_at_exact_partials_and_functions():
-    # the first wall: none of these reaches a line that could raise
-    for kind, make in ODD.items():
-        if not flattened(make()):
-            assert _batch._hint(make(), {"node": 1}) is None, kind
-    assert _batch._hint(RHEOBASE, {"node": 1}) is not None
-    held = functools.partial(functools.partial(RHEOBASE, node=1))
-    assert _batch._hint(held, {}) is not None
-
-
-def test_an_error_while_deciding_on_a_hint_means_no_hint(monkeypatch):
-    # the second wall: the first should make it unreachable, so break it
-    def broken(fn, name):
-        raise RuntimeError("the lookup broke")
-
-    assert _batch._hint(RHEOBASE, {"node": 1}) is not None
-    monkeypatch.setattr(_removed, "keyword", broken)
-    assert _batch._hint(RHEOBASE, {"node": 1}) is None
     got = batchs(RHEOBASE, node=1)
     assert got == (TypeError, "got an unexpected keyword argument 'node'")
 
@@ -864,115 +728,8 @@ def test_batch_raises_what_main_raises_for_each_odd_operand(kind, workers):
     assert "wrong" not in got[1]
 
 
-@pytest.mark.parametrize("kind", OPERANDS)
-def test_the_first_wall_alone_gives_no_hint_and_runs_nothing(kind):
-    # _owned has no guard: armed, anything of the caller's that ran would
-    # raise a BaseException through it
-    quantity, kw = OPERANDS[kind]()
-    CALLED.clear()
-    ARMED[0] = True
-    try:
-        found = _batch._owned(quantity, kw)
-    finally:
-        ARMED[0] = False
-    assert found is None
-    assert CALLED == []
-
-
-@pytest.mark.parametrize("length", [1, 2, 3, 16])
-def test_partials_up_to_the_bound_are_looked_under(length):
-    quantity = chain(length, RHEOBASE)
-    got = raised(lambda: msoaxon.batch(quantity, [Two()], workers=1, node=1))
-    assert got[0] is TypeError
-    assert got[1].startswith(
-        "rheobase_current() got an unexpected keyword argument 'node'. node="
-    )
-
-
-def test_the_bound_on_partials_is_16():
-    assert _batch.DEPTH == 16
-    assert _batch._owned(chain(16, RHEOBASE), {}) is not None
-    assert _batch._owned(chain(17, RHEOBASE), {}) is None
-
-
-def test_a_partials_keywords_are_a_plain_dict_even_from_a_subclass():
-    # CPython's partial.__setstate__ copies a dict subclass (3.11 to 3.14)
-    made = held(RHEOBASE, Keys(node=1))
-    assert type(made.keywords) is dict
-    got = raised(lambda: msoaxon.batch(made, [Two()], workers=1))
-    assert got[0] is TypeError and "node= was removed in msoaxon" in got[1]
-
-
-def test_the_hint_names_the_keys_of_the_call_and_of_each_partial():
-    fn, names = _batch._owned(
-        chain(2, functools.partial(RHEOBASE, node=1)), {"other": 2}
-    )
-    assert fn is RHEOBASE and names == ["other", "node"]
-    assert all(type(name) is str for name in names)
-
-
-def test_the_text_of_the_hint_is_msoaxons_own():
-    got = raised(lambda: msoaxon.batch(RHEOBASE, [Two()], workers=1, node=1))
-    assert got == raised(
-        lambda: msoaxon.batch(
-            functools.partial(RHEOBASE, node=1), [Two()], workers=1
-        )
-    )
-    said = _removed.keyword(RHEOBASE, "node")
-    assert got[1] == (
-        f"rheobase_current() got an unexpected keyword argument 'node'. {said}"
-    )
-
-
-def test_a_str_subclass_planted_as_a_key_is_not_asked(monkeypatch):
-    # in sys.modules, and in a module's own dict: a lookup by hash would
-    # compare the plain name with it, and its __eq__ would run
-    alias = "msoaxon.zz_planted"
-    module = types.ModuleType(alias)
-    custom = theirs(module=alias, name="custom")
-    vars(module)[Trap("custom")] = custom
-    monkeypatch.setitem(sys.modules, Trap(alias), module)
-    CALLED.clear()
-    ARMED[0] = True
-    try:
-        found = _batch._owned(custom, {"node": 1})
-        mine = _batch._owned(RHEOBASE, {"node": 1})
-    finally:
-        ARMED[0] = False
-    assert found is None and CALLED == []
-    assert mine == (RHEOBASE, ["node"])
-
-
 # After the merge of #516 (I -> amp, stim_type -> stim, max_I -> max_amp):
 # its old keywords get their hints through batch as well
-
-NEXT = {
-    "multi.mso_axon I": "amp",
-    "multi.mso_axon stim_type": "stim",
-    "two.two_cpt I": "amp",
-    "two.two_cpt stim_type": "stim",
-    "threshold.halving_threshold stim_type": "stim",
-    "threshold.halving_threshold max_I": "max_amp",
-    "threshold.halving_threshold factor": "criterion",
-}
-
-
-@pytest.mark.parametrize("held_by_a_partial", [False, True])
-@pytest.mark.parametrize("case", NEXT)
-def test_batch_gives_the_new_name_of_each_renamed_argument(
-    case, held_by_a_partial
-):
-    fn, old = HINTED[case]
-    if held_by_a_partial:
-        quantity, kw = functools.partial(fn, **{old: 1}), {}
-    else:
-        quantity, kw = fn, {old: 1}
-    got = raised(lambda: msoaxon.batch(quantity, [Two()], workers=1, **kw))
-    assert got[0] is TypeError
-    assert got[1].startswith(
-        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{old}= was renamed in msoaxon 2.0; use {NEXT[case]}= (see "
-    )
 
 
 @pytest.mark.parametrize("old", ["I", "stim_type", "max_I"])
@@ -985,111 +742,13 @@ def test_a_function_without_the_old_argument_gets_no_hint_for_it(old):
 
 # Sixth review of #513: the decision reads no dict that other code can
 # resize. msoaxon's modules give their own namespaces at import
-# (_removed.NAMESPACES), and sys.modules is not read at all.
-
-WINDOW_CALL = {"margin": 0.1, "threshold0": 48.0}
-
-
-def window_hint():
-    got = raised(
-        lambda: msoaxon.batch(
-            co.coincidence_window, [Two()], workers=1, **WINDOW_CALL
-        )
-    )
-    return got[0] is TypeError and "; use threshold= (see " in got[1]
-
-
-def in_the_decision():
-    """Whether a frame of batch's hint decision is running in this thread."""
-    frame = sys._getframe(1)
-    while frame is not None:
-        if frame.f_globals is vars(_batch) and frame.f_code.co_name in (
-            "_hint",
-            "_owned",
-            "_held",
-            "_find",
-            "_names",
-        ):
-            return True
-        frame = frame.f_back
-    return False
-
-
-def test_a_collection_that_adds_a_module_in_the_decision_keeps_the_hint():
-    # as a finalizer that imports does: here every collection that starts
-    # inside the decision puts a new module into sys.modules
-    added = []
-
-    def collected(phase, info):
-        if phase == "start" and in_the_decision():
-            name = f"zz_review_{len(added)}"
-            sys.modules[name] = types.ModuleType(name)
-            added.append(name)
-
-    old = gc.get_threshold()
-    gc.callbacks.append(collected)
-    try:
-        gc.set_threshold(1, 1, 1)
-        hints = [window_hint() for _ in range(100)]
-    finally:
-        gc.set_threshold(*old)
-        gc.callbacks.remove(collected)
-        for name in added:
-            del sys.modules[name]
-    assert len(added) >= 100  # collections did start inside the decision
-    assert hints == [True] * 100
-
-
-def test_a_finalizer_that_imports_keeps_the_hint():
-    # the review's default_gc.py, with the collection forced to be due
-    class Pending:
-        def __init__(self):
-            self.cycle = self
-
-        def __del__(self):
-            import colorsys  # noqa: F401, PLC0415
-
-    hints = []
-    old = gc.get_threshold()
-    try:
-        for _ in range(100):
-            gc.collect()
-            sys.modules.pop("colorsys", None)
-            Pending()
-            gc.set_threshold(1, 1, 1)
-            hints.append(window_hint())
-            gc.set_threshold(*old)
-    finally:
-        gc.set_threshold(*old)
-    assert hints == [True] * 100
-
-
-def test_a_thread_that_changes_sys_modules_keeps_the_hint():
-    stop = threading.Event()
-
-    def change():
-        while not stop.is_set():
-            sys.modules["zz_review_thread"] = types.ModuleType("zz")
-            del sys.modules["zz_review_thread"]
-
-    worker = threading.Thread(target=change)
-    old = sys.getswitchinterval()
-    sys.setswitchinterval(1e-5)
-    worker.start()
-    try:
-        hints = [window_hint() for _ in range(100)]
-    finally:
-        stop.set()
-        worker.join()
-        sys.setswitchinterval(old)
-    assert hints == [True] * 100
+# (_namespaces.NAMESPACES), and sys.modules is not read at all.
 
 
 def test_the_decision_reads_only_what_msoaxon_registered():
     assert not hasattr(_batch, "_find")
-    for fn in (_batch._hint, _batch._owned, _batch._held, _batch._names):
-        assert "sys" not in fn.__code__.co_names, fn.__name__
-    held = _removed.NAMESPACES
+    assert "sys" not in _batch._held.__code__.co_names
+    held = _namespaces.NAMESPACES
     assert type(held) is list and len(held) >= 10
     assert all(type(namespace) is dict for namespace in held)
     names = {namespace["__name__"] for namespace in held}
@@ -1112,15 +771,15 @@ def test_a_function_defined_in_one_module_and_held_by_another_is_found():
     fn = msoaxon.mso_axon
     assert fn.__globals__ is not vars(multi)
     assert vars(multi)["mso_axon"] is fn and _batch._held(fn)
-    got = raised(lambda: msoaxon.batch(fn, [Two()], workers=1, I=1))
-    assert got[0] is TypeError and "I= was renamed in msoaxon 2.0" in got[1]
 
 
 def test_registering_a_module_twice_holds_it_once():
-    before = list(_removed.NAMESPACES)
-    _removed.register(spiking.__name__)  # as a reload of it would
-    assert len(_removed.NAMESPACES) == len(before)
-    assert all(a is b for a, b in zip(_removed.NAMESPACES, before, strict=True))
+    before = list(_namespaces.NAMESPACES)
+    _namespaces.register(spiking.__name__)  # as a reload of it would
+    assert len(_namespaces.NAMESPACES) == len(before)
+    assert all(
+        a is b for a, b in zip(_namespaces.NAMESPACES, before, strict=True)
+    )
 
 
 @pytest.mark.parametrize("kind", [types.ModuleType, _watch._Watched])
@@ -1136,3 +795,180 @@ def test_a_module_put_into_sys_modules_is_not_msoaxons(kind, monkeypatch):
     assert batchs(custom, node=1)[1] == (
         "got an unexpected keyword argument 'node'"
     )
+
+
+# --- batch's check of the keywords of a quantity with a ** -------------------
+# Such a quantity binds any keyword, so batch checks what it is known to
+# take (_batch._unknown). Nothing of the caller's runs there, the walk
+# under partials is bounded, and sys.modules is not read at all.
+
+SCAN = resonance.subthreshold_resonance_scan
+MODE = "subthreshold_resonance_scan() got an unexpected keyword argument 'mode'"
+
+
+def refused():
+    got = raised(lambda: msoaxon.batch(SCAN, [Two()], workers=1, mode=1))
+    return got is not None and got[0] is TypeError and got[1].startswith(MODE)
+
+
+@pytest.mark.parametrize("kind", OPERANDS)
+def test_the_check_of_the_keywords_runs_nothing_of_the_callers(kind):
+    # _unknown has no guard: armed, anything of the caller's that ran would
+    # raise a BaseException through it
+    quantity, kw = OPERANDS[kind]()
+    trapped = {Trap("mode"): 1}
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._unknown(quantity, kw)
+        scan = _batch._unknown(SCAN, trapped)
+    finally:
+        ARMED[0] = False
+    assert found is None and scan is None
+    assert CALLED == []
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 16])
+def test_partials_up_to_the_bound_are_looked_under(length):
+    found = _batch._unknown(chain(length, SCAN), {"mode": 1})
+    assert type(found) is TypeError and str(found).startswith(MODE)
+
+
+def test_the_bound_on_partials_is_16():
+    assert _batch.DEPTH == 16
+    assert _batch._unknown(chain(16, SCAN), {"mode": 1}) is not None
+    assert _batch._unknown(chain(17, SCAN), {"mode": 1}) is None
+    assert _batch._unknown(chain(1, None, close=True), {"mode": 1}) is None
+
+
+def test_a_partials_keywords_are_a_plain_dict_even_from_a_subclass():
+    # CPython's partial.__setstate__ copies a dict subclass (3.11 to 3.14)
+    made = held(SCAN, Keys(mode=1))
+    assert type(made.keywords) is dict
+    got = raised(lambda: msoaxon.batch(made, [Two()], workers=1))
+    assert got[0] is TypeError and got[1].startswith(MODE)
+
+
+def test_the_keys_of_the_call_and_of_each_partial_are_checked():
+    inner = functools.partial(SCAN, mode=1)
+    for quantity, kw in (
+        (SCAN, {"mode": 1}),
+        (inner, {}),
+        (functools.partial(inner, workers=1), {"n_fine": 0}),
+        (chain(2, inner), {}),
+    ):
+        found = _batch._unknown(quantity, kw)
+        assert type(found) is TypeError and str(found).startswith(MODE)
+    assert _batch._unknown(SCAN, {"workers": 1, "amp": 2.0}) is None
+    assert _batch._unknown(functools.partial(SCAN, cycles=3), {}) is None
+
+
+def test_a_subclass_of_partial_is_not_looked_under():
+    assert _batch._unknown(PartialSub(SCAN, mode=1), {}) is None
+    assert _batch._unknown(PartialSub(SCAN), {"mode": 1}) is None
+
+
+def test_a_str_subclass_planted_as_a_key_is_not_asked(monkeypatch):
+    # in sys.modules, and in a module's own dict: a lookup by hash would
+    # compare the plain name with it, and its __eq__ would run
+    alias = "msoaxon.zz_planted"
+    module = types.ModuleType(alias)
+    custom = theirs(module=alias, name="custom")
+    vars(module)[Trap("custom")] = custom
+    monkeypatch.setitem(sys.modules, Trap(alias), module)
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._held(custom)
+        mine = _batch._held(RHEOBASE)
+        unknown = _batch._unknown(custom, {"node": 1})
+    finally:
+        ARMED[0] = False
+    assert not found and unknown is None and CALLED == []
+    assert mine
+
+
+def in_the_decision():
+    """Whether batch's check of the keywords is running in this thread."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        own = frame.f_globals is vars(_batch) and frame.f_code.co_name in (
+            "checked",
+            "_unknown",
+            "_held",
+        )
+        if own or frame.f_code is _keywords.unknown.__code__:
+            return True
+        frame = frame.f_back
+    return False
+
+
+def test_a_collection_that_adds_a_module_in_the_decision_changes_nothing():
+    # as a finalizer that imports does: here every collection that starts
+    # inside the decision puts a new module into sys.modules
+    added = []
+
+    def collected(phase, info):
+        if phase == "start" and in_the_decision():
+            name = f"zz_review_{len(added)}"
+            sys.modules[name] = types.ModuleType(name)
+            added.append(name)
+
+    old = gc.get_threshold()
+    gc.callbacks.append(collected)
+    try:
+        gc.set_threshold(1, 1, 1)
+        found = [refused() for _ in range(100)]
+    finally:
+        gc.set_threshold(*old)
+        gc.callbacks.remove(collected)
+        for name in added:
+            del sys.modules[name]
+    assert len(added) >= 100  # collections did start inside the decision
+    assert found == [True] * 100
+
+
+def test_a_finalizer_that_imports_changes_nothing():
+    class Pending:
+        def __init__(self):
+            self.cycle = self
+
+        def __del__(self):
+            import colorsys  # noqa: F401, PLC0415
+
+    found = []
+    old = gc.get_threshold()
+    try:
+        for _ in range(100):
+            gc.collect()
+            sys.modules.pop("colorsys", None)
+            Pending()
+            gc.set_threshold(1, 1, 1)
+            found.append(refused())
+            gc.set_threshold(*old)
+    finally:
+        gc.set_threshold(*old)
+    assert found == [True] * 100
+
+
+def test_a_thread_that_changes_sys_modules_changes_nothing():
+    stop = threading.Event()
+
+    def change():
+        while not stop.is_set():
+            sys.modules["zz_review_thread"] = types.ModuleType("zz")
+            del sys.modules["zz_review_thread"]
+
+    worker = threading.Thread(target=change)
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)
+    worker.start()
+    try:
+        found = [refused() for _ in range(100)]
+    finally:
+        stop.set()
+        worker.join()
+        sys.setswitchinterval(old)
+    assert found == [True] * 100
+    assert "sys" not in _batch._unknown.__code__.co_names
+    assert "sys" not in _keywords.unknown.__code__.co_names

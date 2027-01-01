@@ -23,8 +23,6 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _removed
-
 
 def scalar(value: Any) -> Any:
     """Returns what a 0-d array holds, and anything else as it is.
@@ -137,28 +135,11 @@ def check_environment() -> None:
         )
 
 
-def refuse_mode(given: Any) -> None:
-    """Refuses 1.x's mode= among given keywords, saying what became of it.
+def model(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Refuses True or False for a number of a model's (plain_arguments).
 
-    In the sentence that a function without further keywords gives too
-    (_removed.keyword), which names the migration guide (#550).
-    What is no mapping passes: it is the caller's to check.
-
-    Raises:
-        TypeError: If "mode" is one of them, whatever its value (#321).
-    """
-    if isinstance(given, Mapping) and "mode" in given:
-        raise TypeError(_removed.cell_keyword("mode"))
-
-
-def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Refuses 1.x's mode= in fn's keywords (refuse_mode).
-
-    fn's own signature has no mode, so it is one of its keywords only here.
-    Also True or False for a number of fn's (plain_arguments): the models have
-    this one wrapper, and their warnings count its frame. A keyword that
-    2.0.0 renamed is refused with its new name (_removed.KEYWORDS); any
-    other refusal of a keyword stays Python's.
+    The models have this one wrapper, and their warnings count its frame.
+    The refusal of a keyword stays Python's.
     """
     found = numeric_arguments(fn)
     # what a caller's **kw can hand on: not the model's leading arguments
@@ -167,23 +148,14 @@ def no_mode(fn: Callable[..., Any]) -> Callable[..., Any]:
         for name, p in inspect.signature(fn).parameters.items()
         if p.default is not p.empty
     )
-    names = taken(fn)
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
-        refuse_mode(kw)
         plain_arguments(found, args, kw)
         args, kw = doubles(found, args, kw)
         try:
             return fn(*args, **kw)
-        except TypeError as error:
-            let_handlers_pass()
-            better = _renamed(error, checked, kw, names)
-            if better is None:
-                name_caller(error, found)
-                raise
-            raise better from None
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             let_handlers_pass()
             name_caller(error, found)
             raise
@@ -308,7 +280,7 @@ NO_KEYWORDS: dict[str, Any] = {}
 # nested deeper is numbers; what contains itself gets here too
 _DEEPEST = 64
 # the names that a function with **kw hands on to a model or a builder
-# (no_mode and multi._plain_numbers add theirs): see name_caller
+# (model and multi._plain_numbers add theirs): see name_caller
 FORWARDED: set[str] = set()
 
 
@@ -375,7 +347,8 @@ def only_plain(
     class's name otherwise. A class is known by being the class, not
     by being equal to it.
 
-    The known limits (docs/port.md lists them; issue for 2.1). This gate
+    The known limits (docs/input-checks.md lists them; issue for 2.1). This
+    gate
     is for where a number is expected: an argument that is something
     else (a cell, a morphology, a model type or another option) is
     refused by its own check, which may show it with repr() and compare
@@ -1182,7 +1155,8 @@ def callers_own(value: Any) -> bool:
     when it is given in the wrong role (an Event as the inh); and an
     object whose class is itself one of _NO_OBJECT, the kinds of
     Python's and NumPy's own whose objects can hold no attribute
-    (docs/port.md has the list): a number of any kind, text and bytes, a
+    (docs/input-checks.md has the list): a number of any kind, text and
+    bytes, a
     list, a tuple, a dict, a set, a deque, an array, a range, a built-in
     function or built-in method ([].append), a bare object() and a
     generator. A bound method of a Python-defined function is none of
@@ -1398,59 +1372,6 @@ def refused(kw: Mapping[Any, Any], names: frozenset[str] | None) -> str | None:
     return None
 
 
-def _renamed(
-    error: TypeError,
-    fn: Callable[..., Any],
-    kw: Mapping[Any, Any],
-    names: frozenset[str] | None,
-) -> TypeError | None:
-    """The error for a keyword of fn that 2.0.0 renamed, or None.
-
-    Only such a keyword changes what fn says (_removed.KEYWORDS): the
-    refusal of any other one stays Python's. Which keyword was refused is
-    read from the call's own keys (refused), never from the error's text
-    (#525): a key that is no plain str can put any name there. The text
-    only has to agree, so that the error is the refusal of that keyword.
-
-    Args:
-        error: A TypeError caught around the call of fn.
-        fn: The wrapper called.
-        kw: The call's keywords.
-        names: The names fn takes by keyword (taken).
-    """
-    name = refused(kw, names)
-    if name is None:
-        return None
-    # here, after the error: _keywords imports this module
-    from msoaxon import _keywords  # noqa: PLC0415
-
-    if _removed.keyword(fn, name) is None:
-        return None
-    return _keywords.explain(error, fn, given=name)
-
-
-def renamed(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Makes fn give the new name for a keyword that 2.0.0 renamed.
-
-    For a public function that has no other wrapper and needs none:
-    nothing else about it changes.
-    """
-    names = taken(fn)
-
-    @functools.wraps(fn)
-    def named(*args: Any, **kw: Any) -> Any:
-        try:
-            return fn(*args, **kw)
-        except TypeError as error:
-            let_handlers_pass()
-            better = _renamed(error, named, kw, names)
-            if better is None:
-                raise
-            raise better from None
-
-    return named
-
-
 def numbers_first(
     fn: Callable[..., Any], where: str | None = None, *, own: bool = False
 ) -> Callable[..., Any]:
@@ -1470,7 +1391,6 @@ def numbers_first(
     # a method by its class: "PairSource.__call__"
     found = numeric_arguments(fn, where or fn.__qualname__)
     looked = found._replace(names=found.names[1:]) if own else found
-    names = taken(fn)
 
     @functools.wraps(fn)
     def checked(*args: Any, **kw: Any) -> Any:
@@ -1478,14 +1398,7 @@ def numbers_first(
         args, kw = doubles(looked, args, kw)
         try:
             return fn(*args, **kw)
-        except TypeError as error:
-            let_handlers_pass()
-            better = _renamed(error, checked, kw, names)
-            if better is None:
-                name_caller(error, found)
-                raise
-            raise better from None
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             let_handlers_pass()
             name_caller(error, found)
             raise
@@ -1535,7 +1448,7 @@ def input_class(cls: type) -> type:
 
     An object of it, the class itself, is then read wherever it is an
     argument (held). An object of a class derived from it is not: it is
-    used as in 1.x (docs/port.md).
+    used unchecked (docs/input-checks.md).
     """
     HELD.add(cls)
     _HELD_IDS.add(id(cls))
@@ -1779,7 +1692,7 @@ def of(cls: type, obj: Any) -> Any:  # noqa: D417  (cls is no argument)
     name, and checked as the constructor checks it. What is made has
     msoaxon's own class, also where this is called on a derived class, so
     a call reads and checks it as such. An object that is not converted
-    is used as before (docs/port.md).
+    is used as it is (docs/input-checks.md).
 
     Events and an Inhibition inside are converted too, the events into a
     tuple, and a list or an array is copied. Only the fields are taken: a
@@ -1824,42 +1737,79 @@ def _is_there(obj: Any, name: str) -> bool:
     )
 
 
-def field_1x(cls: type, obj: Any, field: str) -> Any:
+# The fields that had another name before msoaxon 2.0, by class: new name
+# -> old name. A pickle, an object or a derived class that has only the old
+# one must not pass: the field would be the default, in silence.
+OLD_FIELDS: dict[str, dict[str, str]] = {
+    "SynParams": {"syn_freq": "freq", "sine_freq": "f"},
+}
+
+
+class NoAttribute:
+    """A name that no object of its class can read, set or delete.
+
+    Nor an object of a class derived from it: each is Python's
+    AttributeError. For the old name of a field (OLD_FIELDS): set on an
+    object of a derived class, it would be kept and never read, and the
+    run would use the field's default. A derived class that defines the
+    name itself hides this, and `field` refuses its objects.
+    """
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._name = name
+
+    def _error(self, kind: type, of_class: bool = False) -> AttributeError:
+        what = (
+            f"type object {kind.__name__!r}"
+            if of_class
+            else (f"{kind.__name__!r} object")
+        )
+        return AttributeError(f"{what} has no attribute {self._name!r}")
+
+    def __get__(self, obj: Any, kind: type | None = None) -> Any:
+        if obj is None:
+            raise self._error(kind or type(None), of_class=True)
+        raise self._error(type(obj))
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        raise self._error(type(obj))
+
+    def __delete__(self, obj: Any) -> None:
+        raise self._error(type(obj))
+
+
+def field(cls: type, obj: Any, name: str) -> Any:
     """Reads a field from an object of a class of the caller's, once.
 
-    An object that has the field only under the name it had before 2.0.0
-    (_removed.RENAMED_FIELDS) is refused: its value would be lost in
-    silence. A class derived from cls has every new name from cls, so what
+    An object that has the field only under its old name (OLD_FIELDS) is
+    refused. A class derived from cls has every field from cls, so what
     counts is what the classes derived from it define. That is read from
     the classes; the old name is asked of the object only when it lacks
-    the new one.
+    the field.
 
     Args:
         cls: msoaxon's own class that has the field.
         obj: The object.
-        field: The field's name.
+        name: The field's name.
 
     Raises:
         TypeError: For an object with only the old name.
         AttributeError: For an object with neither.
     """
-    old = None
-    for name, new in _removed.old_fields(cls.__name__).items():
-        if new == field:
-            old = name
+    old = OLD_FIELDS.get(cls.__name__, {}).get(name)
     if old is None:
-        return getattr(obj, field)
+        return getattr(obj, name)
     if is_a(obj, cls):
         kinds = _mro(type(obj))
         above = [_dict_of(kind) for kind in kinds[: kinds.index(cls)]]
         lost = any(old in d for d in above) and not any(
-            field in d for d in above
+            name in d for d in above
         )
         if not lost:
-            return getattr(obj, field)
+            return getattr(obj, name)
     else:
         try:
-            return getattr(obj, field)
+            return getattr(obj, name)
         except AttributeError:
             let_handlers_pass()
             try:
@@ -1867,15 +1817,13 @@ def field_1x(cls: type, obj: Any, field: str) -> Any:
             except AttributeError:
                 let_handlers_pass()
                 if not _is_there(obj, old):
-                    old = None
+                    raise
             except Exception:  # noqa: BLE001, S110  (it is there, and fails)
                 let_handlers_pass()
                 pass
-            if old is None:
-                raise
     raise TypeError(
-        f"{_class_name(type(obj))} has the field {old!r}. "
-        f"{_removed.renamed_field(cls.__name__, old)}"
+        f"{_class_name(type(obj))} has the field {old!r}, which nothing "
+        f"reads, and no {name!r}"
     )
 
 
@@ -1901,7 +1849,7 @@ def _converted(cls: type, obj: Any) -> Any:
     values, missing = {}, []
     for f in dataclasses.fields(cls):
         try:
-            value = field_1x(cls, obj, f.name)
+            value = field(cls, obj, f.name)
         except AttributeError:
             let_handlers_pass()
             if _is_there(obj, f.name):

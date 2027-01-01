@@ -5,7 +5,7 @@ soma_impedance (and so subthreshold_resonance_scan and best_frequency, in a
 pool too), measure.passive_response, measure.train_resistance and
 initiation.initiation_fractions. 1.x's names took it in model_kw, and a run
 it ended early read as a whole one and gave a wrong number silently, such as
-an impedance of about 0. Now it is a TypeError that says why, before any run.
+an impedance of about 0. Now it is a TypeError, before any run.
 
 measure and resonance read their runs with np.interp, which holds the last
 value of a trace that stops too early. So every run they make is checked here:
@@ -18,8 +18,6 @@ test_solver_failure_is_reported, and in the crate (integrate.rs)
 a_run_starts_at_y0_and_ends_on_t1_exactly and its two-compartment twin.
 """
 
-import re
-
 import numpy as np
 import pytest
 
@@ -28,7 +26,6 @@ from msoaxon import (
     Multi,
     Two,
     _dispatch,
-    _removed,
     initiation,
     measure,
     models,
@@ -103,9 +100,6 @@ TAKE_NO_STOP = {
 def refused(fn):
     return (
         rf"^{fn}\(\) got an unexpected keyword argument 'stop_on_spike'\. "
-        "stop_on_spike= was removed in msoaxon 2.0; this function reads its "
-        "runs whole, which a stop on a spike would cut short "
-        rf"\(see {re.escape(_removed.GUIDE)}\)\. "
         "The keywords are: "
     )
 

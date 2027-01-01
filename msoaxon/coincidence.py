@@ -56,8 +56,8 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     _solve,
     _watch,
     measure,
@@ -1914,7 +1914,6 @@ def _window(
     return twice_edge(site), th0
 
 
-@_removed.renamed_fields
 @_checks.own
 class WindowEdges(NamedTuple):
     """The two edges of a coincidence window on a signed delay.
@@ -1930,10 +1929,6 @@ class WindowEdges(NamedTuple):
     hi: float
     delay: float
     threshold: float
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
     @property
     def width(self) -> float:
@@ -3320,7 +3315,20 @@ def _drive_refusal(
         return None
     if code is not _BILATERAL_CODE:
         return None
-    own = _keywords.keywords(globals()[name])
+    valid = _drive_keywords(globals()[name], sets)
+    return TypeError(
+        f"{name}() got an unexpected keyword argument {found[1]!r}. "
+        f"{_keywords.describe(found[1], valid)}"
+    )
+
+
+def _drive_keywords(fn: Callable[..., Any], sets: tuple[str, ...]) -> list[str]:
+    """The keywords of a public name whose ** ends in the fibres' drive.
+
+    Its own, then those it hands on, but not `sets`, which it gives
+    itself.
+    """
+    own = _keywords.keywords(fn)
     # what _bilateral_probability takes beyond the cell, the delays and
     # the trials, then what the drive takes but its delay, rng and node
     sides = _keywords.keywords(synaptic.bilateral_events, ("delay", "rng"))
@@ -3333,13 +3341,7 @@ def _drive_refusal(
             synaptic.fibre_events, ("n", "rng", "node", *sides)
         ),
     ]
-    valid = [*own, *(k for k in handed if k not in {*own, *sets})]
-    removed = _removed.cell_keyword(found[1])  # a 1.x call's keyword
-    return TypeError(
-        f"{name}() got an unexpected keyword argument {found[1]!r}. "
-        f"{'' if removed is None else removed + ' '}"
-        f"{_keywords.describe(found[1], valid)}"
-    )
+    return [*own, *(k for k in handed if k not in {*own, *sets})]
 
 
 _BILATERAL_CODE = synaptic.bilateral_events.__code__
@@ -3750,7 +3752,6 @@ def threshold_curve_width(
     return _half_width(delays, thresholds, margin)
 
 
-@_removed.renamed_fields
 @_checks.own
 class Window(NamedTuple):
     """coincidence_window's result.
@@ -3768,10 +3769,6 @@ class Window(NamedTuple):
 
     width: float
     threshold: float
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -3816,7 +3813,7 @@ def coincidence_window(
     For one site or mirror-image sites it measures the same thing as
     threshold_curve_width(delays, coincident_threshold_curve(...), margin), but
     needs one threshold search and one delay search (about 20 runs in all at the
-    default tolerances, PYTHON.md) instead of a threshold search per
+    default tolerances) instead of a threshold search per
     delay of the curve, and has no linear interpolation between grid
     points. It assumes a single boundary:
     once the threshold curve rises above (1 + margin) times the threshold
@@ -4323,19 +4320,10 @@ def spike_probability(
     N(0, jitter) ms independently. With input_node2 each EPSG stays at
     its own site: the one at input_node2 comes `delay` after the one at
     input_node, so before it for a negative delay, and also where the
-    jitter changes their order (#443; without events, dt_inh or inh, msoaxon
-    1.x always put the earlier EPSG at input_node, so a negative delay put
-    the EPSGs at the wrong sites). This holds for any two different sites. For
-    mirror-image sites it is the same cell seen in a mirror, so with
-    delays given as Python floats or float64 the native-mode results
-    before and after that change agree, but for a trial within rounding
-    (about 1e-10 nS in the cases measured) of its threshold. With two
-    different sites a delay of a narrower type (float32, float16) is now
-    read as that
-    same number in double precision; msoaxon 1.x added it to the onset in
-    the narrow type, which rounded the onset: a float16 delay of 0.2 ms
-    at the mirror-image sites 46 and 51 of multi.with_dendrites() has
-    its threshold about 0.06 nS higher now (0.2 nS at sites 50 and 55).
+    jitter changes their order (#443). This holds for any two different
+    sites. A delay of a narrower type (float32, float16) is read as that
+    same number in double precision, so the onset is not rounded in the
+    narrow type.
 
     The first onset is 5 ms before jitter, and the second is 5 ms plus the
     delay. At delay 0 the two coincide before jitter, and jitter can make
@@ -4555,6 +4543,7 @@ def bilateral_spike_probability(
         fn="bilateral_spike_probability",
         late=("model", "node", "v0", "model_kw"),
         run={"max_step": max_step},
+        takes=bilateral_spike_probability,
     )
     try:
         return _bilateral_probability(
@@ -4638,7 +4627,12 @@ def fibre_window(
             bilateral_spike_probability().
     """
     resolved = models._enter(
-        cell, kw, fn="fibre_window", run={"max_step": max_step}, **_PARTS
+        cell,
+        kw,
+        fn="fibre_window",
+        run={"max_step": max_step},
+        takes=fibre_window,
+        **_PARTS,
     )
     try:
         return FibreWindow(
@@ -4733,7 +4727,12 @@ def itd_tuning(
             "bilateral_spike_probability for separate repeats"
         )
     resolved = models._enter(
-        cell, kw, fn="itd_tuning", run={"max_step": max_step}, **_PARTS
+        cell,
+        kw,
+        fn="itd_tuning",
+        run={"max_step": max_step},
+        takes=itd_tuning,
+        **_PARTS,
     )
     try:
         return ItdTuning(
@@ -4757,7 +4756,6 @@ def itd_tuning(
         raise better from None
 
 
-@_removed.renamed_fields
 @_checks.own
 class PrepulseThresholds(NamedTuple):
     """prepulse_coincident_thresholds' result.
@@ -4772,10 +4770,6 @@ class PrepulseThresholds(NamedTuple):
 
     baseline: float
     thresholds: np.ndarray
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what a field is called now (msoaxon._removed)."""
-        _removed.field(self, name)
 
 
 @_keywords.checked
@@ -4852,4 +4846,15 @@ def prepulse_coincident_thresholds(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+# what each takes through its **: so that it, and batch, can refuse any
+# other keyword before a trial runs. The cell's parts, and what the drive
+# sets itself, are refused in the function's own words (_drive_refusal).
+_ELSEWHERE = ("model", "node", "v0", "model_kw", "n", "delay", "delays", "rng")
+for _fn, _sets in (
+    (bilateral_spike_probability, ()),
+    (fibre_window, ("n",)),
+    (itd_tuning, ("n",)),
+):
+    _keywords.through(_fn, _drive_keywords(_fn, _sets), _ELSEWHERE)
+
+_namespaces.register(__name__)

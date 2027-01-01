@@ -16,9 +16,9 @@ import pkgutil
 import re
 
 import pytest
+from test_removed_names import GONE
 
 import msoaxon
-from msoaxon._removed import REMOVED as GONE
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
