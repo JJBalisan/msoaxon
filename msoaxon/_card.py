@@ -1,7 +1,7 @@
 """Model cards: what a model is, where it is from, how far checked (#624).
 
-Private: no name here is public before the general cell is (#622). A card
-is strict JSON, read as a channel file is (_channel_file), one model:
+The public names are in msoaxon.cards; this is the reader. A card is
+strict JSON, read as a channel file is (_channel_file), one model:
 
     format, version   "msoaxon-model-card" and 1
     name, title       the name a model is found by, and one line on it
@@ -178,7 +178,16 @@ class Version:
 
 @dataclasses.dataclass(frozen=True)
 class Card:
-    """One checked card. The fields are the file's (see the module)."""
+    """One checked model card.
+
+    It has the file's name, title, sources, level, versions and default.
+    citation and doi are the file's `paper`. Each source has what,
+    licence and read ("yes", "part" or "no"). Each version has cell,
+    changed, about, readings and targets.
+
+    What the file may leave out is empty here: erratum, parity and notes
+    are then "", and measured and not_built are ().
+    """
 
     name: str
     title: str
@@ -210,7 +219,15 @@ class Card:
         return self.versions[self.default].targets
 
     def at_least(self, level: str) -> bool:
-        """Returns whether the card's level is `level` or above."""
+        """Returns whether the card's level is `level` or above.
+
+        Raises:
+            ValueError: If `level` is none of LEVELS.
+        """
+        if type(level) is not str or level not in LEVELS:
+            raise ValueError(
+                f"level must be one of {', '.join(LEVELS)}, got {level!r}"
+            )
         return LEVELS.index(self.level) >= LEVELS.index(level)
 
 
@@ -370,7 +387,9 @@ def _cell(cell: Any, where: str) -> dict[str, Any]:
         return cell
     _fields(cell, where, _CELL_NEEDED, _CELL)
     _items(cell, "sections", f"{where}.", 1)
-    _rows(cell, "sections", f"{where}.")
+    for i, section in enumerate(_rows(cell, "sections", f"{where}.")):
+        if "name" in section:
+            _text(section, "name", f"{where}.sections.{i}.")
     for i, channel in enumerate(_rows(cell, "channels", f"{where}.")):
         at = f"{where}.channels.{i}"
         _fields(channel, at, ("channel",), None)
@@ -510,7 +529,7 @@ def get(name: str) -> Card:
         ValueError: For a name that is not one of names().
         CardError: If the card's file is refused.
     """
-    if name not in names():
+    if type(name) is not str or name not in names():
         raise ValueError(
             f"no model card {name!r}; there are {', '.join(names())}"
         )

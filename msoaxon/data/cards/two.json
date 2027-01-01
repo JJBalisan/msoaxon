@@ -23,7 +23,7 @@
   "parity": "The 2020 MATLAB files at tag v1.14.0 (docs/compare-matlab.md, docs/validation.md) and the reference in tests/reference (tests/test_reference.py, tests/test_golden.py). One comparison is left out: a conductance into the axon, where TwoCptODE.m uses the soma's voltage and two.py the axon's (docs/validation.md, 'Axonal conductance in the two-compartment model').",
   "notes": "changed is against the MATLAB files, the first source. The solver's tolerance is 1e-8 where TwoCpt.m has 1e-6 (docs/validation.md); it is not a value of the cell.",
   "not_built": [
-    "The cell as keywords of the general cell: it needs a KLT file without the gate z and a constant current in each compartment (#623)."
+    "The cell as keywords of the general cell: it needs a KLT file without the gate z (#623)."
   ],
   "default": "code",
   "versions": {

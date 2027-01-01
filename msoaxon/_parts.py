@@ -101,7 +101,8 @@ def _classes() -> dict[str, type]:
     }
 
 
-_FOLDERS = ("", "data/", "data/channels/")  # of the files that count
+# of the files that count
+_FOLDERS = ("", "data/", "data/cards/", "data/channels/")
 
 
 def _files() -> str:

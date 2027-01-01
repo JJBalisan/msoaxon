@@ -50,7 +50,8 @@ def load(path: str | os.PathLike[str]) -> Card:
     Args:
         path: The file: JSON in UTF-8 of at most 65,536 bytes, in which
             no key is there twice and no number is NaN or infinite. Its
-            name without ".json" must be the card's `name`.
+            name without the ending (as ".json") must be the card's
+            `name`.
 
     Returns:
         The card.
@@ -101,8 +102,9 @@ def get_model(name: str) -> Any:
         The class of the model, or its Cell.
 
     Raises:
-        ValueError: For a name that is none of names(), and for a card
-            whose cell msoaxon.Cell refuses, in Cell's own words.
+        ValueError: For a name that is none of names().
+        ValueError, TypeError: For a card whose cell msoaxon.Cell
+            refuses, in Cell's own words.
         CardError: If the file in the installed package is damaged.
     """
     card = get(name)
