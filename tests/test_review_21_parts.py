@@ -123,3 +123,44 @@ def test_a_draft_is_removed_when_it_cannot_be_written(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="No space left"):
         part.publish()
     assert os.listdir(tmp_path) == []
+
+
+class Denied:
+    """A pathlib.Path.open that Windows refuses the first `times` times."""
+
+    def __init__(self, times, monkeypatch):
+        self.left, self.real = times, _parts.pathlib.Path.open
+        self.naps = []
+        monkeypatch.setattr(_parts.pathlib.Path, "open", self.open)
+        monkeypatch.setattr(_parts.time, "sleep", self.naps.append)
+        monkeypatch.setattr(_parts.sys, "platform", "win32")
+
+    def open(self, path, *args, **kw):
+        if self.left:
+            self.left -= 1
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return self.real(path, *args, **kw)
+
+
+def test_a_file_that_another_run_names_just_now_is_read_a_moment_later(
+    tmp_path, monkeypatch
+):
+    # On Windows a file cannot be opened while another process gives it
+    # its name: 2 of 200 first runs at once failed so, also after _place
+    path = tmp_path / "0.json"
+    path.write_bytes(b"whole")
+    denied = Denied(3, monkeypatch)
+    with _parts._open(path) as f:
+        assert f.read() == b"whole"
+    assert len(denied.naps) == 3
+
+
+def test_a_file_that_stays_denied_is_an_error_after_a_second(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "0.json"
+    path.write_bytes(b"whole")
+    denied = Denied(10**6, monkeypatch)
+    with pytest.raises(PermissionError):
+        _parts._open(path)
+    assert 0.5 <= sum(denied.naps) <= 2.0  # s
