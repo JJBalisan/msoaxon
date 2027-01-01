@@ -208,7 +208,7 @@ operations capture an exact cell and its exact morphology before revalidating
 the cell's settings or consuming labels or events. In `run`, the library also
 captures explicit membranes and morphologies before its keyword checks. Other
 public functions can hash caller-defined keyword names in their
-argument-validation decorators before capturing the cell (#519).
+argument-validation decorators before capturing the cell.
 A morphology supplied both directly and through a membrane is read once. A
 nested operation captures its own arguments independently.
 
