@@ -1,0 +1,141 @@
+"""Cell shapes from SWC files (#641).
+
+Every shape here is written by its test: no file of a real cell is in
+the repository. The closed formulas: a cylinder's side is pi d L; the
+side of a cone without its tip is pi (r0 + r1) sqrt(H^2 + (r0 - r1)^2)
+and the integral of dx / (pi r^2) along it is H / (pi r0 r1).
+"""
+
+import math
+
+import numpy as np
+import pytest
+import test_cable
+
+from msoaxon import _cable, _swc, multi
+
+SOMA = "1 1 0 0 0 1 -1\n"
+
+
+def swc(tmp_path, text):
+    path = tmp_path / "cell.swc"
+    path.write_bytes(text if type(text) is bytes else text.encode())
+    return path
+
+
+def run(xs, radii, first=2, parent=1, sort=3):
+    """The lines of a run of points along x, each on the one before."""
+    rows = zip(range(first, first + len(xs)), xs, radii, strict=True)
+    return "".join(
+        f"{i} {sort} {x!r} 0 0 {r!r} {parent if i == first else i - 1}\n"
+        for i, x, r in rows
+    )
+
+
+@pytest.fixture
+def cylinder(tmp_path):
+    xs = 1.0 + 100.0 * np.arange(41) / 40
+    return _swc.read(swc(tmp_path, SOMA + run(xs.tolist(), [0.5] * 41)))
+
+
+def test_a_cylinder_has_its_area_length_and_distances(cylinder):
+    parts = cylinder
+    assert parts["roles"] == ["soma"] + ["dendrite"] * 40
+    assert parts["parents"] == list(range(1, 41))
+    assert parts["ids"] == [1, *range(3, 43)]
+    # the soma: the cylinder with the area of the sphere, 4 pi r^2
+    assert (parts["L"][0], parts["diam"][0]) == (2.0, 2.0)
+    np.testing.assert_allclose(parts["L"][1:].sum(), 100.0, rtol=1e-13)
+    np.testing.assert_allclose(parts["diam"][1:], 1.0, rtol=1e-13)
+    area = math.pi * (parts["L"] * parts["diam"])[1:].sum()
+    np.testing.assert_allclose(area, math.pi * 1.0 * 100.0, rtol=1e-13)
+    far = 1.0 + 2.5 * np.arange(1, 41)
+    want = np.column_stack([far - 2.5, far])
+    np.testing.assert_allclose(parts["distance"][1:], want, rtol=1e-13)
+    assert parts["distance"][0].tolist() == [0.0, 1.0]
+    assert parts["side"] == []
+
+
+def test_a_cone_keeps_its_area_and_its_axial_resistance(tmp_path):
+    r0, r1, height = 2.0, 0.5, 120.0
+    along = np.array([0.0, 0.05, 0.2, 0.25, 0.6, 0.7, 0.95, 1.0])  # uneven
+    radii = (r0 + (r1 - r0) * along).tolist()
+    xs = (1.0 + height * along).tolist()
+    parts = _swc.read(swc(tmp_path, SOMA + run(xs, radii, sort=2)))
+    assert parts["roles"][1:] == ["axon"] * 7
+    np.testing.assert_allclose(parts["L"][1:].sum(), height, rtol=1e-13)
+    area = math.pi * (parts["L"] * parts["diam"])[1:].sum()
+    side = math.pi * (r0 + r1) * math.hypot(height, r0 - r1)
+    np.testing.assert_allclose(area, side, rtol=1e-13)
+    whole = height / (math.pi * r0 * r1)  # [1/um]
+    np.testing.assert_allclose(parts["axial"][1:].sum(), whole, rtol=1e-13)
+    assert parts["distance"][-1, 1] == pytest.approx(1.0 + height, rel=1e-13)
+    # the first piece: 6 um, the radius 2 at its near end, 1.925 at its far
+    halves = [3.0 / (math.pi * 2.0 * 1.9625), 3.0 / (math.pi * 1.9625 * 1.925)]
+    np.testing.assert_allclose(parts["axial"][1], halves, rtol=1e-12)
+    # and so the edges that _cable.cylinders() makes of it: from the
+    # middle of the soma to the middle of the last piece
+    ra = 150.0
+    made = _cable.cylinders(parts, Ra=ra, cm=1.0, gbar_lk=5e-4)
+    ohm = ra * 1e4 * (1.0 / math.pi + whole - parts["axial"][-1, 1])
+    np.testing.assert_allclose((1.0 / made["g_ax"]).sum(), ohm, rtol=1e-12)
+    np.testing.assert_allclose(made["sa"][1:].sum(), side, rtol=1e-12)
+
+
+def test_a_y_with_a_soma_of_three_points_has_its_path_distances(tmp_path):
+    text = (
+        "\ufeff# a comment, and the line ends of Windows\r\n"
+        "10 1 0 0 0 5 -1\r\n"
+        "11 1 0 5 0 5 10 # the soma of three points\r\n"
+        "12 1 0 -5 0 5 10\r\n"
+        "\r\n"
+        "20 3 5 0 0 1 10\r\n"  # on the soma: where the trunk begins
+        "21 3 35 0 0 1 20\r\n"  # the trunk, 30 um
+        "22 3 65 40 0 1 21\r\n"  # 30, 40: 50 um
+        "23 4 35 -12 -16 1 21\r\n"  # 12, 16: 20 um
+        "30 2 -5 0 0 1.0 12\r\n"  # on the soma
+        "31 2 -12 0 2.4e1 1 30\r\n"  # 7, 24: 25 um
+        "40 3 0 0 5 1 10\r\n"  # on the soma, and nothing hangs on it
+    )
+    parts = _swc.read(swc(tmp_path, text))
+    assert parts["roles"] == [
+        "soma",
+        "dendrite",
+        "dendrite",
+        "dendrite",
+        "axon",
+    ]
+    assert parts["parents"] == [1, 2, 2, 1]
+    assert parts["ids"] == [10, 21, 22, 23, 31]
+    np.testing.assert_allclose(parts["L"], [10.0, 30.0, 50.0, 20.0, 25.0])
+    np.testing.assert_allclose(parts["diam"], [10.0, 2.0, 2.0, 2.0, 2.0])
+    area = math.pi * parts["L"] * parts["diam"]
+    np.testing.assert_allclose(area[0], 4.0 * math.pi * 25.0, rtol=1e-13)
+    np.testing.assert_allclose(area[1:].sum(), math.pi * 2.0 * 125.0)
+    want = [(0, 5), (5, 35), (35, 85), (35, 55), (5, 30)]
+    np.testing.assert_allclose(parts["distance"], want, rtol=1e-13)
+
+
+def test_a_cylinder_of_points_is_the_cylinder_of_split_and_of_theory(tmp_path):
+    d, half, n = test_cable.D, (test_cable.LEN - test_cable.D) / 2, 150
+    xs = (d / 2 + half * np.arange(n + 1) / n).tolist()
+    text = SOMA + run(xs, [d / 2] * (n + 1))
+    text += run([-x for x in xs], [d / 2] * (n + 1), first=1000)
+    parts = _swc.read(swc(tmp_path, text))
+    dendrite = {"L": half, "diam": d, "nseg": n, "role": "dendrite"}
+    sections = [{"L": d, "diam": d, "nseg": 1, "role": "soma"}]
+    sections += [{**dendrite, "parent": 1}] * 2
+    values = {
+        "Ra": test_cable.RA,
+        "cm": test_cable.CM,
+        "gbar_lk": test_cable.GM,
+    }
+    found = []
+    for each in (parts, _cable.split(sections)):
+        made = _cable.cylinders(each, **values)
+        morph = multi.tree(roles=each["roles"], **made)
+        found.append(test_cable.steady(morph)[0])
+    assert found[0] == pytest.approx(found[1], rel=1e-11)
+    x = test_cable.LEN / 2 / test_cable.length_constant(d)
+    theory = 1.0 / (2.0 * test_cable.endless(d) * math.tanh(x))
+    assert found[0] == pytest.approx(theory, rel=2e-5)

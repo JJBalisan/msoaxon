@@ -1,0 +1,215 @@
+"""Cell shapes from SWC files (#641).
+
+Private: no name here is public before the general cell is (#622).
+
+read() gives the parts of _cable.split(), for _cable.cylinders() and
+multi.tree(). The format is that of the SWC specification of the INCF,
+https://swc-specification.readthedocs.io/en/latest/swc.html (read on
+1 January 2027): text; lines that begin with # are comments; every other
+line is one point with 7 columns,
+
+    id  type  x  y  z  radius  parent
+
+The first point has the parent -1, and a parent stands on an earlier
+line than its points. x, y, z and the radius are in um, and are taken
+so: nothing is scaled. diam is twice the radius.
+
+Types: 1 is the soma, 2 an axon, 3 a dendrite and 4 an apical dendrite,
+which is a "dendrite" here. 0 (undefined) and 5 and above (custom) are
+refused, by the line: which role they have is not in the file.
+
+The soma is ONE compartment, the first. All points of the type 1 make
+it, and they must hang together, the first point among them. One point
+is a sphere of its radius. Several are a chain, the piece between two
+of them a cone without its tip (as the specification says), and the
+areas add up; the soma of three points of NeuroMorpho.Org (the centre
+and two points one radius away) so has the area of the sphere. The
+compartment is the cylinder with L = diam of that area, as
+multi.cylinders() takes a sphere. A soma drawn as a contour, points
+around its outline, cannot be told from a chain and is read as one:
+its area is then wrong.
+
+Every other point makes one compartment: the piece from its parent to
+itself, a cone without its tip between the two radii. Its area is that
+of the cone's side, and "diam" is the diameter of the cylinder of the
+same length and area. "axial" holds the integral of dx / (pi r^2) over
+its near and its far half [1/um]; times Ra it is the resistance of the
+half, so the resistance along a run of points is exact. But a point
+that hangs on the soma makes no compartment: it is where a branch
+begins, on the soma's surface, and its own distance to the soma's
+middle is not used. Such a point without points of its own is left out.
+
+No coarser cut is made: a compartment for each piece.
+"""
+
+import math
+import os
+import re
+from typing import Any
+
+import numpy as np
+
+from msoaxon import _general
+
+MAX_BYTES = 64 * 2**20  # of a file
+MAX_POINTS = _general.MAX_COMPARTMENTS
+ROLES = {1: "soma", 2: "axon", 3: "dendrite", 4: "dendrite"}
+_WHOLE = re.compile(r"[-+]?[0-9]{1,18}")
+_NUMBER = re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?")
+_COLUMNS = ("id", "type", "x", "y", "z", "radius", "parent")
+
+
+def _point(where: str, line: str) -> tuple[int, int, tuple, float, int] | None:
+    """The id, type, place, radius and parent of a line; None: no point."""
+    if any("\udc80" <= letter <= "\udcff" for letter in line):
+        raise ValueError(f"{where} is not UTF-8 text")
+    fields = line.split("#", 1)[0].split()
+    if not fields:
+        return None
+    if len(fields) != 7:
+        raise ValueError(
+            f"{where} has {len(fields)} columns; a point has 7: "
+            f"{', '.join(_COLUMNS)}"
+        )
+    for name, field in zip(_COLUMNS, fields, strict=True):
+        whole = name in ("id", "type", "parent")
+        if not (_WHOLE if whole else _NUMBER).fullmatch(field):
+            raise ValueError(
+                f"{where}: {name} must be a {'whole ' * whole}number, got "
+                f"{field[:30]!r}"
+            )
+    place = tuple(float(field) for field in fields[2:5])
+    radius = float(fields[5])
+    if not all(map(math.isfinite, place)):
+        raise ValueError(f"{where}: x, y and z must be finite")
+    if not (math.isfinite(radius) and radius > 0.0):
+        raise ValueError(
+            f"{where}: the radius must be finite and above 0, got {radius}"
+        )
+    return int(fields[0]), int(fields[1]), place, radius, int(fields[6])
+
+
+def _above(where: str, point: tuple, seen: dict[int, int]) -> int | None:
+    """The number of the point's parent; None for the first point."""
+    ident, sort, _, _, up = point
+    if sort not in ROLES:
+        raise ValueError(
+            f"{where}: type {sort} is not read; 1 is the soma, 2 an "
+            "axon, 3 and 4 a dendrite"
+        )
+    if ident in seen:
+        raise ValueError(f"{where}: a second point with the id {ident}")
+    if not seen:
+        if up != -1 or sort != 1:
+            raise ValueError(
+                f"{where}: the first point must be of the soma (type "
+                f"1) with the parent -1, got type {sort}, parent {up}"
+            )
+        return None
+    if up == -1:
+        raise ValueError(
+            f"{where}: a second tree begins here (parent -1); a file "
+            "holds one cell"
+        )
+    if up == ident:
+        raise ValueError(f"{where}: point {ident} is its own parent")
+    if up not in seen:
+        raise ValueError(
+            f"{where}: the parent {up} of point {ident} is on no "
+            "earlier line: it is missing, or comes later, or the "
+            "points form a cycle"
+        )
+    return seen[up]
+
+
+def read(path: str | os.PathLike) -> dict[str, Any]:
+    """Reads the shape of a cell from an SWC file (see the top).
+
+    Args:
+        path: The file.
+
+    Returns:
+        What _cable.split() returns, a compartment for each piece,
+        "side" empty, and: "axial", the two halves of each compartment
+        for _cable.cylinders(); "ids", the id of the point at the far
+        end of each compartment (the soma: of the first point).
+
+    Raises:
+        ValueError: For a file that is too large or is not as the top of
+            this file describes; the message names the line.
+        OSError: For a file that cannot be read.
+    """
+    with open(path, "rb") as file:
+        raw = file.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f"the file is larger than {MAX_BYTES} bytes")
+    text = raw.decode("utf-8-sig", "surrogateescape")
+    seen: dict[int, int] = {}  # id: the number of the point
+    points: list[tuple] = []  # type, place, radius, compartment, far end
+    # role, parent, L, diam, (near, far), the two halves, id of each piece
+    pieces: list[tuple] = []
+    soma = 0.0  # [um^2]
+    for number, line in enumerate(text.split("\n"), 1):
+        where = f"line {number}"
+        point = _point(where, line)
+        if point is None:
+            continue
+        if len(points) == MAX_POINTS:
+            raise ValueError(f"{where}: more than {MAX_POINTS} points")
+        up = _above(where, point, seen)
+        ident, sort, place, radius, _ = point
+        if up is None:
+            seen[ident] = 0
+            points.append((1, place, radius, 0, 0.0))
+            continue
+        above = points[up]
+        h = math.dist(place, above[1])  # [um]
+        side = math.pi * (above[2] + radius) * math.hypot(h, above[2] - radius)
+        seen[ident] = len(points)
+        if sort == 1:
+            if above[0] != 1:
+                raise ValueError(
+                    f"{where}: a point of the soma must hang on the soma"
+                )
+            soma += side
+            points.append((1, place, radius, 0, 0.0))
+        elif above[0] == 1:  # where a branch begins, on the soma
+            points.append((sort, place, radius, 0, 0.0))
+        else:
+            if h == 0.0:
+                raise ValueError(
+                    f"{where}: point {ident} is at the place of its "
+                    "parent: a piece needs a length"
+                )
+            far = above[4] + h
+            points.append((sort, place, radius, len(pieces) + 1, far))
+            half = 0.5 * h / (math.pi * 0.5 * (above[2] + radius))
+            pieces.append(
+                (
+                    ROLES[sort],
+                    above[3] + 1,
+                    h,
+                    side / (math.pi * h),
+                    (above[4], far),
+                    (half / above[2], half / radius),
+                    ident,
+                )
+            )
+    if not points:
+        raise ValueError("the file has no point, so no soma")
+    size = math.sqrt((soma or 4.0 * math.pi * points[0][2] ** 2) / math.pi)
+    whole = ("soma", 0, size, size, (-0.5 * size, 0.0))
+    whole += ((2.0 / (math.pi * size),) * 2, next(iter(seen)))
+    roles, parents, lengths, diams, ends, axial, ids = zip(
+        whole, *pieces, strict=True
+    )
+    return {
+        "roles": list(roles),
+        "parents": list(parents[1:]),
+        "L": np.array(lengths),
+        "diam": np.array(diams),
+        "distance": np.array(ends) + 0.5 * size,
+        "side": [],
+        "axial": np.array(axial),
+        "ids": list(ids),
+    }

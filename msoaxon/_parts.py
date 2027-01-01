@@ -76,6 +76,7 @@ def _classes() -> dict[str, type]:
         "_channel_file",
         "_general",
         "_cable",
+        "_swc",
         "resonance",
         "somatic",
         "threshold",

@@ -245,7 +245,10 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
 
     Returns:
         What multi.cylinders() returns. The edge of a side branch has
-        the conductance of the branch's own first half alone [S].
+        the conductance of the branch's own first half alone [S]. With
+        "axial" in the parts (_swc.read()), every edge is made of the
+        far half of the parent and the near half of the part as given
+        there [1/um], times Ra.
     """
     names = ("parents", "L", "diam")
     made = multi.cylinders(**{key: parts[key] for key in names}, **values)
@@ -253,4 +256,8 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
     for i in parts["side"]:
         area = math.pi * (parts["diam"][i] * 1e-4) ** 2 / 4  # [cm^2]
         made["g_ax"][i - 1] = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
+    if "axial" in parts:  # pieces that taper (_swc): their own halves
+        half = np.asarray(parts["axial"]) * ra[:, None] * 1e4  # [Ohm]
+        up = np.array(parts["parents"], dtype=int) - 1
+        made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
     return made
