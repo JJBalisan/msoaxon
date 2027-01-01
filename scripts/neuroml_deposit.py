@@ -7,7 +7,9 @@ files as one zip, since Zenodo takes at most 100 files in an upload.
     uv run scripts/neuroml_deposit.py --doi 10.5281/zenodo.1234567
 
 The names, the papers' DOIs and the package's address are read from
-CITATION.cff, the agreement with msoaxon from docs/models.md. The author's
+CITATION.cff, the agreement with msoaxon from docs/models.md. The two papers
+that only some of the models take values from are PAPERS below: the deposit
+cites them, the package's CITATION.cff does not. The author's
 ORCID iD and affiliation are ORCID and AFFILIATION below and nowhere else:
 they go into the folder's files, once in each, and not into the package's
 own CITATION.cff. The licence is LICENCE, whatever another file of the
@@ -31,9 +33,11 @@ Publishing is done by the owner, by hand; nothing here uploads anything.
  4. Copy the folder and run `omv all` in the copy (below): the limits of its
     checks were measured with 2.0.0rc2, not with the release. If one fails,
     do not publish: measure again and set the limits anew.
- 5. Create a new, empty, public repository on your GitHub account and push the
-    contents of the folder to it, with the hidden files. Clone it afresh and
-    run `shasum -a 256 -c SHA256SUMS` in the clone.
+ 5. Create a new, empty, public repository named msoaxon-neuroml on your
+    GitHub account (REPOSITORY below, which the files name and which does not
+    exist before this step) and push the contents of the folder to it, with
+    the hidden files. Clone it afresh and run `shasum -a 256 -c SHA256SUMS`
+    in the clone.
  6. Upload the zip to the draft on Zenodo, copy the fields from .zenodo.json
     and choose the licence: it starts as CC BY 4.0. Read the draft and
     publish. Zenodo lets files be corrected for 30 days; after that a change
@@ -77,11 +81,15 @@ from typing import Any, NamedTuple
 import numpy as np
 
 import msoaxon
-from msoaxon import multi, two
+from msoaxon import constants, multi, two
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CHECKSUMS = "SHA256SUMS"
 GAP = "TO FILL IN"  # in a preview, where the DOI will be
+# The deposit's own repository (the owner, 1 Jan 2027). It does NOT EXIST until
+# the files are published: step 5 above makes it. Until then the address is
+# in the built files only, and leads nowhere.
+REPOSITORY = "https://github.com/JJBalisan/msoaxon-neuroml"
 # The author's, as the owner gave them on 31 Dec 2026, for the deposit only.
 # The affiliation may change before publication: change it here, or give
 # --affiliation for one build.
@@ -121,12 +129,102 @@ FAMILIES = {
 SETTINGS = {  # the end of a variant's name: what it changes
     "goldwyn": "the settings of Goldwyn et al. 2019 (`GOLDWYN_2019`)",
     "scott_na": "Na inactivation after Scott et al. 2010 (`SCOTT_2010_NA`)",
-    "klt_to_m": "the axon's KLT channel replaced by M (Kv7)",
-    "kv7_deprivation_klt_density": (
-        "Kv7 deprivation, M at the density of the KLT it replaces"
+    "klt_to_m": (
+        "the axon's KLT channel replaced by M (Kv7), whose gate is that of "
+        "Jing et al. 2025"
     ),
-    "kv7_deprivation_jing_21.9nS": "Kv7 deprivation, 21.9 nS of M in total",
+    "kv7_deprivation_klt_density": (
+        "Kv7 deprivation after Jing et al. 2025, M at the density of the KLT "
+        "it replaces"
+    ),
+    "kv7_deprivation_jing_21.9nS": (
+        "Kv7 deprivation after Jing et al. 2025, 21.9 nS of M in total"
+    ),
 }
+
+
+class Paper(NamedTuple):
+    """An article, with what a reference of CITATION.cff holds."""
+
+    title: str
+    authors: tuple[tuple[str, str], ...]  # given names, family name
+    journal: str
+    volume: int
+    issue: int
+    start: int  # first page
+    end: int
+    year: int
+    doi: str
+    notes: str  # what the models take from it, for CITATION.cff
+    use: str  # the same for the README, which names the models
+
+
+# The papers that some of the models take values from, which the SETTINGS
+# above name. The owner's decision of 1 Jan 2027: the deposit cites them, in
+# its own list; the package's CITATION.cff keeps to the sources of its two
+# models. Read on 1 Jan 2027 from PubMed (PMID 20147532 and 40244473) and
+# from Crossref's record of each DOI, which agree in every field below; the
+# titles are in PubMed's lower case, as the package's references are.
+PAPERS = (
+    Paper(
+        title=(
+            "Perisomatic voltage-gated sodium channels actively maintain "
+            "linear synaptic integration in principal neurons of the medial "
+            "superior olive"
+        ),
+        authors=(
+            ("Luisa L.", "Scott"),
+            ("Paul J.", "Mathews"),
+            ("Nace L.", "Golding"),
+        ),
+        journal="The Journal of Neuroscience",
+        volume=30,
+        issue=6,
+        start=2039,
+        end=2050,
+        year=2010,
+        doi="10.1523/JNEUROSCI.2385-09.2010",
+        notes=(
+            "The soma's Na inactivation in the models with scott_na in the name"
+        ),
+        use=(
+            "in the `scott_na` models the soma's Na inactivation has the "
+            "midpoint that the paper measured there, "
+            f"{constants.NA_VHALF_SCOTT_2010:g} mV"
+        ),
+    ),
+    Paper(
+        title=(
+            "Axon initial segment plasticity caused by auditory deprivation "
+            "degrades time difference sensitivity in a model of neural "
+            "responses to cochlear implants"
+        ),
+        authors=(
+            ("Anna", "Jing"),
+            ("Sylvia", "Xi"),
+            ("Ivan", "Fransazov"),
+            ("Joshua H.", "Goldwyn"),
+        ),
+        journal="Journal of Computational Neuroscience",
+        volume=53,
+        issue=2,
+        start=267,
+        end=288,
+        year=2025,
+        doi="10.1007/s10827-025-00902-9",
+        notes=(
+            "The M channel and the deprivation changes in the models with "
+            "klt_to_m or kv7_deprivation in the name"
+        ),
+        use=(
+            "the gate of the M channel in the `klt_to_m` and "
+            "`kv7_deprivation` models, the changes of the `kv7_deprivation` "
+            "models, and the 21.9 nS of M in `jing_21.9nS` (its Table 1). "
+            "The models apply the paper's changes to msoaxon's cell and do "
+            "not reproduce the paper's own model"
+        ),
+    ),
+)
 
 
 class Author(NamedTuple):
@@ -374,6 +472,53 @@ def authors_block(authors: list[Author]) -> str:
     return "".join(lines)
 
 
+def papers_block() -> str:
+    """Returns PAPERS as entries of the `references:` of a CITATION.cff."""
+    lines = []
+    for p in PAPERS:
+        lines += ["  - type: article\n", f"    title: {p.title}\n"]
+        lines.append("    authors:\n")
+        for given, family in p.authors:
+            lines.append(f"      - given-names: {given}\n")
+            lines.append(f"        family-names: {family}\n")
+        for key in ("journal", "volume", "issue", "start", "end", "year"):
+            lines.append(f"    {key}: {getattr(p, key)}\n")
+        lines += [f"    doi: {p.doi}\n", f"    notes: {p.notes}\n"]
+    return "".join(lines)
+
+
+def cited(citation: Citation) -> tuple[list[str], list[str]]:
+    """Returns the README's lines for the papers, as "name, address: what".
+
+    Returns:
+        Those of the package's CITATION.cff, which its models come from, and
+        those of PAPERS.
+    """
+    sources = []
+    for entry in re.split(r"^  - ", citation.blocks["references"], flags=re.M):
+        found = dict(re.findall(r"^    ([\w-]+): *(.+?) *$", entry, re.M))
+        if "doi" not in found:
+            continue
+        first = re.search(r"family-names: *(.+?) *$", entry, re.M)[1]
+        notes = found["notes"][0].lower() + found["notes"][1:]
+        sources.append(
+            f"- {first} et al. {found['year']}, "
+            f"https://doi.org/{found['doi']}: {notes}"
+        )
+    own = [
+        textwrap.fill(
+            f"- {p.authors[0][1]} et al. {p.year}, https://doi.org/{p.doi}: "
+            f"{p.use}.",
+            80,
+            subsequent_indent="  ",
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        for p in PAPERS
+    ]
+    return sources, own
+
+
 def licence_text() -> str:
     """Returns the repository's LICENSE, which goes into the deposit.
 
@@ -393,27 +538,22 @@ def licence_text() -> str:
 def agreement(models: str) -> str:
     """Returns the measured agreement from the text of docs/models.md.
 
+    That is its paragraph on NEURON against msoaxon itself, as it stands
+    there, so that the README has the documentation's numbers. How the
+    numbers came about, and the table of EDEN against the solver that
+    msoaxon held while it was ported, stay in the documentation.
+
     Raises:
-        ValueError: If the table or the paragraph on NEURON is not there.
+        ValueError: If that paragraph is not there.
     """
     section = models.partition("### NeuroML export")[2].partition("\n### ")[0]
-    table = re.search(r"^\| Protocol \|.*\n(?:\|.*\n)+", section, re.M)
     neuron = re.search(r"^NEURON [\d.]+ \(.*\n(?:.+\n)*", section, re.M)
-    if not (table and neuron):
-        raise ValueError("docs/models.md: no table of EDEN or no NEURON text")
-    return f"""Largest difference from msoaxon's voltage in EDEN 0.2.3 [mV],
-over all variants and saved compartments, at a time step of 1 and 0.5 us:
-
-{table[0]}
-EDEN uses a first-order method, so with synaptic inputs the difference halves
-with the time step. The large ones are on the steep rise of the axon's spike.
-
-{neuron[0]}
-The table was measured against the numpy equations under scipy's BDF, which
-msoaxon held while its solver was ported and version 2 no longer has.
-msoaxon's tests repeat the EDEN runs with the solver of version 2, and pass
-within limits of about twice the table's numbers. The runs in NEURON are made
-by hand."""
+    if not neuron or "msoaxon's own voltages" not in neuron[0]:
+        raise ValueError(
+            "docs/models.md: no paragraph on NEURON against msoaxon's own "
+            "voltages"
+        )
+    return neuron[0]
 
 
 def readme(
@@ -442,7 +582,7 @@ def readme(
             + "\n".join(f"- {line}" for line in problems)
             + "\n\n"
         )
-    papers = "\n".join(f"- https://doi.org/{d}" for d in citation.dois)
+    sources, own_papers = ("\n".join(lines) for lines in cited(citation))
     matlab = textwrap.fill(
         "- The MATLAB code of the 45-compartment model, which follows Lehnert "
         f"et al. 2014, was built by {owner} and Madison Shoraka during a "
@@ -469,6 +609,7 @@ def readme(
 {draft}{textwrap.fill(abstract(version), 80)}
 
 - NeuroML: version 2.3.1
+- These files: {REPOSITORY}
 - Tag of msoaxon: `v{version}`, {tag}
 - Made with its script `scripts/neuroml_deposit.py`
 
@@ -479,6 +620,10 @@ Each folder is one variant and is complete in itself.
 | Folder | Model | Settings |
 |---|---|---|
 {chr(10).join(rows)}
+
+Two papers give values to some of the models:
+
+{own_papers}
 
 In a folder:
 
@@ -509,6 +654,13 @@ not from a fixed voltage.
 ## Agreement with msoaxon
 
 {agreement((REPO / "docs/models.md").read_text(encoding="utf-8"))}
+The runs in NEURON were made by hand. The exception shrinks with NEURON's
+tolerance: it is NEURON's integration error. msoaxon's tests also run every
+file in EDEN 0.2.3, which has a fixed step, a first-order method and single
+precision; there too the large differences are on the steep rise of the
+axon's spike. EDEN's numbers, and how all of them were measured, are under
+"NeuroML export" in
+{repository}/blob/v{version}/docs/models.md
 
 ## msoaxon's own curves
 
@@ -552,10 +704,13 @@ and so does a KHT conductance 5% too large in the four models with dendrites.
 
 {who}. {title(citation)}, version {version}. {where}
 
-`CITATION.cff` has the same reference. Please also cite the papers that the
-models come from:
+`CITATION.cff` has the same reference, and the papers in full. Please also
+cite the papers that the models come from:
 
-{papers}
+{sources}
+
+and, for a model that takes values from it (see "The models"), Scott et al.
+2010 or Jing et al. 2025.
 
 ## Credits
 
@@ -583,14 +738,19 @@ def title(citation: Citation) -> str:
     return f"{citation.value('title')}: the models as NeuroML 2 files"
 
 
-def abstract(version: str) -> str:
-    """Returns the description, one paragraph."""
+def description() -> str:
+    """Returns the first sentence of the README, which Zenodo gets."""
     return (
         "Two models of the axon of a medial superior olive (MSO) neuron as "
         "NeuroML 2 files: one with 45 compartments (after Lehnert et al. "
         "2014), also with dendrites, and one with two (after Goldwyn et al. "
-        f"2019), each with several settings. Made by msoaxon {version}."
+        "2019), each with several settings."
     )
+
+
+def abstract(version: str) -> str:
+    """Returns the README's first paragraph: the description and the maker."""
+    return f"{description()} Made by msoaxon {version}."
 
 
 def citation_file(version: str, citation: Citation, doi: str) -> str:
@@ -611,6 +771,7 @@ def citation_file(version: str, citation: Citation, doi: str) -> str:
             f'title: "{title(citation)}"\n',
             f"abstract: >-\n  {abstract(version)}\n",
             authors,
+            f"repository-code: {REPOSITORY}\n",
             f"doi: {doi}\n" if doi else f"# {GAP}: doi\n",
             f"license: {LICENCE}\n",
             f"version: {version}\n",
@@ -620,6 +781,7 @@ def citation_file(version: str, citation: Citation, doi: str) -> str:
             f"\n    {blocks['repository-code']}    version: {version}\n",
             "    notes: The package that made these files\n",
             references,
+            papers_block(),
         ]
     )
 
@@ -652,12 +814,12 @@ def zenodo_file(version: str, citation: Citation) -> str:
             "relation": "references",
             "resource_type": "publication-article",
         }
-        for doi in citation.dois
+        for doi in [*citation.dois, *(p.doi for p in PAPERS)]
     ]
     record = {
         "title": title(citation),
         "upload_type": "software",
-        "description": abstract(version),
+        "description": description(),
         "creators": creators,
         "version": version,
         "access_right": "open",
