@@ -836,6 +836,8 @@ def initiation_fractions(
     syn = synaptic.SynParams(
         t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
     )
+    # Every kind but a Multi lacks an axon today. One that has one
+    # needs its own run here, not mso_axon (#622)
     t, x = multi.mso_axon(
         "Synaptic",
         _common.START,

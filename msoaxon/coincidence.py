@@ -1467,7 +1467,9 @@ def _calibrate_gna2(
     samples: int = 9,
 ) -> GNa2Calibration:
     """calibrated_gna2's body, on a resolved cell."""
-    _, v0, node, model_kw = cell
+    # the cell's own model: its kind runs it, and says before
+    # the first run if it has no spike test
+    model, v0, node, model_kw = cell
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
     ceiling = 4.0 * target if ceiling is None else ceiling
@@ -1497,7 +1499,7 @@ def _calibrate_gna2(
         try:
             return float(
                 _threshold(
-                    models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
+                    models._Resolved(model, v0, node, {**model_kw, "gNa2": g}),
                     delay,
                     rel_tol=rel_tol / 100,
                     # coincident_threshold()'s default 50 nS guess is above
@@ -4273,9 +4275,9 @@ def calibrated_gna2(
     if not isinstance(cell, models.Two):
         # a cell of another kind says why, unless it has a gNa2 too
         kind = models._class_kind(cell)
-        reason = f"calibrated_gna2 needs a Two, got {cell!r}"
-        if kind is not None:
-            reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
+        if kind is None:  # the cell's text is made here only
+            raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
         if reason is not None:
             raise TypeError(reason)
     return _calibrate_gna2(

@@ -270,6 +270,13 @@ def _simulate(
     if kind is None:
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
     more = kind.keywords(mem, morph, input_node2, input_scaling)
+    if input_node2 is not None:
+        # the one place that every second site of the plain pair
+        # passes, before the run: after the kind's own words for
+        # its keywords, so a Two's stay as they are
+        reason = kind.lack(models._SECOND_SITE)
+        if reason is not None:
+            raise ValueError(reason)
     try:
         return kind.run(
             stim,
