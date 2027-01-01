@@ -1123,8 +1123,8 @@ mod solver_tests {
     use super::tests::{m_for_klt, pair, pair_with, spec, states, Pair};
     use super::*;
     use crate::channel::tests::Rng;
-    use crate::core::tests::model_params;
-    use crate::core::Params;
+    use crate::core::tests::{events_table, gating, model_params};
+    use crate::core::{Gating, Params};
     use crate::integrate::{Events, Integrator, Run, Spike, H0, STOPPED};
     use crate::two_gate_h::tests::khurana;
     use crate::two_gate_h::TwoGateH;
@@ -1215,6 +1215,39 @@ mod solver_tests {
             // cell's is right to 16 digits.
             let limit = if name.contains("M in") { 1e-11 } else { 1e-12 };
             assert!(worst.max(at_hard) <= limit, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_jacobian_of_a_squared_gate_and_of_events_is_multi_rhs_s() {
+        let squared = Params {
+            gating: Gating {
+                kht_power: 2.0,
+                ..gating()
+            },
+            ..model_params()
+        };
+        let events = StimSpec {
+            stim_type: "Events".to_string(),
+            amp: 3.0,
+            events: Some(events_table()),
+            ..StimSpec::default()
+        };
+        let cases = [
+            ("a squared gate", pair(squared, None, true)),
+            ("events", pair_with(model_params(), None, false, &events)),
+        ];
+        for (name, pair) in &cases {
+            let mut rng = Rng(617);
+            let mut worst = 0.0f64;
+            for _ in 0..500 {
+                let (x, y) = states(pair, &mut rng);
+                let t = 4.9 + 1.2 * rng.next();
+                worst = worst.max(off_multi(pair, t, &x, &y));
+                assert!(off_differences(&pair.general, t, &y) <= 1e-6, "{name}");
+            }
+            println!("{name}: {worst:e}");
+            assert!(worst <= 1e-12, "{name}");
         }
     }
 
