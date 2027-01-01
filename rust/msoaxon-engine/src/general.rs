@@ -573,9 +573,12 @@ impl GeneralRhs {
     /// of the channel's list; None if the cell has no such gate.
     pub(crate) fn block(&self, channel: usize, gate: usize) -> Option<Range<usize>> {
         let ch = self.channels.get(channel)?;
+        if gate >= ch.gates.len() {
+            return None;
+        }
         let len = ch.at.len();
         let start = ch.start + gate * len;
-        (gate < ch.gates.len()).then_some(start..start + len)
+        Some(start..start + len)
     }
 
     /// Writes dx/dt for state `x` at time `t` into `out` (both
@@ -719,8 +722,8 @@ impl Model for GeneralRhs {
 mod tests {
     use super::*;
     use crate::channel::tests::{today, two_gate, Rng};
-    use crate::core::tests::model_params;
-    use crate::core::{MultiRhs, Params};
+    use crate::core::tests::{events_table, gating, model_params};
+    use crate::core::{Gating, MultiRhs, Params};
     use crate::two_gate_h::tests::khurana;
     use crate::two_gate_h::TwoGateH;
 
@@ -928,6 +931,45 @@ mod tests {
             println!("{name}: {worst:e} of the block's largest value");
             assert!(worst <= 1e-12, "{name}: {worst:e}");
         }
+    }
+
+    #[test]
+    fn a_squared_gate_and_events_are_those_of_multi_rhs() {
+        // the KHT gate squared, as that of Nabel et al 2019 is
+        let squared = Params {
+            gating: Gating {
+                kht_power: 2.0,
+                ..gating()
+            },
+            ..model_params()
+        };
+        // events keep a work space between calls, which each call clears
+        let events = StimSpec {
+            stim_type: "Events".to_string(),
+            amp: 3.0,
+            events: Some(events_table()),
+            ..StimSpec::default()
+        };
+        let cases = [
+            ("a squared gate", pair(squared, None, true)),
+            ("events", pair_with(model_params(), None, false, &events)),
+        ];
+        for (name, pair) in &cases {
+            let worst = worst(pair);
+            println!("{name}: {worst:e} of the block's largest value");
+            assert!(worst <= 1e-12, "{name}: {worst:e}");
+        }
+    }
+
+    #[test]
+    fn a_gate_number_of_any_size_is_no_gate_and_no_panic() {
+        let general = pair(model_params(), None, true).general;
+        // the first channel is sodium, of two gates
+        assert!(general.block(0, 1).is_some());
+        for gate in [2, usize::MAX / 45, usize::MAX / 2, usize::MAX] {
+            assert_eq!(general.block(0, gate), None, "{gate}");
+        }
+        assert_eq!(general.block(usize::MAX, 0), None);
     }
 
     #[test]
