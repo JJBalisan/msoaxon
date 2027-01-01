@@ -529,7 +529,12 @@ def _no_run_takes(cell: object, kw: dict[str, Any]) -> None:
             continue
         text = f"() got an unexpected keyword argument {name!r}"
         if name[:1] != "_" and _checks.is_a(cell, models.Two):
-            _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+            # as in the run: the list leaves out what the cell sets
+            token = _held.set(tuple(dict(cell.params or ())))
+            try:
+                _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+            finally:
+                _held.reset(token)
         if name[:1] != "_" and _checks.is_a(cell, models.Multi):
             _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
         raise TypeError(f"run{text}")
