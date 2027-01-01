@@ -615,7 +615,7 @@ def test_whatever_gate_loads_is_finite_and_in_its_limits_at_any_voltage():
             inf, tau = x.inf(v), x.tau_ms(v)
         assert np.all((inf >= 0.0) & (inf <= 1.0)), gate
         assert np.all((tau >= 1e-9) & (tau <= 1e12)), gate
-    # 1,680 of the 3,000 gates of this seed load
+    # 1,687 of the 3,000 gates of this seed load
     assert loaded >= 1000
 
 
@@ -675,11 +675,12 @@ TOO_STRICT_FOR = [
     ),
     # exp((V + 75) / 0.5) + exp(-(V + 75) / 0.5), which is 2 or more,
     # written with midpoints at the ends: the two cross in the middle of a
-    # piece, where the rule adds the lowest value that each has on it
+    # piece, where the rule adds the lowest value that each has on it. The
+    # time constant is 1 to 1.5 ms.
     (
         rates(
             1.0,
-            0.0,
+            1.0,
             exponential(np.exp(-250.0), -200.0, 0.5),
             exponential(np.exp(-350.0), 100.0, -0.5),
         ),
@@ -795,8 +796,9 @@ def test_each_kind_of_tau_scale(scale, factor):
 
 
 def efun(z):
-    """na.mod's own: z / (exp(z) - 1)."""
-    return z / np.expm1(z)
+    """na.mod's own: z / (exp(z) - 1), and 1 - z / 2 next to z = 0."""
+    with np.errstate(invalid="ignore"):
+        return np.where(np.abs(z) < 1e-6, 1 - z / 2, z / np.expm1(z))
 
 
 def mainen_sejnowski_h(celsius):
