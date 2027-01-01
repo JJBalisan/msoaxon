@@ -144,6 +144,18 @@ def test_a_decision_in_python_measures_from_the_base():
     assert _solve.spike_event(1, HEIGHT) == (1, HEIGHT, None)
 
 
+def test_a_quiet_stretch_is_measured_from_the_base_too():
+    # a stretch before the input, as (t, states by row): the site rises
+    # 10 mV above its start and stays under the soma
+    prefix = np.array([0.0, 1.0]), np.array([[-55.0, -40.0], [-60.0, -50.0]])
+    assert (
+        _solve._prefix_peak(prefix, _solve.spike_event(1, 8.0, -60.0), 5.0)
+        == 10.0
+    )
+    assert _solve._crosses(prefix, _solve.spike_event(1, 8.0, -60.0), 5.0)
+    assert not _solve._crosses(prefix, _solve.spike_event(1, 8.0), 5.0)
+
+
 @pytest.mark.parametrize("name", CELLS)
 @pytest.mark.parametrize("part", [0.5, 2.0])
 def test_the_number_is_a_height_above_the_start_of_such_a_cell(name, part):
@@ -165,6 +177,21 @@ def test_the_number_is_a_height_above_the_start_of_such_a_cell(name, part):
     ts, xs = msoaxon.run(cell, *stim, stop_on_spike=HEIGHT)
     assert xs[-1, col] - v[0] == pytest.approx(HEIGHT, abs=1e-6)
     assert t[found[0] - 1] <= ts[-1] <= t[found[0]]
+
+
+def test_a_stand_in_s_run_is_read_from_the_start_too(monkeypatch):
+    cell, stim = CELLS["other start"], ("step", 5.0, 25.0, 1900.0, 40.0)
+    real = _dispatch._run
+
+    def plain(*args, **kw):  # a run's (t, x), which _dispatch then reads
+        kw.pop("_decide", None)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(_dispatch, "_run", plain)
+    spiked, peak = _dispatch.response(cell, *stim, factor=HEIGHT)
+    _, v = site_of(cell, *stim)
+    assert not spiked
+    assert peak == pytest.approx((v - v[0]).max(), abs=1e-6)
 
 
 def test_the_same_number_means_the_soma_for_a_multi_and_a_two():
@@ -225,7 +252,7 @@ FIBRES = trains.Train("a", "fibres", (5.0, 5.2, 12.0))
 
 
 def test_a_chain_gives_the_times_of_the_height():
-    cell = CELLS["two"]
+    cell = CELLS["other start"]
     link = [chains.Link("a", "c", delay=1.0, strength=60.0)]
     run = chains.Chain({"a": FIBRES, "c": cell}, link).run(
         20.0, criterion=HEIGHT
