@@ -308,21 +308,39 @@ def test_accelerate_is_limited_in_a_worker_that_has_it_loaded():
     assert (before, after) == (0, 1)
 
 
-def stand_in_late(_=None):
+class StandIn:
+    """Accelerate's setting, which notes how it was declared and called."""
+
+    argtypes = restype = None
+
+    def __init__(self):
+        self.asked = []
+
+    def __call__(self, model):
+        self.asked.append((model, self.argtypes, self.restype))
+
+
+def stand_in_late(macos):
     """What a worker's start asks of an Accelerate that is loaded."""
-    asked, real = [], synaptic._loaded
-    library = types.SimpleNamespace(BLASSetThreading=asked.append)
+    single, real = StandIn(), synaptic._loaded
+    library = types.SimpleNamespace(BLASSetThreading=single)
     synaptic._loaded = lambda path: (
         library if path.name == "Accelerate" else real(path)
     )
+    _parallel._MACOS = macos
     _parallel.worker_init(False, one_blas_thread=True)
     _parallel.worker_init(False)
-    return asked
+    return single.asked
 
 
 def test_a_workers_start_asks_accelerate_for_one_thread():
     """With a stand-in, on every system; 1 is its single-threaded model."""
-    assert plain(stand_in_late, [0]) == [[1]]
+    declared = (1, [ctypes.c_uint], ctypes.c_int)
+    assert plain(stand_in_late, [True]) == [[declared]]
+
+
+def test_only_macos_is_asked_for_accelerate():
+    assert plain(stand_in_late, [False]) == [[]]
 
 
 # --- which work is msoaxon's own -------------------------------------------
@@ -424,6 +442,15 @@ def my_wrapper(cell, **kw):
     return somatic.rheobase_current(cell, **kw)
 
 
+class SaysNumPy(np.float64):
+    """A number of the caller's that gives NumPy as its module."""
+
+    __module__ = "numpy"
+
+    def __reduce__(self):
+        return energy, (1,)
+
+
 class NotOwn:
     """Runs a function of the caller's when a worker unpickles it."""
 
@@ -450,6 +477,22 @@ CALLERS = {
     ),
     "an object": lambda: msoaxon.map_tasks(
         somatic.rheobase_current, [Two(), NotOwn()], workers=2
+    ),
+    "a number as NumPy's": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current, [Two(), SaysNumPy(3)], workers=2
+    ),
+    "in a dtype": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current,
+        [Two(), np.zeros(1, np.dtype("f8", metadata={"a": energy}))],
+        workers=2,
+    ),
+    "in a field's dtype": lambda: msoaxon.map_tasks(
+        somatic.rheobase_current,
+        [
+            Two(),
+            np.zeros(1, [("x", np.dtype("f8", metadata={"a": energy}))]),
+        ],
+        workers=2,
     ),
     "in an array": lambda: msoaxon.map_tasks(
         somatic.rheobase_current,
