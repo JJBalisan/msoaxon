@@ -226,7 +226,6 @@ READS = {
         ["threading.Thread(target=_exit_with_parent, daemon=True).start"],
     ),
     "chains.py::Link.__post_init__": (ONCE, ["self.e_rev", "self.tau"]),
-    "chains.py::_compartments": (BUNDLE, ["morph.n"]),
     "chains.py::_link_events": (ONCE, ["link.e_rev", "link.tau"]),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
     "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
