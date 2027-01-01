@@ -6,6 +6,7 @@ import inspect
 import os
 import subprocess
 import sys
+import time
 from concurrent import futures
 
 import numpy as np
@@ -175,8 +176,11 @@ def test_a_late_failure_does_not_replace_a_good_row(tmp_path):
         [*cmd, "bad"], env=env, stdout=subprocess.PIPE, text=True
     ) as late:
         try:
+            limit = time.monotonic() + 60  # s
             while not (tmp_path / "started").exists():
                 assert late.poll() is None
+                assert time.monotonic() < limit
+                time.sleep(0.01)
             subprocess.run([*cmd, "good"], env=env, check=True, timeout=60)
             assert late.communicate(timeout=60)[0] == "None\n"
         finally:
