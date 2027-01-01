@@ -437,3 +437,28 @@ def test_the_docstring_of_membrane_is_about_any_cell_with_dendrites():
     assert "with_dendrites only" not in text
     assert "compartments 2 to 45" not in text
     assert "a dendrite numbered before the end of its axon" in text
+
+
+# --- review p609: a hillock and dendrites ------------------------------------
+
+
+def test_the_last_node_of_a_hillock_cell_with_dendrites_has_the_axon_s_curve():
+    # HILLOCK and two dendrites on the soma, as compartments 47 and 48.
+    # An exception for the chain with a hillock, now gone, reached this
+    # cell: its last node, compartment 46, had the soma's curve.
+    both = multi.tree(
+        roles=["soma"] + ["axon"] * 45 + ["dendrite"] * 2,
+        parents=[*range(1, 46), 1, 1],
+        g_ax=np.r_[HILLOCK.g_ax, BUILT.g_ax[-2:]],
+        labels=[*HILLOCK.labels, *BUILT.labels[-2:]],
+        **{
+            name: np.r_[getattr(HILLOCK, name), getattr(BUILT, name)[-2:]]
+            for name in FIELDS
+        },
+    )
+    assert (both.n, both.labels[1]) == (48, "hillock")
+    assert multi.compartments(both, "axon").tolist() == list(range(2, 47))
+    a = h_gate(both)
+    assert np.all(a[1:46] == a[1])
+    assert a[45] == pytest.approx(1 / (1 + np.exp(3.0)), abs=1e-12)
+    assert a[46] == a[47] == a[0] != a[1]
