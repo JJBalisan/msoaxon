@@ -36,5 +36,5 @@ jobs:
           p=$(ls -d "$RUNNER_TOOL_CACHE"/Python/"$PY".*/*/bin/python3 2>/dev/null | tail -1)
           "${p:-python3}" -m venv v
           v/bin/python -m pip install --no-cache-dir --only-binary msoaxon,msoaxon-core \
-            --index-url https://pypi.org/simple msoaxon==2.0.0rc1
+            --index-url https://pypi.org/simple msoaxon==2.0.0rc2
           v/bin/python first.py
