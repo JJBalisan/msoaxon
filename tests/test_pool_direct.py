@@ -260,6 +260,61 @@ def test_an_interrupt_anywhere_in_the_call_leaves_queued_tasks_unstarted(
     assert {0, 1} <= started <= set(range(12))
 
 
+KILLED_AFTER_AN_ERROR = """
+    import faulthandler
+    import multiprocessing
+    import os
+    import time
+    from concurrent import futures
+
+    import msoaxon
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+    def _wait_for(name):
+        while not os.path.exists(os.path.join(HERE, name)):
+            time.sleep(0.01)
+
+
+    def task(i):
+        open(os.path.join(HERE, f"start-{i}"), "w").close()
+        if i == 0:
+            _wait_for("start-1")  # both workers have a task
+            raise ValueError("task 0")
+        _wait_for("go")
+        if i == 1:
+            os._exit(1)
+        time.sleep(3600)  # only the end of its worker ends it
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(60, exit=True)
+        real = futures.ProcessPoolExecutor.shutdown
+
+        def shutdown(self, *args, **kw):
+            open(os.path.join(HERE, "go"), "w").close()
+            real(self, *args, **kw)
+
+        futures.ProcessPoolExecutor.shutdown = shutdown
+        try:
+            msoaxon.map_tasks(task, range(20), 2)
+        except ValueError as e:
+            print(f"raised: {e}")
+        print(len(multiprocessing.active_children()), "left")
+"""
+
+
+def test_a_worker_killed_after_a_tasks_error_leaves_no_other(tmp_path):
+    """The pool is full then, so cancelled tasks are still in its table.
+
+    Python 3.11's pool thread dies of them and ends no worker.
+    """
+    done = run(tmp_path, KILLED_AFTER_AN_ERROR)
+    assert done.stdout.splitlines() == ["raised: task 0", "0 left"]
+    assert done.returncode == 0, done.stderr
+
+
 def _wait_for(path):
     while not os.path.exists(path):
         time.sleep(0.01)
