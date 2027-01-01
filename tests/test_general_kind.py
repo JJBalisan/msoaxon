@@ -1,9 +1,13 @@
 """A general cell runs where a Multi runs (#622, the private kind).
 
 Each result is checked against _general.General called directly, or
-against a count made here from a trace of it.
+against a count made here from a trace of it. A criterion is a height in
+mV above the voltage that the read compartment has at the start of the
+run (#621: the base belongs to the cell), so a cell is read at its soma
+too, and a cell of one compartment has a spike test.
 """
 
+import dataclasses
 import warnings
 
 import general_cells as cells
@@ -68,9 +72,10 @@ def direct(data, stim, start, stop, amp, t_end, syn=None, nodes=(1, 1)):
 
 
 def spiked(trace, after, node=3, criterion=10.0):
-    """Whether compartment `node` rose above the soma by the criterion."""
+    """Whether compartment `node` rose above its start by the criterion."""
     t, y = trace
-    return bool(((y[:, node - 1] - y[:, 0])[t > after] > criterion).any())
+    rise = y[:, node - 1] - y[0, node - 1]
+    return bool((rise[t > after] > criterion).any())
 
 
 EVENTS = synaptic.SynParams(
@@ -111,6 +116,46 @@ def test_its_rheobase_stands_between_a_run_that_fires_and_one_that_does_not(
     for factor, fires in ((0.99, False), (1.01, True)):
         trace = direct(data, *step, factor * found, somatic.T_END)
         assert spiked(trace, somatic.START) is fires
+
+
+ONE = {
+    "cap": [0.008],
+    "sa": [8750.0],
+    "g_lk": [0.0005],
+    "vlk": [-68.0],
+    "parent": [],
+    "child": [],
+    "g_ax": [],
+    "channels": [
+        {"channel": "na", "density": {0: 0.6}},
+        {"channel": "klt", "density": {0: 1.55}},
+    ],
+    "e_na_mv": 69.0,
+    "e_k_mv": -90.0,
+}
+
+
+@pytest.mark.parametrize("node", [1, 2, 3])
+def test_it_is_read_at_any_compartment_the_soma_too(cell, data, node):
+    read = dataclasses.replace(cell, node=node)
+    found = somatic.rheobase_current(read, criterion=20.0)
+    step = ("step", somatic.START, somatic.STOP)
+    assert 0 < found < np.inf
+    for factor, fires in ((0.99, False), (1.01, True)):
+        trace = direct(data, *step, factor * found, somatic.T_END)
+        assert spiked(trace, somatic.START, node, 20.0) is fires
+
+
+def test_a_cell_of_one_compartment_has_a_spike_test():
+    settling = _general.General({**ONE, "rest_mv": -68.0}, cells.FILES)
+    _, y, _ = settling.run([0.0, 2000.0])
+    one = {**ONE, "rest_mv": [float(y[-1, 0])]}
+    found = somatic.rheobase_current(_general_cell.Cell(one, cells.FILES))
+    step = ("step", somatic.START, somatic.STOP)
+    assert 0 < found < np.inf
+    for factor, fires in ((0.99, False), (1.01, True)):
+        trace = direct(one, *step, factor * found, somatic.T_END)
+        assert spiked(trace, somatic.START, 1) is fires
 
 
 def test_its_pair_threshold_stands_between_two_runs_likewise(cell, data):
@@ -184,7 +229,6 @@ def test_what_it_cannot_do_is_refused_in_words_before_any_run(cell, runs, name):
 @pytest.mark.parametrize(
     ("change", "error", "text"),
     [
-        ({"node": 1}, ValueError, "node=1 has no spike test"),
         ({"node": 4}, ValueError, r"^node must be in 1\.\.3, got 4"),
         ({"data": {"cap": [1.0]}}, ValueError, "."),
         ({"files": {}}, ValueError, "na"),
