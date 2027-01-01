@@ -194,3 +194,10 @@ def test_a_drift_above_the_criterion_counts_in_the_workers_too(cell):
     assert len(rates.spikes[0].times_ms) == 1
     assert rates.spikes[0].times_ms[0] < FIBRES.times_ms[0]
     assert rates.spikes[1].times_ms == ()
+
+
+@pytest.mark.parametrize("name", kind.base.LATER)
+def test_the_walk_of_the_protocols_ends_with_a_population(data, name):
+    # what #621's walk leaves for here: a third kind in a Population
+    soma = _general_cell.Cell(data, kind.cells.FILES, 1)
+    assert 0 < kind.base.LATER[name](soma) < np.inf
