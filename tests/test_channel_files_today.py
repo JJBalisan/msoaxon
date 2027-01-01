@@ -228,3 +228,24 @@ def test_every_version_of_every_file_has_the_open_fraction_of_its_model():
         gates = dict(zip(content.gates, values, strict=False))
         apart = np.abs(content.open(gates) - model(*gates.values()))
         assert np.max(apart) <= room, key
+
+
+def test_the_files_are_those_the_script_makes(load_script, tmp_path, capsys):
+    # scripts/channel_files.py makes the files from constants.py: a number
+    # changed in one of the two and not in the other fails here
+    script = load_script("channel_files")
+    on_disk = {
+        path.name: path.read_text(encoding="utf-8") for path in FOLDER.iterdir()
+    }
+    assert script.files() == on_disk
+    assert script.main(["--folder", str(FOLDER)]) == 0
+    # a folder without them: it says so and writes only when asked to
+    assert script.main(["--folder", str(tmp_path)]) == 1
+    assert "would write na.json" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
+    assert script.main(["--folder", str(tmp_path), "--write"]) == 0
+    written = {
+        path.name: path.read_text(encoding="utf-8")
+        for path in tmp_path.iterdir()
+    }
+    assert written == on_disk
