@@ -193,3 +193,38 @@ def test_the_two_sodium_versions_differ_in_one_midpoint(version):
             "scott_2010": constants.NA_VHALF_SCOTT_2010,
         }[version]
     )
+
+
+# (file, version): the open fraction of the model, of the gates x and y in
+# the order the file has them. The second number is how far the file's sum
+# of products may be from it: another order of the same float operations.
+OPEN = {
+    ("ih", "paper"): (lambda a: a, 0.0),
+    ("ih_khurana_2011", "paper"): (
+        lambda a, b: b + TWO_GATE.fast_share * (a - b),
+        1e-15,
+    ),
+    ("kht", "code"): (constants.p_open, 0.0),
+    ("kht_nabel_2019", "paper"): (lambda p: constants.p_open(p, 2), 0.0),
+    ("klt", "code"): (lambda w, z: w**4 * z, 0.0),
+    ("kv7", "paper"): (lambda u: u, 0.0),
+    ("na", "code"): (constants.na_open, 1e-15),
+    ("na", "scott_2010"): (constants.na_open, 1e-15),
+}
+
+
+def test_every_version_of_every_file_has_the_open_fraction_of_its_model():
+    # the default version alone left the other one of na.json unchecked
+    rng = np.random.default_rng(613)
+    values = rng.random((2, 20_000))
+    in_files = {
+        (path.stem, version): content
+        for path in FOLDER.iterdir()
+        for version, content in _channel_file.load(path).versions.items()
+    }
+    assert set(in_files) == set(OPEN)
+    for key, content in in_files.items():
+        model, room = OPEN[key]
+        gates = dict(zip(content.gates, values, strict=False))
+        apart = np.abs(content.open(gates) - model(*gates.values()))
+        assert np.max(apart) <= room, key
