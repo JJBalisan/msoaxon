@@ -526,6 +526,100 @@ conduction to fail once and for good as the capacitance rises:
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
 
+### Longer axons and a side branch
+
+`multi.with_axon(n_nodes=...)` gives the axon another number of nodes than
+the 21 of `msoAxon.m`: 1 to 999 internode and node pairs, each like those of
+the default chain. The first node stays compartment 5. With 21 nodes the cell
+is the default one, to the bit. New in 2.2.0.
+
+**What is not known.** The far part of the MSO axon is poorly measured, and
+no conduction time from the MSO to the inferior colliculus was found. More
+nodes here are more of the same modelled axon. They are not a measured
+shape, and the speeds below are the model's, not the animal's.
+
+The first nodes give what they give today. With 26 to 201 nodes, the spike
+passes each of the first six nodes within 0.003 µs of its time in the
+default cell. With 26 and with 41 nodes, the thresholds for a pair of
+EPSGs at nodes 3, 5 and 15 agree with the default cell's to 5 parts in a
+million.
+
+The conduction speed is not the same all along the axon. It is high as the
+spike leaves the AIS (6.7 m/s from node 1 to node 2), settles by about node
+17, and rises again over the last six nodes before the closed end (17 m/s
+into the last node). In between it is steady at 4.89 to 4.90 m/s. The table
+has the speed over three stretches, for one spike started by a step of
+6000 pA into the soma, read where each node rises through -20 mV:
+
+| Nodes | Nodes 1 to 6 (m/s) | Nodes 6 to 11 (m/s) | Nodes 11 to 16 (m/s) | Last five steps (m/s) |
+|---|---|---|---|---|
+| 8 | 6.060 | | | 7.234 |
+| 12 | 5.606 | 5.578 | | 6.610 |
+| 16 | 5.589 | 4.970 | 6.505 | 6.505 |
+| 21 (default) | 5.587 | 4.959 | 4.908 | 6.477 |
+| 26 | 5.587 | 4.959 | 4.901 | 6.472 |
+| 31 | 5.588 | 4.959 | 4.901 | 6.473 |
+| 41 | 5.588 | 4.959 | 4.901 | 6.476 |
+| 61 | 5.588 | 4.959 | 4.901 | 6.481 |
+| 101 | 5.588 | 4.959 | 4.901 | 6.485 |
+| 201 | 5.587 | 4.959 | 4.901 | 6.488 |
+
+So the speed no longer changes with the number of nodes from **26 nodes**
+on, if it is read six nodes or more before the end. The default cell, with
+21 nodes, has no steady stretch: its slowest step, from node 13 to node 14,
+is 4.903 m/s, 0.2% above the steady speed. Read a speed from the run:
+
+```python
+import numpy as np
+
+import msoaxon
+from msoaxon import Multi, multi
+
+morph = multi.with_axon(n_nodes=41)
+t, x = msoaxon.run(Multi(node=3, morph=morph), "step", 1.0, 2.0, 6000.0, 8.0)
+
+
+def passes(node, level=-20.0):  # ms; node k is compartment 3 + 2 * k
+    v = x[:, 2 + 2 * node]
+    i = int(np.argmax(v >= level))
+    return t[i - 1] + (level - v[i - 1]) * (t[i] - t[i - 1]) / (v[i] - v[i - 1])
+
+
+pitch = 101.0  # um: an internode of 100 and a node of 1
+speed = (16 - 11) * pitch / (passes(16) - passes(11)) * 1e-3  # 4.901 m/s
+```
+
+On a long axon the spike takes longer to reach the last node than
+`initiation`'s look-back allows (about 0.02 ms a node). Read where a spike
+starts with a near reference, such as `reference=45`, node 21 (see "Reading
+a run with a nearer reference" above).
+
+**A side branch** is built with `multi.tree`, of the same compartments. The
+axon stays numbered as it is and the branch follows. Here 20 pairs hang on
+node 20 of an axon of 40 nodes:
+
+```python
+axon = multi.with_axon(n_nodes=40)
+at = 3 + 2 * 20  # the number of node 20
+copy = np.arange(at, at + 2 * 20)  # 0-based: the 20 pairs after it
+fields = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
+n = axon.n
+cell = multi.tree(
+    roles=["soma"] + ["axon"] * (n - 1 + copy.size),
+    parents=[*range(1, n), at, *range(n + 1, n + copy.size)],
+    g_ax=np.r_[axon.g_ax, axon.g_ax[copy - 1]],
+    labels=[*axon.labels, *("branch internode", "branch node") * 20],
+    **{f: np.r_[getattr(axon, f), getattr(axon, f)[copy]] for f in fields},
+)
+```
+
+The spike goes down both branches, at the same times if they are alike. The
+branch point delays it by 23 µs behind the point and by less than 0.1 µs
+at the first ten nodes. Each branch ends at its last node, a closed end, as
+the axon does. The branch's compartments have labels of their own: with the
+labels `"node"` and `"AIS"` on two branches, the `initiation` functions
+refuse the cell (see "How a cell built by hand is used").
+
 ## Dendrites
 
 `mso_axon(..., morph=with_dendrites())` adds two dendrites, following the
