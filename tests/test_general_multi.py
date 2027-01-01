@@ -14,7 +14,7 @@ agree within what the tolerance explains: the general cell is within four
 times as far from a run of mso_axon at 1e-11 as mso_axon's own run is, plus
 2e-5 mV. #623's rule for a port (0.005 mV plus 1e-4 of the value) is held
 too. On the PC these were written on, the nearest case uses a quarter of
-the first limit and 3 % of the second; the derivatives use 3 % of theirs.
+the first limit and 6 % of the second; the derivatives use 3 % of theirs.
 
 What today's files cannot say of a Multi is listed at the end.
 """

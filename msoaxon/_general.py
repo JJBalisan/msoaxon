@@ -334,7 +334,7 @@ def _density(where: str, density: Any, n: int) -> tuple[np.ndarray, np.ndarray]:
             "with one compartment or more"
         )
     for key in density:
-        if type(key) is not int:
+        if type(key) is not int and not _checks.is_numpy_integer(type(key)):
             raise TypeError(
                 f"{where}: density: a compartment must be an int, got {key!r}"
             )
@@ -343,7 +343,7 @@ def _density(where: str, density: Any, n: int) -> tuple[np.ndarray, np.ndarray]:
                 f"{where}: density: compartment {key} does not exist: the "
                 f"cell has {n}"
             )
-    at = sorted(density)
+    at = sorted(density)  # a NumPy number finds its int's entry
     g = []
     for key in at:
         number = _one(f"{where}: density[{key}]", density[key])
@@ -510,6 +510,14 @@ def _checked(cell: Any, files: Any) -> _Checked:
     return _Checked(arrays, channels, rate, rest_mv)
 
 
+def _place(where: str, value: Any, n: int) -> int:
+    """One compartment of a stimulus, checked before Rust sees its size."""
+    at = _checks.whole(where, value)
+    if not 0 <= at < n:
+        raise ValueError(f"{where}={at} is not in 0..{n}")
+    return at
+
+
 def _stimulus(stim: Any, n: int) -> dict[str, Any]:
     """The stimulus keywords for the Rust side, each taken in as a cell is.
 
@@ -538,7 +546,7 @@ def _stimulus(stim: Any, n: int) -> dict[str, Any]:
         elif value is None and (name in _ARRAYS or name == "diff"):
             continue  # left out
         elif name in ("k", "k2"):
-            out[name] = _checks.whole(where, value)
+            out[name] = _place(where, value, n)
         elif name == "epsg":
             out[name] = tuple(_floats(where, value, 3, "EPSG number").tolist())
         elif name in _WHOLE_ARRAYS:
@@ -694,7 +702,9 @@ class General:
             )
         y0 = self._rest if y0 is None else self._state("y0", y0)
         if max_step is None:
-            max_step = 0.1 * float(edges[-1] - edges[0])
+            # without two edges there is none, which the Rust side refuses
+            ends = edges[[0, -1]].tolist() if len(edges) else [0.0, 0.0]
+            max_step = 0.1 * (ends[1] - ends[0])
         return _fast._plain(
             self._native.run_segments,
             edges.tolist(),

@@ -535,6 +535,7 @@ EVENTS = {
     "ev_e_rev": [0.0],
 }
 RAGGED = [[0.008], [0.008, 0.009], [0.008]]
+EPSG = {"stim_type": "EPSG", "start": 1.0, "stop": 2.0}
 WAYS_IN = {
     "a compartment of 0.9": (
         lambda: built(stim={**EVENTS, "ev_k": [0.9]}),
@@ -576,6 +577,11 @@ WAYS_IN = {
         lambda: built(stim={**EVENTS, "ev_t": None}),
         "go together: pass all seven or none",
     ),
+    "a compartment of a stimulus of 2**63": (
+        lambda: built(stim={**EPSG, "k": 2**63}),
+        "stim: k=9223372036854775808 is not in 0..3",
+    ),
+    "no edges": (lambda: built().run([]), "need two edges or more"),
     "bools for edges": (lambda: built().run([False, True]), "edges"),
     "text for edges": (lambda: built().run(["0.0", "1.0"]), "edges"),
     "a conversion for an edge": (
@@ -643,6 +649,12 @@ WAYS_IN = {
         "cell: channels[0] (na): density[0]",
     ),
 }
+
+
+def test_a_density_takes_numpys_whole_numbers_as_compartments():
+    at = {("channels", 0, "density"): {np.int64(0): 1.0}}
+    plain = {("channels", 0, "density"): {0: 1.0}}
+    assert np.array_equal(built(at).rest(), built(plain).rest())
 
 
 @pytest.mark.parametrize("way", WAYS_IN)
