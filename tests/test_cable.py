@@ -450,8 +450,7 @@ REVIEWED = [
     (
         lambda: _cable.split([SOMA, {**BRANCH, "role": "banana"}]),
         ValueError,
-        'section 2: role must be "soma", "dendrite" or "axon", got '
-        "'banana'",
+        'section 2: role must be "soma", "dendrite" or "axon", got \'banana\'',
     ),
     (
         lambda: _cable.split([SOMA, {**BRANCH, "role": 123}]),
