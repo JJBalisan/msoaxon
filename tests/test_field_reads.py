@@ -184,10 +184,6 @@ READS = {
         ["mem.morph", "shape.labels"],
     ),
     "_dispatch.py::_node": (ONCE, ["cell.node"]),
-    "_dispatch.py::describe": (
-        TEXT,
-        ["cell.membrane", "cell.morph", "cell.params", "mem.settings"],
-    ),
     "_dispatch.py::event_trials": (BUNDLE, ["morph.n"]),
     "_dispatch.py::response": (OWN_SYN, ["syn.events"]),
     "_fast.py::_build": (
@@ -380,6 +376,11 @@ READS = {
     "models.py::_membrane": (OTHER, ["_watch.key"]),
     # _resolve's reads, which each kind of cell now makes for itself (#619):
     # of the copy that _resolve hands it, as before
+    "models.py::_MultiKind.described": (
+        TEXT,
+        ["cell.membrane", "cell.morph", "mem.settings"],
+    ),
+    "models.py::_TwoKind.described": (TEXT, ["cell.params"]),
     "models.py::_MultiKind.resolve": (
         CELL,
         [
