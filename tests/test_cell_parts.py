@@ -430,3 +430,19 @@ def test_one_text_is_not_a_name_for_each_part(name):
         f"{name} must be a list of words, one for each part, got the one "
         f"text 'abcde' ({name} of tree())"
     )
+
+
+# --- review p609b ------------------------------------------------------------
+
+
+def test_rows_of_different_lengths_are_refused_in_words():
+    ragged = [[1.0], [2.0, 3.0], [4.0], [5.0], [6.0]]
+    assert refusal(lambda: multi.tree(**parts_of(FIVE, sa=ragged))) == (
+        "sa must be numbers in one row, got rows of different lengths "
+        "(sa of tree())"
+    )
+
+
+def test_the_docstring_of_tree_names_the_labels_that_membrane_reads():
+    text = " ".join(multi.tree.__doc__.split())
+    assert '"internode"' in text and "axon_rest" in text

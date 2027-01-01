@@ -314,7 +314,7 @@ def test_parents_that_form_no_tree_are_refused_here_too():
     ("change", "said"),
     [
         # 100 um given in cm, and in m
-        ({"L": [20.0, 0.01, 50.0]}, "L of part 2 is 0.01 um, outside 0.1 to"),
+        ({"L": [20.0, 0.01, 50.0]}, "L of part 2 is 0.01 um, outside 0.02 to"),
         ({"diam": [20.0, 2e-4, 4.0]}, "diam of part 2 is 0.0002 um, outside"),
         # 20 um given in nm
         ({"diam": [20000.0, 2.0, 4.0]}, "diam of part 1 is 20000.0 um"),
@@ -325,7 +325,9 @@ def test_parents_that_form_no_tree_are_refused_here_too():
         ({"cm": 100.0}, "cm of part 1 is 100.0 uF/cm^2, outside 0.001 to 10"),
         # 120 mS/cm^2 given as if S/cm^2
         ({"gbar_na": 120.0}, "gbar_na of part 1 is 120.0 S/cm^2, outside 0"),
-        ({"gbar_lk": [0.0002, 0.0002, 3.0]}, "gbar_lk of part 3 is 3.0 S/cm^2"),
+        ({"gbar_lk": [0.0002, 0.0002, 12.0]}, "gbar_lk of part 3 is 12.0 S/cm"),
+        # 1 uF/cm^2 given in F/cm^2
+        ({"cm": 1e-6}, "cm of part 1 is 1e-06 uF/cm^2, outside 0.0001 to 10"),
     ],
 )
 def test_a_value_far_from_any_neuron_s_gets_a_warning(change, said):
@@ -364,3 +366,77 @@ def test_values_that_are_no_plain_numbers_are_refused():
         built(diam=["20", "2", "4"])
     with pytest.raises(TypeError, match="^Ra must be"):
         built(Ra=True)
+
+
+# --- review p609b ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"gbar_na": 3.0},  # a mammalian node of Ranvier (McIntyre et al 2002)
+        {"diam": [800.0, 500.0, 4.0]},  # a squid giant axon, an Aplysia soma
+        {"diam": [20.0, 2.0, 0.04]},  # the neck of a dendritic spine
+        {"cm": 0.0005},  # a thick myelin sheath
+        {"L": [20.0, 0.05, 50.0]},  # a node of Ranvier in 20 parts
+    ],
+)
+def test_the_parts_of_real_neurons_get_no_warning(change):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        built(**change)
+
+
+def test_no_part_at_all_is_refused_in_words_that_name_the_lengths():
+    text = refusal(
+        lambda: multi.cylinders(
+            parents=[], L=[], diam=[], Ra=100.0, cm=1.0, gbar_lk=0.0002
+        )
+    )
+    assert text == (
+        "L must have one number for each part, 1 at least, got shape (0,) "
+        "(L of cylinders())"
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["L", "diam", "Ra", "cm", "gbar_na", "gbar_lk"]
+)
+def test_none_is_no_number(name):
+    with pytest.raises(TypeError) as caught:
+        built(**{name: None})
+    assert str(caught.value) == (
+        f"{name} must be numbers, got None ({name} of cylinders())"
+    )
+
+
+@pytest.mark.parametrize("name", ["L", "diam", "Ra", "gbar_na"])
+def test_rows_of_different_lengths_are_refused_in_words(name):
+    assert refusal(lambda: built(**{name: [[1.0], [2.0, 3.0]]})) == (
+        f"{name} must be numbers in one row, got rows of different lengths "
+        f"({name} of cylinders())"
+    )
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        # an area beyond the largest double
+        (
+            {"L": [1e300, 100.0, 50.0], "diam": [1e300, 2.0, 4.0]},
+            "sa must be finite, got inf",
+        ),
+        # a part so thin that nothing flows along it
+        ({"diam": [20.0, 1e-200, 4.0]}, "g_ax must be > 0, got 0.0"),
+        ({"gbar_na": 1e308}, "g_na must be finite, got inf"),
+        ({"cm": 1e-322}, "cap must be > 0, got 0.0"),
+    ],
+)
+def test_what_is_made_is_checked_as_tree_checks_it(change, said):
+    # a finite value can give one that tree() refuses: said here already
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        text = refusal(lambda: built(**change))
+    assert text.startswith(said), text
+    assert text.endswith("of cylinders())")

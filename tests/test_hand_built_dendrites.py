@@ -194,8 +194,9 @@ def test_spiking_refuses_a_run_of_a_shorter_cell():
     assert x.shape[1] == 49  # 7 voltages and 42 gates
     assert refusal(lambda: spiking.spiking(x, 10.0, "multi")) == (
         "x has 49 columns, which is no run of the default layout: that "
-        "has 45 columns for its voltages alone, or 315 and more with the "
-        "gates. The first 45 columns are read as the voltages of the "
+        "has 45 columns for its voltages alone, or 7, 8 or 9 for each of "
+        "45 compartments and more with the gates. The first 45 columns are "
+        "read as the voltages of the "
         "default chain, and of a shorter cell some would be gates"
     )
 
@@ -462,3 +463,9 @@ def test_the_last_node_of_a_hillock_cell_with_dendrites_has_the_axon_s_curve():
     assert np.all(a[1:46] == a[1])
     assert a[45] == pytest.approx(1 / (1 + np.exp(3.0)), abs=1e-12)
     assert a[46] == a[47] == a[0] != a[1]
+
+
+def test_the_refusal_of_a_width_above_315_does_not_say_315_and_more():
+    text = refusal(lambda: spiking.spiking(np.zeros((4, 320)), 10.0, "multi"))
+    assert "315 and more" not in text
+    assert "7, 8 or 9 for each of 45 compartments and more" in text
