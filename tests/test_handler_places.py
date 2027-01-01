@@ -35,6 +35,7 @@ import tempfile
 import threading
 import types
 import warnings
+from concurrent import futures
 
 import numpy as np
 import pytest
@@ -46,6 +47,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _parallel,
     _solve,
     _watch,
     coincidence,
@@ -64,7 +66,7 @@ from msoaxon import (
 )
 
 HOME = pathlib.Path(msoaxon.__file__).parent
-POOL = "another lane's file (#372, #607): not changed here, see the report"
+WATCHER = "only in a worker's thread that waits for its owner's end"
 
 # catches without the call: "file:function:classes" -> why
 EXEMPT = {
@@ -72,15 +74,16 @@ EXEMPT = {
         "batch's contract, with a test: any Exception of a row becomes "
         "the row's text (test_batch_gets_a_callers_runtime_error...)"
     ),
-    "_parallel.py:_runs:ProcessLookupError": POOL,
-    "_parallel.py:_runs:OSError": POOL,
-    "_parallel.py:_map:(RuntimeError, ConnectionError, EOFError)": POOL,
-    "_parallel.py:_map_tasks:BaseException": POOL,
-    "_parallel.py:_Pool.submit:Exception": POOL,
-    "_parallel.py:_Pool.shutdown:(OSError, TypeError)": POOL,
-    "_parallel.py:_Deferred._run:KeyboardInterrupt": POOL,
-    "_parallel.py:_sendable:Exception": POOL,
-    "_parallel.py:_as_they_end:Exception": POOL,
+    "_parallel.py:_runs:ProcessLookupError": WATCHER,
+    "_parallel.py:_runs:OSError": WATCHER,
+    "_parallel.py:_Pool.shutdown:(OSError, TypeError)": (
+        "the pool must end first: it is shut down again, and only then "
+        "is a handler's error raised as it is (test_pool_direct.py)"
+    ),
+    "_parallel.py:_Deferred._run:KeyboardInterrupt": (
+        "it raises the same error again, and first notes that the worker "
+        "was interrupted, so that the tasks queued for it end at once (#349)"
+    ),
 }
 
 
@@ -693,7 +696,34 @@ def _version_tour():
             plotting.version.cache_clear()
 
 
+def _rebound_tour():
+    """Asks what goes to a worker while a constant has another value."""
+    (module, name), base = next(
+        (key, value)
+        for key, value in _watch._baseline.items()
+        if type(value) is float
+    )
+    with _watch.unlocked():
+        setattr(sys.modules[module], name, base + 1.0)
+        try:
+            _parallel._sendable()
+        finally:
+            setattr(sys.modules[module], name, base)
+
+
+def _pool_tour():
+    """Both ways to run tasks on a pool, and a task sent to msoaxon's own."""
+    _parallel._only_own(abs, [-1])
+    with futures.ThreadPoolExecutor(1) as pool:
+        msoaxon.map_tasks(abs, [-1], executor=pool)
+        _parallel._map_tasks(abs, [-1], executor=pool, each=abs)
+    with _parallel.process_pool(1) as pool:
+        pool.submit(abs, -1).result()
+
+
 TOURS |= {
+    "a pool": _pool_tour,
+    "a constant to send": _rebound_tour,
     "the version": _version_tour,
     "a constant set": _constant_tour,
     "halving in Python": _halving_tour,
