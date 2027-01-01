@@ -84,6 +84,7 @@ MAX_BYTES = 65536  # of a file: today's largest is under 4,000
 MAX_ITEMS = 8  # versions, gates, terms of a sum, terms and powers of open
 IONS = ("na", "k", "nonspecific")
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_LONG = 15  # digits: a longer whole number is read as a float
 _MAX_EXP = 650.0  # where exponents stop growing, as constants._MAX_EXP
 # where a gate's curves are checked [mV], and what a time constant may be
 # [ms]: the range and the limits of constants.two_gate_h
@@ -138,6 +139,14 @@ class ChannelFileError(ValueError):
     """A channel file is refused: the file, the field, then what is wrong."""
 
 
+def _show(x: Any) -> str:
+    """Returns x for a message: short, whatever it is."""
+    if isinstance(x, int) and abs(x) >= 10**_LONG:
+        return f"a whole number of more than {_LONG} digits"
+    text = repr(x)
+    return text if len(text) <= 60 else f"{text[:57]}..."
+
+
 def _fields(
     obj: Any, where: str, needed: tuple, allowed: tuple | None = ()
 ) -> dict:
@@ -146,7 +155,7 @@ def _fields(
     With allowed None, any other field may be there: the caller checks them.
     """
     if not isinstance(obj, dict):
-        raise ChannelFileError(f"{where}: must be an object, got {obj!r}")
+        raise ChannelFileError(f"{where}: must be an object, got {_show(obj)}")
     for key in obj if allowed is not None else ():
         if key not in needed and key not in allowed:
             units = [k for k in (*needed, *allowed) if k.startswith(f"{key}_")]
@@ -161,13 +170,13 @@ def _fields(
 def _number(x: Any, where: str, bounds: tuple, size: bool = False) -> float:
     """Returns x as a float within bounds; with size, its size is."""
     if isinstance(x, bool) or not isinstance(x, (int, float)):
-        raise ChannelFileError(f"{where}: must be a number, got {x!r}")
+        raise ChannelFileError(f"{where}: must be a number, got {_show(x)}")
     low, high = bounds[:2]
     # a whole number too large for a float is beyond every bound
     if not low <= (abs(x) if size else x) <= high:
         raise ChannelFileError(
             f"{where}: must be between {low:g} and {high:g}"
-            f"{' in size, of either sign' * size}, got {x!r}"
+            f"{' in size, of either sign' * size}, got {_show(x)}"
         )
     return float(x)
 
@@ -177,7 +186,8 @@ def _text(obj: dict, key: str, where: str) -> str:
     x = obj[key]
     if not isinstance(x, str) or not 0 < len(x) <= 2000:
         raise ChannelFileError(
-            f"{where}{key}: must be text of 1 to 2,000 characters, got {x!r}"
+            f"{where}{key}: must be text of 1 to 2,000 characters, got "
+            f"{_show(x)}"
         )
     return x
 
@@ -208,7 +218,8 @@ def _choice(obj: dict, key: str, where: str, table: Any) -> Any:
     kind = obj[key]
     if not isinstance(kind, str) or kind not in table:
         raise ChannelFileError(
-            f"{where}.{key}: must be one of {', '.join(table)}, got {kind!r}"
+            f"{where}.{key}: must be one of {', '.join(table)}, got "
+            f"{_show(kind)}"
         )
     return kind
 
@@ -411,7 +422,7 @@ def _version(obj: Any, where: str) -> Version:
             if type(power) is not int or not 1 <= power <= MAX_ITEMS:
                 raise ChannelFileError(
                     f"{at}[{i}].powers.{name}: must be a whole number from 1 "
-                    f"to {MAX_ITEMS}, got {power!r}"
+                    f"to {MAX_ITEMS}, got {_show(power)}"
                 )
         terms.append((weight, tuple(powers.items())))
     if sum(weight for weight, _ in terms) > 1.0 + 1e-9:
@@ -430,16 +441,16 @@ def _channel(data: Any) -> Channel:
     _fields(data, "", (*needed, "versions"), ("notes", "why", "reversal_mv"))
     if data["format"] != FORMAT:
         raise ChannelFileError(
-            f"format: must be {FORMAT!r}, got {data['format']!r}"
+            f"format: must be {FORMAT!r}, got {_show(data['format'])}"
         )
     if type(data["version"]) is not int or data["version"] != VERSION:
         raise ChannelFileError(
             f"version: this reader knows version {VERSION}, got "
-            f"{data['version']!r}"
+            f"{_show(data['version'])}"
         )
     name = _text(data, "name", "")
     if not _NAME.fullmatch(name):
-        raise ChannelFileError(f"name: must be a name, got {name!r}")
+        raise ChannelFileError(f"name: must be a name, got {_show(name)}")
     ion = _choice(data, "ion", "", IONS)
     own = ion == "nonspecific"
     if own != ("reversal_mv" in data):
@@ -498,6 +509,13 @@ def _constant(text: str) -> None:
     raise ChannelFileError(f": {text} is not a number of JSON")
 
 
+def _whole(text: str) -> int | float:
+    # int() refuses more than 4300 digits with a ValueError of its own. No
+    # field needs more than _LONG: a longer one is read as a float, which
+    # its field then refuses by name.
+    return int(text) if len(text) <= _LONG else float(text)
+
+
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out = dict(pairs)
     if len(out) != len(pairs):
@@ -513,7 +531,8 @@ def load(path: str | pathlib.Path) -> Channel:
     Args:
         path: The file: JSON in UTF-8 of at most MAX_BYTES, in which no key
             is there twice, no number is NaN or infinite and nothing is
-            nested deeper than Python's decoder goes.
+            nested deeper than Python's decoder goes. A whole number of
+            more than 15 digits is read as a float.
 
     Returns:
         The channel.
@@ -530,6 +549,7 @@ def load(path: str | pathlib.Path) -> Channel:
         data = json.loads(
             raw.decode("utf-8"),
             parse_constant=_constant,
+            parse_int=_whole,
             object_pairs_hook=_pairs,
         )
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
