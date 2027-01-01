@@ -307,3 +307,24 @@ def test_a_kind_that_says_no_more_is_named_by_its_class(wrapped):
         "Wrapped(v0=-60.0, node=5), model_type='active-full', tol=1e-08, "
         "r1=9.0, x=1"
     )
+
+
+def test_the_voltage_before_a_step_is_read_where_the_kind_says(kind_of):
+    t = np.array([0.0, somatic.START, 20.0])
+    x = np.array([[-61.0], [-62.0], [-63.0]])
+    moving = models._resolve(kind_of(WrappedKind))  # the kind says nothing
+    assert somatic._rest(moving, t, x) == -62.0
+    still = models._resolve(kind_of(NoAxonKind))
+    assert somatic._rest(still, t, x) == -60.0
+
+
+def test_an_event_enters_where_the_kind_says(kind_of):
+    class FarKind(WrappedKind):
+        def site(self, node):
+            return node + 10
+
+    kind_of(FarKind)
+    events = [dataclasses.replace(EVENTS[0], node=3)]
+    assert coincidence._events_pair(events, "wrapped")[1:] == (13, None)
+    assert coincidence._events_pair(events, "two")[1:] == (2, None)
+    assert coincidence._events_pair(events, "multi")[1:] == (3, None)
