@@ -458,17 +458,17 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> tuple[str, ...]:
         return ()  # _run says what a cell is
     exact = type(cell) is kind.cls
     fields = {field.name for field in dataclasses.fields(kind.cls)}
+    if exact and "model_type" in kw and "model_type" not in fields:
+        # a Multi's and a Two's, not a Cell's
+        raise TypeError(
+            "msoaxon.run() got an unexpected keyword argument 'model_type': "
+            f"a {kind.cls.__name__} has no model_type"
+        )
     own = {
         name: f"{kind.cls.__name__}({name}={models._code(kw[name])})"
         for name in (("tol", "model_type") if exact else ()) + ("v0", "node")
         if name in kw
     }
-    for name in own:
-        if name not in fields:  # a Multi's and a Two's, not a Cell's
-            raise TypeError(
-                f"msoaxon.run() got an unexpected keyword argument {name!r}: "
-                f"a {kind.cls.__name__} has no {name}"
-            )
     held: tuple[str, ...] = ()
     if exact:
         held, places = kind.owned(cell)
