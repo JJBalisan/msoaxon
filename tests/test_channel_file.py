@@ -691,3 +691,82 @@ def test_a_refused_gate_is_told_what_to_change(gate, said):
         _channel_file.parse(changed(X, gate), "example.json")
     assert said in str(error.value)
     assert "from -200 to 100 mV" in str(error.value)
+
+
+# --- the formula is the documented one over the whole range -----------------
+
+
+def test_a_midpoint_is_inside_the_range_of_the_curves():
+    # with one at 200 mV and a slope of 0.5 mV, an exponent passed 650 at
+    # -200 mV and was held there: exp(-650) where the formula has exp(-800)
+    for f in (SIGMOID, LINOID, exponential(1.0, -40.0, 5.0), gaussian(0, 1)):
+        for mid in (100.001, 200.0, -200.001):
+            with pytest.raises(_channel_file.ChannelFileError) as error:
+                gate = {"mode": "inf_tau", "inf": SIGMOID, "tau_ms": f}
+                gate["tau_ms"] = {**f, "mid_mv": mid}
+                _channel_file.parse(changed(X, gate), "example.json")
+            assert "x.tau_ms.mid_mv: must be between -200 and 100" in str(
+                error.value
+            )
+
+
+@pytest.mark.parametrize("slope", [0.5, -0.5])
+@pytest.mark.parametrize("mid", [LOW, HIGH])
+def test_no_exponent_is_held_back_inside_the_range(mid, slope):
+    v = np.array([LOW, HIGH])
+    x = (v - mid) / slope  # up to 600 in size
+    with np.errstate(all="raise"):
+        got = _channel_file.value(exponential(3.0, mid, slope), v)
+        assert np.array_equal(got, 3.0 * np.exp(x))
+        f = {**LINOID, "mid_mv": mid, "slope_mv": slope}
+        got = _channel_file.value(f, v)
+    with np.errstate(invalid="ignore"):
+        want = np.where(x == 0, 1.0, x / -np.expm1(-x))
+    np.testing.assert_allclose(got, 0.001 * slope * want, rtol=1e-15)
+
+
+# --- what parse() is given need not be from a JSON file ---------------------
+
+
+@pytest.mark.parametrize(
+    "key",
+    [1, 10**5000, None, ("a", "b")],
+    ids=["whole", "huge", "none", "tuple"],
+)
+@pytest.mark.parametrize(
+    "path",
+    [(), ("versions",), GATES, (*X, "inf"), (*OPEN, 0, "powers")],
+    ids=lambda path: str(path[-1]) if path else "top",
+)
+def test_a_key_that_is_not_text_is_refused(path, key):
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.parse(changed((*path, key), {}), "example.json")
+    field = ".".join(str(part) for part in path[-1:])
+    assert str(error.value).startswith("example.json: ")
+    assert (
+        f"{field}: the key " in str(error.value) and len(str(error.value)) < 200
+    )
+
+
+@pytest.mark.parametrize(
+    ("scale", "factor"),
+    [
+        ({"kind": "times", "value": 4.0}, 4.0),
+        ({"kind": "over", "value": 4.0}, 0.25),
+        (
+            {"kind": "q10", "q10": 2.0, "measured_c": 25.0, "target_c": 35.0},
+            0.5,
+        ),
+    ],
+    ids=["times", "over", "q10"],
+)
+def test_each_kind_of_tau_scale(scale, factor):
+    gate = {"mode": "inf_tau", "inf": SIGMOID, "tau_ms": constant(3.0)}
+    plain = _channel_file.parse(changed(X, gate), "example.json")
+    gate["tau_scale"] = scale
+    scaled = _channel_file.parse(changed(X, gate), "example.json")
+    assert plain.version().gates["x"].tau_ms(-60.0) == 3.0
+    assert scaled.version().gates["x"].tau_ms(-60.0) == 3.0 * factor
+    assert np.array_equal(
+        scaled.version().gates["x"].tau_ms(V), 6 * [3 * factor]
+    )
