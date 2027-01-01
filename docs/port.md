@@ -490,8 +490,12 @@ the plain value. For the fields of input objects it is tested by cases.
 ### What a run costs
 
 **The cost of a run** grows about as `t_end / max_step`: the solver chooses its
-own steps up to `max_step`, and a run that stops on a spike ends early. Nothing
-limits it, so a very small `max_step` runs for a very long time.
+own steps up to `max_step`, and a run that stops on a spike ends early. A run
+keeps every step. So a `max_step` that needs more than 10 million steps for the
+run's length (`t_end / max_step`) is a `ValueError`, raised before the run
+starts: `max_step=1e-9` with a `t_end` of 20 ms is refused. The default runs
+take some hundred to some thousand steps. A fast sine or a small `tol` can
+still make a run take very many steps: nothing limits those.
 
 ## When there is no result
 

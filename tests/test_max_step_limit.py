@@ -109,16 +109,12 @@ ENTRIES = {
         Multi(), 100.0, max_step=TINY
     ),
     "a search": lambda: somatic.rheobase_current(Two(), max_step=TINY),
-    "a search, Multi": lambda: somatic.rheobase_current(
-        Multi(), max_step=TINY
-    ),
-    "ap_amplitude": lambda: somatic.ap_amplitude(Two(), max_step=TINY),
+    "a search, Multi": lambda: somatic.rheobase_current(Multi(), max_step=TINY),
+    "ap_amplitude": lambda: somatic.ap_amplitude(Two(), 3000.0, max_step=TINY),
     "passive_response": lambda: measure.passive_response(
         Two(), n_grid=2001, max_step=TINY
     ),
-    "train_resistance": lambda: measure.train_resistance(
-        Two(), max_step=TINY
-    ),
+    "train_resistance": lambda: measure.train_resistance(Two(), max_step=TINY),
     "soma_impedance": lambda: resonance.soma_impedance(
         Two(), 200.0, max_step=TINY
     ),
@@ -182,7 +178,7 @@ def test_a_pools_worker_refuses_before_the_solver():
     assert all("more than 10 million" in text for text in texts), texts
 
 
-# --- nothing else changes ------------------------------------------------------
+# --- nothing else changes -----------------------------------------------------
 
 
 @pytest.mark.parametrize("model", [multi.mso_axon, two.two_cpt])

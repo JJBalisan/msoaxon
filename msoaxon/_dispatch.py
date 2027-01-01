@@ -613,8 +613,9 @@ def run(
             not scale its inputs by compartment area.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
             cost of a run grows about as t_end / max_step (the solver
-            chooses its steps, and a stop on a spike ends it early), and
-            nothing limits it: a max_step of 1e-7 ms takes hours. A Two
+            chooses its steps, and a stop on a spike ends it early). A
+            max_step that needs more than 10 million steps for t_end is
+            a ValueError, raised before the run starts. A Two
             needs a number for max_step; None is a Multi's default.
             stop_on_spike is watched from t = 0, so a cell that fires
             with no input stops before its stimulus (see mso_axon).

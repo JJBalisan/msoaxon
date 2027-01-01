@@ -1537,7 +1537,8 @@ def two_cpt(
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
             t_end, and never None. The cost of a run grows about as
-            t_end / max_step, and nothing limits it.
+            t_end / max_step: more than 10 million is a ValueError,
+            raised before the run starts.
         stop_when_settled: With stop_on_spike, also stop once the run
             has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
