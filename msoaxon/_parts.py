@@ -319,6 +319,21 @@ def _open(path: pathlib.Path) -> Any:
     return path.open("rb")
 
 
+def _written(path: pathlib.Path, data: bytes) -> None:
+    """Writes data to path, whole or not at all.
+
+    First to a draft beside it, which then takes its place: a file that
+    was there is replaced only by the complete new one.
+    """
+    draft = path.with_name(f".{secrets.token_hex(8)}.tmp")
+    try:
+        with draft.open("xb") as f:
+            f.write(data)
+        os.replace(draft, path)
+    finally:
+        draft.unlink(missing_ok=True)
+
+
 def _damaged(path: pathlib.Path) -> ValueError:
     return ValueError(
         f"{path} is damaged, or belongs to another batch or part. Move it "
@@ -372,13 +387,7 @@ class _Part:
             raise ValueError("too many morphologies in a part: use more parts")
         self.folder.mkdir(parents=True, exist_ok=True)
         if not path.exists() and not path.is_symlink():
-            draft = self.folder / f".{secrets.token_hex(8)}.tmp"
-            try:
-                with draft.open("xb") as f:
-                    f.write(data + self.body)
-                os.replace(draft, path)
-            finally:
-                draft.unlink(missing_ok=True)
+            _written(path, data + self.body)
         there = _Part.read(self.folder, self.says["part"])
         _same(self.says, there.says, path)
         return there

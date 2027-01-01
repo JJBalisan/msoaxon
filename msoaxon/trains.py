@@ -5,26 +5,33 @@ population, in ms. crossing_times reads them from a run: a spike is counted
 by the package's one spike rule (spiking.spike_indices: the site rises
 `criterion` mV above the soma, and counts again once it has been below the
 soma), and its time is where a cubic through the four nearest samples
-crosses the criterion. So the time does not depend on where the solver's
-steps fall, to well under a microsecond (tests/test_trains.py).
+crosses the criterion. So the time depends little on where the solver's
+steps fall: it moved by under a microsecond at a tenth of the tolerance
+in every case tried, most for a cell that barely fires (docs/networks.md).
 
 Files. save and load take two formats, chosen by the file's ending:
 
 - `.csv`: the header `source,population,time_ms`, then one row for each
-  spike. A source without spikes has one row with an empty time.
-- `.npz`: NumPy's, with `source` and `population` (one text for each
-  train), `count` (its number of spikes) and `time_ms` (all times, train
-  after train).
+  spike, its time as repr writes a float. A source without spikes has one
+  row with an empty time, and no other.
+- `.npz`: as numpy.savez writes it, with `source` and `population` (one
+  text for each train), `count` (its number of spikes, int64) and
+  `time_ms` (all times, train after train, float64).
 
 The unit is in the name `time_ms`. A file without that name is refused:
 nothing else says what its numbers mean. A file is input that msoaxon does
 not trust. load checks its size, its names, its types and every time before
-it returns, and never reads pickled data (`allow_pickle=False`).
+it returns. It never reads pickled data: it reads an array's header itself
+and takes the data only if the type and the size are right (_array). A
+name is kept as it is, also one that a spreadsheet would read as a formula.
 """
 
 import csv
 import dataclasses
+import io
 import os
+import pathlib
+import re
 import zipfile
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -32,11 +39,17 @@ from typing import Any
 import numpy as np
 from scipy import optimize
 
-from msoaxon import _checks, _common, spiking
+from msoaxon import _checks, _common, _parts, spiking
+from msoaxon._removed import register as _register
+
+_register(__name__)  # batch_part saves a Train
 
 # the columns of a CSV file and the arrays of an .npz file
 CSV_COLUMNS = ("source", "population", "time_ms")
 NPZ_ARRAYS = ("count", "population", "source", "time_ms")
+# a time as save writes it (repr of a float): no sign but "-", no spaces,
+# no digits but 0 to 9
+_TIME = re.compile(r"-?[0-9]+(\.[0-9]+)?(e[-+][0-9]+)?")
 # What load refuses beyond, so that a wrong or hostile file cannot fill the
 # memory. These are limits of the file format, not of the science: a file
 # of 64 MiB holds about two million spikes as text.
@@ -132,7 +145,8 @@ def _cubic(us: Sequence[float], ys: Sequence[float], u: float) -> float:
 def _crossing(t: np.ndarray, rise: np.ndarray, i: int) -> float:
     """The time in (t[i - 1], t[i]] at which `rise` passes through 0.
 
-    rise[i] > 0. The curve is the cubic through the four samples around
+    rise[i - 1] <= 0 < rise[i], and the time is t[i - 1] itself if
+    rise[i - 1] is 0. The curve is the cubic through the four samples around
     the step, or the line through its two ends where the run has fewer
     samples there or two of them at one time (a restart). The time is
     t[i] itself where nothing is crossed in the step: at the run's first
@@ -149,7 +163,8 @@ def _crossing(t: np.ndarray, rise: np.ndarray, i: int) -> float:
     ys = rise[lo:hi].tolist()
     # the curve is exactly rise[i - 1] at 0 and rise[i] at 1: a root is there
     u = optimize.brentq(lambda u: _cubic(us, ys, u), 0.0, 1.0, xtol=1e-14)
-    return float(t[i - 1] + u * step)
+    # rounding can put the sum one step outside its ends
+    return float(min(max(t[i - 1] + u * step, t[i - 1]), t[i]))
 
 
 def crossing_times(
@@ -174,7 +189,10 @@ def crossing_times(
         criterion: The spike criterion: site - soma [mV].
 
     Returns:
-        The spike times [ms], rising; empty if there is none.
+        The spike times [ms], rising; empty if there is none. Two
+        spikes have one time only in a run with three samples or more
+        at one time, which no solver here makes: a Train refuses
+        them.
 
     Raises:
         ValueError: If site is not a column of x from 2 up, criterion is
@@ -235,7 +253,9 @@ def save(path: str | os.PathLike, trains: Iterable[Train]) -> None:
     """Writes trains to a .csv or an .npz file, as the name ends.
 
     The times are written in full, so load returns the same floats. See
-    the module's docstring for the two formats.
+    the module's docstring for the two formats. The file is written
+    whole or not at all: one that exists is replaced only by a complete
+    new one.
 
     Args:
         path: The file; one that exists is replaced.
@@ -245,29 +265,31 @@ def save(path: str | os.PathLike, trains: Iterable[Train]) -> None:
         ValueError: For another ending, a source that is twice in one
             population, or more trains or spikes than a file holds.
         TypeError: For what is no Train.
+        OSError: If the file cannot be written; an old file is then as
+            it was.
     """
     trains = _trains(trains)
     if _format(path) == "npz":
         times = [time for train in trains for time in train.times_ms]
-        with open(path, "wb") as file:
-            np.savez(
-                file,
-                source=np.array([train.source for train in trains], dtype=str),
-                population=np.array(
-                    [train.population for train in trains], dtype=str
-                ),
-                count=np.array(
-                    [len(train.times_ms) for train in trains], np.int64
-                ),
-                time_ms=np.array(times, dtype=np.float64),
-            )
+        data = io.BytesIO()
+        np.savez(
+            data,
+            source=np.array([train.source for train in trains], dtype=str),
+            population=np.array(
+                [train.population for train in trains], dtype=str
+            ),
+            count=np.array([len(train.times_ms) for train in trains], "<i8"),
+            time_ms=np.array(times, dtype="<f8"),
+        )
+        _parts._written(pathlib.Path(path), data.getvalue())
         return
-    with open(path, "w", encoding="utf-8", newline="") as file:
-        writer = csv.writer(file, lineterminator="\n")
-        writer.writerow(CSV_COLUMNS)
-        for train in trains:
-            for time in map(repr, train.times_ms) if train.times_ms else ("",):
-                writer.writerow((train.source, train.population, time))
+    text = io.StringIO(newline="")
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(CSV_COLUMNS)
+    for train in trains:
+        for time in map(repr, train.times_ms) if train.times_ms else ("",):
+            writer.writerow((train.source, train.population, time))
+    _parts._written(pathlib.Path(path), text.getvalue().encode("utf-8"))
 
 
 def _refuse(path: Any, why: str) -> ValueError:
@@ -283,7 +305,9 @@ def _no_unit(path: Any, names: Iterable[str]) -> ValueError:
 
 
 def _load_csv(path: Any) -> tuple[Train, ...]:
+    """Reads a CSV file's rows; Train checks the names and the times."""
     times: dict[tuple[str, str], list[float]] = {}
+    silent, spikes = set(), 0
     with open(path, encoding="utf-8", newline="") as file:
         rows = csv.reader(file, strict=True)
         try:
@@ -297,66 +321,121 @@ def _load_csv(path: Any) -> tuple[Train, ...]:
             for number, row in enumerate(rows, start=2):
                 if len(row) != 3:
                     raise _refuse(path, f"row {number} has {len(row)} fields")
-                if number - 1 > MAX_SPIKES:
-                    raise _refuse(path, f"more than {MAX_SPIKES} rows")
-                train = times.setdefault((row[0], row[1]), [])
-                if row[2]:
-                    train.append(float(row[2]))
-                elif train:
+                key, time = (row[0], row[1]), row[2]
+                if key in silent or (not time and key in times):
                     raise _refuse(
-                        path, f"row {number} has no time, but its source fired"
+                        path,
+                        f"row {number}: a source has either one row with "
+                        "no time or a row for each spike",
+                    )
+                if not time:
+                    silent.add(key)
+                elif not _TIME.fullmatch(time):
+                    raise _refuse(
+                        path,
+                        f"row {number}: {time!r} is no time as save writes one",
+                    )
+                else:
+                    spikes += 1
+                train = times.setdefault(key, [])
+                if time:
+                    train.append(float(time))
+                if spikes > MAX_SPIKES or len(times) > MAX_TRAINS:
+                    raise _refuse(
+                        path,
+                        f"more than {MAX_SPIKES} spikes or more than "
+                        f"{MAX_TRAINS} trains",
                     )
         except (csv.Error, UnicodeDecodeError) as error:
             raise _refuse(path, str(error)) from None
-        except ValueError as error:
-            if "is no file of spike times" in str(error):
-                raise
-            raise _refuse(path, f"row {number}: {error}") from None
     return tuple(Train(*key, value) for key, value in times.items())
 
 
+def _array(
+    packed: zipfile.ZipFile, info: zipfile.ZipInfo, kind: str, most: int
+) -> np.ndarray:
+    """Reads one array of an .npz file, its header checked first.
+
+    NumPy's own reader makes an array of the size that the header says
+    before it reads any data. Here the header is read alone (no code of
+    it runs: it is a literal), and the data only if the array is
+    one-dimensional, of the type `kind` ("<i8", "<f8", or "<U" for text
+    of 1 to MAX_NAME characters), of at most `most` entries, and exactly
+    as long as the member.
+
+    Raises:
+        ValueError: For anything else.
+    """
+    with packed.open(info) as member:
+        version = np.lib.format.read_magic(member)
+        if version not in ((1, 0), (2, 0)):
+            raise ValueError(f"an array of format {version}")
+        first = version == (1, 0)
+        read = np.lib.format.read_array_header_1_0
+        if not first:
+            read = np.lib.format.read_array_header_2_0
+        shape, _, dtype = read(member)
+        size = dtype.itemsize
+        text = kind == "<U" and 4 <= size <= 4 * MAX_NAME
+        if not (
+            len(shape) == 1
+            and shape[0] <= most
+            and (dtype.str == kind or (text and dtype.str.startswith("<U")))
+            and member.tell() + shape[0] * size == info.file_size
+        ):
+            raise ValueError(
+                f"{info.filename} must be one-dimensional, of type {kind}, "
+                f"with at most {most} entries and nothing after them; its "
+                f"header says {dtype.str} and {shape}"
+            )
+        data = member.read(shape[0] * size)
+    if len(data) != shape[0] * size:
+        raise ValueError(f"{info.filename} is cut off")
+    return np.frombuffer(data, dtype)
+
+
 def _load_npz(path: Any) -> tuple[Train, ...]:
+    """Reads an .npz file's arrays; Train checks the names and the times."""
+    kinds = {
+        "count": ("<i8", MAX_TRAINS),
+        "population": ("<U", MAX_TRAINS),
+        "source": ("<U", MAX_TRAINS),
+        "time_ms": ("<f8", MAX_SPIKES),
+    }
     try:
         with zipfile.ZipFile(path) as packed:
-            members = packed.infolist()
-    except zipfile.BadZipFile as error:
+            members = {m.filename: m for m in packed.infolist()}
+            names = sorted(m.filename for m in packed.infolist())
+            if "time_ms.npy" not in names:
+                raise _no_unit(path, names)
+            if names != [f"{name}.npy" for name in NPZ_ARRAYS]:
+                raise _refuse(
+                    path, f"its arrays must be {NPZ_ARRAYS}, got {names}"
+                )
+            if sum(m.file_size for m in members.values()) > MAX_BYTES:
+                raise _refuse(
+                    path, f"its arrays are larger than {MAX_BYTES} bytes"
+                )
+            count, population, source, time_ms = (
+                _array(packed, members[f"{name}.npy"], *kinds[name])
+                for name in NPZ_ARRAYS
+            )
+    except (OSError, zipfile.BadZipFile, EOFError, SyntaxError) as error:
         raise _refuse(path, str(error)) from None
-    names = sorted(m.filename.removesuffix(".npy") for m in members)
-    if "time_ms" not in names:
-        raise _no_unit(path, names)
-    if names != list(NPZ_ARRAYS):
-        raise _refuse(path, f"its arrays must be {NPZ_ARRAYS}, got {names}")
-    if sum(m.file_size for m in members) > MAX_BYTES:
-        raise _refuse(path, f"its arrays are larger than {MAX_BYTES} bytes")
-    try:
-        with np.load(path, allow_pickle=False) as data:
-            arrays = {name: data[name] for name in NPZ_ARRAYS}
-    except (ValueError, OSError, zipfile.BadZipFile, EOFError) as error:
-        raise _refuse(path, str(error)) from None
-    count, time_ms = arrays["count"], arrays["time_ms"]
-    kinds = "".join(arrays[name].dtype.kind for name in NPZ_ARRAYS)
-    if kinds not in ("iUUf", "uUUf") or time_ms.dtype != np.float64:
-        raise _refuse(
-            path, "count must be whole numbers, the names text, time_ms float64"
-        )
-    n = len(count) if count.ndim == 1 else -1
-    if any(a.ndim != 1 for a in arrays.values()) or not (
-        len(arrays["source"]) == len(arrays["population"]) == n
+    # as Python's whole numbers: a sum of int64 can wrap round
+    counts = count.tolist()
+    if not len(source) == len(population) == len(counts) or any(
+        not 0 <= k <= len(time_ms) for k in counts
     ):
-        raise _refuse(path, "its arrays must be one-dimensional, one per train")
-    if np.any(count < 0) or int(count.sum()) != len(time_ms):
+        raise _refuse(path, "its arrays are not one entry for each train")
+    if sum(counts) != len(time_ms):
         raise _refuse(path, "count does not add up to the number of times")
-    ends = np.cumsum(count).tolist()
-    return tuple(
-        Train(source, population, time_ms[end - k : end])
-        for source, population, k, end in zip(
-            arrays["source"].tolist(),
-            arrays["population"].tolist(),
-            count.tolist(),
-            ends,
-            strict=True,
-        )
-    )
+    out, end = [], 0
+    names_of = zip(source.tolist(), population.tolist(), counts, strict=True)
+    for name, group, k in names_of:
+        out.append(Train(name, group, time_ms[end : end + k]))
+        end += k
+    return tuple(out)
 
 
 def load(path: str | os.PathLike) -> tuple[Train, ...]:

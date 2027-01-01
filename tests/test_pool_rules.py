@@ -671,6 +671,46 @@ def test_the_wheels_library_is_limited_besides_threadpoolctls(
     assert [what for _, what in limits.log] == ["in", "out"]
 
 
+def _a_count_that_others_change(monkeypatch, changes):
+    """The wheel's count, set to 4 by each of the first convolves (#645)."""
+    limits, count, calls = Limits(), [4], []
+
+    def hook():
+        calls.append(count[0])
+        if len(calls) <= changes:
+            count[0] = 4  # as another thread's limit that ends just now
+
+    pair = (lambda: count[0], lambda n: count.__setitem__(0, n))
+    monkeypatch.setattr(synaptic, "_wheel_blas", lambda: (pair,))
+    monkeypatch.setattr(synaptic, "threadpool_limits", limits.limit)
+    monkeypatch.setattr(synaptic, "np", Numpy(hook))
+    return count, calls
+
+
+def test_a_table_whose_count_changed_meanwhile_is_computed_again(
+    monkeypatch,
+):
+    usual = synaptic._table.__wrapped__(2.0, 350.0, 1.0, 645001)
+    count, calls = _a_count_that_others_change(monkeypatch, changes=1)
+    again = synaptic._table.__wrapped__(2.0, 350.0, 1.0, 645001)
+    # the first pass saw the change, the second ran on one thread throughout
+    assert calls == [1, 4, 1, 1]
+    assert again[1].tobytes() == usual[1].tobytes()
+    assert count == [4]
+
+
+def test_a_count_that_never_stays_at_one_is_an_error_and_not_kept(
+    monkeypatch,
+):
+    count, calls = _a_count_that_others_change(monkeypatch, changes=10**6)
+    synaptic._table.cache_clear()
+    with pytest.raises(RuntimeError, match="BLAS"):
+        synaptic._table(2.0, 350.0, 1.0, 645002)
+    assert len(calls) == 2 * synaptic._TABLE_TRIES
+    assert synaptic._table.cache_info().currsize == 0
+    assert count == [4]
+
+
 def test_a_table_inside_a_table_of_the_same_thread_does_not_wait():
     """A signal's handler, or a finalizer: the lock is the thread's."""
     with synaptic._blas_lock:

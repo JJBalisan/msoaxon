@@ -1,7 +1,8 @@
 Third-party software in msoaxon-core
 ====================================
 
-msoaxon-core is under the GNU General Public License, version 3: see LICENSE.
+msoaxon-core is under the GNU General Public License, version 3 only:
+see LICENSE.
 Its compiled extension also contains the software listed here, which others
 wrote and which keeps its own licence. Each entry gives the licence it is used
 under and the number of its text below. Where a crate offers a choice of

@@ -46,6 +46,9 @@ Run `python sweep.py 0` to `python sweep.py 6`, in any order or at once, then
 sbatch --array=0-6 --cpus-per-task=2 --wrap='python sweep.py $SLURM_ARRAY_TASK_ID'
 ```
 
+[A batch on a cluster](cluster.md) has complete job scripts, and the same with
+Dask.
+
 The rows and their seeds are those of one `batch` with the same arguments, to
 the last bit on the same kind of computer with the same libraries. Of each
 seven cells in a row every part gets one.
