@@ -406,6 +406,72 @@ def test_a_worker_killed_after_a_tasks_error_leaves_no_other(tmp_path):
     assert done.returncode == 0, done.stderr
 
 
+INTERRUPTED_AT_THE_END = """
+    import faulthandler
+    import multiprocessing
+    import os
+    import sys
+    import time
+    from concurrent import futures
+
+    import msoaxon
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+    def task(i):
+        open(os.path.join(HERE, f"start-{{i}}"), "w").close()
+        if i == 0:
+            while not os.path.exists(os.path.join(HERE, "start-1")):
+                time.sleep(0.01)
+            raise ValueError("task 0")
+        time.sleep(3600)  # only the end of its worker ends it
+
+
+    def interrupted(real, times):
+        left = [times]
+
+        def call(*args, **kw):
+            # the standard library's map() cancels too, before the end
+            by = sys._getframe(1).f_code.co_filename
+            if left[0] and os.path.basename(by) == "_parallel.py":
+                left[0] -= 1
+                raise KeyboardInterrupt
+            return real(*args, **kw)
+
+        return call
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(60, exit=True)
+        {cls}.{name} = interrupted({cls}.{name}, {times})
+        try:
+            msoaxon.map_tasks(task, range(20), 2)
+        except KeyboardInterrupt:
+            print("interrupted")
+        print(len(multiprocessing.active_children()), "left")
+"""
+
+
+@pytest.mark.parametrize(
+    ("cls", "name", "times"),
+    [
+        ("futures.Future", "cancel", 1),
+        ("futures.Future", "cancel", 3),
+        ("futures.ProcessPoolExecutor", "shutdown", 1),
+        ("futures.ProcessPoolExecutor", "shutdown", 3),
+    ],
+)
+def test_ctrl_c_at_the_end_of_a_pool_ends_its_workers_at_once(
+    tmp_path, cls, name, times
+):
+    """Once or again and again: what still runs is not waited for."""
+    code = INTERRUPTED_AT_THE_END.format(cls=cls, name=name, times=times)
+    done = run(tmp_path, code)
+    assert done.stdout.splitlines() == ["interrupted", "0 left"], done.stderr
+    assert done.returncode == 0, done.stderr
+
+
 def _wait_for(path):
     while not os.path.exists(path):
         time.sleep(0.01)

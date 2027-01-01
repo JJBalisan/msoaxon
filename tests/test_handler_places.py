@@ -80,6 +80,10 @@ EXEMPT = {
         "the pool must end first: it is shut down again, and only then "
         "is a handler's error raised as it is (test_pool_direct.py)"
     ),
+    "_parallel.py:_ended:BaseException": (
+        "the pool must end first: its workers are ended, and only then is "
+        "the same error raised as it is (test_pool_direct.py)"
+    ),
     "_parallel.py:_Deferred._run:KeyboardInterrupt": (
         "it raises the same error again, and first notes that the worker "
         "was interrupted, so that the tasks queued for it end at once (#349)"
