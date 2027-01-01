@@ -2121,6 +2121,19 @@ def _places(morph: Any) -> tuple[Any, Any]:
     return np.setdiff1d(np.arange(1, n), places), places
 
 
+def _has_dendrites(morph: Any) -> bool:
+    """Returns whether a cell has a dendrite, for membrane()'s scales.
+
+    Of a Morphology itself, by `lateral` and `medial` together
+    (_dendrite_places): a cell with medial dendrites only has some, and
+    one with an empty `lateral` has none (#648). A morphology of a class
+    of the caller's is asked as in 1.x: whether it has a `lateral`.
+    """
+    if type(morph) is not Morphology:
+        return morph.lateral is not None
+    return bool(_dendrite_places(morph)[1].size)
+
+
 def _axon_stop(morph: Any) -> int:
     """Returns one past the axon's last place, 0-based: its first is 1.
 
@@ -2573,7 +2586,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
         ValueError: As membrane() documents.
     """
     _checks.check_number(**knobs)
-    if knobs["dendrite_kht_scale"] != 0.0 and morph.lateral is None:
+    if knobs["dendrite_kht_scale"] != 0.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_kht_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
@@ -2959,7 +2972,7 @@ def membrane(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
     axon_rest = _axon_rest(axon_rest, rebalance_rest)
-    if dendrite_klt_scale != 1.0 and morph.lateral is None:
+    if dendrite_klt_scale != 1.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_klt_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
