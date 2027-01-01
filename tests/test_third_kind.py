@@ -330,3 +330,81 @@ def test_an_event_enters_where_the_kind_says(kind_of):
     assert coincidence._events_pair(events, "wrapped")[1:] == (13, None)
     assert coincidence._events_pair(events, "two")[1:] == (2, None)
     assert coincidence._events_pair(events, "multi")[1:] == (3, None)
+
+
+# The second review of #620: what each cell is asked, and how often
+
+
+def test_a_cell_that_is_no_two_is_read_once_to_say_so():
+    fields = sorted(f.name for f in dataclasses.fields(models.Multi))
+    reads = []
+
+    class Tracked(models.Multi):
+        def __getattribute__(self, name):
+            if name in fields:
+                reads.append(name)
+            return super().__getattribute__(name)
+
+    with pytest.raises(TypeError, match="^calibrated_gna2 needs a Two, got"):
+        coincidence.calibrated_gna2(Tracked(), 30.0)
+    assert sorted(reads) == fields  # each once, for the message
+
+
+class CountedKind(WrappedKind):
+    """Lacks nothing, and its runs are counted."""
+
+    name = "counted"
+    run = staticmethod(counted)
+
+
+class NoTestKind(WrappedKind):
+    """A gNa2, and nothing to compare with the soma."""
+
+    name = "no test"
+    run = staticmethod(counted)
+    lacks = {models._SPIKE_TEST: "a Wrapped has no spike test"}
+
+
+def test_a_kind_with_a_gna2_is_calibrated_by_its_own_runs(kind_of, monkeypatch):
+    cell = kind_of(CountedKind)
+    theirs = coincidence.calibrated_gna2(cell.inner, 30.0, samples=3)
+    assert RUNS == []  # a Two's runs are the Two's
+    shown = []
+    monkeypatch.setattr(Wrapped, "__repr__", lambda self: shown.append(1) or "")
+    assert coincidence.calibrated_gna2(cell, 30.0, samples=3) == theirs
+    assert RUNS
+    assert shown == []  # no message, so no text of the cell
+
+
+def test_a_gna2_with_no_spike_test_gives_the_reason_before_any_run(kind_of):
+    cell = kind_of(NoTestKind)
+    with pytest.raises(ValueError, match="^a Wrapped has no spike test$"):
+        coincidence.calibrated_gna2(cell, 30.0, samples=3)
+    assert RUNS == []
+
+
+SECOND = {
+    "run": lambda c: msoaxon.run(c, *STEP, input_node2=2),
+    "threshold": lambda c: coincidence.coincident_threshold(
+        c, 0.0, input_node2=2
+    ),
+    "curve": lambda c: coincidence.coincident_threshold_curve(
+        c, [0.0, 0.1], workers=1, input_node2=2
+    ),
+    "window": lambda c: coincidence.coincidence_window(c, 0.2, input_node2=2),
+    "height": lambda c: coincidence.axon_spike_height(c, input_node2=2),
+    "criterion": lambda c: coincidence.spike_criterion(c, REL, input_node2=2),
+    "probability": lambda c: coincidence.spike_probability(
+        c, [0.0], 60.0, n_trials=2, workers=1, input_node2=2
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SECOND)
+def test_every_second_site_of_a_one_site_kind_is_refused_before_any_run(
+    kind_of, name
+):
+    cell = kind_of(OneSiteKind)
+    with pytest.raises(ValueError, match="^a Wrapped has one input site$"):
+        SECOND[name](cell)
+    assert RUNS == []
