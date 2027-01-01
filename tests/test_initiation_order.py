@@ -1,0 +1,220 @@
+"""The order of an axon is that of its connections, not its numbers (#666).
+
+initiation read the axon's compartments in the order of their numbers:
+the last node was the one with the largest number, node 1 the one with
+the smallest. A chain numbered from its far end was then read the wrong
+way round. The cells here are the default chain, numbered in other
+orders, and the same chain with a side branch.
+"""
+
+import warnings
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import Multi, initiation, multi
+
+pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+FIELDS = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
+N = multi.LUMPED.n
+FORWARD = np.arange(N)
+BACKWARD = np.r_[0, N - 1 : 0 : -1]  # the last node is compartment 2
+MIXED = np.r_[0, 1 + np.random.default_rng(666).permutation(N - 1)]
+ORDERS = {"backward": BACKWARD, "mixed": MIXED}
+SLOW = multi.with_axon(internode_length=150)  # the default lead is short
+# sustained input that starts spikes in the AIS and at nodes 1 and 2
+MIXED_STARTS = {"freq": 450.0, "g_e": 2e7, "t_end": 60.0}
+STEP = ("step", 1.0, 2.0, 6000.0, 6.0)
+
+
+def renumbered(order, morph=multi.LUMPED, branch=(), labels=None):
+    """A chain's compartments `order` (0-based, soma first) as a cell.
+
+    Each compartment hangs on the one that it hangs on in `morph`,
+    whatever number that has now. `branch` is compartments of `morph`
+    once more, as a side branch at the end of the cell's numbers: its
+    first hangs on the compartment that comes before it in `morph`.
+    `labels` are the branch's; None is those of its compartments.
+    """
+    order = np.asarray(order)
+    new = {int(old): number for number, old in enumerate(order, start=1)}
+    old = [*order.tolist(), *branch]
+    parents = [new[o - 1] for o in order.tolist()[1:]]
+    if branch:
+        parents += [new[branch[0] - 1], *range(len(order) + 1, len(old))]
+    names = [morph.labels[o] for o in old]
+    if labels is not None:
+        names[len(order) :] = labels
+    return multi.tree(
+        roles=["soma"] + ["axon"] * (len(old) - 1),
+        parents=parents,
+        g_ax=[morph.g_ax[o - 1] for o in old[1:]],
+        labels=names,
+        **{name: getattr(morph, name)[old] for name in FIELDS},
+    )
+
+
+def read(morph, order, lead=initiation.LEAD):
+    """Returns a run's (sites, times, every time), in morph's numbers."""
+    cell = Multi(node=2, morph=renumbered(order, morph))
+    syn = msoaxon.SynParams(t_end=60.0, syn_freq=450.0, gE=2e7)
+    t, x = msoaxon.run(cell, "Synaptic", 5.0, 60.0, 0.0, 60.0, syn=syn)
+    spikes = initiation.spike_sites(t, x, cell.morph, lead=lead)
+    return (
+        [int(order[s.compartment - 1]) for s in spikes],
+        np.array([s.time for s in spikes]),
+        np.array([s.times[np.argsort(order)] for s in spikes]),
+    )
+
+
+def fractions(morph, order, **settings):
+    """Returns initiation_fractions' result and its warnings' texts."""
+    cell = Multi(node=2, morph=renumbered(order, morph))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", msoaxon.ShortLeadWarning)
+        result = initiation.initiation_fractions(cell, **settings)
+    return result, [
+        str(w.message) for w in caught if w.category is msoaxon.ShortLeadWarning
+    ]
+
+
+def test_the_cells_are_what_they_are_meant_to_be():
+    assert renumbered(FORWARD) == multi.LUMPED
+    back = renumbered(BACKWARD)
+    assert back.labels[1] == "node" and back.labels[-1] == "AIS"
+    assert sorted(MIXED.tolist()) == FORWARD.tolist()
+    assert not np.array_equal(MIXED, FORWARD)
+
+
+@pytest.mark.parametrize("order", ORDERS.values(), ids=ORDERS)
+def test_a_chain_in_another_order_has_the_spikes_of_the_forward_one(order):
+    sites, times, every = read(multi.LUMPED, FORWARD)
+    # 0-based: 1 and 2 are the AIS, 4 is node 1 and 6 is node 2
+    assert {1, 2} & set(sites) and {4, 6} & set(sites)
+    assert len(sites) >= 5
+    other_sites, other_times, other_every = read(multi.LUMPED, order)
+    assert other_sites == sites
+    # the same equations, summed in another order: the last bits differ
+    assert np.abs(other_times - times).max() < 1e-6
+    both = np.isfinite(every)
+    assert np.array_equal(np.isfinite(other_every), both)
+    assert np.abs(other_every[both] - every[both]).max() < 1e-6
+
+
+@pytest.mark.parametrize("order", ORDERS.values(), ids=ORDERS)
+def test_a_chain_in_another_order_has_the_fractions_of_the_forward_one(order):
+    forward, texts = fractions(multi.LUMPED, FORWARD, **MIXED_STARTS)
+    assert forward.n_spikes >= 5
+    assert 0 < forward.ais < 1 and 0 < forward.distal < 1
+    assert fractions(multi.LUMPED, order, **MIXED_STARTS) == (forward, texts)
+
+
+@pytest.mark.parametrize("order", ORDERS.values(), ids=ORDERS)
+def test_a_short_lead_is_told_in_another_order_as_in_the_forward_one(order):
+    # the doubts go by the compartments up and down the axon of a site
+    forward, texts = fractions(SLOW, FORWARD)
+    assert len(texts) == 1 and "lead" in texts[0]
+    assert fractions(SLOW, order) == (forward, texts)
+    longer = fractions(SLOW, FORWARD, lead=1.5)
+    assert longer[0] != forward
+    assert fractions(SLOW, order, lead=1.5) == longer
+
+
+def test_the_reference_is_the_last_node_along_the_axon():
+    # given as a number, the last node is the default in each order
+    cell = Multi(node=2, morph=renumbered(BACKWARD))
+    t, x = msoaxon.run(cell, *STEP)
+    default = initiation.spike_sites(t, x, cell.morph)
+    assert len(default) == 1
+    assert cell.morph.labels[default[0].compartment - 1] == "AIS"
+    named = initiation.spike_sites(t, x, cell.morph, reference=2)
+    assert named[0].compartment == default[0].compartment
+    assert named[0].time == default[0].time
+
+
+# --- a branched axon ---------------------------------------------------------
+
+# node 2's internode and node once more, as a side branch on node 1
+BRANCH = (5, 6)
+BRANCHED = renumbered(FORWARD, branch=BRANCH)
+OWN_LABELS = renumbered(
+    FORWARD, branch=BRANCH, labels=("internode", "branch node")
+)
+REFUSAL = (
+    "the order along the axon is not defined: the compartments labelled "
+    '"AIS" or "node" are on more than one branch (compartment 47 is not '
+    "on the way from the soma to compartment 45). Where a spike starts "
+    "and how it travels is read along one path: give the compartments of "
+    'the other branches labels of their own, such as "branch node"'
+)
+
+
+def refusal(call):
+    with pytest.raises(ValueError) as caught:
+        call()
+    return str(caught.value)
+
+
+def test_the_branched_cell_is_what_it_is_meant_to_be():
+    assert BRANCHED.n == 47
+    assert BRANCHED.labels[45:] == ("internode", "node")
+    assert BRANCHED.parent[-2:].tolist() == [4, 45]  # on node 1, 0-based
+    assert OWN_LABELS.labels[45:] == ("internode", "branch node")
+
+
+def test_a_branched_axon_is_refused_by_spike_sites():
+    t, x = msoaxon.run(Multi(node=3, morph=BRANCHED), *STEP)
+    assert refusal(lambda: initiation.spike_sites(t, x, BRANCHED)) == REFUSAL
+    # also with a reference: the sites' order breaks a tie of two rises
+    assert (
+        refusal(lambda: initiation.spike_sites(t, x, BRANCHED, reference=45))
+        == REFUSAL
+    )
+
+
+def test_a_branched_axon_is_refused_by_site_fractions():
+    spike = msoaxon.Spike(3, 1.0, np.zeros(47))
+    assert refusal(lambda: initiation.site_fractions([spike], BRANCHED)) == (
+        REFUSAL.replace('"AIS" or "node"', '"node"')
+    )
+
+
+def test_a_branched_axon_is_refused_by_initiation_fractions():
+    cell = Multi(node=3, morph=BRANCHED)
+    assert (
+        refusal(lambda: initiation.initiation_fractions(cell, t_end=20.0))
+        == REFUSAL
+    )
+
+
+def test_a_branch_with_labels_of_its_own_leaves_one_path_to_read():
+    # the branch's node is no site: the main axon is read as without it
+    t, x = msoaxon.run(Multi(node=3, morph=OWN_LABELS), *STEP)
+    spikes = initiation.spike_sites(t, x, OWN_LABELS)
+    assert [s.compartment for s in spikes] == [3]
+    assert initiation.site_fractions(spikes, OWN_LABELS).ais == 1.0
+    # and the branch may be the path that is read
+    side = initiation.spike_sites(
+        t, x, OWN_LABELS, labels=("AIS", "branch node"), reference=47
+    )
+    assert [s.compartment for s in side] == [3]
+    fractions = initiation.initiation_fractions(
+        Multi(node=3, morph=OWN_LABELS), t_end=30.0
+    )
+    assert fractions.n_spikes >= 2
+
+
+def test_a_dendrite_labelled_as_a_node_is_a_branch():
+    built = multi.with_dendrites(n_seg=1)
+    morph = multi.tree(
+        roles=["soma"] + ["axon"] * 44 + ["dendrite"] * 2,
+        parents=(built.parent + 1).tolist(),
+        g_ax=built.g_ax,
+        labels=(*built.labels[:45], "node", "node"),
+        **{name: getattr(built, name) for name in FIELDS},
+    )
+    spike = msoaxon.Spike(3, 1.0, np.zeros(47))
+    assert "more than one branch" in refusal(
+        lambda: initiation.site_fractions([spike], morph)
+    )
