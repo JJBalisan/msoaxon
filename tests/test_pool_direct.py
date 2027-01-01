@@ -344,6 +344,13 @@ FROM_A_HANDLER = """
             ' and frame.f_locals["self"]._processes',
             16,
         ),
+        # the pool has the last chunk, and nobody has its future yet
+        (
+            "OSError",
+            '"self._queue_count += 1" in here'
+            ' and frame.f_locals["self"]._queue_count == 7',
+            16,
+        ),
     ],
     ids=[
         "as the first task is sent",
@@ -351,6 +358,7 @@ FROM_A_HANDLER = """
         "in the shutdown",
         "as the first worker starts",
         "as the second worker starts",
+        "as the last task is sent",
     ],
 )
 def test_a_handlers_error_of_the_pools_kind_passes_and_the_pool_ends(

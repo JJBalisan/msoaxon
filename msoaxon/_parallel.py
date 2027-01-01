@@ -941,6 +941,9 @@ def _ended(pool: futures.Executor) -> Iterator[None]:
         for _ in range(_ENDS):
             try:
                 vars(pool).pop("submit", None)
+                # the pool's own table has the one that was being sent too
+                table = getattr(pool, "_pending_work_items", None) or {}
+                sent.update(item.future for item in list(table.values()))
                 for future in list(sent):
                     future.cancel()
                 if stop is not None:
