@@ -48,6 +48,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   start of the run, 23.5 mV if a protocol is given none; `Multi` and `Two`
   keep their 10 mV and every number
   ([A cell of your own shape](docs/general-cell.md), #622).
+- `Cell.from_swc` makes a cell with the shape of an SWC file and cuts it into
+  compartments by the length constant. A section that tapers can have
+  `axial_diam`, which keeps the axial resistance of the file's cones (#622).
 - `msoaxon.channels` holds the ion channels as files: `names()` and `get(name)`
   for the seven that msoaxon ships, `load(path)` for your own, which is
   checked the same way (#622).
@@ -75,6 +78,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Changed and repaired
 
+- `initiation` reads the order of an axon from the cell's connections, not
+  from its numbers. A chain numbered from its far end gives the same sites
+  and fractions. Sites on more than one branch are refused (#666).
 - Worker processes that run only msoaxon's own functions use one BLAS thread.
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
   of `process_pool` and `map_tasks` does the same for your own functions (#372).
