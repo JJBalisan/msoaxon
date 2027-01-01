@@ -258,3 +258,77 @@ def test_a_file_above_the_bounds_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(_swc, "MAX_BYTES", path.stat().st_size - 1)
     with pytest.raises(ValueError, match="the file is larger than 68 bytes"):
         _swc.read(path)
+
+
+# The review of #641 (Antigravity, 1 January 2027).
+
+
+def test_a_soma_of_points_that_is_no_sphere_has_the_area_of_its_cones(tmp_path):
+    # two points of the radius 5, 30 um apart: a cylinder's side (S4)
+    text = "1 1 0 0 0 5 -1\n2 1 0 30 0 5 1\n3 3 5 0 0 1 1\n4 3 9 0 0 1 3\n"
+    parts = _swc.read(swc(tmp_path, text))
+    size = math.sqrt(2.0 * 5.0 * 30.0)
+    assert parts["L"][0] == pytest.approx(size, rel=1e-14)
+    assert parts["diam"][0] == pytest.approx(size, rel=1e-14)
+    assert parts["distance"][1].tolist() == pytest.approx(
+        [size / 2, size / 2 + 4]
+    )
+
+
+def test_every_piece_has_the_ra_of_its_own_halves(tmp_path):  # C3
+    xs, radii = [1.0, 4.0, 9.0, 11.0], [2.0, 1.5, 1.0, 0.5]
+    parts = _swc.read(swc(tmp_path, SOMA + run(xs, radii)))
+    ra = np.array([100.0, 150.0, 200.0, 250.0])
+    made = _cable.cylinders(parts, Ra=ra, cm=1.0, gbar_lk=5e-4)
+    halves = parts["axial"] * ra[:, None] * 1e4  # [Ohm]
+    want = 1.0 / (halves[1:, 0] + halves[:-1, 1])
+    np.testing.assert_allclose(made["g_ax"], want, rtol=1e-13)
+
+
+def test_a_file_with_the_line_ends_of_an_old_mac_is_read(tmp_path):
+    text = "# a comment\r" + SOMA.strip() + "\r2 3 1 0 0 1 1\r3 3 5 0 0 1 2\r"
+    assert _swc.read(swc(tmp_path, text))["L"].tolist() == [2.0, 4.0]
+    with pytest.raises(ValueError, match="line 3: type 0 is not read"):
+        _swc.read(swc(tmp_path, "# c\r" + SOMA.strip() + "\r2 0 1 0 0 1 1\r"))
+
+
+REVIEWED = {
+    "an id of 0": ("0 1 0 0 0 1 -1\n", "line 1: id must be 1 or more, got 0"),
+    "an id below 0": (
+        SOMA + "-5 3 1 0 0 1 1\n",
+        "line 2: id must be 1 or more, got -5",
+    ),
+    "a place too far": (
+        SOMA + "2 3 1 0 1e308 1 1\n",
+        "line 2: x, y and z must be finite, from -1e+06 to 1e+06 um",
+    ),
+    "a radius too large": (
+        "1 1 0 0 0 1e155 -1\n",
+        "line 1: the radius must be finite and above 0, got 1e+155: from "
+        "0.0005 to 500000 um",
+    ),
+    "a radius too small": (
+        SOMA + "2 3 1 0 0 1e-305 1\n",
+        "line 2: the radius must be finite and above 0, got 1e-305: from",
+    ),
+    "a NUL in a comment": (
+        b"# made\x00by\n" + SOMA.encode(),
+        "line 1 is not text: it holds a NUL byte",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REVIEWED)
+def test_what_the_review_found_is_refused_by_its_line(tmp_path, case):
+    text, message = REVIEWED[case]
+    with pytest.raises(ValueError, match=re.escape(message)):
+        _swc.read(swc(tmp_path, text))
+
+
+def test_a_path_is_text_or_a_path_and_a_long_token_costs_no_time(tmp_path):
+    for path in (0, -99, True, None, b"cell.swc"):
+        with pytest.raises(TypeError, match="path must be a str or a path"):
+            _swc.read(path)
+    # 200,000 digits and a letter: once through, not once for each digit
+    assert not _swc._NUMBER.fullmatch("1" * 200_000 + "x")
+    assert _swc._NUMBER.pattern.count("[0-9]+(\\.[0-9]*)?") == 1
