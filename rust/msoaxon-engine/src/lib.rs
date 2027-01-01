@@ -5,6 +5,10 @@
 //! runs either. The PyO3 binding is the `msoaxon-core` crate in `rust/`;
 //! nothing here depends on pyo3 (CI checks `cargo tree -p msoaxon-engine`).
 
+// the gates of channel files (#615): private, but for the one function
+// that the tests against Python call through the binding
+#[doc(hidden)]
+pub mod channel;
 pub mod consts;
 pub mod core;
 pub mod half_width;

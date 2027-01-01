@@ -168,7 +168,7 @@ pub(crate) fn rate_w(c: &Gating, v: f64, x: f64) -> f64 {
     (inf - x) / tau
 }
 
-fn rate_z(c: &Gating, v: f64, x: f64) -> f64 {
+pub(crate) fn rate_z(c: &Gating, v: f64, x: f64) -> f64 {
     let inf = (1.0 - c.zinf_floor) / (1.0 + ((v + c.zinf_v) / c.zinf_k).exp()) + c.zinf_floor;
     let tau = c.tauz_num
         / (c.tauz_a * ((v + c.tauz_va) / c.tauz_ka).exp() + (-(v + c.tauz_vb) / c.tauz_kb).exp())
@@ -178,7 +178,7 @@ fn rate_z(c: &Gating, v: f64, x: f64) -> f64 {
 
 /// `(V + 61.5) ** 2` on numpy's arrays is s * s; `two.rs` has the scalar
 /// (libm pow) form.
-fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
+pub(crate) fn rate_a(c: &Gating, v: f64, x: f64) -> f64 {
     let inf = 1.0 / (1.0 + (c.ainf_k * (v + c.ainf_v)).exp());
     let s = v + c.taua_v;
     let tau = c.taua_temp * (c.taua_c + c.taua_a * (-(s * s) / c.taua_k).exp());
@@ -244,7 +244,7 @@ pub(crate) fn jac_w(c: &Gating, v: f64, x: f64) -> (f64, f64) {
     )
 }
 
-fn jac_z(c: &Gating, v: f64, x: f64) -> (f64, f64) {
+pub(crate) fn jac_z(c: &Gating, v: f64, x: f64) -> (f64, f64) {
     let (s, ds) = logistic((v + c.zinf_v) / c.zinf_k);
     let inf = (1.0 - c.zinf_floor) * s + c.zinf_floor;
     let d_inf = (1.0 - c.zinf_floor) * ds / c.zinf_k;
@@ -1091,7 +1091,7 @@ impl CoreError {
         }
     }
 
-    fn new(msg: impl Into<String>) -> Self {
+    pub(crate) fn new(msg: impl Into<String>) -> Self {
         Self::Other(msg.into())
     }
 }
