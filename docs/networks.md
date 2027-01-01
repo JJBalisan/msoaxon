@@ -140,9 +140,11 @@ What to know:
   above.
 - **Units are yours to check.** Times and `delay` are in ms, `strength` in
   nS, the criterion in mV. msoaxon does not judge whether a number is
-  plausible. It warns in one case that is certainly a mistake: a link whose
-  source fires, and whose events would all start after the end of the run
-  (`msoaxon.StimulusWarning`). A delay of 500 for 500 µs does that.
+  plausible. It warns once in a run (`msoaxon.StimulusWarning`) if a link
+  from a fibre that fires gives no input: every event of it would start at
+  or after the end of the run. That can be what you want. It is also what
+  a delay of 500 for 500 µs gives. `runs[name].events` shows the events
+  that a cell got.
 - A link's `site` must be a compartment of its target. This is checked when
   the chain is made.
 - An event that would start at the end of the run or later is left out.
