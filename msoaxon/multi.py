@@ -3043,6 +3043,19 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     return np.concatenate([np.full(n, float(v0)), *mem.y0_gates])
 
 
+def _check_until(name: str, until: Any) -> None:
+    """Refuses a model's private _until, but for a search's own (Stretch).
+
+    Raises:
+        TypeError: As for an unknown keyword, unless `until` is None or a
+            float from 0 up and finite.
+    """
+    if until is not None and not (
+        type(until) is float and 0 <= until < math.inf
+    ):
+        raise TypeError(f"{name}() got an unexpected keyword argument '_until'")
+
+
 def _first_input(
     stim_type: str,
     decide: bool | str,
@@ -3053,13 +3066,14 @@ def _first_input(
     """Up to when a search's run has no input [ms]: the stretch it checks.
 
     Events of no conductance are no input: the check for a cell that
-    crosses the criterion before its input (_solve.integrate's `lead`)
+    spikes before its input (_solve.integrate's `lead`)
     reads up to the first event that has one, and the whole run if none
     has (synaptic.first_input). `until`, given, is that stretch as the
     search gives it for this probe (_dispatch.Stretch): this run's own
     events then do not count, which at an amplitude of zero have no
-    conductance where the protocol's have. None for another stimulus and
-    for a run that is no search's.
+    conductance where the protocol's have. None for another stimulus,
+    whose input starts at the run's first breakpoint, and for a run that
+    is no search's.
     """
     if stim_type != "Events" or decide not in ("search", "checked"):
         return None
@@ -3081,7 +3095,8 @@ def _cut_at_stretch(
     on, also before the first event still listed (fifth review of #468).
     No copy of that event reads the stretch's samples. A search's probe
     at zero has the protocol's other onsets too: they come in its event
-    list, at no conductance (_dispatch.Stretch, sixth review).
+    list, at no conductance (_dispatch.Stretch, sixth review; a Two's has
+    only this one).
 
     Returns:
         (onsets, start) for _solve.breakpoints and
@@ -3341,12 +3356,7 @@ def mso_axon(
             (starts_at_rest): the cell is then not at rest at v0.
     """
     _own = _bisect.own_or_none("mso_axon", _own)  # nothing of a caller's
-    if _until is not None and not (
-        type(_until) is float and 0 <= _until < math.inf
-    ):
-        raise TypeError(
-            "mso_axon() got an unexpected keyword argument '_until'"
-        )
+    _check_until("mso_axon", _until)
     mem, shape, morph = _morphology(mem, morph)
     if mem is not None:
         check_built_now(mem)
@@ -3454,6 +3464,7 @@ def mso_axon(
         n_volt=morph.n,
         own=_own,
         lead=None if until is None else (key, quiet_rhs, until),
+        arm=None if until is None else (quiet_rhs, until),
     )
 
 

@@ -181,17 +181,14 @@ goes back to about −68 mV within 5 ms, and from a v0 of about −62 mV up
 that start fires a spike in its far axon; other settings can change both
 (with `klt_to_leak="chord"` from −60 mV the soma falls to −81.7 mV and no
 spike is fired). A search (a threshold, a rheobase, a window) refuses a
-cell that fires so, with `FiresWithoutInputError`: it looks at every
+cell that fires so, with `FiresWithoutInputError`. It looks at every
 compartment before the input starts, not only at the cell's `node`, and
-counts one as having crossed the criterion if it has risen above its own
-starting voltage, and above the soma by more than it stood above it at the
-start, both by more than the criterion (a criterion on voltages: a slow
-drift that large is refused too, and a spike with which the soma rises can
-be missed). A cell at rest whose far axon rests above its soma is not
-refused by this, nor one whose soma only falls; the older check at the
-cell's own `node` has no such allowance, and refuses
+counts as a spike a rise of at least 30 mV above the compartment's own
+starting voltage with an upstroke of at least 100 mV/ms, whatever the
+search's criterion is. A slow drift is searched, with the warning
+above. So is a cell at rest whose axon rests above its soma, such as
 `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
-rests 11.82 mV above its soma. `ap_amplitude` measures a
+rests 11.82 mV above it. `ap_amplitude` measures a
 cell off its rest by `peak_above_rest` from the soma's voltage just before
 the step, since the soma has left v0 by then; where the cell starts at
 rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:
@@ -691,8 +688,16 @@ input.
 
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
-the axon stood the criterion above the soma and above its own start (#506). It
-can also come from an input at the soma: with a short AIS
+the axon stood the criterion above the soma and above its own start at one
+moment (#506). That must come from the input: the cell is run once more without
+it, and only what stands the criterion higher than in that run counts (#476). A
+spike that the input only moves to another time does not. To tell, the peaks of
+the two runs are matched by height, the highest with the highest and so on, and
+one of them must be the criterion above its match. So a drift, a spike or
+repeated firing that the axon has by itself also gives `inf`: with
+`Multi(v0=-60.0)`, `events=synaptic.PairSource(start=0.1)` and `ceiling=0.3` the
+answer is `inf`, although compartment 45 spikes. The error can
+also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the
 criterion by the input alone, with no spike. `inf` stays the answer where no
