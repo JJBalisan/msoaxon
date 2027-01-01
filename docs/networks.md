@@ -217,7 +217,8 @@ What to know:
   drawn at random, or read from a file with `trains.load`.
 - In a pool, each cell's task carries the events of that cell only. What
   is sent grows with the number of cells.
-- **Units are yours to check**, as for a chain. A link whose fibre fires,
-  and whose events would all start after the end of the run, warns
-  (`msoaxon.StimulusWarning`). A link's `site` is checked when the
+- **Units are yours to check**, as for a chain. A run warns once
+  (`msoaxon.StimulusWarning`) if a link from a fibre that fires gives no
+  input before the end of the run. `population.inputs(t_end)` shows the
+  events that each cell gets. A link's `site` is checked when the
   population is made.

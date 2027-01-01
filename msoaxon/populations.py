@@ -24,8 +24,8 @@ with its cell's events, and go to the pool that batch uses. What is sent
 to the workers grows with the number of cells, not with its square.
 
 Units are not checked against biology. Times and delays are in ms and
-strengths in nS. As in a chain, a link whose fibre fires and whose events
-would all start after the end of the run warns (msoaxon.StimulusWarning).
+strengths in nS. As a chain, a run warns once (msoaxon.StimulusWarning) if
+a link from a fibre that fires gives no input before the end of the run.
 """
 
 import dataclasses
@@ -162,12 +162,23 @@ class Population:
         here. A cell without events is run with chains.NO_INPUT.
 
         Args:
-            t_end: End of the run [ms].
+            t_end: End of the run [ms], above 0.
 
         Returns:
             The events by the cell's name, in the order of the cells.
+
+        Raises:
+            ValueError: If t_end is not above 0.
+
+        Warns:
+            msoaxon.StimulusWarning: Once, if a link from a fibre that
+                fires has a strength above 0 and no event before the end
+                of the run.
         """
         _checks.finite("Population.inputs", t_end=t_end)
+        if not t_end > 0:
+            raise ValueError(f"t_end must be above 0, got {t_end!r}")
+        chains._warn_late(self.links, self.fibres, float(t_end))
         return {
             name: chains._link_events(
                 self._into.get(name, ()), self.fibres, float(t_end)
@@ -203,17 +214,15 @@ class Population:
             The cells' spikes and the summed rate of each side.
 
         Raises:
-            ValueError: If t_end is not above 0.
+            ValueError: If t_end is not above 0, and as msoaxon.batch
+                for workers and for MSOAXON_MODE.
             RuntimeError: If a cell's run fails; the message names the
                 cell and gives the run's own error.
 
         Warns:
-            msoaxon.StimulusWarning: For a link whose fibre fires, and
-                whose events would all start after the end of the run.
+            msoaxon.StimulusWarning: As inputs().
         """
         _checks.finite("Population.run", t_end=t_end, criterion=criterion)
-        if not t_end > 0:
-            raise ValueError(f"t_end must be above 0, got {t_end!r}")
         t_end = float(t_end)
         same = {"t_end": t_end, "criterion": float(criterion)}
         # batch's own checks, then its row for each cell and its pool. Not
@@ -227,6 +236,9 @@ class Population:
             workers,
             {"events": (), **same},
         )
+        # as map_tasks will, but before inputs() warns
+        _checks.check_environment()
+        _parallel._whole(workers)
         tasks = [
             (_spike_times, self.cells[name], None, {"events": events, **same})
             for name, events in self.inputs(t_end).items()
