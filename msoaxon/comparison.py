@@ -6,11 +6,12 @@ model and puts the numbers in one table:
     input_resistance_mohm, time_constant_ms   measure.passive_response
     threshold_pa    somatic.rheobase_current: the smallest 100 ms step
                     into the soma that makes a spike
-    spiked          somatic.step_response at the protocol's step_pa:
-                    1 for a spike that comes after the step starts, 0
-                    for none. A spike before the step is not counted: a
-                    cell that fires with no input has 1 only if the step
-                    adds a spike
+    spiked          a 100 ms step of the protocol's step_pa: 1 for
+                    a spike that starts when the step does or after, 0
+                    for none. A spike before the step is not counted.
+                    It needs no threshold, so a cell that fires with no
+                    input has this row too: 1 if it fires again after
+                    the step's start, by the step or by itself
     window_ms       coincidence.coincidence_window at the protocol's
                     margin: the two-input window
 
@@ -27,25 +28,37 @@ A spike is read by two rules (RULES), and every row says which:
              voltage it had at the start of the run. It is a Cell's own
              rule.
 
-A passive cell passes that height with a large enough step, and so does
-one that only rectifies. So a threshold by the common rule is checked:
-the peak rise at ABOVE (1.1) times the threshold is compared with the
-rise at half that step. A voltage that follows its input grows at most
-as the step does, 2 times; a spike grows far more. Below SPIKE_GROWTH
-(3.5 times) the row has no number but the reason "the voltage follows
-the step: no spike", and so have `spiked` and the window of that model
-by the common rule, which need the threshold first. Measured (1 Jan
-2027): passive Cells 2.000 exactly, a passive Multi 1.94, a Multi and
-two Cells with KLT and no sodium 1.50 to 1.59; with a spike a Multi
-5.65 (default 5.69), a Two 5.78, the Cells rebuilt from them the same,
-a small Cell 33.9. The limit is 1.75 times the largest of the first
-and 0.62 of the smallest of the second. At 1.02 times the threshold
-the spikes still give 4.3 and more.
+A passive cell passes that height with a large enough step, and so
+does one that only rectifies: 23.5 mV over 79.6 MOhm is 295 pA. So the
+common rule asks first, without a run, whether the model has anything
+that can drive a spike: a channel whose gates move in the run and whose
+reversal is above 0 mV. In a Multi and a Two that is the sodium: a
+model_type that lets its gates move, and a density or conductance above
+0 somewhere. In a Cell it is any channel of its list by its reversal
+(ena, ek, or the file's own). A model without one cannot spike: its
+threshold, `spiked` and window by the common rule hold that reason
+(CANNOT_SPIKE) and no number.
+
+Every other model has the plain number by the plain definition, and no
+other check is made. Two things are then in that number, and the reader
+must know them:
+
+    a graded spike   near 23.5 mV the spike of a cell with weak sodium
+                     can be graded: its height grows with the step, and
+                     the threshold is where it passes 23.5 mV, not where
+                     an all-or-none spike starts.
+    a moving rest    a cell that does not start at its rest (it gives
+                     NotAtRestWarning) moves by itself as well, and the
+                     rule reads from the start of the run: the number
+                     holds that movement and the step's together.
 
 A Multi and a Two cannot be searched by the common rule yet (#634), so
-their threshold by it is found here: the package's plain search
-(_bisect.smallest_firing) over plain runs, each read above its start.
-Their window by the common rule is not found: the row says so.
+their threshold by it is found here: the package's search
+(_bisect.smallest_crossing, which tries the largest step itself) over
+plain runs, each read above its start. `spiked` by the common rule is
+read off one such run, from the start of the step on, for every model.
+A Multi's and a Two's window by the common rule is not found: the row
+says so.
 
 The inputs of these measures are a current step into the soma and
 EPSGs, for which the two input scales of a run ("area" and "none") are
@@ -60,33 +73,40 @@ import csv
 import dataclasses
 import io
 import math
+import os
 import pathlib
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import numpy as np
+
 from msoaxon import (
     _bisect,
+    _cell,
     _checks,
     _common,
     _dispatch,
     _general_cell,
     _parts,
     coincidence,
+    constants,
     measure,
     models as _models,
+    multi,
     somatic,
     synaptic,
-    trains,
 )
 
 RULES = ("paper", "common")
 PAPER_MV = float(_common.FACTOR)  # [mV] above the soma
 COMMON_MV = _general_cell.SPIKE_MV  # [mV] above the start of the run
-# the check of a threshold by the common rule (see the module): the step
-# as a multiple of the threshold, and the least that the peak rise grows
-# from half that step to it if there is a spike
-ABOVE = 1.1
-SPIKE_GROWTH = 3.5
+# the steps of a threshold's search [pA]: the first and the largest
+GUESS_PA = 2000.0
+CEILING_PA = 1e6
+CANNOT_SPIKE = (
+    "the model cannot spike: no channel whose gates move in the run has "
+    "a reversal above 0 mV (no sodium)"
+)
 SCALE = "area or none: the same for this input"
 CSV_COLUMNS = (
     *("model", "inputs", "quantity", "value"),
@@ -102,23 +122,51 @@ _NO_WINDOW = (
 )
 
 
+def _named(what: str, name: Any) -> None:
+    """Raises for a name that is no text on one line."""
+    if not isinstance(name, str):
+        raise TypeError(f"{what} must be text, got {name!r}")
+    if not name:
+        raise ValueError(f"{what} must not be empty")
+    if "\n" in name or "\r" in name:
+        raise ValueError(f"{what} must be on one line, got {name!r}")
+
+
+def _number(name: str, value: Any, ok: bool, words: str) -> None:
+    """Raises for what is no finite number, or not `ok` for its field."""
+    plain = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not (plain and math.isfinite(value) and ok):
+        raise ValueError(f"{name} must be {words}, got {value!r}")
+
+
 @dataclasses.dataclass(frozen=True)
 class Protocol:
     """One set of inputs: what compare() gives each measure.
 
+    Every field is checked when the Protocol is made, with the bounds of
+    the measure that takes it, so a wrong number is refused also where
+    no measure would be run with it.
+
     Attributes:
-        name: What the table calls these inputs.
+        name: What the table calls these inputs: text on one line.
         small_step_pa: The step of the input resistance and the time
-            constant [pA], small enough for a linear response.
+            constant [pA], small enough for a linear response; not 0.
         step_pa: The 100 ms step that the table says "spiked" of [pA].
         margin: How far above the coincident threshold the pair of
-            EPSGs is for the window, as a fraction.
-        epsg_tau_ms: The EPSG's (rise, decay) time constants [ms].
-        max_delay_ms: The largest delay tried for the window [ms].
-        spike_rules: The rules to read a spike by, of RULES.
+            EPSGs is for the window, as a fraction; above 0.
+        epsg_tau_ms: The EPSG's (rise, decay) time constants [ms]: two
+            numbers above 0 that differ.
+        max_delay_ms: The largest delay tried for the window [ms]; 0 or
+            above.
+        spike_rules: The rules to read a spike by: a tuple or a list of
+            RULES, each once.
 
     Raises:
-        ValueError: For an empty name, or rules that are not of RULES.
+        ValueError: For an empty name or one of more lines, a number
+            that is not finite or out of its bounds, no rule, a rule
+            that is not of RULES, or one given twice.
+        TypeError: For a name that is no text, or spike_rules that are
+            no tuple and no list.
     """
 
     name: str = "common"
@@ -130,16 +178,33 @@ class Protocol:
     spike_rules: tuple[str, ...] = RULES
 
     def __post_init__(self) -> None:
-        """Checks the name and the rules; a measure checks its number."""
-        if not isinstance(self.name, str) or not self.name:
-            raise ValueError(f"name must be text, got {self.name!r}")
-        rules = tuple(self.spike_rules)
+        """Checks every field."""
+        _named("a Protocol's name", self.name)
+        small, step, delay = self.small_step_pa, self.step_pa, self.max_delay_ms
+        _number("small_step_pa", small, small != 0, "a finite step, not 0")
+        _number("step_pa", step, True, "a finite step")
+        _number("margin", self.margin, self.margin > 0, "finite and above 0")
+        _number("max_delay_ms", delay, delay >= 0, "finite and 0 or above")
+        tau = self.epsg_tau_ms
+        words = "two finite time constants above 0 that differ"
+        if not (isinstance(tau, (tuple, list)) and len(tau) == 2):
+            raise ValueError(f"epsg_tau_ms must be {words}, got {tau!r}")
+        for one in tau:
+            _number("epsg_tau_ms", one, one > 0 and tau[0] != tau[1], words)
+        object.__setattr__(self, "epsg_tau_ms", tuple(tau))
+        rules = self.spike_rules
+        if not isinstance(rules, (tuple, list)):
+            raise TypeError(
+                f"spike_rules must be a tuple or a list of rules of {RULES}"
+                f", got {rules!r}"
+            )
         if not rules or any(rule not in RULES for rule in rules):
             raise ValueError(
-                f"spike_rules must be one or both of {RULES}, got "
-                f"{self.spike_rules!r}"
+                f"spike_rules must be one or both of {RULES}, got {rules!r}"
             )
-        object.__setattr__(self, "spike_rules", rules)
+        if len(set(rules)) < len(rules):
+            raise ValueError(f"spike_rules has a rule twice: {rules!r}")
+        object.__setattr__(self, "spike_rules", tuple(rules))
 
 
 COMMON = Protocol()
@@ -235,7 +300,11 @@ class Comparison:
             OSError: If the file cannot be written; an old file is then
                 as it was.
         """
-        trains._csv_only(path)
+        if os.path.splitext(os.fspath(path))[1].lower() != ".csv":
+            raise ValueError(
+                f"the file's name must end in .csv, got {path!r}: "
+                "Comparison.to_csv writes CSV files only"
+            )
         text = io.StringIO(newline="")
         writer = csv.writer(text, lineterminator="\n")
         writer.writerow(CSV_COLUMNS)
@@ -251,46 +320,92 @@ def _reason(error: BaseException) -> str:
     return f"{type(error).__name__}: {first[0]}".rstrip(": ")
 
 
-def _rise(cell: Any, amp: float) -> float:
-    """How far a step lifts the read compartment above its start [mV]."""
-    _, x = _dispatch.run(
+def _drives(cell: Any) -> bool:
+    """Whether a cell has a channel that can drive a spike.
+
+    One whose gates move in the run and whose reversal is above 0 mV,
+    read from what the model runs and without a run. A Multi and a Two
+    have one such channel, the sodium (multi.V_NA and a Two's ENa, 69
+    mV): their h current reverses below 0 mV and their potassium at -90.
+    A frozen sodium (a model_type without its gates) stays the constant
+    conductance of the rest, and drives nothing.
+    """
+    if isinstance(cell, _models.Multi):
+        moves = multi.ACTIVE_GATES[cell.model_type][0]
+        morph = multi.LUMPED if cell.morph is None else cell.morph
+        dense = np.any(np.asarray(morph.g_na) > 0.0)
+        return bool(moves and dense and multi.V_NA > 0.0)
+    if isinstance(cell, _models.Two):
+        if cell.model_type not in _common.TWO_NA_MODEL_TYPES:
+            return False
+        given = dict(cell.params or ())
+        soma, axon = given.get("na1"), given.get("gNa2")
+        soma = constants.NA_FRAC[0] if soma is None else soma
+        # no gNa2 given: the model's own, 25.5 nS and more
+        return bool(soma > 0.0 or axon is None or axon > 0.0)
+    data, files = _cell.built(cell)
+    for entry in data["channels"]:  # each is in a compartment or more
+        file = files[entry["channel"]]
+        reversal = file.reversal_mv
+        if file.ion != "nonspecific":
+            reversal = data[f"e_{file.ion}_mv"]
+        if reversal > 0.0:
+            return True
+    return False
+
+
+def _above_start(cell: Any, amp: float) -> tuple[np.ndarray, np.ndarray]:
+    """A step's run: the times [ms], and `node` above its start [mV]."""
+    t, x = _dispatch.run(
         cell, "step", somatic.START, somatic.STOP, amp, somatic.T_END
     )
     own = x[:, _dispatch.axon_column(cell)]
-    return float(own.max() - own[0])
+    return t, own - own[0]
 
 
-def _rises(cell: Any, amp: float) -> bool:
-    """Whether a Multi or a Two spikes by the common rule with a step."""
-    return _rise(cell, amp) >= COMMON_MV
+def _respond(cell: Any, amp: float) -> tuple[bool, float]:
+    """A search's run by the common rule: (spiked, the largest rise)."""
+    peak = float(_above_start(cell, amp)[1].max())
+    return peak >= COMMON_MV, peak
 
 
-def _follows(cell: Any, threshold: float) -> str | None:
-    """The reason if the voltage only follows the step at a threshold."""
-    step = ABOVE * threshold
-    grows = _rise(cell, step) / _rise(cell, step / 2.0)
-    if grows >= SPIKE_GROWTH:
-        return None
-    return (
-        f"the voltage follows the step: no spike. Its peak grows "
-        f"{grows:.2f} times as the step doubles, and a spike makes it "
-        f"grow more than {SPIKE_GROWTH:g} times"
-    )
+def _threshold(cell: Any, searched: bool, _: "Protocol") -> float | str:
+    """The step threshold [pA]: the package's search, or the common rule.
 
-
-def _threshold(cell: Any, searched: bool) -> float:
-    """The step threshold [pA]: the package's search, or the common rule."""
+    Both searches try CEILING_PA itself before they give up, and both
+    raise FiresWithoutInputError for a cell that spikes with no step.
+    """
     if searched:
-        return somatic.rheobase_current(cell)
-    return _bisect.smallest_firing(
-        lambda amp: _rises(cell, amp), 2000.0, 1e6, 1e-4
-    )
+        found = somatic.rheobase_current(
+            cell, guess=GUESS_PA, ceiling=CEILING_PA
+        )
+    else:
+        found = _bisect.smallest_crossing(
+            lambda amp: _respond(cell, amp),
+            *(GUESS_PA, CEILING_PA, 1e-4, COMMON_MV),
+            descent=2.0,
+        )
+    if math.isinf(found):
+        return (
+            f"no spike by this rule up to {CEILING_PA:g} pA, the largest "
+            "step tried"
+        )
+    return found
 
 
 def _spiked(cell: Any, searched: bool, p: Protocol) -> float:
-    if searched:
+    """1 if a spike starts at the step's start or after, else 0.
+
+    By the papers' rule it is step_response's answer. By the common
+    rule it is read here off one plain run, for a Cell too: its
+    step_response also counts a spike before the step (seen 1 Jan 2027).
+    """
+    if searched and not _models._of(cell).from_start:
         return float(somatic.step_response(cell, p.step_pa).spiked)
-    return float(_rises(cell, p.step_pa))
+    t, rise = _above_start(cell, p.step_pa)
+    above = rise >= COMMON_MV
+    starts = above[1:] & ~above[:-1] & (t[1:] >= somatic.START)
+    return float(starts.any())
 
 
 def _window(cell: Any, searched: bool, p: Protocol) -> float | str:
@@ -324,50 +439,29 @@ def _measured(
         ("input_resistance_mohm", "none", lambda: response("rin_steady")),
         ("time_constant_ms", "none", lambda: response("tau")),
     ]
-    found: dict[str, tuple[float, str | None]] = {}
+    drives: list[bool] = []
     for rule in p.spike_rules:
 
-        def own(rule: str = rule) -> bool:
-            """Whether the rule is the one the cell's searches read by."""
+        def found(
+            how: Callable[[Any, bool, Protocol], float | str],
+            rule: str = rule,
+        ) -> float | str:
+            """A measure by a rule; by the common one only with a drive."""
+            # whether the rule is the one the cell's searches read by
             common = bool(_models._of(cell).from_start)
             if common and rule == "paper":
                 raise _NoRuleError(_NO_PAPER)
-            return common == (rule == "common")
-
-        def searched(
-            rule: str = rule, own: Callable[[], bool] = own
-        ) -> tuple[float, str | None]:
-            """The threshold, once, and why it is no spike's, if so."""
-            if rule not in found:
-                value, follows = _threshold(cell, own()), None
-                if rule == "common" and math.isfinite(value):
-                    follows = _follows(cell, value)
-                found[rule] = (value, follows)
-            return found[rule]
-
-        def threshold(
-            searched: Callable[[], tuple[float, str | None]] = searched,
-        ) -> float | str:
-            value, follows = searched()
-            if math.isinf(value):
-                return "no step up to 1e+06 pA makes a spike by this rule"
-            return follows or value
-
-        def checked(
-            how: Callable[[Any, bool, Protocol], float | str],
-            rule: str = rule,
-            own: Callable[[], bool] = own,
-            searched: Callable[[], tuple[float, str | None]] = searched,
-        ) -> float | str:
-            """A measure; by the common rule only if a spike is one."""
-            by_own = own()
-            follows = searched()[1] if rule == "common" else None
-            return follows or how(cell, by_own, p)
+            if rule == "common":
+                if not drives:  # read once for the model
+                    drives.append(_drives(cell))
+                if not drives[0]:
+                    return CANNOT_SPIKE
+            return how(cell, common == (rule == "common"), p)
 
         out += [
-            ("threshold_pa", rule, threshold),
-            ("spiked", rule, lambda checked=checked: checked(_spiked)),
-            ("window_ms", rule, lambda checked=checked: checked(_window)),
+            ("threshold_pa", rule, lambda found=found: found(_threshold)),
+            ("spiked", rule, lambda found=found: found(_spiked)),
+            ("window_ms", rule, lambda found=found: found(_window)),
         ]
     return out
 
@@ -402,10 +496,9 @@ def compare(
         )
     if not models:
         raise ValueError("models must have at least one model")
-    rows = []
+    given = []  # every model's inputs, before the first run
     for name, cell in models.items():
-        if not isinstance(name, str):
-            raise TypeError(f"a model's name must be text, got {name!r}")
+        _named("a model's name", name)
         p = protocol
         if isinstance(protocol, Mapping):
             if name not in protocol:
@@ -416,6 +509,9 @@ def compare(
                 "protocol must be a Protocol, or a dict of one for each "
                 f"model, got {p!r}"
             )
+        given.append((name, cell, p))
+    rows = []
+    for name, cell, p in given:
         for quantity, rule, find in _measured(cell, p):
             try:
                 value, reason = find(), ""

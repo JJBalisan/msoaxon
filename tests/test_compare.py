@@ -135,6 +135,9 @@ def test_a_passive_cell_has_the_exact_resistance_and_time_constant(table):
 
 def test_a_cell_s_own_rule_is_the_common_one(table):
     cell = MODELS["cell"]
+    spiked = somatic.step_response(cell, COMMON.step_pa).spiked
+    assert spiked == _adds_a_spike(cell, 3, COMMON.step_pa)
+    assert table.row("cell", "spiked", "common").value == float(spiked)
     got = table.row("cell", "threshold_pa", "common")
     assert got.value == somatic.rheobase_current(cell)
     assert got.value == somatic.rheobase_current(cell, criterion=23.5)
@@ -280,12 +283,15 @@ SPONTANEOUS = made.small(
 def test_spiked_by_the_common_rule_needs_no_threshold(step_pa, spiked):
     """A Multi that fires at 0.8 ms with no input: only a new spike."""
     assert somatic.step_response(EARLY, step_pa).spiked == bool(spiked)
-    assert _adds_a_spike(EARLY, 9, step_pa) == bool(spiked)
+    # node 10 rises above its start again every 1.65 ms with no input:
+    # by the common rule a spike starts after 5 ms at any step
+    assert _adds_a_spike(EARLY, 9, step_pa)
     assert _rise(EARLY, 9, step_pa) > 23.5  # the spike before the step
     both = comparison.Protocol(step_pa=step_pa)
     got = msoaxon.compare({"early": EARLY}, both)
+    assert got.row("early", "spiked", "paper").value == spiked
+    assert got.row("early", "spiked", "common").value == 1.0
     for rule in comparison.RULES:
-        assert got.row("early", "spiked", rule).value == spiked
         threshold = got.row("early", "threshold_pa", rule)
         assert threshold.reason.startswith("FiresWithoutInputError")
     assert "#634" in got.row("early", "window_ms", "common").reason
@@ -294,9 +300,11 @@ def test_spiked_by_the_common_rule_needs_no_threshold(step_pa, spiked):
 def test_a_cell_that_fires_by_itself_has_its_spiked_row():
     with pytest.raises(msoaxon.FiresWithoutInputError):
         somatic.rheobase_current(SPONTANEOUS)
-    spiked = somatic.step_response(SPONTANEOUS, COMMON.step_pa).spiked
+    # its one spike is at 2.4 ms, before the step: not counted
+    assert _rise(SPONTANEOUS, 3, COMMON.step_pa) > 23.5
+    assert not _adds_a_spike(SPONTANEOUS, 3, COMMON.step_pa)
     got = msoaxon.compare({"own": SPONTANEOUS}, BY_COMMON)
-    assert got.row("own", "spiked", "common").value == float(spiked)
+    assert got.row("own", "spiked", "common").value == 0.0
     threshold = got.row("own", "threshold_pa", "common")
     assert threshold.reason.startswith("FiresWithoutInputError")
 
