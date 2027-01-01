@@ -937,9 +937,8 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    reason = models._by_name(model).lack(
-        models._AXON, "initiation_fractions", cell
-    )
+    kind = models._by_name(model).of(kw)  # a Cell's own, for its words
+    reason = kind.lack(models._AXON, "initiation_fractions", cell)
     if reason is not None:
         raise TypeError(reason)
     lead = _lead(lead)  # before the run
