@@ -1,0 +1,213 @@
+# A cell of your own shape
+
+`Multi` and `Two` are the two models of the papers. `Cell` is for any other
+neuron: you give its sections, its passive numbers and its channels, and it
+goes wherever a `Multi` goes: `msoaxon.run`, the protocols, `batch`,
+`batch_part`, a `Chain` and a `Population`.
+
+The words and units are NEURON's where the quantity is the same: `L` and
+`diam` in um, `nseg`, `Ra` in Ohm cm, `cm` in uF/cm^2, `g_pas` and `gbar`
+in S/cm^2, `e_pas`, `ena` and `ek` in mV, `celsius`.
+
+## Make a cell
+
+A soma and a short axon, with sodium and low-threshold potassium channels:
+
+```python
+from msoaxon import Cell, run, somatic
+
+cell = Cell(
+    sections=[
+        {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1},
+        {"role": "axon", "L": 30.0, "diam": 1.0, "nseg": 3, "parent": 1},
+    ],
+    Ra=150.0,
+    cm=1.0,
+    g_pas=5e-5,
+    e_pas=-68.0,
+    v0=-68.0,
+    channels=[
+        {"channel": "na", "gbar": 0.4, "role": "axon"},
+        {"channel": "na", "gbar": 0.02, "role": "soma"},
+        {"channel": "klt", "gbar": 0.015},
+    ],
+    ena=69.0,
+    ek=-90.0,
+    node=4,
+    hold="offset",
+)
+
+t, x = run(cell, "step", 5.0, 10.0, 300.0, 20.0)
+print("the axon's end rises", round(x[:, 3].max() - x[0, 3]), "mV")
+print(round(somatic.rheobase_current(cell), 1), "pA just fires it")
+```
+
+Every argument is a keyword. The cell is checked when it is made, and a
+message names the argument and the entry, such as `channels[2]`.
+
+- `sections` is a list of dicts, the soma first. `parent` is the number of
+  the section it hangs on, counted from 1. It hangs on the parent's far
+  end, or with `at` on the middle of that compartment of the parent, as a
+  side branch. `role` is `"soma"`, `"dendrite"` or `"axon"`.
+- Compartment 1 is the soma. The compartments of each section follow in
+  the order of `sections`: here the axon is compartments 2 to 4. The
+  columns of `x` begin with the voltage of each compartment.
+- `node` is the compartment where a spike is read, and `v0` the voltage
+  that every compartment starts at.
+- `Ra`, `cm`, `g_pas` and `e_pas` take one number, or one for each
+  compartment.
+
+Two cells with the same values are equal. A cell cannot be changed: for
+another condition make another cell, for example with
+`dataclasses.replace(cell, celsius=25.0)`.
+
+## Channels
+
+A channel is a file: its gates, its open fraction, the paper the numbers
+are from and the licence. msoaxon ships seven, and reads your own.
+
+```python
+from msoaxon import channels
+
+print(channels.names())
+klt = channels.get("klt")
+print(klt.ion, "|", klt.source)
+gate = klt.version().gates["w"]
+print(gate.inf(-60.0), gate.tau_ms(-60.0))
+```
+
+In `channels` of a cell, `channel` is one of these names, or a file of
+your own that `channels.load(path)` has read. `version` picks one of the
+file's versions; left out, it is the file's default.
+
+`gbar` is the density. It is one number, one number for each compartment,
+or a rule of the distance from the middle of the soma:
+
+```python
+from msoaxon import Cell
+
+soma = {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}
+dendrite = {"role": "dendrite", "L": 100.0, "diam": 2.0, "nseg": 5}
+cell = Cell(
+    sections=[soma, {**dendrite, "parent": 1}],
+    Ra=150.0,
+    cm=1.0,
+    g_pas=5e-5,
+    e_pas=-68.0,
+    v0=-68.0,
+    channels=[
+        {
+            "channel": "ih",
+            "gbar": {"rule": "line", "gbar": 1e-5, "slope": 2e-7},
+            "role": "dendrite",
+        },
+        {"channel": "klt", "gbar": 0.01, "role": "soma"},
+    ],
+    ek=-90.0,
+)
+print(cell.node, len(cell.sections))
+```
+
+The rules are `"constant"`, `"step"` (with `gbar_far` and `at`), `"line"`
+(with `slope`, per um) and `"exponential"` (with `length`), each with an
+optional `begin` and `end` in um. A rule gives a compartment the mean over
+its length. With `"take": "centre"` it gives the value at its middle.
+
+`role` keeps an entry to the sections of that role. A rule is asked only
+there. Numbers that you give must be finite and 0 or above in every
+compartment. A channel has one entry per compartment: two entries for the
+same channel must have separate places, as the two `na` entries above.
+
+`g`, in place of `gbar`, is the whole conductance of each compartment in
+nS: one number, or one for each compartment.
+
+A sodium channel needs `ena` and a potassium channel `ek`. `celsius` is
+35 by default, where the files hold. At another temperature every time
+constant is divided by `3 ** ((celsius - 35) / 10)`.
+
+## Rest
+
+A cell rests where its currents cancel. That need not be `v0`. A cell
+that starts away from its rest drifts before any input, and its first run
+warns with a `NotAtRestWarning`. You can then give the `v0` that it
+settles at, or `hold="offset"`:
+
+```python
+import dataclasses
+import warnings
+
+from msoaxon import Cell, NotAtRestWarning, run
+
+drifting = Cell(
+    sections=[{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}],
+    Ra=150.0,
+    cm=1.0,
+    g_pas=5e-5,
+    e_pas=-68.0,
+    v0=-68.0,
+    channels=[{"channel": "klt", "gbar": 0.015}],
+    ek=-90.0,
+)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    t, x = run(drifting, "step", 5.0, 10.0, 0.0, 50.0)
+print([w.category is NotAtRestWarning for w in caught])
+print("it moves", round(abs(x[-1, 0] - x[0, 0]), 1), "mV with no input")
+
+held = dataclasses.replace(drifting, hold="offset")
+t, x = run(held, "step", 5.0, 10.0, 0.0, 50.0)
+print("held, it moves", round(abs(x[-1, 0] - x[0, 0]), 6), "mV")
+```
+
+`hold="offset"` adds to each compartment the constant current that
+cancels the others at `v0`, so that `v0` is a rest. That current is not
+in any paper: it is a choice of yours, and it makes another cell. If the
+leak of a compartment is too small to pass it, the cell is refused. If
+the rest it makes is unstable, the first run warns with an
+`UnstableRestWarning`.
+
+## What counts as a spike
+
+For a `Cell`, a spike is `node` rising a criterion above the voltage it
+had at the start of the run. A protocol that is given no `criterion` uses
+23.5 mV. `Multi` and `Two` keep the papers' rule and their 10 mV.
+
+No height fits every cell. For a cell of one compartment with small
+spikes 23.5 mV is not reliable: give your own `criterion` there.
+
+## From a morphology file
+
+`Cell.from_swc` will make a cell from an SWC file. It is not in this
+version yet.
+
+## Limits
+
+What `Cell` does not check:
+
+- That `nseg` is large enough. A section that is cut too coarsely runs,
+  and gives the answer of the coarse cell.
+- That a value is in the unit it should be. `L`, `diam`, `Ra`, `cm` and
+  `g_pas` far from any neuron's get a warning, and the ranges are wide. A
+  channel's density is only checked to be finite and not below 0.
+- That `v0` is a rest, beyond the warning. A drift of less than 0.1 mV in
+  the first 50 ms gives no warning.
+- Whether the rest that `hold="offset"` makes is stable, for a cell of
+  more than 2000 state variables (its compartments and their gates).
+- Whether a spike began somewhere else. A search on a `Multi` says so
+  when its input fires the axon and `node` shows no spike. On a `Cell`
+  the search returns `inf`: read the spike at the compartment where you
+  expect it.
+
+What a `Cell` cannot have:
+
+- Reversals that differ between compartments: `ena` and `ek` are the
+  whole cell's.
+- A conductance that changes with temperature: `celsius` changes the
+  time constants only.
+
+Two protocols refuse a `Cell` and say why:
+`initiation.initiation_fractions` needs a `Multi`, whose axon has named
+parts, and `coincidence.calibrated_gna2` needs a `Two`.
+
+The reference is in the [API](api.md): `msoaxon.Cell` and
+`msoaxon.channels`.
