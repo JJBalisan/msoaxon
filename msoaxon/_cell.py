@@ -29,7 +29,7 @@ from msoaxon import (
     multi,
 )
 
-_SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
+_SECTION = frozenset(_cable._SECTION[0] + _cable._SECTION[1])
 _PLACED = frozenset(("channel", "version", "gbar", "g", "role"))
 _S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
 _KEPT = (int, float, str)  # what a cell keeps as it is
@@ -409,7 +409,15 @@ class Cell:
             "dendrite" or "axon". parent: the number of the section it
             hangs on, counted from 1. at: the compartment of the parent
             on whose middle it hangs, as a side branch; left out, it
-            hangs on the parent's far end.
+            hangs on the parent's far end. axial_diam: for a section
+            that tapers, two numbers [um], of its near and its far
+            half: the diameter of the cylinder that has, over half of
+            L, the axial resistance of that half. Left out, both are
+            diam. It needs nseg 1 and is not for the soma. Only the
+            edges read it: the near half is in the edge to the parent
+            (alone, for a side branch) and the far half in the edge
+            to each section on its far end. The area, the capacitance
+            and the densities stay those of L and diam.
         Ra: Axial resistivity [Ohm cm]: one number, or one for each
             compartment.
         cm: Capacitance [uF/cm^2], likewise.
@@ -522,17 +530,24 @@ class Cell:
         A compartment is as long as `cut` of the length constant at
         `frequency` allows, or as `longest` says. Its diam is that of
         the cylinder with its length and its area, so the cell has the
-        area of the file. The types of the file are the roles: 1 is
-        the soma, 2 an axon, 3 and 4 a dendrite. Lengths are taken in
-        um, as the file has them.
+        area of the file. Where the radius changes inside a
+        compartment, the section also has `axial_diam`, so that the
+        axial resistance is that of the file's cones. The types of
+        the file are the roles: 1 is the soma, 2 an axon, 3 and 4 a
+        dendrite. Lengths are taken in um, as the file has them.
 
         Args:
             path: The file.
-            cut: The largest length of a compartment as a fraction of
-                the length constant at `frequency`, 0.001 to 1; None
-                is 0.05. The length constant is 1e5 sqrt(diam / (4 pi
-                frequency Ra cm)) um, as for NEURON's d_lambda. Ra and
-                cm must then be one number each.
+            cut: How long a compartment may be, as a fraction of the
+                length constant at `frequency`, 0.001 to 1; None is
+                0.05. The length constant is 1e5 sqrt(diam / (4 pi
+                frequency Ra cm)) um, as for NEURON's d_lambda. Each
+                run (what lies between the soma, a fork, a change of
+                the role and an end) is cut into compartments of one
+                length. So cut holds on average over a run: where a
+                run is thinner than its average, a compartment is
+                more than cut of the length constant there. Ra and cm
+                must then be one number each.
             frequency: See cut [Hz]; None is 100.
             longest: In place of cut and frequency, the largest length
                 of a compartment [um].
@@ -540,8 +555,11 @@ class Cell:
 
         Raises:
             ValueError: For a file that is not an SWC file, with its
-                name and the line; and as Cell.
-            TypeError: For `sections`, and as Cell.
+                name and the line; for a length or a diameter out of
+                Cell's bounds, with the file's name and the point;
+                and as Cell.
+            TypeError: For `sections`, for a path that is no str and
+                no path of text, and as Cell.
             OSError: For a file that cannot be read.
         """
         if "sections" in values:

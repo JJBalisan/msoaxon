@@ -98,6 +98,8 @@ def test_a_side_branch_has_its_own_near_half_alone():
     sections = [*chain(**{KEY: [3.0, 1.5]}), piece(25.0, 0.8, 2, at=1)]
     data = built(sections)
     assert data["g_ax"][2] == pytest.approx(1.0 / half(25.0, 0.8), rel=1e-12)
+    # to the bit the edge of the cell without the key: it reads no half
+    assert data["g_ax"][2] == built([*chain(), sections[3]])["g_ax"][2]
     # with the key itself: its near half, on the soma too
     for up in (1, 2):
         sections[3] = piece(25.0, 0.8, up, at=1, **{KEY: [0.5, 0.9]})
@@ -151,7 +153,7 @@ def test_the_key_is_part_of_the_cells_value(tmp_path):
     assert cell == make((3.0, 1.5)) and hash(cell) == hash(make((3.0, 1.5)))
     assert cell != make([3.0, 1.6])
     assert cell != msoaxon.Cell(sections=chain(), **REST)
-    assert "'axial_diam': (3.0, 1.5)" in repr(cell)
+    assert "('axial_diam', (3.0, 1.5))" in repr(cell)
     assert eval(repr(cell), {"Cell": msoaxon.Cell}) == cell  # noqa: S307
     again = pickle.loads(pickle.dumps(cell))  # noqa: S301
     assert again == cell and hash(again) == hash(cell)

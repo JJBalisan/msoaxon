@@ -69,10 +69,11 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _general
+from msoaxon import _cable, _checks, _general
 
 MAX_BYTES = 64 * 2**20  # of a file
 MAX_POINTS = _general.MAX_COMPARTMENTS
+SAME = 1e-9  # a half this near its cylinder's diameter is the cylinder
 CUT = 0.05  # of a length constant: the default length of a compartment
 FREQUENCY_HZ = 100.0  # at which that length constant is taken
 ROLES = {1: "soma", 2: "axon", 3: "dendrite", 4: "dendrite"}
@@ -173,11 +174,7 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
         OSError: For a file that cannot be read.
         TypeError: For a path that is no str and no path.
     """
-    if type(path) is not str and not isinstance(path, os.PathLike):
-        raise TypeError(
-            f"path must be a str or a path, got {type(path).__name__}"
-        )
-    with open(path, "rb") as file:
+    with open(_named(path), "rb") as file:
         raw = file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError(f"the file is larger than {MAX_BYTES} bytes")
@@ -255,6 +252,22 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
         "ids": list(ids),
         "radii": np.array(radii),
     }
+
+
+def _named(path: Any) -> str:
+    """Returns a path as text.
+
+    Raises:
+        TypeError: For what is no str and no path, and for a path of
+            bytes: the file's name goes into the messages.
+    """
+    kind = type(path).__name__
+    if type(path) is str or isinstance(path, os.PathLike):
+        path = os.fspath(path)
+        kind = f"a path of {type(path).__name__}"
+    if type(path) is not str:
+        raise TypeError(f"path must be a str or a path, got {kind}")
+    return path
 
 
 def _counts(parts: dict[str, Any], rule: dict[str, Any]) -> np.ndarray:
@@ -405,15 +418,28 @@ def sections(
     read(), then merge(). Every compartment is a section of its own with
     nseg 1: the soma first, each other on the far end of its parent. Its
     diam is that of the cylinder with its length and its area, so the
-    area of the cell is the file's. A section is a cylinder: where the
-    radius changes inside a compartment, its axial resistance is the
-    cylinder's, not the cone's (which merge() itself keeps).
+    area of the cell is the file's. A section is a cylinder, with
+    the length and the area of its compartment. Where the radius
+    changes inside a compartment, the section also has `axial_diam`
+    (_cable.AXIAL): so its two halves keep the axial resistance of the
+    cones, as merge() has it, and the resistance along a run is the
+    file's. A section whose halves are those of its own cylinder, to 1
+    part in 1e9 of the diameter, has no such key: so has every section
+    of a file of cylinders, and the soma.
+
+    The sizes are checked here, with the bounds of _cable.split(), so
+    that a message names the file and a point of it.
 
     Args:
         path: The file.
-        cut: The largest length of a compartment, as a fraction of the
-            length constant at `frequency`, 0.001 to 1; None is CUT. It
-            needs Ra and cm, one number each for the whole cell.
+        cut: How long a compartment may be, as a fraction of the
+            length constant at `frequency`, 0.001 to 1; None is CUT.
+            Each run is cut into compartments of one length, as many
+            as its length in length constants over cut, rounded up. So
+            cut holds on average over a run: where a run is thinner
+            than its average, a compartment is more than cut of the
+            length constant there. It needs Ra and cm, one number each
+            for the whole cell.
         frequency: See cut [Hz]; None is FREQUENCY_HZ.
         longest: In place of cut and frequency, the largest length of a
             compartment [um].
@@ -422,10 +448,13 @@ def sections(
 
     Raises:
         ValueError: For a file that is not an SWC file, with its name
-            and the line; for a cut that is not as described.
-        TypeError: For a value that is no plain number.
+            and the line; for a size out of bounds, with the file's
+            name and the point; for a cut that is not as described.
+        TypeError: For a value that is no plain number, and for a path
+            that is no str and no path of text.
         OSError: For a file that cannot be read.
     """
+    name = os.path.basename(_named(path))
     if longest is not None:
         if cut is not None or frequency is not None:
             raise ValueError(
@@ -433,15 +462,16 @@ def sections(
             )
         rule = {"longest": _general._number("longest", longest, 1e-3, 1e6)}
     else:
-        for name, value in (("Ra", Ra), ("cm", cm)):
+        for word, value in (("Ra", Ra), ("cm", cm)):
             if value is None:
                 raise TypeError(
-                    f"{name} is missing: the cut by the length constant "
-                    f"needs one {name} for the whole cell"
+                    f"{word} is missing: the cut by the length constant "
+                    f"needs one {word} for the whole cell"
                 )
-            if np.ndim(value):
+            _checks.only_plain(word, value)
+            if isinstance(value, list | tuple) or np.ndim(value):
                 raise TypeError(
-                    f"{name} must be one number for the whole cell, since "
+                    f"{word} must be one number for the whole cell, since "
                     "the cut is by the length constant. With longest [um] "
                     f"it can be one for each compartment. Got "
                     f"{_checks.shown(value)}"
@@ -461,9 +491,15 @@ def sections(
         }
     try:
         parts = merge(read(path), **rule)
+        # the diameters of the cylinders with the halves' resistances
+        with np.errstate(all="ignore"):
+            halves = np.sqrt(
+                2.0 * parts["L"][:, None] / (math.pi * parts["axial"])
+            )
+        _bounded(parts, halves)
     except ValueError as error:
         _checks.let_handlers_pass()
-        raise ValueError(f"{os.path.basename(path)}: {error}") from None
+        raise ValueError(f"{name}: {error}") from None
     sizes = zip(parts["L"].tolist(), parts["diam"].tolist(), strict=True)
     made = [
         {"role": role, "L": length, "diam": diam, "nseg": 1}
@@ -471,4 +507,40 @@ def sections(
     ]
     for section, parent in zip(made[1:], parts["parents"], strict=True):
         section["parent"] = parent
+    tapers = np.abs(halves / parts["diam"][:, None] - 1.0).max(axis=1)
+    for i in np.flatnonzero(tapers[1:] > SAME) + 1:
+        made[i][_cable.AXIAL] = halves[i].tolist()
     return made
+
+
+def _bounded(parts: dict[str, Any], halves: np.ndarray) -> None:
+    """Checks the sizes of merge()'s parts as _cable.split() would.
+
+    Args:
+        parts: What merge() returned.
+        halves: The two diameters of each part's _cable.AXIAL [um].
+
+    Raises:
+        ValueError: For a length or a diameter out of _cable._UM, or an
+            end farther from the soma, with the point of the file.
+    """
+    low, high = _cable._UM
+    sizes = [("L", parts["L"]), ("diam", parts["diam"])]
+    sizes += [(_cable.AXIAL, halves[:, 0]), (_cable.AXIAL, halves[:, 1])]
+    for word, size in sizes:
+        for i in np.flatnonzero(~((size >= low) & (size <= high))):
+            raise ValueError(
+                f"{_at(parts, i)}: {word} must be from {low:g} to {high:g} "
+                f"um, got {size[i]}"
+            )
+    for i in np.flatnonzero(~(parts["distance"][:, 1] <= high)):
+        raise ValueError(
+            f"{_at(parts, i)}: its far end is more than {high:g} um from "
+            "the soma"
+        )
+
+
+def _at(parts: dict[str, Any], i: int) -> str:
+    """Names compartment i of merge()'s parts by a point of the file."""
+    point = f"point {parts['ids'][i]}"
+    return f"the compartment at {point}" if i else f"the soma ({point})"
