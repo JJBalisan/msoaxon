@@ -482,3 +482,18 @@ def test_what_the_review_found_is_refused_by_name(case):
     call, kind, said = REVIEWED[case]
     with pytest.raises(kind, match=re.escape(said)):
         call()
+
+
+# The review of the repairs of #629 (Antigravity, 1 January 2027).
+
+
+def test_no_channel_is_no_channel_at_any_length():
+    rule = {"rule": "exponential", "gbar": 0.0, "length": -0.01}
+    flat = {"rule": "constant", "gbar": 1.0}
+    for take in ("mean", "centre"):
+        assert _cable.density(rule, [(0.0, 10.0)], take).tolist() == [0.0]
+    with pytest.raises(ValueError, match=re.escape("distance[2] must be fin")):
+        _cable.density(flat, [(0.0, 1.0), (1.0, 2.0), (2.0, math.nan)])
+    # an end has no upper bound: it is where the rule stops
+    assert _cable.density({**flat, "end": 1e7}, TWO).tolist() == [1.0, 1.0]
+    assert "end has no upper bound" in " ".join(_cable.__doc__.split())

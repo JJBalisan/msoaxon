@@ -33,9 +33,9 @@ its dendrites is so a lumped one: the cable converges with the square
 to that cell, not to a soma that is itself a cable.
 
 Bounds, wide enough for any cell: a length, a diameter and the length
-of an exponential from 0.001 to 1e6 um; a distance, `at`, begin and end
-from 0 to 1e6 um; gbar, gbar_far and slope [S/cm^2 um] from -1000 to
-1000.
+of an exponential from 0.001 to 1e6 um; a distance, `at` and begin
+from 0 to 1e6 um (end has no upper bound: it is where the rule
+stops); gbar, gbar_far and slope [S/cm^2 um] from -1000 to 1000.
 
 A rule is a dict. gbar(x) at the distance x [um]:
 
@@ -133,6 +133,9 @@ def _ends(distance: Any) -> tuple[np.ndarray, np.ndarray]:
                 f"{f'{len(row)} of them' if pair else _checks.shown(row)}"
             )
     flat = [x for row in rows for x in row]
+    for j, x in enumerate(flat):
+        if isinstance(x, float | np.floating) and not math.isfinite(x):
+            raise ValueError(f"distance[{j // 2}] must be finite, got {x}")
     ends = _general._floats("distance", flat, None, "end")
     near, far = ends[0::2], ends[1::2]
     for i in np.flatnonzero(~((near >= 0.0) & (near <= far) & (far <= _UM[1]))):
@@ -186,6 +189,8 @@ def density(
     if take not in ("mean", "centre"):
         raise ValueError('take must be "mean" or "centre"')
     own["rule"] = named
+    if own["gbar"] == 0.0 and named == "exponential":
+        own["rule"] = "constant"  # no channel: 0 times inf is no number
     lo, hi = np.clip(near, begin, end), np.clip(far, begin, end)
     mid = 0.5 * (near + far)
     # a compartment without a length has the value at its place
@@ -346,5 +351,12 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
     if "axial" in parts:  # pieces that taper (_swc): their own halves
         half = np.asarray(parts["axial"]) * ra[:, None] * 1e4  # [Ohm]
         up = np.array(parts["parents"], dtype=int) - 1
-        made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
+        with np.errstate(all="ignore"):
+            made["g_ax"] = 1.0 / (half[1:, 0] + half[up, 1])
+        ok = np.isfinite(made["g_ax"]) & (made["g_ax"] > 0.0)
+        for i in np.flatnonzero(~ok):
+            raise ValueError(
+                f"g_ax of part {i + 2} must be finite and above 0, got "
+                f"{made['g_ax'][i]}"
+            )
     return made
