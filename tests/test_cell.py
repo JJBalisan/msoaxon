@@ -467,7 +467,7 @@ def test_the_default_of_a_signature_is_still_the_number_ten():
         assert default == 10.0
         assert repr(default) == "10.0"
         assert isinstance(default, float)
-    assert somatic.FACTOR is coincidence.FACTOR is _common.FACTOR
+    assert somatic.FACTOR == coincidence.FACTOR == _common.FACTOR
     again = pickle.loads(pickle.dumps(_common.FACTOR))  # noqa: S301
     assert again is _common.FACTOR
     assert copy.deepcopy([_common.FACTOR])[0] is _common.FACTOR
@@ -512,13 +512,13 @@ def test_the_private_cell_takes_a_nested_mapping_of_any_kind():
 
 
 def test_the_marked_default_is_saved_and_comes_back_as_itself(tmp_path):
-    assert _parts._unpack(_parts._pack(somatic.FACTOR)) is somatic.FACTOR
+    assert _parts._unpack(_parts._pack(_common.FACTOR)) is _common.FACTOR
     msoaxon.batch_part(
         somatic.rheobase_current,
         [msoaxon.Two()],
         *(tmp_path / "parts", 0, 1),
         workers=1,
-        criterion=somatic.FACTOR,
+        criterion=_common.FACTOR,
     )
     (row,) = msoaxon.join_batch(tmp_path / "parts")
     assert row["error"] is None
