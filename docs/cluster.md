@@ -50,6 +50,9 @@ flight.
 python cluster_sweep.py join --folder sweep  # when the jobs have ended
 ```
 
+It prints how many rows there are. In Python,
+`rows = msoaxon.join_batch("sweep")` returns the rows themselves.
+
 ## When a job was stopped
 
 `join` stops and names the parts that are missing or not finished. Start those
@@ -110,9 +113,10 @@ if __name__ == "__main__":
 - Use one thread for each worker process, leave Dask's nanny on (the default:
   it sets the BLAS libraries to one thread), and do not give the function
   `workers` above 1.
-- Your own function must be in a file of its own that the workers can import,
-  such as `my_quantity.py` next to the script: one in the script that is run
-  is refused.
+- With Dask, `batch_part` and so `cluster_sweep.py dask` refuse a function
+  of the script that is run, with a `TypeError`. Put your own function in a
+  file of its own that the workers can import, such as `my_quantity.py` next
+  to the script.
 - If a worker process dies, Dask tries its rows on others, and raises
   `KilledWorker` when it gives up. Then, and after an edit of msoaxon, start
   the program and the workers again.
