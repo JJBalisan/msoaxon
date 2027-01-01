@@ -12,7 +12,6 @@ that raises in its `try`.
 """
 
 import ast
-import contextlib
 import dataclasses
 import functools
 import importlib.metadata
@@ -84,6 +83,8 @@ class Site:
         self.key = f"{self.file}:{'.'.join(names)}:{self.kind}"
         self.line = attempt.body[0].lineno  # the first line of its `try`
         first = handler.body[0]
+        if ast.unparse(first) == "from msoaxon import _checks":
+            first = handler.body[1]  # a module that _checks itself imports
         self.guarded = (
             isinstance(first, ast.Expr)
             and isinstance(first.value, ast.Call)
@@ -262,7 +263,7 @@ def test_what_shares_a_wrapper_with_a_handler_is_no_handlers(handler):
     handler(_Object())
     assert not _checks.from_handler(_raised(lambda: _Object()(None, None)))
     handler(functools.partial(_any, 1))
-    assert not _checks.from_handler(_raised(functools.partial(_any, 2)))
+    assert not _checks.from_handler(_raised(functools.partial(_any, 2, 3)))
     # the handler's own function, called by the caller with other things
     handler(_raise)
     assert not _checks.from_handler(_raised(lambda: _raise("amp", 2.0)))
@@ -313,10 +314,18 @@ def _source(delay, amp):
     return (synaptic.Event(5.0, g=amp), synaptic.Event(5.0 + delay, g=amp))
 
 
+_RAISED = []  # what the test's handler raises
+
+
 def _refused(call, *kinds):
     """Runs a call that msoaxon refuses: the tour is the way to the refusal."""
-    with contextlib.suppress(*(kinds or (TypeError, ValueError))):
+    try:
         call()
+    except BaseException as error:
+        if error in _RAISED or not isinstance(
+            error, kinds or (TypeError, ValueError)
+        ):
+            raise  # the handler's own goes on, as from a caller's call
 
 
 # Calls that between them enter the `try` of the catches. Each is run once
@@ -478,6 +487,7 @@ TOURS = {
         _checks.as_arrays([1.0, 2.0], [[1.0], [1.0, 2.0]]),
         _checks.default_rng(np.random.RandomState(0)),
         _checks.only_plain("x", 0.1),
+        _checks._hints(synaptic.SynParams),
         _refused(lambda: _checks.only_plain("x", "0.1")),
         _refused(lambda: _checks.only_plain("x", "1e-400")),
         _bisect._shown(1.0, ".4g"),
@@ -619,6 +629,9 @@ def _fresh():
     _solve.clear_quiet_cache()
     coincidence._HEIGHTS.clear()
     synaptic._table.cache_clear()
+    plotting.version.cache_clear()
+    for kept in (multi._M_JAC, multi._STABILITY, two._STABILITY):
+        kept.clear()
 
 
 def _tour(name):
@@ -635,6 +648,8 @@ def entered():
     for site in SITES.values():
         tries[site.path, site.line].append(site.key)
     found = {}
+    for name in TOURS:  # once before: what only a first call does is done
+        _tour(name)
     for name in TOURS:
         seen = set()
         with _Watch(lambda file, line, seen=seen: seen.add((file, line))):
@@ -666,6 +681,7 @@ def _in_the_try(key, error, entered, handler):
             signal.raise_signal(signal.SIGINT)
 
     handler(raises)
+    _RAISED[:] = [error]
     before = dict(vars(error)), error.args
     with pytest.raises(type(error)) as caught, _Watch(hit):
         _tour(entered[key])

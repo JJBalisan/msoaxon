@@ -136,11 +136,13 @@ def _frozen(
                     single=k in numeric.single,
                 )
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)
                 raise
     try:
         return tuple((k, _kept(k, v)) for k, v in pairs)
     except RecursionError:
+        _checks.let_handlers_pass()
         raise ValueError(
             f"a {what} keyword must not contain itself, got "
             f"{', '.join(sorted(k for k, _ in pairs))}"
@@ -476,6 +478,7 @@ def _names_keywords(cls: type) -> None:
         try:
             init(self, *args, **kwargs)
         except TypeError as error:
+            _checks.let_handlers_pass()
             better = _keywords.explain(error, init, skip=("self",))
             if better is None:
                 raise
@@ -794,6 +797,7 @@ def _resolve(
                     id(type(given[1])), *given, contents, _watch.key()
                 )
             except _ConstantChangedError:  # built again, and not kept
+                _checks.let_handlers_pass()
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
                 )
@@ -967,6 +971,7 @@ def _code(value: object) -> str:
         if text is None:
             text = _container(value)
     except Exception:  # noqa: BLE001  (a message's text must not fail)
+        _checks.let_handlers_pass()
         # an int too long for Python to print (#460): no short form either
         text = None
     if text is None:

@@ -214,6 +214,7 @@ def checked(fn: F) -> F:
         try:
             _checks.plain_arguments(numbers, args, kwargs)
         except _checks.NotPlainError:
+            _checks.let_handlers_pass()
             turned = _removed.old_order(fn, args, kwargs)
             if turned is None:
                 raise
@@ -222,6 +223,7 @@ def checked(fn: F) -> F:
         try:
             return fn(*args, **kwargs)
         except TypeError as error:
+            _checks.let_handlers_pass()
             given = _checks.refused(kwargs, names)
             better = None
             if given is not None:
@@ -236,6 +238,7 @@ def checked(fn: F) -> F:
                 raise
             raise better from None
         except ValueError as error:
+            _checks.let_handlers_pass()
             # an error about an argument names this function, the one the
             # caller used, and not the one inside that found it (#431)
             _checks.name_caller(error, numbers)

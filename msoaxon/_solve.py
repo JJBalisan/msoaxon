@@ -39,8 +39,10 @@ def store(
             for _ in range(len(cache) - size + 1):
                 cache.pop(next(iter(cache)), None)
         except StopIteration:
+            _checks.let_handlers_pass()
             pass  # emptied between iter() and next()
         except RuntimeError:
+            _checks.let_handlers_pass()
             return  # changed between iter() and next()
         if len(cache) >= size:
             return  # another thread dropped the same entry, or was faster

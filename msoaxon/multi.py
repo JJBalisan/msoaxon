@@ -1073,6 +1073,7 @@ def _checked(
             _freeze_fields(inner, Morphology, inner.__dict__, whole, whole)
         _freeze_fields(bundle, own, values, True, whole)
     except TypeError as error:
+        _checks.let_handlers_pass()
         # "rate of Membrane()": not of the function that was given it
         _checks.settle(error)
         raise
@@ -1288,6 +1289,7 @@ def _own_pattern(jac: sparse.csc_array, copies: bool) -> Any:
     try:
         made = sparse.csc_array(tuple(parts), shape=held["_shape"])
     except (TypeError, ValueError, IndexError) as error:
+        _checks.let_handlers_pass()
         return _checks.Unmade(error)
     return made if copies else jac
 
@@ -1372,6 +1374,7 @@ def _examine(seen: dict[int, list[Any]]) -> None:
                 entry[3] if inner is None else [*inner[3], *entry[3]],
             )
         except BaseException as error:
+            _checks.let_handlers_pass()
             if isinstance(error, TypeError):
                 _checks.settle(error)
             entry[2] = error
@@ -1405,6 +1408,7 @@ def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
             examined and (inner is None or inner[4]),
         )
     except BaseException as error:
+        _checks.let_handlers_pass()
         entry[2] = error
         raise
     if inner is not None:
@@ -1682,6 +1686,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
+            _checks.let_handlers_pass()
             # stored tests pin a builder's own text, so only tagged errors
             _checks.name_caller(error, numbers)
             raise
@@ -2537,6 +2542,7 @@ def membrane(
             (float(temperature) - 35.0) / 10
         )
     except OverflowError:
+        _checks.let_handlers_pass()
         conductance = math.inf
     if not (math.isfinite(conductance) and conductance > 0):
         raise ValueError(
@@ -2558,6 +2564,7 @@ def membrane(
     try:
         rate = float(q10) ** ((float(temperature) - 35.0) / 10)
     except OverflowError:
+        _checks.let_handlers_pass()
         rate = math.inf
     ih_rate = rate / float(ih_tau_scale)
     if not (0 < rate < math.inf and 0 < ih_rate < math.inf):

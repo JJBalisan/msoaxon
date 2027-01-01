@@ -35,7 +35,7 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
-from msoaxon import _pages
+from msoaxon import _checks, _pages
 
 WATCHED = (
     "msoaxon.constants",
@@ -353,6 +353,7 @@ def _same(a: Any, b: Any) -> bool:
     try:
         return bool(_plain(a) == _plain(b))
     except TypeError:
+        _checks.let_handlers_pass()
         return False
 
 
@@ -439,6 +440,7 @@ def _named(module: str, name: str, value: Any) -> Any:
     try:
         return _plain(value)
     except TypeError as e:
+        _checks.let_handlers_pass()
         raise TypeError(f"{module}.{name}: {e}") from None
 
 

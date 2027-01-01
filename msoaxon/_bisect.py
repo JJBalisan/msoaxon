@@ -381,6 +381,7 @@ class Probes:
         try:
             spiked, peak = self.respond(x)
         except RuntimeError as e:
+            _checks.let_handlers_pass()
             if self.own.failed(e):
                 self.own.failed_at(e, x)
                 self.seen[x] = e
@@ -438,8 +439,10 @@ def last_run(
     try:
         smallest_crossing(record, guess, math.inf, 1.0, level, below=False)
     except _SpikedError:
+        _checks.let_handlers_pass()
         return None
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not own.failed(e) or not ran or tried[-1] == 0:
             raise  # (at zero: that is no end of the way up)
         return ran[0], max(ran), tried[-1]
@@ -473,6 +476,7 @@ def skipping(
         try:
             fired, peak = respond(x)
         except RuntimeError as e:
+            _checks.let_handlers_pass()
             if not own.failed(e):
                 raise
             failed.append(float(x))
@@ -691,6 +695,7 @@ def _shown(number: SupportsFloat, spec: str) -> str:
     try:
         return format(float(number), spec)
     except OverflowError:
+        _checks.let_handlers_pass()
         return str(number)
 
 

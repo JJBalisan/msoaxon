@@ -8,7 +8,6 @@ handler raise at its third call: no time limit, so a slow machine passes too.
 
 import _thread
 import contextlib
-import functools
 import math
 import signal
 import sys
@@ -24,7 +23,6 @@ import pytest
 import msoaxon
 from msoaxon import (
     _bisect,
-    _checks,
     _dispatch,
     _solve,
     coincidence,
@@ -524,53 +522,6 @@ def test_a_saved_error_about_an_argument_keeps_its_function():
         somatic.rheobase_current(SILENT, ceiling=np.inf)
     assert caught.value is error
     assert _state(error) == before
-
-
-class _Callable:
-    def __call__(self, signum, frame):
-        raise KeyError("from an object")
-
-    def method(self, signum, frame):
-        raise KeyError("from a method")
-
-
-def _function(signum, frame, more=None):  # noqa: ARG001
-    raise KeyError("from a function")
-
-
-HANDLERS = {
-    "function": _function,
-    "method": _Callable().method,
-    "partial": functools.partial(_function, more=1),
-    "object": _Callable(),
-}
-
-
-@pytest.mark.parametrize("kind", HANDLERS)
-def test_a_handlers_error_is_known_by_the_handlers_function(kind):
-    old = signal.signal(signal.SIGINT, HANDLERS[kind])
-    try:
-        with pytest.raises(KeyError) as caught:
-            signal.raise_signal(signal.SIGINT)
-        assert _checks.from_handler(caught.value)
-        try:  # raised again by the caller: it still came out of the handler
-            raise caught.value
-        except KeyError as again:
-            assert _checks.from_handler(again)
-    finally:
-        signal.signal(signal.SIGINT, old)
-    # the stated limit: the handler is no longer set
-    assert not _checks.from_handler(caught.value)
-
-
-def test_an_error_of_a_function_that_is_no_handler_is_not_a_handlers():
-    old = signal.signal(signal.SIGINT, _function)
-    try:
-        with pytest.raises(KeyError) as caught:
-            {}["no handler raised this"]
-        assert not _checks.from_handler(caught.value)
-    finally:
-        signal.signal(signal.SIGINT, old)
 
 
 # What the tests below run in a process of their own: a lock-up is then a
