@@ -1,5 +1,6 @@
 """msoaxon.cards: the public names of the model cards (#624)."""
 
+import dataclasses
 import json
 import pickle
 
@@ -67,11 +68,57 @@ def test_get_model_refuses_other_names(name):
         msoaxon.get_model(name)
 
 
-def test_get_model_says_what_another_model_needs(monkeypatch):
-    data = json.loads((_card.FOLDER / "two.json").read_text(encoding="utf-8"))
+def other(monkeypatch, source="multi"):
+    """Makes cards.get give a card named "other" with a shipped card's cell."""
+    path = _card.FOLDER / f"{source}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
     card = _card.parse({**data, "name": "other"}, "other.json")
     monkeypatch.setattr(cards, "get", lambda name: card)
-    with pytest.raises(NotImplementedError, match="'other' needs the general"):
+    return card
+
+
+def test_get_model_makes_a_cell_of_a_card_of_sections(monkeypatch):
+    # the owner, 1 January 2027: a literature model is a Cell
+    card = other(monkeypatch)
+    cell = cards.get_model("other")
+    assert type(cell) is msoaxon.Cell
+    assert cell == msoaxon.Cell(**card.cell)
+    assert cell.v0 == -68.0 and cell.node == 3 and len(cell.sections) == 45
+    assert cell.ena == 69.0 and cell.ek == -90.0 and cell.celsius == 35.0
+    assert cards.get_model("other") == cell  # made anew, and equal
+
+
+def test_a_section_name_is_for_people_only(monkeypatch):
+    card = other(monkeypatch)
+    plain = msoaxon.Cell(**card.cell)
+    named = json.loads(json.dumps(card.cell))
+    named["sections"][0]["name"] = "soma"
+    named["sections"][1]["name"] = "the tapering part"
+    version = dataclasses.replace(card.versions[card.default], cell=named)
+    card.versions[card.default] = version
+    assert cards.get_model("other") == plain
+
+
+def test_the_cards_cell_keywords_are_those_of_cell():
+    names = {field.name for field in dataclasses.fields(msoaxon.Cell)}
+    # tol is the solver's, not the model's: a card does not hold it
+    assert set(_card._CELL) == names - {"tol"}
+    assert set(_card._CELL_NEEDED) <= names
+
+
+def test_get_model_refuses_a_class_without_its_name(monkeypatch):
+    other(monkeypatch, "two")  # a cell of `model`, and not multi or two
+    with pytest.raises(ValueError, match="'other'.*cell of sections"):
+        cards.get_model("other")
+
+
+def test_what_the_cell_refuses_names_the_card(monkeypatch):
+    card = other(monkeypatch)
+    bad = json.loads(json.dumps(card.cell))
+    bad["channels"][0]["channel"] = "kx"
+    version = dataclasses.replace(card.versions[card.default], cell=bad)
+    card.versions[card.default] = version
+    with pytest.raises(ValueError, match="model card 'other'.*kx"):
         cards.get_model("other")
 
 
