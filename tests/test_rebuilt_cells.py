@@ -230,11 +230,14 @@ def test_the_derivatives_are_the_models_to_the_last_digits(name, node):
 def test_a_cell_starts_where_its_model_starts_if_that_is_settled(name):
     _, rebuilt = made(name)
     settled = rebuilt.general().rest()
-    apart = np.abs(settled - rebuilt.start).max()
+    apart = np.abs(settled - rebuilt.start)
+    n = len(rebuilt.data["sa"])
+    # the voltages of every cell: rest_mv is the model's start
+    assert apart[:n].max() <= 1e-12
     if rebuilt.settled:
-        assert apart <= 1e-12
+        assert apart[n:].max(initial=0.0) <= 1e-12  # a cell may have none
     else:  # msoAxon.m's gates, rounded to two decimals
-        assert 1e-3 < apart < 1e-2
+        assert 1e-3 < apart[n:].max() < 1e-2
 
 
 @pytest.mark.parametrize("name", CORE)
