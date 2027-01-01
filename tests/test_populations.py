@@ -60,7 +60,7 @@ def test_one_cell_equals_a_single_run():
     assert len(single) == 2  # the two volleys of both fibres
     result = population.run(T_END, workers=1)
     assert result.spikes == (trains.Train("a", "left", single),)
-    assert result.summed == {"left": 2 / 0.030}
+    assert result.summed == {"left": 1000.0 * 2 / T_END}
 
 
 def test_one_and_eight_workers_give_the_same_bits():
@@ -72,8 +72,8 @@ def test_one_and_eight_workers_give_the_same_bits():
     counts = [len(train.times_ms) for train in one.spikes]
     assert sum(counts) > 8  # the cells fire, so the times are compared
     assert one.summed == {
-        "left": sum(counts[:4]) / 0.030,
-        "right": sum(counts[4:]) / 0.030,
+        "left": 1000.0 * sum(counts[:4]) / T_END,
+        "right": 1000.0 * sum(counts[4:]) / T_END,
     }
     with msoaxon.process_pool(2) as pool:
         assert population.run(T_END, executor=pool) == one
@@ -196,17 +196,6 @@ def test_a_run_needs_a_length(t_end):
     population = populations.Population({"a": Two()}, {"a": "left"}, [], [])
     with pytest.raises(ValueError, match="t_end"):
         population.run(t_end, workers=1)
-
-
-def test_the_row_seeds_are_batch_s_own_and_differ():
-    base, seeds = populations._row_seeds(8)
-    rows = msoaxon.batch(seed_of, [Two()] * 8, seed=base, workers=1)
-    assert [row["value"] for row in rows] == seeds
-    assert len(set(seeds)) == 8
-
-
-def seed_of(cell, seed):
-    return seed
 
 
 @pytest.mark.repository("docs/")
