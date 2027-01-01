@@ -135,8 +135,27 @@ What to know:
   a fibre needs no mark.
 - **Loops are refused.** A chain goes one way. A link back to an earlier
   cell is an error.
-- **A link is excitatory.** Its event has the default kinetics and reversal
-  of [`Event`](events.md). There is no inhibitory link yet.
+- **A link is excitatory unless you say otherwise.** Its event has the
+  default kinetics and reversal of [`Event`](events.md). For an inhibitory
+  link, give `tau` (rise and decay, in ms) and `e_rev` (in mV):
+
+  ```python
+  from msoaxon import chains, synaptic
+
+  chains.Link(
+      "fibre",
+      "first",
+      delay=0.5,
+      strength=40.0,
+      tau=synaptic.IPSG_TAU,
+      e_rev=synaptic.IPSG_E_REV,
+  )
+  ```
+
+  `IPSG_TAU` (0.28 and 1.5 ms) and `IPSG_E_REV` (-80 mV) are those of
+  `synaptic.ipsg`. They were measured in slices:
+  [Inhibition](events.md#inhibition-the-ipsg-and-dt_inh) says by whom and
+  what is not known.
 - **A cell's spikes are read at its `node`**, by the rule of the section
   above.
 - **Units are yours to check.** Times and `delay` are in ms, `strength` in
