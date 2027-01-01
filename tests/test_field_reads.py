@@ -199,12 +199,23 @@ READS = {
             "morph.g_ax",
             "morph.parent",
             "morph.sa",
-            "s.VsynE",
-            "s.diff",
-            "s.epsg_tau",
-            "s.events",
-            "s.start",
         ],
+    ),
+    "_fast.py::stimulus": (
+        STIMULUS,
+        ["s.VsynE", "s.diff", "s.epsg_tau", "s.events", "s.start"],
+    ),
+    "_general_cell.py::Cell.__post_init__": (
+        SELF_CHECK,
+        ["self.node", "self.tol"],
+    ),
+    "_general_cell.py::_GeneralKind.resolve": (
+        CELL,
+        ["cell.node", "cell.tol"],
+    ),
+    "_general_cell.py::run_cell": (
+        OWN_SYN,
+        ["s.events", "s.start", "syn.events"],
     ),
     "_fast.py::_build_two": (
         STIMULUS,
