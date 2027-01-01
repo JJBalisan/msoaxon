@@ -1337,6 +1337,12 @@ def event_syn(
 # finalizer that computes a table in the middle of one.
 _blas_lock = threading.RLock()
 
+# How often a table is computed before it is given up, when another thread
+# changes the BLAS thread count during each pass (#645). One pass more is
+# enough for a limit that ends; only a thread that sets limits all the time
+# uses them up.
+_TABLE_TRIES = 5
+
 
 def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     """The library of this file if the process has it, or None.
@@ -1385,8 +1391,15 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
 
 
 @contextlib.contextmanager
-def _one_blas_thread() -> Iterator[None]:
+def _one_blas_thread() -> Iterator[Callable[[], bool]]:
     """Gives NumPy's BLAS one thread, and then the number it had.
+
+    Yields a function that says if the count is still one. Ask it after the
+    work: False means that another thread changed the count meanwhile, and
+    that the work may have the last digits of several threads (#645). It
+    reads the library of NumPy's wheel only, so with another BLAS (conda,
+    MKL, Accelerate) such a change is not seen. Nor is one that was set
+    back to one before the question.
 
     In two ways, always both. threadpoolctl knows a library by its file name
     and says nothing when it does not know one (NumPy 2.6.0 on Windows,
@@ -1404,7 +1417,7 @@ def _one_blas_thread() -> Iterator[None]:
                 try:
                     for _, limit, _ in had:
                         limit(1)
-                    yield
+                    yield lambda: all(get() == 1 for get, _, _ in had)
                 finally:  # before threadpoolctl puts back what it found
                     left = [get() for get, _, _ in had]
         finally:
@@ -1446,6 +1459,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Raises:
         ValueError: If t_end, syn_freq or gE is not a number, t_end is not
             finite and >= 0, or random_in not a whole number >= 0.
+        RuntimeError: If another thread kept changing the BLAS thread
+            count while a noise table was computed (docs/port.md).
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)
@@ -1499,9 +1514,21 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _one_blas_thread():
-        rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
-        g = np.convolve(rect_gam, epsg)[:nt]
+    # A pass during which another thread changed the count is thrown away
+    # (#645): its digits must not reach the caller or the cache.
+    for _ in range(_TABLE_TRIES):
+        with _one_blas_thread() as still_one:
+            rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
+            g = np.convolve(rect_gam, epsg)[:nt]
+            if still_one():
+                break
+    else:
+        raise RuntimeError(
+            "another thread changed the BLAS thread count during each of "
+            f"{_TABLE_TRIES} passes over a noise table, so its last digits "
+            "are not sure. Do not set BLAS limits in other threads while "
+            "msoaxon computes"
+        )
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
     return t, g
 
