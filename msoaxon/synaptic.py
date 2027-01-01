@@ -1426,6 +1426,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Raises:
         ValueError: If t_end, syn_freq or gE is not a number, t_end is not
             finite and >= 0, or random_in not a whole number >= 0.
+        RuntimeError: If another thread kept changing the BLAS thread
+            count while a noise table was computed (docs/port.md).
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)

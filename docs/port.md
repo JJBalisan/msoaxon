@@ -215,8 +215,9 @@ If a thread of yours changes the BLAS thread count while a table is computed
 (a `threadpool_limits` block that ends, say), the table is computed again, so
 that its last digits stay those of one thread (#645). After five such passes
 `synaptic.synaptic` raises a `RuntimeError`. This is seen for the OpenBLAS of
-a NumPy wheel only, not for another BLAS (conda, MKL, Accelerate). And if the
-count was one before your block began, it is your block's count afterwards.
+a NumPy wheel only, not for another BLAS (conda, MKL, Accelerate), and not when
+the count is back at one before the table is done. And if the count was one
+before your block began, it is your block's count afterwards.
 One limit remains with threads and Ctrl-C: a run asks for Ctrl-C only in the
 thread that was Python's main thread when msoaxon was imported. In a process
 that was forked later from another thread (`os.fork`, or a pool of your own
