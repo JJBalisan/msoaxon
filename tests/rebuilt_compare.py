@@ -20,6 +20,7 @@ spike as a height above the run's start (_general_cell).
 """
 
 import dataclasses
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -34,6 +35,10 @@ RULE_MV, RULE_SHARE = 0.005, 1e-4
 STEP_MS = 0.01
 FACTOR = _common.FACTOR
 REL_TOL = 1e-4  # of a threshold search, as the public searches' default
+# The searches here end four times nearer, so that two cells with one
+# threshold end well within REL_TOL of each other: one last interval
+# apart at most, a quarter of it.
+SEARCH = REL_TOL / 4.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -275,13 +280,41 @@ def both(
     )
 
 
-def fires(x: np.ndarray, node: int) -> bool:
+def peak_above_soma(x: np.ndarray, node: int, t: Any = None) -> float:
+    """Returns the highest node - soma of a run [mV].
+
+    The top of the parabola through the largest value and its two
+    neighbours: the largest value of the steps alone is up to 0.01 mV
+    low, which moves a threshold by 5e-5 of its value where the peak
+    grows smoothly through the criterion.
+
+    Args:
+        x: The run's states, x[step, place].
+        node: The compartment, from 1.
+        t: The times of the steps; None: they are evenly spaced.
+    """
+    above = x[:, node - 1] - x[:, 0]
+    i = int(np.argmax(above))
+    if not 0 < i < len(above) - 1:
+        return float(above[i])
+    t = np.arange(len(above), dtype=float) if t is None else t
+    left, right = t[i] - t[i - 1], t[i + 1] - t[i]
+    if left <= 0.0 or right <= 0.0:  # a cut: two steps at one time
+        return float(above[i])
+    # the parabola a s^2 + b s + above[i] of s = t - t[i]
+    down, up = above[i - 1] - above[i], above[i + 1] - above[i]
+    a = (up / right + down / left) / (left + right)
+    b = (up * left / right - down * right / left) / (left + right)
+    return float(above[i] - 0.25 * b * b / a) if a < 0.0 else float(above[i])
+
+
+def fires(x: np.ndarray, node: int, t: Any = None) -> bool:
     """Whether a run spiked by the papers' rule: node above the soma."""
-    return bool((x[:, node - 1] - x[:, 0]).max() >= FACTOR)
+    return peak_above_soma(x, node, t) >= FACTOR
 
 
 def threshold(
-    fires_at: Callable[[float], bool], guess: float, rel_tol: float = REL_TOL
+    fires_at: Callable[[float], bool], guess: float, rel_tol: float = SEARCH
 ) -> float:
     """Returns the smallest amplitude that fires, by halving.
 
@@ -293,16 +326,17 @@ def threshold(
         guess: An amplitude to start at, > 0.
         rel_tol: The width of the last interval over its upper end.
 
-    Raises:
-        AssertionError: If nothing up to 1024 times the guess fires.
+    Returns:
+        The upper end of the last interval; inf if nothing up to 64
+        times the guess fires.
     """
     low, high = 0.0, guess
-    for _ in range(11):
+    for _ in range(7):
         if fires_at(high):
             break
         low, high = high, 2.0 * high
     else:
-        raise AssertionError(f"no spike up to {high}")
+        return math.inf
     while high - low > rel_tol * high:
         middle = 0.5 * (low + high)
         if fires_at(middle):
@@ -316,7 +350,7 @@ def thresholds(
     cell: Any,
     given: Input,
     rebuilt: rebuilt_cells.Rebuilt | None = None,
-    rel_tol: float = REL_TOL,
+    rel_tol: float = SEARCH,
 ) -> tuple[float, float, tuple[float, float]]:
     """Returns the threshold of the model and of its general cell.
 
@@ -330,11 +364,12 @@ def thresholds(
     node = 2 if is_two else cell.node
 
     def model_fires(amp: float) -> bool:
-        return fires(run_model(cell, given.scaled(amp))[1], node)
+        t, x = run_model(cell, given.scaled(amp))
+        return fires(x, node, t)
 
     def rebuilt_fires(amp: float) -> bool:
-        _, x = run_rebuilt(rebuilt, given.scaled(amp), is_two)
-        return fires(x, rebuilt.node)
+        t, x = run_rebuilt(rebuilt, given.scaled(amp), is_two)
+        return fires(x, rebuilt.node, t)
 
     clock = time.perf_counter
     t0 = clock()
