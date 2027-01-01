@@ -51,6 +51,7 @@ from msoaxon import (
 
 # Open names (plan-622, cards 3 and 4): change them here
 KIND = "general"  # a _Resolved's model
+CELL = "cell"  # the key of a msoaxon.Cell's kind; its model is KIND too
 A_CELL = "a general cell"  # in a message
 MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
 
@@ -148,6 +149,7 @@ class _Held:
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
         self.held = False  # whether an offset holds it at its start
+        self.kind = KIND  # its kind's key in models._KINDS (_GeneralKind.of)
         # how its maker starts it at rest, for the warning of a drift
         self.advice = _GeneralKind.advice
         rest = general.rest()
@@ -438,6 +440,10 @@ class _GeneralKind(models._Kind):
         """The cell's compartments."""
         return given()["cell"].size
 
+    def of(self, cell: models._Resolved) -> models._Kind:
+        """The kind that resolved it: this one, or a msoaxon.Cell's."""
+        return models._KINDS[cell.kw["cell"].kind]
+
     def rest_advice(self, cell: Any) -> str | None:
         """The advice of the cell that runs, which its maker has set."""
         if isinstance(cell, models._Resolved):
@@ -499,8 +505,9 @@ class _CellKind(_GeneralKind):
         resolved = super().resolve(own, mem, seen, uncalibrated)
         resolved.kw["cell"].held = cell.hold == "offset"
         resolved.kw["cell"].advice = self.advice
+        resolved.kw["cell"].kind = CELL
         return resolved
 
 
 models._KINDS[KIND] = _GeneralKind()
-models._KINDS["cell"] = _CellKind()
+models._KINDS[CELL] = _CellKind()
