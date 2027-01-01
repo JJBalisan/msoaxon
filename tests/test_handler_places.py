@@ -61,6 +61,7 @@ from msoaxon import (
     spiking,
     synaptic,
     threshold,
+    trains,
     two,
 )
 
@@ -687,6 +688,14 @@ def _channel_tour():
         _refused(lambda: _channel_file.load(path))
 
 
+def _trains_tour():
+    """Writes a file of spike times and reads it."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "spikes.csv")
+        trains.save(path, [trains.Train("cell", "MSO", [5.0])])
+        trains.load(path)
+
+
 def _version_tour():
     """Asks a git that is not there about a folder with a .git in it.
 
@@ -712,6 +721,7 @@ TOURS |= {
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
     "a channel file": _channel_tour,
+    "a file of spike times": _trains_tour,
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),
