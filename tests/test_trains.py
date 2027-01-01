@@ -1,10 +1,14 @@
 """Spike times with their source, and files of them (#610)."""
 
 import contextlib
+import csv
 import io
+import math
+import os
 import pathlib
 import pickle
 import re
+import struct
 import zipfile
 
 import numpy as np
@@ -336,3 +340,230 @@ def check_examples(heading, folder, monkeypatch):
 @pytest.mark.repository("docs/")
 def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
     check_examples("Spike times and their files", tmp_path, monkeypatch)
+
+
+# --- the review of 1 January 2027 -------------------------------------------
+
+
+def npy(array):
+    out = io.BytesIO()
+    np.save(out, array)
+    return out.getvalue()
+
+
+def header(descr, shape, payload=b""):
+    """A .npy file whose header says `shape`, whatever data follows."""
+    text = (
+        f"{{'descr': {descr!r}, 'fortran_order': False, 'shape': {shape!r}, }}"
+    )
+    text = text.encode("latin1")
+    text += b" " * (64 - (10 + len(text) + 1) % 64) + b"\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(text)) + text + payload
+
+
+def packed(path, **members):
+    """An .npz file of the four arrays, each as given or as bytes."""
+    arrays = {
+        "source": np.array(["a"]),
+        "population": np.array(["MSO"]),
+        "count": np.array([0], dtype=np.int64),
+        "time_ms": np.array([], dtype=np.float64),
+    } | members
+    with zipfile.ZipFile(path, "w") as file:
+        for name, value in arrays.items():
+            data = value if isinstance(value, bytes) else npy(value)
+            file.writestr(name if "." in name else f"{name}.npy", data)
+    return path
+
+
+def names(n):
+    return np.array([chr(ord("a") + i) for i in range(n)])
+
+
+@pytest.mark.parametrize(
+    ("count", "times"),
+    [
+        (np.array([2**62] * 4, dtype=np.int64), []),
+        (np.array([2, 2**62, 2**62, 2**63 - 2, 2], dtype=np.int64), [1.0, 2.0]),
+        (np.array([2**63, 2**63, 2], dtype=np.uint64), [1.0, 2.0]),
+    ],
+)
+def test_counts_that_overflow_are_refused(tmp_path, count, times):
+    n = len(count)
+    path = packed(
+        tmp_path / "s.npz",
+        source=names(n),
+        population=np.array(["MSO"] * n),
+        count=count,
+        time_ms=np.array(times, dtype=np.float64),
+    )
+    with pytest.raises(ValueError, match="no file of spike times"):
+        trains.load(path)
+
+
+@pytest.mark.parametrize(
+    ("member", "data"),
+    [
+        ("time_ms", header("<f8", (50_000_000,))),
+        ("time_ms", header("<f8", (10**14,))),
+        ("source", header("<U0", (1,))),
+        ("source", header("<U1", (10**12,))),
+        ("count", header("<i8", (10**12,))),
+        ("time_ms", header("<f8", (2,), b"\0" * 8)),  # half of the data
+        ("time_ms", header("<f8", (1,), b"\0" * 16)),  # twice the data
+        ("time_ms", header("<f8", (1, 1), b"\0" * 8)),
+        ("time_ms", header("|O", (1,), pickle.dumps([1.0]))),
+        ("time_ms", pickle.dumps([1.0])),  # no array at all
+        ("time_ms", b"1.0,2.0\n"),
+        ("time_ms", b""),
+    ],
+)
+def test_a_header_is_checked_before_its_data_is_read(
+    tmp_path, monkeypatch, member, data
+):
+    def refuse(*args, **kwargs):
+        raise AssertionError("an array was made of a file that is refused")
+
+    path = packed(tmp_path / "s.npz", **{member: data})
+    monkeypatch.setattr(np.lib.format, "read_array", refuse)
+    with pytest.raises(ValueError, match="no file of spike times"):
+        trains.load(path)
+
+
+def test_a_member_must_be_named_as_numpy_names_it(tmp_path):
+    path = packed(tmp_path / "s.npz", **{"time_ms.": npy(np.array([]))})
+    with pytest.raises(ValueError, match="no file of spike times"):
+        trains.load(path)
+
+
+def test_no_train_is_made_of_a_file_with_too_many(tmp_path, monkeypatch):
+    path = tmp_path / "s.npz"
+    trains.save(path, [trains.Train(name, "MSO") for name in "abc"])
+    monkeypatch.setattr(trains, "MAX_TRAINS", 2)
+    made = []
+    monkeypatch.setattr(trains, "Train", lambda *a: made.append(a))
+    with pytest.raises(ValueError, match="no file of spike times"):
+        trains.load(path)
+    assert made == []
+
+
+@pytest.mark.parametrize("ending", ["csv", "npz"])
+def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch, ending):
+    path = tmp_path / f"spikes.{ending}"
+    trains.save(path, some_trains())
+    before = path.read_bytes()
+
+    def full(*args, **kwargs):
+        raise OSError("simulated: the disk is full")
+
+    class Writer:
+        def __init__(self, file, **kwargs):
+            self.rows = csv.writer(file, **kwargs)
+
+        def writerow(self, row):
+            if row[0] == "cell 2":
+                full()
+            self.rows.writerow(row)
+
+    # a failure in the middle of the data, and one at the very end
+    for target, name, fake in (
+        (trains.csv, "writer", Writer),
+        (zipfile.ZipFile, "close", full),
+        (os, "replace", full),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(target, name, fake)
+            try:
+                trains.save(path, some_trains()[:2])
+            except OSError:
+                pass
+            else:
+                continue  # this failure is not on the way of this format
+        assert path.read_bytes() == before
+        assert sorted(tmp_path.iterdir()) == [path]  # no draft is left
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "cell,MSO,\ncell,MSO,",
+        "cell,MSO,\ncell,MSO,5.0",
+        "cell,MSO,\nother,MSO,1.0\ncell,MSO,5.0",
+    ],
+)
+def test_a_silent_source_has_one_row(tmp_path, rows):
+    path = tmp_path / "spikes.csv"
+    path.write_text(f"source,population,time_ms\n{rows}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no file of spike times"):
+        trains.load(path)
+
+
+def test_a_file_at_the_limits_that_save_wrote_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(trains, "MAX_SPIKES", 3)
+    monkeypatch.setattr(trains, "MAX_TRAINS", 3)
+    full = (
+        trains.Train("a", "MSO", [1.0, 2.0, 3.0]),
+        trains.Train("b", "MSO"),
+        trains.Train("c", "MSO"),
+    )
+    for ending in ("csv", "npz"):
+        trains.save(tmp_path / f"s.{ending}", full)
+        assert trains.load(tmp_path / f"s.{ending}") == full
+    path = tmp_path / "more.csv"
+    path.write_text(
+        "source,population,time_ms\n" + "a,MSO,1.0\n" * 4, encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="more than 3 spikes"):
+        trains.load(path)
+    path.write_text(
+        "source,population,time_ms\n"
+        + "".join(f"{name},MSO,\n" for name in "abcd"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="more than 3 trains"):
+        trains.load(path)
+
+
+@pytest.mark.parametrize(
+    "time", ["1_000.0", " 5.0", "5.0 ", "٥.٠", "0x10", "+5.0", "5.", ".5"]
+)
+def test_a_time_is_written_as_save_writes_it(tmp_path, time):
+    path = tmp_path / "spikes.csv"
+    path.write_text(
+        f"source,population,time_ms\ncell,MSO,{time}\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="row 2"):
+        trains.load(path)
+
+
+@pytest.mark.parametrize("time", [0.0, -0.0, 5e-324, 1e-300, 0.1 + 0.2, 1e9])
+def test_every_time_that_save_writes_is_read(tmp_path, time):
+    train = trains.Train("cell", "MSO", [time])
+    for ending in ("csv", "npz"):
+        trains.save(tmp_path / f"s.{ending}", [train])
+        (back,) = trains.load(tmp_path / f"s.{ending}")[0].times_ms
+        assert struct.pack("<d", back) == struct.pack("<d", time)
+
+
+def given(cell, value=None):
+    return value
+
+
+def test_a_train_is_saved_in_a_batch_part(tmp_path):
+    train = trains.Train("a", "MSO", [1.0, 2.5])
+    msoaxon.batch_part(given, [Two()], tmp_path, 0, 1, workers=1, value=train)
+    (row,) = msoaxon.join_batch(tmp_path)
+    assert row["value"] == train
+    assert type(row["value"]) is trains.Train
+
+
+def test_a_crossing_lies_in_its_step():
+    # t[i - 1] + 1.0 * (t[i] - t[i - 1]) can be one step above t[i]
+    a, b = 3.3306690738754696e-16, 1.0000000000000007
+    assert a + (b - a) > b
+    above = math.nextafter(10.0, 11.0)
+    (time,) = trains.crossing_times([a, b], [[0.0, 9.0], [0.0, above]], 2)
+    assert a <= time <= b
+    x = [[0.0, 9.0], [0.0, above], [0.0, -1.0], [0.0, 15.0]]
+    first, second = trains.crossing_times([a, b, b, b], x, 2)
+    assert first <= second == b
