@@ -296,6 +296,14 @@ OWN = {
         "g_h": [0.02, 0.02],
         "g_lk": [0.0005, 0.0005],
     },
+    # a soma and one part of an axon, as cylinders (#609)
+    "cylinders": {
+        "parents": [1],
+        "L": [20.0, 100.0],
+        "diam": [20.0, 2.0],
+        "Ra": 100.0,
+        "cm": 1.0,
+    },
 }
 # keywords that these take through **kw: no pool, whose runs would be real
 EXTRA = {
