@@ -4,8 +4,10 @@
 
 This makes P1 again, whose reference is the model in tests/reference with
 scipy's solver (#321), and keeps the rest of --out. P2 to P4 are searches of
-the package in msoaxon 1.x's exact mode (docs/design/rust-port.md, section 3),
-so nothing can make them again: they stay as committed. tests/test_golden.py
+the package in msoaxon 1.x's exact mode, so nothing can make them again: they
+stay as committed. Section 3 of
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
+says what each check is. tests/test_golden.py
 holds the reference to the committed P1, which the workflow made with numpy and
 OpenBLAS held to settings that give the same bits on any x86-64 runner.
 The fixtures are generated only by the "parity fixtures"
@@ -16,7 +18,7 @@ Never commit a file this wrote on a laptop: the provenance says where it ran.
 What the file holds, per check of the plan's section 3; tests/test_parity.py
 runs the functions of P2 to P4 here for the port's side:
 
-- P1: every golden case (tests/test_golden.py's sample, both models,
+- P1: every comparable golden case (tests/test_golden.py's sample, both models,
   dendrite trees included);
 - P2: the 20 searches of scripts/benchmark_search.py at rel_tol 1e-4, the
   two-compartment model at a solver tolerance of 1e-11;
@@ -72,8 +74,9 @@ CELLS = {
 MYOGA_TAU = (0.1, 0.3)  # [ms]; the model EPSG is synaptic.EPSG_TAU
 MARGIN = 0.03  # the 3% window
 MULTIPLES = (1.5, 2.0, 3.0)  # spike amplitude at these x rheobase
-# P3f's solver tolerance: at multi.RTOL's 1e-8, rin_peak's error is 2.6e-4
-# (exact mode) and 1.4e-3 (native); at 1e-11 both gave 4.7633 MOhm (#181)
+# P3f's solver tolerance: at multi.RTOL's 1e-8, 1.x's exact and native mode
+# gave rin_peak 1.1e-3 apart, and at 1e-11 both gave 4.7633 MOhm (#181). They
+# read it linearly between the steps; the spline gives 4.7638 (#570)
 P3F_TOL = 1e-11
 # P2's two-compartment solver tolerance: at two.RTOL's 1e-8, native's steps
 # miss BinarySearch.m sine's grazing 30 mV crossing that exact mode's
@@ -104,7 +107,7 @@ def p1() -> dict[str, Any]:
     """P1: the golden cases, by the reference in tests/reference."""
     golden = _tests_module("test_golden")
     return {
-        n: golden["sample"](n, reference=True) for n in sorted(golden["CASES"])
+        n: golden["sample"](n, reference=True) for n in golden["PARITY_CASES"]
     }
 
 

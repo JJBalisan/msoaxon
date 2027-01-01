@@ -18,9 +18,13 @@ PAGES = (
     "models",
     "validation",
     "literature",
+    "spike-criterion",
     "spike-and-resonance",
     "events",
     "geometry",
+    "provenance",
+    "input-checks",
+    "releasing",
 )
 
 

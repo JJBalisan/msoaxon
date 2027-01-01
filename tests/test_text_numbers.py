@@ -624,8 +624,9 @@ def test_the_goldwyn_window_at_rtol_1e_10_is_searched_finely(tn, monkeypatch):
 
 
 # A printed number changed by 3 units of its last digit must fail, unless a
-# tolerance that P3 of docs/design/rust-port.md documents is wider. Then it
-# must fail beyond that tolerance, and the number is named here with its row.
+# tolerance that P3 documents is wider. Then it must fail beyond that tolerance,
+# and the number is named here with its row. P3 is in
+# https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 P3 = {
     "nS": "P3c: coincident thresholds, relative 2e-4",
     "pA": "P3a, P3b: rheobases, relative 2e-4",

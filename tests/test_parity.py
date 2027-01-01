@@ -1,4 +1,7 @@
-"""Parity harness skeleton for the #28 Rust port (docs/design/rust-port.md).
+"""Parity harness skeleton for the #28 Rust port.
+
+The plan, its checks and its decisions:
+https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md
 
 Compares the port with a golden trace at that trace's tolerance (decision A4).
 The port is the crate driving a whole run, reached through the PyO3 binding
@@ -27,12 +30,12 @@ import numpy as np
 import pytest
 import test_golden
 
-from msoaxon import _fast, multi, two
+from msoaxon import Multi, _fast, multi, run, two
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "parity_fixtures.json"
 PARITY = HERE.parent / "scripts" / "parity.py"
-# D8 (docs/design/rust-port.md, section 3), approved 30 Nov 2026: per check,
+# D8 (section 3 of the plan above), approved 30 Nov 2026: per check,
 # assert_allclose's rtol and atol in the check's own unit. P1 also needs
 # t_last equal exactly; P4 is exact. P3g's reference is publish_tables.py's
 # native run, not these fixtures.
@@ -290,12 +293,27 @@ def test_fixtures_without_the_github_fields_are_refused():
 
 
 def test_p3f_runs_at_the_tighter_solver_tolerance():
-    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11, where exact
-    # and native mode both gave 4.7633 MOhm (4.7621 and 4.7567 at 1e-8)
+    # JJ, 7 Dec (#181): P3f's passive step at rtol = atol 1e-11
     got = runpy.run_path(str(PARITY))["p3f"]()
-    assert got["P3f/rin_peak"] == pytest.approx(4.76332, rel=1e-5)
+    # 4.763784 at tol 1e-12 and steps of 0.005 ms, where a linear reading
+    # between the steps agrees to 3e-6
+    assert got["P3f/rin_peak"] == pytest.approx(4.763784, rel=1e-6)
     assert got["P3f/tau"] == pytest.approx(0.1217, abs=1e-4)
     assert (multi.RTOL, multi.ATOL) == (1e-8, 1e-8)  # restored
+
+
+def test_p3f_read_linearly_is_the_stored_references():
+    # Up to #570 the peak was read linearly between the solver's steps, and
+    # so is the stored 4.763316: the same reading compares like with like.
+    # 1.x's exact and native mode both gave 4.7633 MOhm so (#181)
+    cell = Multi(tol=runpy.run_path(str(PARITY))["P3F_TOL"])
+    grid = np.linspace(5, 44.9, 200001)
+    step, rest = (
+        np.interp(grid, t, x[:, 0])
+        for t, x in (run(cell, "step", 5, 45, amp, 50) for amp in (-2.0, 0.0))
+    )
+    peak = np.max((step - rest) / -2.0) * 1e3
+    assert peak == pytest.approx(4.76332, rel=1e-5)
 
 
 def test_p2_runs_the_two_compartment_model_at_the_tighter_tolerance(
@@ -338,7 +356,8 @@ def test_fixtures_name_their_runner(fixtures):
     for check in checks:
         modes = ("reference",) if check == "P1" else ("exact",)
         check_provenance(fixtures["provenance"][check], modes)
-    assert sorted(fixtures["P1"]) == sorted(test_golden.CASES)
+    names = fixtures["P1"].keys() - {test_golden.AXON_PAIR}
+    assert sorted(names) == test_golden.PARITY_CASES
     assert len(fixtures["P4"]) == 28
 
 
@@ -347,10 +366,13 @@ def test_fixtures_name_their_runner(fixtures):
 @pytest.mark.parametrize("check", ["P1", "P2", "P3", "P4"])
 def test_native_matches_fixtures(fixtures, check):
     # the port, each run one call to the Rust driver (PR 5)
+    want = fixtures[check]
     if check == "P1":  # parity.py takes these from the reference
-        got = {n: test_golden.sample(n) for n in test_golden.CASES}
+        want = dict(want)
+        want.pop(test_golden.AXON_PAIR, None)  # pre-#583 archive only
+        got = {n: test_golden.sample(n) for n in test_golden.PARITY_CASES}
     else:
         got = runpy.run_path(str(PARITY))["CHECKS"][check]()
-    compare_check(check, got, fixtures[check])
+    compare_check(check, got, want)
     if check == "P3":
         assert all(math.isfinite(v) for v in got.values() if v is not None)

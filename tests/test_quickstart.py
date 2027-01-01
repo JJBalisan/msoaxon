@@ -47,16 +47,21 @@ def prints(node):
 
 # One result per test: without Rust a whole example takes 20 s or more, and a
 # test may take 30 (check_durations.py).
+PRINTS = {quickstart: 5, readme: 4}  # the results that each one prints
+
+
 @pytest.mark.repository("docs/")
-@pytest.mark.parametrize("number", range(4))
-@pytest.mark.parametrize("example", [quickstart, readme])
+@pytest.mark.parametrize(
+    ("example", "number"),
+    [(example, n) for example, count in PRINTS.items() for n in range(count)],
+)
 def test_an_example_prints_what_its_page_shows(
     example, number, capsys, monkeypatch
 ):
     code, shown = example()
     tree = ast.parse(code)
     results = [node for node in tree.body if prints(node)]
-    assert len(results) == len(shown) == 4
+    assert len(results) == len(shown) == PRINTS[example]
     results.remove(results[number])  # leave out the others
     tree.body = [node for node in tree.body if node not in results]
     drawn = []
@@ -79,7 +84,10 @@ def test_the_quickstarts_page_and_file_have_the_same_code():
 def many_runs(tmp_path, code):
     """Runs a script as a user does, on two cores."""
     script = tmp_path / "mine.py"
-    script.write_text(code.replace("0.2])", "0.2], workers=2)"), "utf-8")
+    code = code.replace("0.2])", "0.2], workers=2)")
+    assert ", cells)" in code  # msoaxon.batch, which has workers too
+    code = code.replace(", cells)", ", cells, workers=2)")
+    script.write_text(code, "utf-8")
     return subprocess.run(
         [sys.executable, str(script)],
         capture_output=True,

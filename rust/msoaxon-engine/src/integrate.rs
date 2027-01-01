@@ -23,8 +23,9 @@
 //! still would be longer. diffsol's limit on Newton failures counts over a
 //! whole solve; here it is per step.
 //!
-//! `prototype/diffsol-probe` is the design record (why diffsol, the
-//! pitfalls, the costs); this file is the source of truth.
+//! <https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe>
+//! is the design record (why diffsol, the pitfalls, the costs); this file is
+//! the source of truth.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -244,7 +245,9 @@ impl Events {
             self.settled.map(|s| s.axon_col),
         ];
         match cols.into_iter().flatten().find(|&col| col >= nv) {
-            Some(col) => Err(CoreError(format!("axon_col={col} is not in 0..{nv}"))),
+            Some(col) => Err(CoreError::Other(format!(
+                "axon_col={col} is not in 0..{nv}"
+            ))),
             None => Ok(()),
         }
     }
@@ -299,6 +302,10 @@ pub type ProbeError = (f64, RunError);
 /// The error of a run that its caller stopped ([`Integrator::with_stop`]).
 pub const STOPPED: &str = "stopped by the caller";
 
+/// How the error of a run that `max_step` lets make no step starts; the time
+/// [ms] follows.
+pub const TOO_SHORT: &str = "max_step is too short to step at ";
+
 /// How the error of a run whose trajectory does not fit in memory begins
 /// ([`no_memory`]).
 pub const NO_MEMORY: &str = "Unable to allocate";
@@ -306,7 +313,7 @@ pub const NO_MEMORY: &str = "Unable to allocate";
 /// The error for an array of `n` floats that does not fit, as numpy words it.
 pub fn no_memory(n: usize) -> CoreError {
     let mib = n as f64 * 8.0 / f64::from(1 << 20);
-    CoreError(format!(
+    CoreError::Other(format!(
         "{NO_MEMORY} {mib:.3} MiB for an array of {n} floats"
     ))
 }
@@ -315,7 +322,8 @@ pub fn no_memory(n: usize) -> CoreError {
 /// `Vec::with_capacity` would end the process or panic (#435).
 pub fn room<T>(n: usize) -> Result<Vec<T>, String> {
     let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| no_memory(n).0)?;
+    v.try_reserve_exact(n)
+        .map_err(|_| no_memory(n).into_message())?;
     Ok(v)
 }
 
@@ -323,7 +331,8 @@ pub fn room<T>(n: usize) -> Result<Vec<T>, String> {
 /// process. It grows as `push` does, so it asks for no more than `push`.
 pub fn put<T>(v: &mut Vec<T>, x: T) -> Result<(), String> {
     if v.len() == v.capacity() {
-        v.try_reserve(1).map_err(|_| no_memory(v.len() + 1).0)?;
+        v.try_reserve(1)
+            .map_err(|_| no_memory(v.len() + 1).into_message())?;
     }
     v.push(x);
     Ok(())
@@ -350,7 +359,7 @@ fn append(v: &mut Vec<f64>, more: &[f64]) -> Result<(), CoreError> {
 }
 
 fn err(e: impl Into<DiffsolError>) -> CoreError {
-    CoreError(format!("diffsol: {}", e.into()))
+    CoreError::Solver(format!("diffsol: {}", e.into()))
 }
 
 /// Sets `solver`'s stop time. False if diffsol cannot step to it: it is
@@ -448,7 +457,7 @@ impl<R: Model> Eqn<R> {
         let t0 = out.t[out.t.len() - 1];
         // this run's own vectors, each asked for with a check (#435)
         let n = self.nstates;
-        let held = |v: Result<Vec<f64>, String>| v.map_err(CoreError);
+        let held = |v: Result<Vec<f64>, String>| v.map_err(CoreError::Other);
         let y0 = held(gather(n, out.y[out.y.len() - n..].iter().copied()))?;
         let mut dy = held(room(n))?;
         dy.resize(n, 0.0);
@@ -968,7 +977,7 @@ impl<R: Model> Integrator<R> {
         // get_index skips a pair it cannot find, and a short map would
         // shift every later value one slot
         if jac_dst.len() != nnz {
-            return Err(CoreError(format!(
+            return Err(CoreError::Other(format!(
                 "the pattern indexes {} of its {nnz} entries",
                 jac_dst.len()
             )));
@@ -1085,14 +1094,14 @@ impl<R: Model> Integrator<R> {
     ) -> Result<Run, CoreError> {
         let n = self.nstates();
         if y0.len() != n {
-            return Err(CoreError(format!(
+            return Err(CoreError::Other(format!(
                 "y0 has {} entries, expected {n}",
                 y0.len()
             )));
         }
         events.check(self.problem.eqn.rhs.nv())?;
         if t1.partial_cmp(&t0) != Some(std::cmp::Ordering::Greater) {
-            return Err(CoreError(format!("need t0 < t1, got {t0}, {t1}")));
+            return Err(CoreError::Other(format!("need t0 < t1, got {t0}, {t1}")));
         }
         let ctx = self.problem.eqn.ctx;
         self.problem.rtol = rtol;
@@ -1110,8 +1119,8 @@ impl<R: Model> Integrator<R> {
             .reduce(f64::min);
 
         let mut out = Run {
-            t: gather(1, [t0].into_iter()).map_err(CoreError)?,
-            y: gather(n, y0.iter().copied()).map_err(CoreError)?,
+            t: gather(1, [t0].into_iter()).map_err(CoreError::Other)?,
+            y: gather(n, y0.iter().copied()).map_err(CoreError::Other)?,
             stopped: false,
         };
         // a fresh state at (t0, y0): every segment starts anew
@@ -1181,7 +1190,7 @@ impl<R: Model> Integrator<R> {
         let mut skipped = false;
         loop {
             if (self.stop)() {
-                return Err(CoreError(STOPPED.into()));
+                return Err(CoreError::Other(STOPPED.into()));
             }
             if let Some(c) = cap {
                 // the next step is h * factor with factor <= the growth
@@ -1201,7 +1210,7 @@ impl<R: Model> Integrator<R> {
             let tt = solver.state().t;
             let start = &out.y[out.y.len() - n..];
             if events.spike.is_some_and(|s| s.margin(start) == 0.0) {
-                let mut end = room(n).map_err(CoreError)?;
+                let mut end = room(n).map_err(CoreError::Other)?;
                 row.for_each_batch_host([solver.state().y], |_, [y], _| end.extend_from_slice(y));
                 if problem.eqn.starts_on_spike(start, &end) {
                     out.stopped = true;
@@ -1276,7 +1285,7 @@ impl<R: Model> Integrator<R> {
     fn end_short(&self, mut out: Run, stop: f64, t1: f64) -> Result<Run, CoreError> {
         if stop < t1 {
             let t = out.t[out.t.len() - 1];
-            return Err(CoreError(format!("max_step is too short to step at {t}")));
+            return Err(CoreError::Other(format!("{TOO_SHORT}{t}")));
         }
         self.problem.eqn.short_step(&mut out, t1)?;
         Ok(out)
@@ -1311,7 +1320,7 @@ impl<R: Model> Integrator<R> {
             stopped: false,
         };
         // before `run` checks its length: it is the caller's, of any size
-        let whole = |e: String| (edges[0], edges[edges.len() - 1], CoreError(e));
+        let whole = |e: String| (edges[0], edges[edges.len() - 1], CoreError::Other(e));
         let mut y = gather(y0.len(), y0.iter().copied()).map_err(whole)?;
         for (i, w) in edges.windows(2).enumerate() {
             let fail = |e| (w[0], w[1], e);
@@ -1448,16 +1457,18 @@ impl<R: Model> Integrator<R> {
         self.problem.eqn.rhs.set_pair(start, stop).map_err(whole)?;
         // "EPSGbilateral" has the pair's segment rules
         let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[])
-            .map_err(|e| whole(CoreError(e)))?;
+            .map_err(|e| whole(CoreError::Other(e)))?;
         let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
         if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
-            return Err(whole(CoreError("the onsets move the quiet prefix".into())));
+            return Err(whole(CoreError::Other(
+                "the onsets move the quiet prefix".into(),
+            )));
         }
         let mut edges = vec![t0];
         edges.extend(cuts.iter().filter(|&&c| c > t0));
         edges.push(t_end);
         let t_off = segments::input_end("EPSGpair", start, stop, t_end, epsg_tau, None)
-            .map_err(|e| whole(CoreError(e)))?;
+            .map_err(|e| whole(CoreError::Other(e)))?;
         let settled = (settled && t_off < t_end).then(|| {
             let threshold = spike.factor * SETTLED_FRACTION;
             Settled::new(t_off, spike.axon_col, threshold)
@@ -1535,7 +1546,7 @@ impl<R: Model> Integrator<R> {
         // need no NaN rule
         let start = table.t.iter().copied().fold(f64::INFINITY, f64::min);
         let stop = table.t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let short = |e: String| whole(CoreError(e));
+        let short = |e: String| whole(CoreError::Other(e));
         let cuts = segments::breakpoints("Events", start, stop, t_end, &table.t).map_err(short)?;
         // the edges: 0 without a quiet prefix, the cuts, t_end
         let quiet = segments::pre_stimulus_is_quiet(&cuts, start, stop);
@@ -1550,7 +1561,7 @@ impl<R: Model> Integrator<R> {
         edges.push(t_end);
         let t_off =
             segments::input_end("Events", start, stop, t_end, (0.0, 0.0), Some(&table.decay))
-                .map_err(|e| whole(CoreError(e)))?;
+                .map_err(|e| whole(CoreError::Other(e)))?;
         let settled = (settled && t_off < t_end).then(|| {
             let threshold = spike.factor * SETTLED_FRACTION;
             Settled::new(t_off, spike.axon_col, threshold)
@@ -1580,10 +1591,11 @@ impl<R: Model> Integrator<R> {
         self.or_undo((0.0, t_end), |it| {
             let tables = tables.into_iter();
             // the room for every answer first, when their number is known
-            let mut out = room(tables.size_hint().0).map_err(|e| (0.0, t_end, CoreError(e)))?;
+            let mut out =
+                room(tables.size_hint().0).map_err(|e| (0.0, t_end, CoreError::Other(e)))?;
             for table in tables {
                 let hit = it.event_trial(&table, y0, t_end, tols, stops, &mut prefix)?;
-                put(&mut out, hit).map_err(|e| (0.0, t_end, CoreError(e)))?;
+                put(&mut out, hit).map_err(|e| (0.0, t_end, CoreError::Other(e)))?;
             }
             Ok(out)
         })
@@ -1610,7 +1622,7 @@ impl<R: Model> Integrator<R> {
         mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
         self.or_undo((0.0, t_end), |it| {
-            let short = |e: String| (0.0, t_end, CoreError(e));
+            let short = |e: String| (0.0, t_end, CoreError::Other(e));
             let mut out = room(trials.len()).map_err(short)?;
             // every trial's onsets, before the first run: from an onset that
             // is no time, start and stop below are inf or NaN, and the run
@@ -1678,7 +1690,7 @@ mod tests {
         let before = format!("{:?}", it.problem.eqn.rhs);
         let failed: Result<(), RunError> = it.or_undo((0.0, 1.0), |it| {
             it.problem.eqn.rhs.set_amp(7.0).unwrap();
-            Err((0.0, 1.0, CoreError("no".into())))
+            Err((0.0, 1.0, CoreError::Other("no".into())))
         });
         assert!(failed.is_err());
         assert_eq!(format!("{:?}", it.problem.eqn.rhs), before);
@@ -1696,7 +1708,7 @@ mod tests {
         let mut v = vec![1.0];
         append(&mut v, &[2.0, 3.0]).unwrap();
         assert_eq!(v, [1.0, 2.0, 3.0]);
-        let e = no_memory(1 << 20).0;
+        let e = no_memory(1 << 20).to_string();
         assert_eq!(
             e,
             "Unable to allocate 8.000 MiB for an array of 1048576 floats"
@@ -1918,7 +1930,11 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!((a, b), (1.0, 1.0));
-        assert!(e.0.starts_with("need t0 < t1"), "{}", e.0);
+        assert!(
+            e.to_string().starts_with("need t0 < t1"),
+            "{}",
+            e.to_string()
+        );
     }
 
     #[test]
@@ -1937,9 +1953,12 @@ mod tests {
             it.run_segments(&y0, &edges, 1e-6, 1e-8, 0.5, H0, &ev)
         };
         let whole = run(u32::MAX).unwrap();
-        assert_eq!(run(3), Err((0.0, 5.0, CoreError(STOPPED.into()))));
+        assert_eq!(run(3), Err((0.0, 5.0, CoreError::Other(STOPPED.into()))));
         let last = whole.t.len() as u32 - 1; // one step per row but the first
-        assert_eq!(run(last), Err((5.0, 10.0, CoreError(STOPPED.into()))));
+        assert_eq!(
+            run(last),
+            Err((5.0, 10.0, CoreError::Other(STOPPED.into())))
+        );
         assert_eq!(run(last + 1).unwrap(), whole);
     }
 
@@ -1963,7 +1982,7 @@ mod tests {
         };
         let edges = [0.0, t_end, t_end]; // the last segment fails
         let (pair, low) = ((0.2, 0.2), f64::NEG_INFINITY);
-        let refused = |b: f64| Err((0.0, b, CoreError("busy".into())));
+        let refused = |b: f64| Err((0.0, b, CoreError::Other("busy".into())));
         // each method, with an error after its first change if asked to fail
         let search = |it: &mut Integrator, fail, scan| {
             let (edges, search) = (&edges[..2 + usize::from(fail)], (7.0, 1e3, 0.5, 1.25));
@@ -2083,7 +2102,8 @@ mod tests {
                 let (a, b, e) = got.unwrap_err();
                 assert_eq!((a, b), (0.0, t_end));
                 assert!(
-                    e.0.starts_with("every onset of a pair must be finite"),
+                    e.to_string()
+                        .starts_with("every onset of a pair must be finite"),
                     "{e}"
                 );
             }
@@ -2092,7 +2112,11 @@ mod tests {
             table.t[2] = bad;
             let got = it.event_trials([table], &y0, t_end, tols, stops, prefix);
             let (_, _, e) = got.unwrap_err();
-            assert!(e.0.starts_with("every event onset must be finite"), "{e}");
+            assert!(
+                e.to_string()
+                    .starts_with("every event onset must be finite"),
+                "{e}"
+            );
         }
     }
 
@@ -2127,7 +2151,11 @@ mod tests {
         assert_eq!(solve(2).unwrap(), free);
         // one step still cannot pass it
         let e = solve(0).map(|r| r.t.len()).unwrap_err();
-        assert!(e.0.contains("nonlinear solver failures (1)"), "{}", e.0);
+        assert!(
+            e.to_string().contains("nonlinear solver failures (1)"),
+            "{}",
+            e.to_string()
+        );
     }
 
     #[test]
@@ -2944,7 +2972,7 @@ mod tests {
         // a cap diffsol cannot step is an error, not a hang
         let free = Events::default();
         let e = it.run(&state(), t0, t0 + 1.0, TOL, TOL, 1e-9, H0, &free);
-        assert!(e.unwrap_err().0.contains("max_step is too short"));
+        assert!(e.unwrap_err().to_string().contains("max_step is too short"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 """Running independent simulations across worker processes."""
 
+import collections
 import contextlib
 import contextvars
 import copy
@@ -12,6 +13,7 @@ import os
 import pathlib
 import pickle
 import pkgutil
+import queue
 import secrets
 import signal
 import sys
@@ -805,6 +807,61 @@ def _thread_share(pool: futures.Executor) -> int:
     return max(1, _cpus() // threads)
 
 
+def _as_they_end(
+    pool: futures.Executor,
+    fn: Callable[[Any], Any],
+    tasks: Iterable[Any],
+    each: Callable[[Any], None],
+) -> list[Any]:
+    """Runs a _Deferred fn on a pool, with each(result) as every task ends.
+
+    each is called here, in the caller's thread. A task is sent only once
+    every one that has ended is handed over, and few are in flight, so a
+    kill of this process loses few results. When a task fails, no more are
+    sent, and those that run by then still end and are handed over.
+
+    Returns:
+        (None, noted) of each task, in the order in which they ended.
+    """
+    # enough that quick tasks do not wait for this process; 64: size not known
+    most = 32 * getattr(pool, "_max_workers", 64)
+    waiting, done = collections.deque(tasks), []
+    sent: set[futures.Future[Any]] = set()
+    ended: queue.SimpleQueue[futures.Future[Any]] = queue.SimpleQueue()
+    failed: BaseException | None = None
+    try:
+        while sent or waiting:
+            if waiting and len(sent) < most and ended.empty():
+                try:
+                    future = pool.submit(fn, waiting.popleft())
+                except Exception as e:  # noqa: BLE001  (raised below)
+                    failed = e
+                    waiting.clear()
+                    continue
+                sent.add(future)
+                future.add_done_callback(ended.put)
+                continue
+            future = ended.get()
+            sent.remove(future)
+            gone = future.cancelled()
+            error = futures.CancelledError() if gone else future.exception()
+            if error is None:
+                result, noted = future.result()
+                each(result)
+                done.append((None, noted))
+            elif failed is None:
+                failed = error
+                waiting.clear()
+                for other in sent:
+                    other.cancel()
+    finally:
+        for future in sent:
+            future.cancel()
+    if failed is not None:
+        raise failed
+    return done
+
+
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
     """Whether it is Python's error for a fork server that died (#584).
 
@@ -832,6 +889,7 @@ def _map(
     tasks: Sequence[Any],
     chunksize: int,
     own: bool = False,
+    each: Callable[[Any], None] | None = None,
 ) -> list[Any]:
     """Runs map_tasks on a pool, issuing the workers' warnings once each.
 
@@ -855,18 +913,21 @@ def _map(
         _thread_share(pool),
     )
     try:
-        results = pool.map(call, tasks, chunksize=chunksize)
-        try:
-            done = list(results)
-        except BaseException:
-            if own:
-                # map() cancels what no worker has when it is closed, so
-                # the pool can end here without cancel_futures. With it the
-                # standard library (3.11 to 3.14) forgets a task that cannot
-                # be sent just then, and waits for it without end
-                results.close()  # type: ignore[attr-defined]
-                pool.shutdown(wait=True)
-            raise
+        if each is None:
+            results = pool.map(call, tasks, chunksize=chunksize)
+            try:
+                done = list(results)
+            except BaseException:
+                if own:
+                    # map() cancels what no worker has when it is closed, so
+                    # the pool can end here without cancel_futures. With it
+                    # the standard library (3.11 to 3.14) forgets a task that
+                    # cannot be sent just then, and waits for it without end
+                    results.close()  # type: ignore[attr-defined]
+                    pool.shutdown(wait=True)
+                raise
+        else:
+            done = _as_they_end(pool, call, tasks, each)
     except (RuntimeError, ConnectionError, EOFError) as e:
         # the last two: Python 3.14's forkserver loads the script itself, and
         # when it dies of that, the pool cannot reach it to start a worker.
@@ -892,6 +953,19 @@ def _map(
     for message, category in due:
         _common.warn_outside(message, category)
     return [result for result, _ in done]
+
+
+def _in_turn(
+    fn: Callable[[Any], Any],
+    tasks: Iterable[Any],
+    each: Callable[[Any], None] | None,
+) -> list[Any]:
+    """Runs map_tasks in this process, reading each task at its turn."""
+    if each is None:
+        return [fn(t) for t in tasks]
+    for task in tasks:
+        each(fn(task))
+    return []
 
 
 def map_tasks(
@@ -961,6 +1035,26 @@ def map_tasks(
             interrupt of this process alone, or on `executor`, lets the
             tasks already handed out finish (docs/port.md).
     """
+    return _map_tasks(
+        fn, tasks, workers, executor, chunksize, one_blas_thread=one_blas_thread
+    )
+
+
+def _map_tasks(
+    fn: Callable[[Any], Any],
+    tasks: Iterable[Any],
+    workers: int | None = None,
+    executor: futures.Executor | None = None,
+    chunksize: int = 1,
+    each: Callable[[Any], None] | None = None,
+    *,
+    one_blas_thread: bool = False,
+) -> list[Any]:
+    """map_tasks, or each(result) as every task ends, and no result returned.
+
+    In this process and thread, so that batch_part can save a row before the
+    others are there. Tasks go to a pool one at a time then.
+    """
     _checks.check_environment()
     if workers is not None and type(workers) is not int:
         _checks.only_plain(
@@ -979,7 +1073,7 @@ def map_tasks(
         _whole(workers)  # refused, though the executor has its own size
         if isinstance(executor, futures.ProcessPoolExecutor):
             tasks = _findable(fn, tasks)
-        return _map(executor, fn, tasks, chunksize)
+        return _map(executor, fn, tasks, chunksize, each=each)
     workers = _whole(workers)
     if workers is None:
         # parent_process() is None in the main process, and in a spawned
@@ -991,7 +1085,7 @@ def map_tasks(
     elif workers == 1:  # asked for, so the default of fn's own calls
         token = _one_worker.set(True)
         try:
-            return [fn(t) for t in tasks]
+            return _in_turn(fn, tasks, each)
         finally:
             _one_worker.reset(token)
     if workers > 1:
@@ -1003,13 +1097,13 @@ def map_tasks(
     if (
         workers <= 1
     ):  # also no tasks at all, which a pool of 0 workers would reject
-        return [fn(t) for t in tasks]  # each task read at its turn
+        return _in_turn(fn, tasks, each)
     if problem := _unfindable(fn):
         raise TypeError(problem)
     one = one_blas_thread or _only_own(fn, tasks, _sendable())
     pool = process_pool(workers, **({"one_blas_thread": True} if one else {}))
     try:
-        done = _map(pool, fn, tasks, chunksize, own=True)
+        done = _map(pool, fn, tasks, chunksize, own=True, each=each)
     except BaseException:
         # Ctrl-C or a task's error: what is still queued does not start,
         # and the workers have ended when it is raised again (#349)

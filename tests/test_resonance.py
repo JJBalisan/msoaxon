@@ -3,6 +3,7 @@
 import against_reference
 import numpy as np
 import pytest
+import python_searches
 
 import msoaxon
 from msoaxon import (
@@ -498,7 +499,7 @@ def test_a_trains_threshold_is_its_lowest_wide_firing_range(f, monkeypatch):
     assert th == pytest.approx(want, rel=2e-4)
     width = th * _bisect.MIN_WIDTH
     assert all(_fires(th + j / 5 * width, f) for j in range(6))
-    assert not _fires(th * (1 - 1.1 * _bisect.EDGE_TOL), f)
+    assert not _fires(th * (1 - 1.1 * python_searches.EDGE_TOL), f)
     assert not _fires(silent, f)
     if narrow:
         assert _fires(narrow, f)

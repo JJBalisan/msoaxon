@@ -8,6 +8,10 @@ against). The MATLAB port's own search (threshold._search, BinarySearch.m's
 halving search) is separate and stays as it is by choice: the threshold
 graphs and the comparison with the repo's jpgs use its values.
 
+The loops are in Rust (rust/msoaxon-engine/src/searches.rs, #343), for a run
+in Rust and for a Python function alike. The functions here check the
+arguments and say what each search does.
+
 Every search assumes that zero input doesn't fire, the halving one too, and
 checks it with one run at zero right after its first run, whether that one
 fired or not (#477). FiresWithoutInputError says that the cell fires anyway:
@@ -23,31 +27,16 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/BinarySearch.
 
 import math
 from collections.abc import Callable, Iterable
-from typing import NamedTuple, SupportsFloat
+from typing import Any, NamedTuple, SupportsFloat
 
 from msoaxon import _checks
 
 Response = Callable[[float], tuple[bool, float]]
 
-# after a prediction spikes, crossing probes this fraction of the bracket
-# back from it (issue #18)
-HEDGE = 0.25
-# crossing keeps a prediction this fraction of the tolerance inside the
-# bracket, so that a near-exact prediction closes it in two runs
-PREDICT_MARGIN = 0.4
-# crossing bisects after this many probes in a row land on the same side
-# without halving the bracket
-STALL_PROBES = 3
-# _predict floors a peak [mV] here before taking log(peak / level)
-PEAK_FLOOR = 1e-3
-# _predict with one point: dh/dlog(x), measured for the EPSG-pair thresholds
-LOG_SLOPE = 6.0
-# smallest_crossing steps up by at least this ratio while nothing spikes
-MIN_STEP_UP = 1.01
-# where nothing spikes from its guess up to the ceiling, smallest_crossing
-# halves the guess at most this many times before it gives inf (deep review
-# B3): a firing range can lie wholly below a guess that does not fire
-BELOW_STEPS = 10
+# The searches' constants that Python reads too. The others that the functions
+# below name are in consts.rs, whose values the searches in Rust use;
+# tests/test_fast.py holds these, and those of the tests' own searches, equal.
+
 # the searches try no input outside this range (by more than a few percent):
 # in it no step, sum or product of theirs overflows or underflows
 LEAST = 1e-300
@@ -55,40 +44,22 @@ MOST = 1e300
 # lowest_crossing's threshold is the lower edge of a firing range at least this
 # wide, over that edge; narrower ranges are left out (#305)
 MIN_WIDTH = 1e-3
-# a range counts as that wide if it also fires at this many points spread evenly
-# over the width above its edge, so a gap of a fifth of the width is seen
-WIDTH_PROBES = 5
-# the bracket of a range's edge when its width is tested, over the edge
-EDGE_TOL = 1e-4
-# the scan for lower ranges probes at exp(k * SCAN_STEP), k whole: steps of
-# 0.08%, so a range MIN_WIDTH wide cannot lie between two of them
-SCAN_STEP = 8e-4
-SCAN_COARSE = 4  # fine steps in a coarse one; a power of 2
-SCAN_STEPS = 68  # fine steps scanned below the lowest range found: 5.29%
-# fine steps below the lowest value that fires of which none is passed over:
-# 0.32%. The silent peak beside a range can be a third of the level (#557)
-SCAN_NEAR = 4
-# the peak, over the level, below which a rise towards the threshold is taken
-# to hide no firing range further down, and below which the scan ends
-SCAN_QUIET = 0.8
-SCAN_END = 0.6
 
 
-def _exp(x: float) -> float:
-    """math.exp, but inf on overflow (as libm and Rust's f64::exp give)."""
-    try:
-        return math.exp(x)
-    except OverflowError:
-        return math.inf
+def in_rust(search: str, *args: object, **kw: object) -> Any:
+    """Runs a search of msoaxon_core (searches.rs) over a Python function.
 
+    An error of the function leaves it as it is, with the marks that it has: a
+    run that failed is claimed for its search where it called the solver, so
+    no owner is named here. Only a SolverError that the extension made, which
+    is for msoaxon's own code, becomes a RuntimeError (_fast._plain).
 
-def _divisible(a: float, b: float) -> bool:
-    """Whether a value lies between a and b: a bracket can still narrow.
-
-    Every bisection here stops where none does, so that a tolerance below
-    the spacing of floats ends too (#337).
+    The function returns a tuple (bool, float); for a yes/no search, a bool.
     """
-    return min(a, b) < (a + b) / 2 < max(a, b)
+    from msoaxon import _fast  # noqa: PLC0415 (_fast imports this module)
+
+    call = getattr(_fast._ext, search)
+    return _fast._plain(_fast._solver, call, *args, **kw)
 
 
 def smallest_firing(
@@ -119,19 +90,7 @@ def smallest_firing(
         FiresWithoutInputError: If fires(0.0).
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
-    lo, hi = 0.0, guess
-    fired = fires(hi)
-    _check_quiet(fires(0.0))
-    while not fired:
-        lo, hi = hi, hi * 2
-        if hi > ceiling:
-            return math.inf
-        fired = fires(hi)
-    while hi - lo > rel_tol * hi and _divisible(lo, hi):
-        mid = (lo + hi) / 2
-        _check_quiet(mid < LEAST)
-        lo, hi = (lo, mid) if fires(mid) else (mid, hi)
-    return hi
+    return in_rust("smallest_firing", fires, guess, ceiling, rel_tol)
 
 
 def crossing(
@@ -152,9 +111,13 @@ def crossing(
     the upstroke of the 45-compartment and TwoCpt.m spikes) still
     converges, with ~7% more runs (issue #21).
 
-    Each step predicts the boundary from the non-spiking points
-    (_predict) and probes there, kept 0.4 tol (PREDICT_MARGIN) inside
-    the bracket so that a near-exact prediction closes it in two runs.
+    Each step predicts the boundary from the non-spiking points and
+    probes there, kept 0.4 tol (PREDICT_MARGIN) inside the bracket so
+    that a near-exact prediction closes it in two runs. The prediction
+    is an inverse quadratic interpolation (a secant with two points) of
+    x against log(peak / level), through the three points nearest the
+    level; one point alone uses, with `log`, the slope measured for the
+    EPSG-pair thresholds (LOG_SLOPE).
     It bisects instead when there is no usable prediction, when the
     prediction falls outside the bracket, or when three probes
     (STALL_PROBES) in a row landed on the same side without halving the
@@ -177,89 +140,23 @@ def crossing(
         x_yes: A value that spikes.
         tol: tol(x_no, x_yes) -> the bracket width to stop at.
         level: The peak at which a run spikes (the criterion).
-        points: Known non-spiking (x, peak) pairs to start from.
+        points: Known non-spiking (x, peak) pairs to start from, at most
+            1024.
         log: Predict in log(x) rather than x.
 
     Returns:
         The final (x_no, x_yes), once |x_yes - x_no| <= tol(x_no, x_yes).
     """
-    pts = list(points)
-    f, finv = (math.log, _exp) if log else (float, float)
-    same, last, mark = 0, None, abs(x_yes - x_no)
-    overshot = False  # the last probe was a prediction, and it spiked
-    while abs(x_yes - x_no) > tol(x_no, x_yes) and _divisible(x_no, x_yes):
-        lo, hi, t = (
-            min(x_no, x_yes),
-            max(x_no, x_yes),
-            PREDICT_MARGIN * tol(x_no, x_yes),
-        )
-        x, split, predicted = _predict(pts, level, f, finv), None, False
-        if (
-            x is None
-            or not lo < x < hi
-            or (same >= STALL_PROBES and hi - lo > mark / 2)
-        ):
-            same, mark = 0, (hi - lo) / 2
-            if overshot:  # just short of the overshoot, not the midpoint
-                x, split = x_yes - HEDGE * (x_yes - x_no), hi - lo
-            else:
-                x = (lo + hi) / 2
-        else:
-            # hi - lo > tol = t / PREDICT_MARGIN > 2 * t, so lo + t < hi - t
-            x, predicted = min(max(x, lo + t), hi - t), True
-        spiked, peak = respond(x)
-        overshot = predicted and spiked
-        if spiked:
-            x_yes = x
-        else:
-            x_no = x
-            pts.append((x, peak))
-        same = same + 1 if spiked == last else 1
-        if same == 1:
-            mark = abs(x_yes - x_no) if split is None else split
-        last = spiked
-    return x_no, x_yes
-
-
-def _predict(
-    pts: list[tuple[float, float]],
-    level: float,
-    f: Callable[[float], float],
-    finv: Callable[[float], float],
-) -> float | None:
-    """Predicts where the peak reaches `level` from the nearest points.
-
-    Inverse quadratic interpolation (secant with two points) of f(x)
-    against h = log(peak / level), through the three non-spiking points
-    with the smallest |h|; one point alone uses the slope measured for
-    the EPSG-pair thresholds, dh/dlog x ~ 6 (LOG_SLOPE; after the B4
-    experiments, scripts in the search-speed work). None if there is
-    nothing to go on.
-    """
-    near = sorted(
-        (abs(h), f(x), h)
-        for x, p in pts
-        for h in [math.log(max(p, PEAK_FLOOR) / level)]
-    )[:3]
-    xs, hs = [x for _, x, _ in near], [h for _, _, h in near]
-    if len(near) == 3 and len(set(hs)) == 3:
-        (x0, x1, x2), (h0, h1, h2) = xs, hs
-        est = (
-            x0 * h1 * h2 / ((h0 - h1) * (h0 - h2))
-            + x1 * h0 * h2 / ((h1 - h0) * (h1 - h2))
-            + x2 * h0 * h1 / ((h2 - h0) * (h2 - h1))
-        )
-    elif len(near) >= 2 and hs[0] != hs[1]:
-        est = xs[0] - hs[0] * (xs[1] - xs[0]) / (hs[1] - hs[0])
-    elif len(near) == 1 and f is math.log:
-        est = xs[0] - hs[0] / LOG_SLOPE
-    else:
-        return None
-    if not math.isfinite(est):
-        return None
-    # a nearly flat response extrapolates far past float range (exp of a
-    # log-amplitude beyond ~709): _exp gives inf, which the callers clamp
-    return finv(est)
+    return in_rust(
+        "crossing",
+        respond,
+        float(x_no),
+        float(x_yes),
+        tol,
+        float(level),
+        list(points),
+        log,
+    )
 
 
 def smallest_crossing(
@@ -318,57 +215,44 @@ def smallest_crossing(
     descent = float(descent)
     if not descent > 1:
         raise ValueError(f"descent must be > 1, got {descent!r}")
-    pts, x = [], guess
-    lo = hi = None
-    while lo is None or hi is None:
-        if x > ceiling:
-            if lo is not None and lo >= ceiling and hi is None and below:
-                return _below(respond, guess, rel_tol, level)
-            if lo is None or lo >= ceiling:
-                return math.inf
-            x = ceiling  # the threshold may lie between lo and it (#299)
-        spiked, peak = respond(x)
-        if lo is None and hi is None:  # the first run, at the guess
-            _check_quiet(respond(0.0)[0])
-        if spiked:
-            hi = x if hi is None else min(hi, x)
-        else:
-            lo = x if lo is None else max(lo, x)
-            pts.append((x, peak))
-        if hi is None:  # nothing spikes yet: go up
-            x = min(
-                max(
-                    _predict(pts, level, math.log, _exp) or 2 * lo,
-                    MIN_STEP_UP * lo,
-                ),
-                2 * lo,
-            )
-        elif (
-            lo is None
-        ):  # everything spikes: come down, 1.25x first, then halving
-            x = hi / descent if hi == guess else hi / 2
-            _check_quiet(x < LEAST)
-    _, hi = crossing(
-        respond, lo, hi, lambda _, y: rel_tol * y, level, pts, log=True
+    return in_rust(
+        "smallest_crossing",
+        respond,
+        guess,
+        ceiling,
+        rel_tol,
+        float(level),
+        descent=descent,
+        below=below,
     )
-    return hi
 
 
-# how the message of a run that the solver gave up on starts (lib.rs, and
-# _fast.Native._integrator_for)
-SOLVER_FAILED = "integration failed on ["
+def marked(e: BaseException, kind: type, mark: str = "from_solver") -> object:
+    """The `mark` of an error made by msoaxon or its extension, or None.
+
+    A signal handler's error can end any run, and may be of any class and
+    say anything. The extension marks what it makes itself and nothing else
+    (lib.rs, `noted`). The mark is looked for on the exact class `kind`
+    only, and with dict's own get, so no code of a caller's can answer.
+    """
+    return dict.get(vars(e), mark) if type(e) is kind else None
+
+
+def raised_by_solver(e: BaseException) -> bool:
+    """Whether `e` is a SolverError that the extension made for a run."""
+    from msoaxon import _fast  # noqa: PLC0415  (it imports this module)
+
+    return marked(e, _fast._ext.SolverError) is True
 
 
 def solver_failed(e: BaseException) -> bool:
     """Whether `e` is a failure of the solver itself on one run.
 
-    The mark is set where the solver is called (_fast._solver), not read
-    from the text: a RuntimeError from anywhere else, such as a caller's
-    own event source, is not one, whatever it says.
+    That is the extension's SolverError, or the RuntimeError msoaxon made
+    of one. Both have a mark (marked): a RuntimeError from anywhere else,
+    such as a caller's own event source, is not one, whatever it says.
     """
-    return isinstance(e, RuntimeError) and (
-        getattr(e, "from_solver", False) is True
-    )
+    return marked(e, RuntimeError) is True or raised_by_solver(e)
 
 
 @_checks.own
@@ -598,43 +482,6 @@ def skipping(
         return fired, peak
 
     return run
-
-
-def _below(
-    respond: Response, guess: float, rel_tol: float, level: float
-) -> float:
-    """smallest_crossing below a guess that fires nowhere up to the ceiling.
-
-    Halves from the guess BELOW_STEPS times, but not below LEAST (inf where
-    none spikes), and closes the bracket under the lowest value that spikes:
-    another range may fire above it. Where the last value still spikes, it
-    halves on until one does not.
-    """
-    x, hi, under = guess, None, None
-    for _ in range(BELOW_STEPS):
-        if x / 2 < LEAST:
-            break
-        x /= 2
-        spiked, peak = respond(x)
-        if spiked:
-            hi, under = x, None
-        elif hi is not None and under is None:
-            under = x, peak
-    if hi is None:
-        return math.inf
-    while under is None:
-        x = hi / 2
-        _check_quiet(x < LEAST)
-        spiked, peak = respond(x)
-        if spiked:
-            hi = x
-        else:
-            under = x, peak
-    lo = under[0]
-    _, hi = crossing(
-        respond, lo, hi, lambda _, y: rel_tol * y, level, [under], log=True
-    )
-    return hi
 
 
 # --- arguments that would make a search run for ever -------------------------
@@ -887,7 +734,7 @@ def lowest_crossing(
     frequency changes, the value steps.
 
     The search: smallest_crossing to MIN_WIDTH, then a scan down from the
-    silent end of its bracket (_scan), then the ranges seen are tested from
+    silent end of its bracket, then the ranges seen are tested from
     the lowest up. If all are narrow, the one smallest_crossing found
     included, it goes on upwards from the gap that ruled out the last one,
     to the next value known to spike, else to the ceiling. If nothing is
@@ -904,9 +751,16 @@ def lowest_crossing(
     guess and ceiling, instead of 5 to 7 (5 s for 45 compartments).
     No amplitude is run twice.
 
+    The scan goes down in steps of SCAN_COARSE points of its grid. Where the
+    two ends of a step are silent and the peak rises from the lower to the
+    upper, to less than SCAN_QUIET of `level`, the step is passed over;
+    otherwise it is halved, down to neighbouring points. It ends at least
+    SCAN_STEPS points below the lowest value that spiked, or where a passed
+    step ends with a peak below SCAN_END of `level`.
+
     Within SCAN_NEAR steps (0.32%) below the lowest value that spiked, the
     scan passes over nothing. It can still miss a wide range further down:
-    inside a step it passed over there (_scan), or below where it ended
+    inside a step it passed over there, or below where it ended
     (SCAN_STEPS * SCAN_STEP in log x, 5.29%, below the lowest value that had
     spiked by then, or earlier where the peak is low): also one that
     smallest_crossing stepped over on the way up, where that is further
@@ -930,111 +784,6 @@ def lowest_crossing(
         As smallest_crossing.
     """
     guess, ceiling, rel_tol = _limits(guess, ceiling, rel_tol)
-    seen: dict[float, tuple[bool, float]] = {}
-
-    def probe(x: float) -> tuple[bool, float]:
-        if x not in seen:
-            seen[x] = respond(x)
-        return seen[x]
-
-    def fires(floor: float, top: float) -> list[float]:
-        return [x for x, r in seen.items() if floor < x <= top and r[0]]
-
-    tol = min(rel_tol, EDGE_TOL)
-    floor = 0.0  # silent, and no range below it is wide
-    while guess <= ceiling:
-        known = min(fires(floor, ceiling), default=ceiling)
-        found = smallest_crossing(
-            probe, guess, known, MIN_WIDTH, level, below=False
-        )
-        edge = found < math.inf
-        if not edge:  # so the ceiling is silent
-            top = found = ceiling
-        else:
-            top = max(_silent(seen, found))
-        _scan(probe, top, floor, level, edge=edge)
-        if not fires(floor, found):
-            break
-        while above := fires(floor, found):
-            yes = min(above)
-            no = max(_silent(seen, yes))
-            # the edge first, so that the value tested is the one returned
-            while yes - no > tol * yes and _divisible(no, yes):
-                middle = (no + yes) / 2
-                no, yes = (no, middle) if probe(middle)[0] else (middle, yes)
-            for j in range(1, WIDTH_PROBES + 1):
-                x = yes * (1 + j / WIDTH_PROBES * MIN_WIDTH)
-                if not probe(x)[0]:
-                    floor = x
-                    break
-            else:
-                return yes
-        guess = floor
-    return math.inf
-
-
-def _silent(seen: dict[float, tuple[bool, float]], below: float) -> list[float]:
-    """The probed values under `below` that did not spike."""
-    return [x for x, (spiked, _) in seen.items() if x < below and not spiked]
-
-
-def _scan(
-    probe: Callable[[float], tuple[bool, float]],
-    top: float,
-    floor: float,
-    level: float,
-    *,
-    edge: bool,
-) -> None:
-    """lowest_crossing's scan down from `top`, which is silent.
-
-    In steps of SCAN_COARSE points of its grid. Where the two ends of a step
-    are silent and the peak rises from the lower to the upper, to less than
-    SCAN_QUIET of `level`, the step is passed over; otherwise it is halved,
-    down to neighbouring points. No step is passed over that begins less than
-    SCAN_NEAR points below the lowest that spiked, or below `top` if none did
-    and `edge` says that the value found just above it did (#557: the peak
-    there says little about what fires beside it). The scan ends at least
-    SCAN_STEPS points below the lowest that spiked, or below `top` if none did,
-    at `floor`, or where a passed step ends with a peak below SCAN_END of
-    `level`.
-    """
-    k = SCAN_COARSE * math.ceil(math.log(top) / SCAN_STEP / SCAN_COARSE)
-    lowest = k - SCAN_COARSE  # k itself can lie a step above top
-
-    def at(k: int) -> tuple[bool, float]:
-        nonlocal lowest, edge
-        x = min(_exp(k * SCAN_STEP), top)
-        spiked, peak = probe(x)
-        if spiked:
-            _check_quiet(x < LEAST)
-            lowest, edge = min(lowest, k), True
-        return spiked, peak
-
-    def passes(
-        k: int, below: tuple[bool, float], above: tuple[bool, float]
-    ) -> bool:
-        """Whether the step down from point k is passed over."""
-        if edge and k > lowest - SCAN_NEAR:
-            return False
-        return not (below[0] or above[0]) and (
-            below[1] < above[1] < SCAN_QUIET * level
-        )
-
-    def halve(
-        k: int, above: tuple[bool, float], n: int, below: tuple[bool, float]
-    ) -> None:
-        """Probes between points k and k - n, whose responses are known."""
-        if n > 1 and not passes(k, below, above):
-            middle = at(k - n // 2)
-            halve(k, above, n // 2, middle)
-            halve(k - n // 2, middle, n // 2, below)
-
-    # known; a peak that is on a limit to the last bit can tip either way
-    above = probe(top)
-    while k > lowest - SCAN_STEPS and _exp(k * SCAN_STEP) > floor:
-        below = at(k - SCAN_COARSE)
-        halve(k, above, SCAN_COARSE, below)
-        if passes(k, below, above) and below[1] < SCAN_END * level:
-            break
-        k, above = k - SCAN_COARSE, below
+    return in_rust(
+        "lowest_crossing", respond, guess, ceiling, rel_tol, float(level)
+    )
