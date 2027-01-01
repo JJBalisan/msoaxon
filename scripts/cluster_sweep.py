@@ -95,9 +95,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         rows = with_dask(args)
     else:
         rows = msoaxon.join_batch(args.folder)
-    good = [row["value"] for row in rows if row["error"] is None]
-    print(f"{len(rows)} rows, {len(rows) - len(good)} with an error")
-    if good:
+    failed = sum(row["error"] is not None for row in rows)
+    print(f"{len(rows)} rows, {failed} with an error")
+    # Only this quantity gives one number in nS, as "value". Print what
+    # suits your own: a NamedTuple gives a key for each of its fields.
+    if QUANTITY is coincidence.coincident_threshold and failed < len(rows):
+        good = [row["value"] for row in rows if row["error"] is None]
         print(f"thresholds from {min(good):.1f} to {max(good):.1f} nS")
 
 
