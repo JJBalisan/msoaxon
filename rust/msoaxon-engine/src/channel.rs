@@ -757,6 +757,85 @@ pub(crate) mod tests {
         }
     }
 
+    fn near(got: f64, want: f64, share: f64, what: &str) {
+        assert!(
+            (got - want).abs() <= share * want.abs(),
+            "{what}: {got} {want}"
+        );
+    }
+
+    #[test]
+    fn slopes_hold_where_a_square_or_a_product_leaves_the_range() {
+        // alpha = exp((V + 50) / 15) and beta = exp((V + 50) / 15.1), far
+        // out: x_inf = 1 / (1 + r) with r = beta / alpha = exp(-c (V + 50))
+        let rates = [exponential(1.0, -50.0, 15.0), exponential(1.0, -50.0, 15.1)];
+        let gate = table([2.0, 0.0, 0.0, 0.0, 0.0], &rates);
+        let v = [-6000.0, 6000.0];
+        let [_, tau, d_inf, d_tau] = curves(&gate, &v).unwrap();
+        for i in 0..2 {
+            let c = 1.0 / 15.0 - 1.0 / 15.1;
+            let r = (-c * (v[i] + 50.0)).exp();
+            near(d_inf[i], c * r / ((1.0 + r) * (1.0 + r)), 1e-10, "x_inf");
+            let want = -tau[i] * (1.0 / 15.0 + r / 15.1) / (1.0 + r);
+            near(d_tau[i], want, 1e-12, "tau of rates");
+        }
+        // tau = 1e9 / exp((V + 200) / 0.5) + 1: the slope is -2e9 / exp
+        let sum = exponential(1.0, -200.0, 0.5);
+        let gate = table(
+            [1.0, 0.0, 0.0, 1e9, 1.0],
+            &[sigmoid(0.0, 1.0, 0.0, 5.0), sum],
+        );
+        let v = [0.0, 50.0, 100.0];
+        let [_, _, _, d_tau] = curves(&gate, &v).unwrap();
+        for i in 0..3 {
+            let want = -2e9 / ((v[i] + 200.0) / 0.5).exp();
+            near(d_tau[i], want, 1e-12, "tau of a sum");
+        }
+        // a steep gate of the two-gate h current, 400 slopes below the
+        // zero point of its linoid: tau is 2.6e175 ms
+        let steep = HTau::from([1e4, 1.0, 100.0, 0.5, 0.0, 100.0, 0.5]);
+        let gate = two_gate(&gating(), &steep);
+        let [_, tau, _, d_tau] = curves(&gate, &[-100.0]).unwrap();
+        assert!(tau[0] > 1e175 && tau[0] < 1e176);
+        let want = -tau[0] * dlog_linoid(-400.0) / 0.5;
+        near(d_tau[0], want, 1e-12, "tau of a steep gate");
+    }
+
+    #[test]
+    fn a_narrow_bump_far_away_has_a_slope_of_0() {
+        for (width, v) in [(1e-6, 1e305), (1e-307, 10.0)] {
+            let v = [-v, v];
+            let (y, d) = one([4.0, 1.0, 1.0, 0.0, width, 0.0], &v);
+            assert_eq!((y, d), (vec![1.0; 2], vec![0.0; 2]), "{width}");
+        }
+    }
+
+    #[test]
+    fn a_voltage_that_is_no_number_gives_no_number() {
+        let v = [f64::NAN];
+        for f in [
+            sigmoid(0.2, 0.7, -50.0, 9.0),
+            [1.0, 0.2, 0.7, -50.0, 9.0, 2.5],
+            exponential(2.0, 0.0, 10.0),
+            exponential(2.0, 0.0, -10.0),
+            linoid_row(0.3, -30.0, 9.0),
+            [4.0, 0.2, 0.7, -50.0, 800.0, 0.0],
+        ] {
+            let (y, d) = one(f, &v);
+            assert!(y[0].is_nan() && d[0].is_nan(), "{f:?}: {y:?} {d:?}");
+            let mut columns = Columns::new(1).unwrap();
+            let gate = table([0.0; 5], &[f, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0]]);
+            let gate = Gate::from_table(&gate).unwrap();
+            gate.curves(&v, &mut columns);
+            assert!(columns.inf[0].is_nan(), "{f:?}");
+        }
+        // two_gate_h.rs holds its exponent the same way, but its linoid
+        // carries the voltage too: the rate is no number there either
+        let (c, tau) = (gating(), khurana().fast);
+        assert!(rate_b(&c, &tau, f64::NAN, 0.5).is_nan());
+        assert!(jac_b(&c, &tau, f64::NAN, 0.5).0.is_nan());
+    }
+
     #[test]
     fn a_wrong_table_is_an_error_and_never_a_panic() {
         let good = every_kind();
