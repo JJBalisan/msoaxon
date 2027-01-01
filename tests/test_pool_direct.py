@@ -345,7 +345,10 @@ FROM_A_HANDLER = """
         ("BrokenProcessPool", 'frame.f_code.co_name == "submit"', 16),
         (
             "BrokenProcessPool",
-            'os.path.exists(os.path.join(HERE, "start-1"))',
+            # not at a with line: an error of a tracer where a block ends
+            # leaves its lock locked, which no real signal does
+            'os.path.exists(os.path.join(HERE, "start-1"))'
+            ' and not here.lstrip().startswith("with ")',
             16,
         ),
         # the pool's shutdown reads these as the pipe of a broken pool
