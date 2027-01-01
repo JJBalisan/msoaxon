@@ -23,6 +23,7 @@ Which page answers your question?
 | start from NEURON: its terms and units in msoaxon, and one cell in both | [Coming from NEURON](coming-from-neuron.md) |
 | choose between the two models | [The models](models.md) |
 | choose a model, set its shape, channels or rest | [Choose a cell](cells.md) |
+| build a neuron of another shape, with channels from files | [A cell of your own shape](general-cell.md) |
 | apply a current or search with synaptic inputs | [Choose an input](inputs.md) |
 | know what a word means here: node, EPSG, rheobase, 3% window | [Glossary](glossary.md) |
 | know a function, its arguments, units and results | [API reference](api.md) |
@@ -55,6 +56,7 @@ built from `docs/` and the docstrings of the package.
 quickstart
 coming-from-neuron
 cells
+general-cell
 inputs
 glossary
 port

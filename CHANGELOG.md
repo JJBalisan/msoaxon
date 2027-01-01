@@ -42,6 +42,23 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Added
 
+- `msoaxon.Cell` is a cell of any shape: sections, passive numbers and
+  channels, in NEURON's words and units. It goes wherever a `Multi` goes. A
+  spike of a `Cell` is its `node` rising a criterion above the voltage at the
+  start of the run, 23.5 mV if a protocol is given none; `Multi` and `Two`
+  keep their 10 mV and every number
+  ([A cell of your own shape](docs/general-cell.md), #622).
+- `Cell.from_swc` makes a cell with the shape of an SWC file and cuts it into
+  compartments by the length constant. A section that tapers can have
+  `axial_diam`, which keeps the axial resistance of the file's cones (#622).
+- `msoaxon.channels` holds the ion channels as files: `names()` and `get(name)`
+  for the seven that msoaxon ships, `load(path)` for your own, which is
+  checked the same way (#622).
+- A `Cell` that starts away from its rest warns at its first run
+  (`NotAtRestWarning`). `hold="offset"` adds the constant current that makes
+  `v0` a rest, and the cell is refused if its leak cannot pass it (#622).
+- A `Cell` with `hold="offset"` whose rest is unstable warns at its first run
+  (`UnstableRestWarning`), as a `Multi` does (#622).
 - `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
   `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
   for a sweep that is split over the jobs of a cluster's queue. Each row is
@@ -61,6 +78,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Changed and repaired
 
+- `initiation` reads the order of an axon from the cell's connections, not
+  from its numbers. A chain numbered from its far end gives the same sites
+  and fractions. Sites on more than one branch are refused (#666).
 - Worker processes that run only msoaxon's own functions use one BLAS thread.
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
   of `process_pool` and `map_tasks` does the same for your own functions (#372).
