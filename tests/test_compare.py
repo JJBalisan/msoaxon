@@ -6,6 +6,7 @@ compartment: never from compare itself.
 """
 
 import csv
+import dataclasses
 import math
 
 import numpy as np
@@ -13,7 +14,14 @@ import pytest
 import test_cell as made
 
 import msoaxon
-from msoaxon import _bisect, coincidence, comparison, measure, somatic
+from msoaxon import (
+    _bisect,
+    coincidence,
+    comparison,
+    measure,
+    multi,
+    somatic,
+)
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore::msoaxon.NotAtRestWarning",
@@ -137,64 +145,160 @@ def test_a_cell_s_own_rule_is_the_common_one(table):
         assert none.value is None and "no paper" in none.reason
 
 
-def _growth(cell, column):
-    """The peak rise at 1.1 thresholds over that at half the step."""
-
-    def rise(amp):
-        _, x = msoaxon.run(cell, "step", 5.0, 105.0, amp, 110.0)
-        return x[:, column].max() - x[0, column]
-
-    threshold = _bisect.smallest_firing(
-        lambda amp: rise(amp) >= 23.5, 2000.0, 1e6, 1e-4
-    )
-    return rise(1.1 * threshold) / rise(0.55 * threshold), threshold
-
-
 KLT_ONLY = msoaxon.Cell(
     sections=[made.SOMA, made.AXON],
     **{"Ra": 150.0, "cm": 1.0, "g_pas": 5e-5, "e_pas": REST, "v0": REST},
     channels=[{"channel": made.F["klt"], "gbar": 0.015}],
     **{"ek": -90.0, "node": 4},
 )
-# (cell, its read column): the voltage follows the step, or it spikes
-FOLLOW = {
-    "passive": (PASSIVE, 0),
-    "quiet": (MODELS["quiet"], 2),
-    "klt only": (KLT_ONLY, 3),
+NO_SODIUM = dataclasses.replace(
+    multi.LUMPED, g_na=np.zeros_like(multi.LUMPED.g_na)
+)
+# nothing in these can drive a spike: no channel whose gates move has a
+# reversal above 0 mV
+CANNOT = {
+    "passive": PASSIVE,
+    "passive, started above its rest": dataclasses.replace(PASSIVE, v0=-35.0),
+    "klt only": KLT_ONLY,
+    "quiet": MODELS["quiet"],
+    "quiet, started above": msoaxon.Multi(model_type="passive", v0=-50.0),
+    "sodium frozen": msoaxon.Multi(model_type="active-KLT+H"),
+    "sodium of density 0": msoaxon.Multi(morph=NO_SODIUM),
+    "two, passive": msoaxon.Two(model_type="passive"),
+    # TwoCpt.m's spelling is Active-sodium: this one has no sodium
+    "two, no sodium by its name": msoaxon.Two(model_type="active-sodium"),
+    "two, sodium of 0": msoaxon.Two(params={"na1": 0.0, "gNa2": 0.0}),
 }
-SPIKE = {
-    "multi": (MODELS["multi"], 2),
-    "two": (MODELS["two"], 1),
-    "cell": (MODELS["cell"], 3),
-}
+BY_COMMON = comparison.Protocol(spike_rules=("common",))
 
 
-def test_the_limit_of_a_spike_is_in_the_middle_of_a_clear_gap():
-    """From direct runs: at most 2 times without a spike, over 5 with."""
-    follow = [_growth(*given)[0] for given in FOLLOW.values()]
-    spike = [_growth(*given)[0] for given in SPIKE.values()]
-    assert max(follow) == pytest.approx(2.0, abs=1e-6)  # the passive cell
-    assert min(follow) > 1.4 and min(spike) > 5.5
-    # the limit is 1.5 times and more from either side
-    assert 1.5 * max(follow) < comparison.SPIKE_GROWTH < min(spike) / 1.5
-
-
-@pytest.mark.parametrize("name", FOLLOW)
-def test_a_voltage_that_follows_the_step_has_no_threshold(table, name):
+@pytest.mark.parametrize("name", CANNOT)
+def test_a_cell_with_nothing_to_drive_a_spike_has_the_reason(name):
     """No height fits every cell: 23.5 mV over 79.6 MOhm is 295 pA."""
-    cell, column = FOLLOW[name]
-    growth, passed = _growth(cell, column)
-    if name == "passive":
-        assert passed == pytest.approx(23.5 / MOHM * 1e3, rel=2e-4)
-    got = table if name in MODELS else msoaxon.compare({name: cell})
-    words = "the voltage follows the step: no spike"
-    rows = [got.row(name, "threshold_pa", "common")]
-    rows.append(got.row(name, "spiked", "common"))
-    if name != "quiet":  # a Multi's window by this rule waits for #634
-        rows.append(got.row(name, "window_ms", "common"))
-    for row in rows:
-        assert row.value is None and row.reason.startswith(words), row
-        assert f"grows {growth:.2f} times" in row.reason
+    got = msoaxon.compare({name: CANNOT[name]}, BY_COMMON)
+    assert len(got.rows) == 5
+    for quantity in QUANTITIES[2:]:
+        row = got.row(name, quantity, "common")
+        assert row.value is None, row
+        assert row.reason == comparison.CANNOT_SPIKE, row
+    assert "reversal above 0 mV" in comparison.CANNOT_SPIKE
+    assert got.row(name, "input_resistance_mohm").value > 0.0
+
+
+def test_the_passive_cell_would_pass_the_height_all_the_same():
+    """Why the reason is needed: the plain definition gives a number."""
+    passed = somatic.rheobase_current(PASSIVE)
+    assert passed == pytest.approx(23.5 / MOHM * 1e3, rel=2e-4)
+
+
+def _rise(cell, column, amp):
+    _, x = msoaxon.run(cell, "step", 5.0, 105.0, amp, 110.0)
+    return x[:, column].max() - x[0, column]
+
+
+def _adds_a_spike(cell, column, amp):
+    """Whether the column passes 23.5 mV above its start from 5 ms on."""
+    t, x = msoaxon.run(cell, "step", 5.0, 105.0, amp, 110.0)
+    above = x[:, column] - x[0, column] >= 23.5
+    return bool(np.any(above[1:] & ~above[:-1] & (t[1:] >= 5.0)))
+
+
+# the review's cells (p626): each has sodium, so each has the plain number
+PLAIN = {
+    "soma": (msoaxon.Multi(node=1), 0),
+    "first of the AIS": (msoaxon.Multi(node=2), 1),
+    "node 26": (msoaxon.Multi(node=26), 25),
+    "last node": (msoaxon.Multi(node=45), 44),
+    "long axon": (
+        msoaxon.Multi(morph=multi.with_axon(internode_length=300), node=25),
+        24,
+    ),
+    "weak sodium": (msoaxon.Two(params={"gNa2": 70.0}), 1),
+    "low rest": (
+        msoaxon.Multi(v0=-80.0, membrane={"rebalance_rest": True}),
+        2,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", PLAIN)
+def test_a_cell_with_sodium_has_the_plain_number(name):
+    """The smallest step that lifts `node` 23.5 mV above its start."""
+    cell, column = PLAIN[name]
+    got = msoaxon.compare({name: cell}, BY_COMMON)
+    for row in got.rows:
+        assert "ZeroDivisionError" not in row.reason, row
+    threshold = got.row(name, "threshold_pa", "common")
+    assert threshold.reason == "" and math.isfinite(threshold.value)
+    assert _rise(cell, column, threshold.value * (1.0 + 2e-4)) >= 23.5
+    assert _rise(cell, column, threshold.value * (1.0 - 2e-4)) < 23.5
+    spiked = got.row(name, "spiked", "common")
+    assert spiked.value == float(_adds_a_spike(cell, column, COMMON.step_pa))
+    assert spiked.value == float(COMMON.step_pa >= threshold.value)
+
+
+@pytest.mark.parametrize("v0", [-85.0, -68.0])
+def test_a_cell_with_a_low_rest_has_its_search_s_number(v0):
+    cell = made.small(e_pas=-85.0, v0=v0)
+    got = msoaxon.compare({"low": cell}, BY_COMMON)
+    threshold = got.row("low", "threshold_pa", "common")
+    assert threshold.value == somatic.rheobase_current(cell)
+    spiked = somatic.step_response(cell, COMMON.step_pa).spiked
+    assert got.row("low", "spiked", "common").value == float(spiked)
+
+
+def test_the_search_tries_the_largest_step_itself():
+    """Doubling from 2000 pA stops at 512 000: the limit is 1e6 pA."""
+    cell = msoaxon.Multi(membrane={"soma_klt_scale": 80000})
+    assert _rise(cell, 2, 512e3) < 23.5 <= _rise(cell, 2, 1e6)
+    got = msoaxon.compare({"stiff": cell}, BY_COMMON)
+    threshold = got.row("stiff", "threshold_pa", "common")
+    assert 512e3 < threshold.value <= 1e6
+    assert _rise(cell, 2, threshold.value * (1.0 + 2e-4)) >= 23.5
+    assert _rise(cell, 2, threshold.value * (1.0 - 2e-4)) < 23.5
+
+
+def test_the_reason_of_no_threshold_names_the_largest_step_tried(
+    monkeypatch,
+):
+    monkeypatch.setattr(comparison, "CEILING_PA", 100.0)
+    got = msoaxon.compare({"two": MODELS["two"]})
+    for rule in comparison.RULES:
+        row = got.row("two", "threshold_pa", rule)
+        assert row.value is None
+        assert "100 pA, the largest step tried" in row.reason
+
+
+EARLY = msoaxon.Multi(v0=-63.0, node=10, model_type="active-sodium")
+# a Cell that fires by itself: its leak pulls it up to -40 mV
+SPONTANEOUS = made.small(
+    e_pas=-40.0, channels=made.GIVEN["channels"][:2], ek=None
+)
+
+
+@pytest.mark.parametrize(("step_pa", "spiked"), [(4000.0, 1.0), (1.0, 0.0)])
+def test_spiked_by_the_common_rule_needs_no_threshold(step_pa, spiked):
+    """A Multi that fires at 0.8 ms with no input: only a new spike."""
+    assert somatic.step_response(EARLY, step_pa).spiked == bool(spiked)
+    assert _adds_a_spike(EARLY, 9, step_pa) == bool(spiked)
+    assert _rise(EARLY, 9, step_pa) > 23.5  # the spike before the step
+    both = comparison.Protocol(step_pa=step_pa)
+    got = msoaxon.compare({"early": EARLY}, both)
+    for rule in comparison.RULES:
+        assert got.row("early", "spiked", rule).value == spiked
+        threshold = got.row("early", "threshold_pa", rule)
+        assert threshold.reason.startswith("FiresWithoutInputError")
+    assert "#634" in got.row("early", "window_ms", "common").reason
+
+
+def test_a_cell_that_fires_by_itself_has_its_spiked_row():
+    with pytest.raises(msoaxon.FiresWithoutInputError):
+        somatic.rheobase_current(SPONTANEOUS)
+    spiked = somatic.step_response(SPONTANEOUS, COMMON.step_pa).spiked
+    got = msoaxon.compare({"own": SPONTANEOUS}, BY_COMMON)
+    assert got.row("own", "spiked", "common").value == float(spiked)
+    threshold = got.row("own", "threshold_pa", "common")
+    assert threshold.reason.startswith("FiresWithoutInputError")
 
 
 def test_spiked_is_a_spike_that_the_step_adds():
@@ -214,7 +318,7 @@ def test_a_model_without_a_threshold_gives_the_reason(table):
     assert somatic.rheobase_current(MODELS["quiet"]) == math.inf
     threshold = table.row("quiet", "threshold_pa", "paper")
     assert threshold.value is None
-    assert "no step up to 1e+06 pA" in threshold.reason
+    assert "1e+06 pA, the largest step tried" in threshold.reason
     window = table.row("quiet", "window_ms", "paper")
     assert window.value is None and "no pair of EPSGs" in window.reason
     assert table.row("quiet", "spiked", "paper").value == 0.0
@@ -301,15 +405,19 @@ def test_the_table_is_written_as_csv(table, tmp_path):
             assert line[3] == "none" and line[7] == row.reason
         else:
             assert float(line[3]) == row.value and line[7] == ""
-    with pytest.raises(ValueError, match=r"must end in \.csv"):
+    # line feeds only, on every system
+    assert b"\r" not in path.read_bytes()
+    with pytest.raises(ValueError, match=r"must end in \.csv") as no:
         table.to_csv(tmp_path / "table.txt")
+    assert "Comparison.to_csv" in str(no.value)
+    assert "save and load" not in str(no.value)
 
 
 def test_the_table_reads_as_text(table):
     text = str(table)
     lines = text.splitlines()
     assert len(lines) == 1 + len(table.rows)
-    assert "threshold_pa" in text and "no step up to" in text
+    assert "threshold_pa" in text and "the largest step tried" in text
     assert repr(np.float64(1.0)) not in text
 
 
@@ -321,6 +429,8 @@ def test_the_table_reads_as_text(table):
         ({"two": MODELS["two"]}, {"multi": COMMON}, "no inputs for 'two'"),
         ({"two": MODELS["two"]}, "common", "a Protocol"),
         ({3: MODELS["two"]}, COMMON, "text"),
+        ({"": MODELS["two"]}, COMMON, "name"),
+        ({"a\nb": MODELS["two"]}, COMMON, "one line"),
     ],
 )
 def test_what_is_no_table_to_make_is_refused(models, protocol, match):
@@ -333,12 +443,79 @@ def test_what_is_no_table_to_make_is_refused(models, protocol, match):
     [
         ({"spike_rules": ("paper", "mine")}, "spike_rules"),
         ({"spike_rules": ()}, "spike_rules"),
+        ({"spike_rules": ("paper", "paper")}, "twice"),
+        ({"spike_rules": 123}, "spike_rules"),
+        ({"spike_rules": None}, "spike_rules"),
+        ({"spike_rules": "paper"}, "spike_rules"),
         ({"name": ""}, "name"),
+        ({"name": "a\nb"}, "one line"),
+        ({"small_step_pa": 0.0}, "small_step_pa"),
+        ({"small_step_pa": math.nan}, "small_step_pa"),
+        ({"step_pa": math.nan}, "step_pa"),
+        ({"step_pa": math.inf}, "step_pa"),
+        ({"step_pa": True}, "step_pa"),
+        ({"margin": math.nan}, "margin"),
+        ({"margin": 0.0}, "margin"),
+        ({"margin": -0.1}, "margin"),
+        ({"epsg_tau_ms": (math.nan, 0.5)}, "epsg_tau"),
+        ({"epsg_tau_ms": (0.5, 0.5)}, "epsg_tau"),
+        ({"epsg_tau_ms": 0.5}, "epsg_tau"),
+        ({"epsg_tau_ms": (0.1, 0.2, 0.3)}, "epsg_tau"),
+        ({"max_delay_ms": -1.0}, "max_delay_ms"),
+        ({"max_delay_ms": math.nan}, "max_delay_ms"),
+        ({"max_delay_ms": math.inf}, "max_delay_ms"),
     ],
 )
 def test_a_protocol_is_checked_when_it_is_made(changes, match):
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises((ValueError, TypeError), match=match):
         comparison.Protocol(**changes)
+
+
+def test_a_wrong_number_is_refused_also_where_no_measure_takes_it():
+    """A Multi has no window by the common rule: nothing would say."""
+    with pytest.raises(ValueError, match="margin"):
+        comparison.Protocol(spike_rules=("common",), margin=math.nan)
+
+
+def test_a_list_of_rules_is_kept_as_a_tuple():
+    rules = comparison.Protocol(spike_rules=["common", "paper"])
+    assert rules.spike_rules == ("common", "paper")
+
+
+def test_every_model_has_its_inputs_before_the_first_run(monkeypatch):
+    runs = []
+    monkeypatch.setattr(
+        measure, "passive_response", lambda *a, **kw: runs.append(a)
+    )
+    models = {"two": MODELS["two"], "multi": MODELS["multi"]}
+    with pytest.raises(ValueError, match="no inputs for 'multi'"):
+        msoaxon.compare(models, {"two": COMMON})
+    with pytest.raises(TypeError, match="a Protocol"):
+        msoaxon.compare(models, {"two": COMMON, "multi": "common"})
+    assert runs == []
+
+
+def test_the_window_has_the_protocol_s_epsg():
+    tau = (0.2, 0.4)
+    assert tau != COMMON.epsg_tau_ms
+    two = MODELS["two"]
+    want = coincidence.coincidence_window(two, COMMON.margin, epsg_tau=tau)
+    usual = coincidence.coincidence_window(two, COMMON.margin)
+    assert abs(want.width - usual.width) > 1e-3
+    own = comparison.Protocol(spike_rules=("paper",), epsg_tau_ms=tau)
+    got = msoaxon.compare({"two": two}, own)
+    assert got.row("two", "window_ms", "paper").value == want.width
+
+
+def test_a_window_wider_than_was_tried_has_that_reason():
+    """0.2 ms wide: 0.05 ms apart the pair still fires the model."""
+    two = MODELS["two"]
+    short = coincidence.coincidence_window(two, COMMON.margin, max_delay=0.05)
+    assert math.isnan(short.width) and math.isfinite(short.threshold)
+    own = comparison.Protocol(spike_rules=("paper",), max_delay_ms=0.05)
+    row = msoaxon.compare({"two": two}, own).row("two", "window_ms", "paper")
+    assert row.value is None
+    assert "still fires the model 0.05 ms apart" in row.reason
 
 
 def test_the_names_are_where_the_docs_say():
