@@ -526,7 +526,8 @@ class _Kind:
     One object per kind, in _KINDS under its name, which is a _Resolved's
     `model`. Private, and not for users to add to. The prepared run
     itself (the compiled model for a stimulus, the start state and the
-    cache key) is the work of `run`.
+    cache key) is the work of `run`, which hands it as a
+    _common.Prepared to _common.run_prepared.
 
     Attributes:
         name: The kind's name: "multi" or "two".
