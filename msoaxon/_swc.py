@@ -12,7 +12,10 @@ line is one point with 7 columns,
 
 The first point has the parent -1, and a parent stands on an earlier
 line than its points. x, y, z and the radius are in um, and are taken
-so: nothing is scaled. diam is twice the radius.
+so: nothing is scaled. diam is twice the radius. An id is 1 or more.
+Bounds, wide enough for any cell: x, y and z from -1e6 to 1e6 um, a
+radius from 0.0005 to 500000 um (a diameter as _cable takes it). Lines
+end as on Unix, Windows or an old Mac.
 
 Types: 1 is the soma, 2 an axon, 3 a dendrite and 4 an apical dendrite,
 which is a "dendrite" here. 0 (undefined) and 5 and above (custom) are
@@ -71,7 +74,9 @@ MAX_BYTES = 64 * 2**20  # of a file
 MAX_POINTS = _general.MAX_COMPARTMENTS
 ROLES = {1: "soma", 2: "axon", 3: "dendrite", 4: "dendrite"}
 _WHOLE = re.compile(r"[-+]?[0-9]{1,18}")
-_NUMBER = re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?")
+_NUMBER = re.compile(r"[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?")
+_FAR = 1e6  # [um]: x, y and z from -1e6 to 1e6
+_RADIUS = (5e-4, 5e5)  # [um]: a diameter as _cable takes it
 _COLUMNS = ("id", "type", "x", "y", "z", "radius", "parent")
 
 
@@ -79,6 +84,8 @@ def _point(where: str, line: str) -> tuple[int, int, tuple, float, int] | None:
     """The id, type, place, radius and parent of a line; None: no point."""
     if any("\udc80" <= letter <= "\udcff" for letter in line):
         raise ValueError(f"{where} is not UTF-8 text")
+    if "\x00" in line:
+        raise ValueError(f"{where} is not text: it holds a NUL byte")
     fields = line.split("#", 1)[0].split()
     if not fields:
         return None
@@ -96,11 +103,14 @@ def _point(where: str, line: str) -> tuple[int, int, tuple, float, int] | None:
             )
     place = tuple(float(field) for field in fields[2:5])
     radius = float(fields[5])
-    if not all(map(math.isfinite, place)):
-        raise ValueError(f"{where}: x, y and z must be finite")
-    if not (math.isfinite(radius) and radius > 0.0):
+    if not all(abs(x) <= _FAR for x in place):
         raise ValueError(
-            f"{where}: the radius must be finite and above 0, got {radius}"
+            f"{where}: x, y and z must be finite, from {-_FAR:g} to {_FAR:g} um"
+        )
+    if not _RADIUS[0] <= radius <= _RADIUS[1]:
+        raise ValueError(
+            f"{where}: the radius must be finite and above 0, got {radius}: "
+            f"from {_RADIUS[0]:g} to {_RADIUS[1]:g} um"
         )
     return int(fields[0]), int(fields[1]), place, radius, int(fields[6])
 
@@ -113,6 +123,8 @@ def _above(where: str, point: tuple, seen: dict[int, int]) -> int | None:
             f"{where}: type {sort} is not read; 1 is the soma, 2 an "
             "axon, 3 and 4 a dendrite"
         )
+    if ident < 1:
+        raise ValueError(f"{where}: id must be 1 or more, got {ident}")
     if ident in seen:
         raise ValueError(f"{where}: a second point with the id {ident}")
     if not seen:
@@ -156,7 +168,12 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
         ValueError: For a file that is too large or is not as the top of
             this file describes; the message names the line.
         OSError: For a file that cannot be read.
+        TypeError: For a path that is no str and no path.
     """
+    if type(path) is not str and not isinstance(path, os.PathLike):
+        raise TypeError(
+            f"path must be a str or a path, got {type(path).__name__}"
+        )
     with open(path, "rb") as file:
         raw = file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
@@ -167,6 +184,7 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
     # role, parent, L, diam, (near, far), the two halves, id of each piece
     pieces: list[tuple] = []
     soma = 0.0  # [um^2]
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     for number, line in enumerate(text.split("\n"), 1):
         where = f"line {number}"
         point = _point(where, line)
