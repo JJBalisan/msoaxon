@@ -71,8 +71,9 @@ def _digest(value: Any) -> str:
 @functools.cache
 def _classes() -> dict[str, type]:
     """The package's own named tuples and dataclasses, by their full names."""
-    # what the package's import leaves out: these three import the others
+    # what the package's import leaves out: these import the others
     for name in (
+        "_channel_file",
         "resonance",
         "somatic",
         "threshold",
