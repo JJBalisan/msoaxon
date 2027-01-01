@@ -127,7 +127,7 @@ def test_a_merged_shape_keeps_its_area_length_and_resistance(
                 for p, i in ((old, a), (new, b))
             ]
             np.testing.assert_allclose(totals[1], totals[0], rtol=1e-11)
-    assert new["side"] == [] and set(new) == set(old)
+    assert new["side"] == [] and set(new) == set(old) - {"radii"}
     if "odd" in rule:  # the runs of the shapes: 1, 3 and 5
         assert (
             len(new["L"]) - 1 - {"tapered": 1, "forked": 3}.get(name, 5)
@@ -144,7 +144,6 @@ def test_a_border_inside_a_cone_cuts_the_cone(pieces):
         radius[1:],
         0.5 * (radius[:-1] + radius[1:]),
     )
-    np.testing.assert_allclose(new["radii"][1:], np.stack([near, far], 1))
     side = math.pi * (near + far) * np.hypot(150.0 / 7, near - far)
     np.testing.assert_allclose(math.pi * (new["L"] * new["diam"])[1:], side)
     half = 75.0 / 7 / math.pi
@@ -221,3 +220,64 @@ def test_a_run_ends_where_the_role_changes(tmp_path):
     new = _swc.merge(_swc.read(path), 1000.0)
     assert new["roles"] == ["soma", "dendrite", "axon"]
     assert new["parents"] == [1, 2] and new["L"].tolist() == [20.0, 10.0, 10.0]
+
+
+# The review of merge() (Antigravity, 1 January 2027).
+
+
+def read(tmp_path, text):
+    path = tmp_path / "cell.swc"
+    path.write_text(text)
+    return _swc.read(path)
+
+
+def test_a_cell_that_is_only_a_soma_stays_one(tmp_path):  # P2-1
+    three = SOMA + "2 1 0 10 0 10 1\n3 1 0 -10 0 10 1\n"
+    for text in (SOMA, three, SOMA + "2 3 10 0 0 1 1\n"):
+        old = read(tmp_path, text)
+        new = _swc.merge(old, 20.0)
+        assert new["roles"] == ["soma"] and new["parents"] == []
+        assert new["L"].tolist() == old["L"].tolist() == [20.0]
+        assert new["axial"].tolist() == old["axial"].tolist()
+
+
+@pytest.mark.parametrize("last", ["1010.000000000001 0", "1010.0 1e-15"])
+def test_a_run_that_ends_in_a_very_short_piece_keeps_it(tmp_path, last):  # P3-1
+    text = SOMA + f"2 3 10 0 0 2 1\n3 3 1010 0 0 2 2\n4 3 {last} 0 10 3\n"
+    old = read(tmp_path, text)
+    new = _swc.merge(old, 2000.0)
+    assert len(new["L"]) == 2 and new["ids"] == [1, 4]
+    for key in ("L", "axial"):
+        assert new[key][1:].sum() == pytest.approx(
+            old[key][1:].sum(), rel=1e-12
+        )
+    area = [(p["L"] * p["diam"])[1:].sum() for p in (old, new)]
+    assert area[1] == pytest.approx(area[0], rel=1e-12)
+    assert np.all(new["axial"] > 0.0) and np.all(new["diam"] > 0.0)
+
+
+def test_the_count_is_by_the_diameter_at_a_pieces_middle(tmp_path):  # P3-5
+    # one steep piece of 1 um, the radius from 2 to 0.5: the ends and the
+    # cylinder of its area give other counts (22, 44, 21)
+    old = read(tmp_path, SOMA + "2 3 10 0 0 2 1\n3 3 11 0 0 0.5 2\n")
+    rule = {"fraction": 1e-3, "frequency": 1e4, "Ra": RA, "cm": CM}
+    constant = 1e5 * math.sqrt(2.5 / (4 * math.pi * 1e4 * RA * CM))  # [um]
+    want = math.ceil(1.0 / (1e-3 * constant))
+    assert want == 28 and len(_swc.merge(old, **rule)["L"]) == 1 + want
+    # and a run far shorter than `longest` is one compartment, not none
+    short = read(tmp_path, SOMA + "2 3 10 0 0 2 1\n3 3 10.0001 0 0 2 2\n")
+    assert _swc.merge(short, 1e6)["L"].tolist() == pytest.approx([20.0, 1e-4])
+
+
+def test_what_the_review_of_merge_found_is_refused_by_name(pieces):
+    old = pieces["tapered"]
+    for most in (math.nan, "10", None, 11.5, True, 0):  # P3-2
+        with pytest.raises((TypeError, ValueError), match="most"):
+            _swc.merge(old, 27.0, most=most)
+    said = "parts must be what read() returned: merge() cuts no shape twice"
+    with pytest.raises(ValueError, match=re.escape(said)):  # P3-4
+        _swc.merge(_swc.merge(old, 27.0), 50.0)
+    flat = {**old, "axial": old["axial"] * 0.0}  # P3-3
+    said = "g_ax of part 2 must be finite and above 0, got inf"
+    with pytest.raises(ValueError, match=re.escape(said)):
+        _cable.cylinders(flat, Ra=RA, cm=CM, gbar_lk=GM)
