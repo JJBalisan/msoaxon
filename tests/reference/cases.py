@@ -163,6 +163,7 @@ AXONS: dict[str, Kw] = {
         "internode_scale": tuple(np.linspace(1.0, 0.5, multi.N_PAIRS)),
         "node_scale": 1.5,
     },
+    "more nodes": {"n_nodes": 30},
 }
 GOLDWYN = {k: v for k, v in two.GOLDWYN_2019.items() if k != "v0"}
 PARAMS: dict[str, Kw] = {

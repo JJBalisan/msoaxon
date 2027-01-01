@@ -1900,11 +1900,35 @@ _SOMA_CM = 0.8  # soma, AIS and node capacitance [uF/cm^2]
 N_PAIRS = 21  # internode + node pairs
 
 
-def _pairs(name: str, scale: np.ndarray | float | None) -> np.ndarray:
+def _node_count(n_nodes: Any) -> int:
+    """Returns with_axon()'s n_nodes as an int.
+
+    Raises:
+        ValueError: If it is not a whole number from 1 to 999: a cell of
+            2001 compartments at most.
+    """
+    whole = type(n_nodes) is int or (
+        type(n_nodes) is float
+        and math.isfinite(n_nodes)
+        and n_nodes == math.floor(n_nodes)
+    )
+    if not whole or not 1 <= n_nodes <= 999:
+        raise _checks.fault(
+            ValueError,
+            f"n_nodes must be a whole number from 1 to 999, got {n_nodes!r}",
+            "n_nodes",
+            "with_axon",
+        )
+    return int(n_nodes)
+
+
+def _pairs(
+    name: str, scale: np.ndarray | float | None, pairs: int = N_PAIRS
+) -> np.ndarray:
     """Returns a per-pair multiplier: ones by default, else validated."""
     if scale is None:
-        return np.ones(N_PAIRS)
-    out = np.broadcast_to(np.asarray(scale, dtype=float), (N_PAIRS,)).copy()
+        return np.ones(pairs)
+    out = np.broadcast_to(np.asarray(scale, dtype=float), (pairs,)).copy()
     if not (np.all(np.isfinite(out)) and np.all(out > 0)):
         raise ValueError(f"{name} must be finite and > 0, got {scale!r}")
     return out
@@ -1922,12 +1946,22 @@ def with_axon(
     node_scale: np.ndarray | float | None = None,
     hold_ld: bool = False,
     hillock_klt: bool = True,
+    *,
+    n_nodes: int = N_PAIRS,
 ) -> Morphology:
     """Builds the 45-compartment chain with the axon geometry as knobs.
 
     At the defaults the arrays are bit-identical to LUMPED's (a test
     pins it), so the golden traces hold. Compartments follow the axon
     from the soma out: 1 soma, 2-3 AIS, then 21 internode/node pairs.
+
+    n_nodes makes the axon longer or shorter: that many internode/node
+    pairs, each like the default chain's, so 3 + 2 * n_nodes
+    compartments. The axon ends at its last node, a closed end: the
+    spike speeds up over the last nodes before it. Read a conduction
+    speed some nodes away from the end (docs/geometry.md, "Longer
+    axons"). The far part of the real MSO axon is poorly measured:
+    more nodes are more of the same axon, not a measured shape.
 
     The AIS keeps msoAxon.m's two equal compartments, so ais_length is
     split in half. Its first compartment tapers from the proximal
@@ -1957,8 +1991,8 @@ def with_axon(
             it to the soma.
         myelin_cap: Internode capacitance [uF/cm^2].
         internode_scale: Multiplier on internode_length, a scalar or
-            one per pair (21): distal shortening is a vector falling
-            with the index.
+            one per pair (21, or n_nodes): distal shortening is a vector
+            falling with the index.
         node_scale: As internode_scale, for node_length.
         hold_ld: True multiplies internode_length by diameter / 0.66,
             so the internode L/d stays at internode_length / 0.66
@@ -1968,14 +2002,19 @@ def with_axon(
             leak stay). Without a hillock (ais_start 0) it changes
             nothing. KLT conducts at rest, so take rest from
             membrane(..., rebalance_rest=True) to keep the hillock at v0.
+        n_nodes: The number of internode/node pairs, 1 to 999 (default:
+            21, msoAxon.m's). The first node is compartment 5 (6 with a
+            hillock) whatever the number.
 
     Returns:
         A Morphology, always an unbranched chain.
 
     Raises:
         ValueError: If a length, diameter, scale or myelin_cap is not
-            finite and > 0, or ais_start is not finite and >= 0.
+            finite and > 0, or ais_start is not finite and >= 0, or
+            n_nodes is not a whole number from 1 to 999.
     """
+    pairs = _node_count(n_nodes)
     for name, value in (
         ("internode_length", internode_length),
         ("diameter", diameter),
@@ -1992,8 +2031,8 @@ def with_axon(
         raise ValueError(
             f"ais_start must be finite and >= 0, got {ais_start!r}"
         )
-    inter_scale = _pairs("internode_scale", internode_scale)
-    nd_scale = _pairs("node_scale", node_scale)
+    inter_scale = _pairs("internode_scale", internode_scale, pairs)
+    nd_scale = _pairs("node_scale", node_scale, pairs)
     ratio = diameter / _AXON_DIAM  # exactly 1.0 at the default
     inter = internode_length * ratio if hold_ld else internode_length
     l_inter = inter * inter_scale
@@ -2017,7 +2056,7 @@ def with_axon(
             [
                 [_SOMA_CM] * 3,
                 np.stack(
-                    [np.full(N_PAIRS, myelin_cap), np.full(N_PAIRS, _SOMA_CM)]
+                    [np.full(pairs, myelin_cap), np.full(pairs, _SOMA_CM)]
                 ).T.ravel(),
             ]
         )
@@ -2034,6 +2073,15 @@ def with_axon(
     parent, child = _PARENT, _CHILD
     labels = LUMPED.labels
     n = N
+    if pairs != N_PAIRS:
+        # each pair as the default chain's first: its pairs are all alike
+        n = 3 + 2 * pairs
+        g_na, g_kht, g_klt, g_h, g_lk = (
+            np.concatenate([g[:3], np.tile(g[3:5], pairs)])
+            for g in (g_na, g_kht, g_klt, g_h, g_lk)
+        )
+        parent, child = np.arange(n - 1), np.arange(1, n)
+        labels = (*labels[:3], *labels[3:5] * pairs)
     if ais_start > 0:
         sa = np.insert(sa, 1, np.pi * _AIS_BASE_DIAM * ais_start)
         length = np.insert(length, 1, ais_start)
@@ -2043,7 +2091,7 @@ def with_axon(
         g_klt = np.insert(g_klt, 1, C.G_KLT[1] if hillock_klt else 0.0)
         g_h = np.insert(g_h, 1, C.G_H[1])
         g_lk = np.insert(g_lk, 1, C.G_LK[1])
-        n = N + 1
+        n += 1
         parent, child = np.arange(n - 1), np.arange(1, n)
         labels = ("soma", "hillock", *labels[1:])
     l_cm = length * 1e-4
@@ -2065,7 +2113,8 @@ def with_axon(
             bool(hold_ld),
         )
         # the key is unchanged wherever the arrays are
-        + (() if hillock_klt or ais_start <= 0 else ("no hillock KLT",)),
+        + (() if hillock_klt or ais_start <= 0 else ("no hillock KLT",))
+        + (() if pairs == N_PAIRS else ("nodes", pairs)),
         n=n,
         sa=sa,
         cap=cap,
@@ -2079,7 +2128,7 @@ def with_axon(
         g_ax=g_ax,
         chain=True,
         jac=LUMPED.jac
-        if ais_start <= 0
+        if ais_start <= 0 and pairs == N_PAIRS
         else _tree_jac_sparsity(n, parent, child),
         labels=labels,
     )
