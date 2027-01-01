@@ -95,7 +95,14 @@ class Response(NamedTuple):
             started, as step_fires() says.
         peak: The run's largest axon - soma [mV], at the cell's node: about
             the criterion if it spiked, since the run stops there. A spike
-            before the input counts here and not in spiked.
+            before the input counts here and not in spiked. For a Cell
+            it is the largest rise of the node above its voltage at the
+            start of the run. A Cell that already stands above the
+            criterion when the input starts (it is not at rest) has no
+            reliable spiked: the run watches for the node crossing the
+            criterion, which it may never do again. peak is then the
+            criterion or more at every input, and a search refuses
+            such a cell.
     """
 
     spiked: bool
@@ -135,7 +142,8 @@ def step_fires(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        True if it spikes.
+        True if it spikes once the input has started. A spike before
+        that does not count (see Response).
 
     Raises:
         ValueError: If amp is not finite.
@@ -218,7 +226,7 @@ def step_response(
         Response(spiked, peak): step_fires()'s answer, and the largest
         axon - soma of the run [mV] (about the criterion if it spiked).
         A spike before the input starts counts in peak, not in spiked
-        (#280).
+        (#280), for a Cell too: see Response.
 
     Raises:
         ValueError: If amp is not finite.
@@ -605,13 +613,16 @@ def ap_amplitude(
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
     # where the step's spike is: asked as a search asks, so that a crossing
-    # before the step (a cell that is not at rest) does not end this run
+    # before the step (a cell that is not at rest) does not end this run.
+    # A cell measured from its start is checked as a search's probe is:
+    # one that met the criterion before the step has no spike to read
+    decide = "checked" if models._of(cell).from_start else True
     first = _dispatch._run(
         models._Resolved(
             cell.model,
             cell.v0,
             cell.node,
-            {**cell.kw, "stop_on_spike": factor, "_decide": True},
+            {**cell.kw, "stop_on_spike": factor, "_decide": decide},
         ),
         "step",
         START,

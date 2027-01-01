@@ -557,9 +557,12 @@ class _Kind:
             compartment has at the start of the run, so a cell read at
             its soma has a spike test too. That is the voltage at
             t = 0, not the one just before the input: a cell that drifts
-            above the criterion with no input has spiked, in a run and
-            in a search alike (_bisect.check_drift). Its run says so as
-            well (_common.Prepared.from_start).
+            above the criterion with no input stops a run with
+            stop_on_spike there, and a search refuses it
+            (_bisect.check_drift). A protocol of one run watches from
+            the start of its input, as for a Multi: a crossing before
+            it is in the peak and not in spiked (#280). Its run says so
+            as well (_common.Prepared.from_start).
         height_mv: The criterion [mV] of a protocol that was given
             none (_height); None: the papers' 10 mV, _common.FACTOR.
         lacks: What a protocol needs and the kind's cells cannot do

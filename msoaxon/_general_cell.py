@@ -16,7 +16,9 @@ A spike criterion in mV is a height above the voltage that the read
 compartment has at the start of the run (models._Kind.from_start, #621),
 not above the soma. So a cell is read at any compartment, the soma too,
 and a cell of one compartment has a spike test. A cell that drifts that
-far with no input has spiked: start it at its rest.
+far with no input stops a plain run there, and a search refuses it:
+start it at its rest. A protocol of one run (somatic.step_response)
+watches from where its input starts: what came before is in its peak.
 
 The stimulus is a Multi's in every point (the Rust side's GeneralRhs
 takes MultiRhs's keywords): the same names, the same scaling by area
