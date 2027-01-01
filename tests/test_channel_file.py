@@ -336,12 +336,20 @@ def test_no_python_in_a_file_is_run():
 
 
 def test_a_file_nested_too_deeply_is_refused(tmp_path):
-    # deeper than Python's decoder goes: its RecursionError must not leave
+    # deeper than Python's decoder goes: its RecursionError must not leave.
+    # Python 3.14 goes as deep as its stack allows, on Linux to the end of
+    # this file, which is then no JSON
     path = tmp_path / "deep.json"
     path.write_text("[" * 60000, encoding="utf-8")
     with pytest.raises(_channel_file.ChannelFileError) as error:
         _channel_file.load(path)
-    assert str(error.value) == "deep.json: is nested too deeply"
+    assert str(error.value).startswith(
+        ("deep.json: is nested too deeply", "deep.json: is not JSON in UTF-8:")
+    )
+    # and one that is JSON is refused for what it holds, at any depth
+    path.write_text("[" * 60000 + "]" * 60000, encoding="utf-8")
+    with pytest.raises(_channel_file.ChannelFileError, match="^deep.json"):
+        _channel_file.load(path)
 
 
 # --- whole numbers too long to print ----------------------------------------
