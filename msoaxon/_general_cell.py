@@ -376,6 +376,7 @@ class _GeneralKind(models._Kind):
     name = KIND
     cls = Cell
     silent_events = True  # the stimulus is a Multi's
+    typed = False  # it is its channels: no model_type
     from_start = True  # a criterion is a height above the run's start
     height_mv = SPIKE_MV
     lacks = {
