@@ -33,7 +33,9 @@ def test_spiking_refuses_what_is_not_numbers(values):
 def test_the_kind_of_a_cell():
     assert models._kind(Multi()) == "multi"
     assert models._kind(Two()) == "two"
-    with pytest.raises(TypeError, match="cell must be a Multi or a Two"):
+    with pytest.raises(
+        TypeError, match="cell must be a Multi, a Two or a Cell"
+    ):
         models._kind("two")
 
 

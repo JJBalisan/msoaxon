@@ -269,6 +269,7 @@ def _simulate(
     _warn_if_proximal_ais(kind, node, mem, morph)
     if kind is None:
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
+    kind = kind.of(kw)  # a Cell's own kind, for its words
     more = kind.keywords(mem, morph, input_node2, input_scaling)
     if input_node2 is not None:
         # the one place that every second site of the plain pair

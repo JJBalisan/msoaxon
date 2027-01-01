@@ -32,6 +32,7 @@ from msoaxon import (
     chains,
     channels,
     coincidence,
+    initiation,
     models,
     populations,
     resonance,
@@ -918,3 +919,56 @@ def test_the_public_factor_is_the_plain_number_ten():
     ):
         default = inspect.signature(fn).parameters["criterion"].default
         assert default is _common.FACTOR
+
+
+# --- the words of a message: a Cell is "a Cell" -------------------------------
+
+SAID_OF_A_CELL = {
+    "no axon": (
+        initiation.initiation_fractions,
+        TypeError,
+        "^initiation_fractions needs a Multi: a Cell has no Morphology",
+    ),
+    "no gNa2": (
+        lambda c: coincidence.calibrated_gna2(c, 30.0),
+        TypeError,
+        "^calibrated_gna2 needs a Two: a Cell has no gNa2 to calibrate",
+    ),
+    "a membrane": (
+        lambda c: msoaxon.run(c, *STEP, mem=msoaxon.multi.membrane(-68.0)),
+        ValueError,
+        "^mem is only for a Multi: a Cell holds its own shape and channels",
+    ),
+    "a morphology": (
+        lambda c: msoaxon.run(c, *STEP, morph=msoaxon.multi.LUMPED),
+        ValueError,
+        "^morph is only for a Multi: a Cell holds its own shape and channels",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SAID_OF_A_CELL)
+def test_a_refusal_calls_a_cell_a_cell(name):
+    call, error, said = SAID_OF_A_CELL[name]
+    with pytest.raises(error, match=said) as caught:
+        call(small())
+    assert "general cell" not in str(caught.value)
+
+
+def test_a_warning_calls_a_cell_a_cell():
+    with pytest.warns(msoaxon.NotAtRestWarning) as seen:
+        msoaxon.run(small(), *STEP)
+    (said,) = {str(w.message) for w in seen}
+    assert said.startswith("a Cell starts away from its rest: with no input")
+    assert "general cell" not in said
+
+
+@pytest.mark.parametrize("given", [123, "multi", None])
+def test_what_is_no_cell_is_told_the_three_kinds(given):
+    said = f"^cell must be a Multi, a Two or a Cell, got {given!r}"
+    with pytest.raises(TypeError, match=said):
+        msoaxon.run(given, *STEP)
+    with pytest.raises(TypeError, match=said):
+        models._of(given)
+    with pytest.raises(TypeError, match=said):
+        models._resolve(given)
