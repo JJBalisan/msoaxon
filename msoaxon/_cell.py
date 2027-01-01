@@ -10,8 +10,8 @@ where the quantity is the same: L and diam [um], nseg, Ra [Ohm cm], cm
 import copy
 import dataclasses
 import functools
-import importlib
-from collections.abc import Mapping
+import importlib.util
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -28,6 +28,7 @@ from msoaxon import (
 _SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
 _PLACED = frozenset(("channel", "version", "gbar", "g", "role"))
 _S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
+_KEPT = (bool, int, float, str)  # what a cell keeps as it is
 _REVERSALS = {"na": "ena", "k": "ek"}  # of an ion: the cell's argument
 
 
@@ -49,7 +50,8 @@ def _own(where: str, value: Any) -> Any:
         return tuple(_own(where, item) for item in value)
     if isinstance(value, np.generic):
         value = value.item()
-    if value is None or type(value) in (bool, int, float, str):
+    kind = type(value)  # the class itself: no == of a class is asked
+    if value is None or any(kind is plain for plain in _KEPT):
         return value
     raise TypeError(
         f"{where} must be a number, text, or a list or a dict of them, "
@@ -64,11 +66,9 @@ def _dicts(name: str, value: Any, keys: frozenset[str]) -> tuple[Any, ...]:
     out = []
     for i, entry in enumerate(value):
         where = f"{name}[{i + 1}]"
-        try:
-            given = dict(entry)
-        except (TypeError, ValueError):
-            _checks.let_handlers_pass()
-            raise TypeError(f"{where} must be a dict, got {entry!r}") from None
+        if not isinstance(entry, Mapping) and not _is_rule(entry):
+            raise TypeError(f"{where} must be a dict, got {entry!r}")
+        given = dict(entry)  # a dict, or a cell's own pairs of one
         unknown = [key for key in given if key not in keys]
         if unknown:
             raise ValueError(
@@ -84,7 +84,7 @@ def _is_rule(value: Any) -> bool:
     return (
         isinstance(value, tuple)
         and bool(value)
-        and all(isinstance(item, tuple) for item in value)
+        and all(isinstance(item, tuple) and len(item) == 2 for item in value)
     )
 
 
@@ -120,15 +120,12 @@ def _file(where: str, channel: Any) -> _channel_file.Channel:
             f"{where}: channel must be the name of one of msoaxon's "
             f"channels or a loaded channel file, got {channel!r}"
         )
-    try:
-        channels = importlib.import_module("msoaxon.channels")
-    except ImportError:
-        _checks.let_handlers_pass()
+    if importlib.util.find_spec("msoaxon.channels") is None:
         raise ValueError(
             f"{where}: channel {channel!r}: this version of msoaxon has "
             "no channel files of its own. Give a loaded channel file"
-        ) from None
-    return channels.get(channel)
+        )
+    return importlib.import_module("msoaxon.channels").get(channel)
 
 
 def _placed(
@@ -193,9 +190,10 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
     """
     parts = _cable.split([dict(section) for section in cell.sections])
     n = len(parts["L"])
-    if not 1 <= cell.node <= n:
+    node = cell.node
+    if not 1 <= node <= n:
         raise ValueError(
-            f"node must be a compartment of the cell, 1 to {n}, got {cell.node}"
+            f"node must be a compartment of the cell, 1 to {n}, got {node}"
         )
     leak = _dense("g_pas", cell.g_pas, parts)
     for k in np.flatnonzero(~(leak > 0.0)):
@@ -318,10 +316,10 @@ class Cell:
     """
 
     sections: Any
-    Ra: Any
-    cm: Any
+    Ra: float | Sequence[float]
+    cm: float | Sequence[float]
     g_pas: Any
-    e_pas: Any
+    e_pas: float | Sequence[float]
     v0: float
     channels: Any = ()
     ena: float | None = None
@@ -333,12 +331,12 @@ class Cell:
 
     def __post_init__(self) -> None:
         """Keeps the values as the cell's own, and checks the cell."""
+        _checks.plain_fields(self)
         put = functools.partial(object.__setattr__, self)
         put("sections", _dicts("sections", self.sections, _SECTION))
         put("channels", _dicts("channels", self.channels, _PLACED))
         for name in ("Ra", "cm", "g_pas", "e_pas"):
             put(name, _own(name, getattr(self, name)))
-        _checks.plain_fields(self)
         put("node", _checks.whole("node", self.node, "Cell"))
         _common.check_v0(self.v0, "Cell")
         _general._number("celsius", self.celsius, *_general._CELSIUS)
@@ -349,8 +347,9 @@ class Cell:
             raise ValueError(
                 f'hold must be None or "offset", got {self.hold!r}'
             )
-        if self.tol is not None:
-            _bisect.check_positive("tol", self.tol)
+        tol = self.tol
+        if tol is not None:
+            _bisect.check_positive("tol", tol)
         built(self)
 
     def __hash__(self) -> int:

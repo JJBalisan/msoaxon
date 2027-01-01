@@ -346,7 +346,7 @@ def test_a_name_is_one_of_the_package_s_channels(monkeypatch):
     monkeypatch.setitem(sys.modules, "msoaxon.channels", None)  # not there
     with pytest.raises(ValueError, match="no channel files of its own"):
         small(channels=named)
-    there = types.SimpleNamespace(get=F.__getitem__)
+    there = types.SimpleNamespace(get=F.__getitem__, __spec__=True)
     monkeypatch.setitem(sys.modules, "msoaxon.channels", there)
     _cell.built.cache_clear()
     cell = small(channels=named)

@@ -209,6 +209,18 @@ READS = {
         SELF_CHECK,
         ["self.node", "self.tol"],
     ),
+    "_cell.py::Cell.__post_init__": (
+        SELF_CHECK,
+        ["self.node", "self.tol", "self.v0"],
+    ),
+    "_cell.py::built": (
+        CELL,
+        ["cell.node", "cell.v0"],
+    ),
+    "_general_cell.py::_CellKind.resolve": (
+        CELL,
+        ["cell.node", "cell.tol"],
+    ),
     "_general_cell.py::_GeneralKind.resolve": (
         CELL,
         ["cell.node", "cell.tol"],
