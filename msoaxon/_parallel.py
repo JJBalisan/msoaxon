@@ -895,7 +895,14 @@ def _ended(pool: futures.Executor) -> Iterator[None]:
         for future in sent:
             future.cancel()
         del pool.submit  # type: ignore[method-assign]
+        workers = list((getattr(pool, "_processes", None) or {}).values())
         pool.shutdown(wait=True)
+        for worker in workers:
+            # 3.11: when a worker is killed, the pool's thread dies of the
+            # first cancelled task in its table, and ends no other worker
+            if worker.is_alive():
+                worker.terminate()
+                worker.join()
 
 
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
