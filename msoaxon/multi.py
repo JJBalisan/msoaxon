@@ -1899,26 +1899,22 @@ _SOMA_CM = 0.8  # soma, AIS and node capacitance [uF/cm^2]
 N_PAIRS = 21  # internode + node pairs
 
 
-# with_axon(n_nodes=...) takes up to this many nodes: 2001 compartments
-_MAX_NODES = 999
-
-
 def _node_count(n_nodes: Any) -> int:
     """Returns with_axon()'s n_nodes as an int.
 
     Raises:
-        ValueError: If it is not a whole number from 1 to _MAX_NODES.
+        ValueError: If it is not a whole number from 1 to 999: a cell of
+            2001 compartments at most.
     """
     whole = type(n_nodes) is int or (
         type(n_nodes) is float
         and math.isfinite(n_nodes)
         and n_nodes == math.floor(n_nodes)
     )
-    if not whole or not 1 <= n_nodes <= _MAX_NODES:
+    if not whole or not 1 <= n_nodes <= 999:
         raise _checks.fault(
             ValueError,
-            f"n_nodes must be a whole number from 1 to {_MAX_NODES}, got "
-            f"{n_nodes!r}",
+            f"n_nodes must be a whole number from 1 to 999, got {n_nodes!r}",
             "n_nodes",
             "with_axon",
         )

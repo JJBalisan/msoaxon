@@ -570,6 +570,11 @@ on, if it is read six nodes or more before the end. The default cell, with
 is 4.903 m/s, 0.2% above the steady speed. Read a speed from the run:
 
 ```python
+import numpy as np
+
+import msoaxon
+from msoaxon import Multi, multi
+
 morph = multi.with_axon(n_nodes=41)
 t, x = msoaxon.run(Multi(node=3, morph=morph), "step", 1.0, 2.0, 6000.0, 8.0)
 
