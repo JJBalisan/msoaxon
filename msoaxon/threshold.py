@@ -167,6 +167,7 @@ def _point(
                 _own=own,
             )
         except RuntimeError as e:
+            _checks.let_handlers_pass()
             own.failed_at(e, I)
             raise
 
@@ -191,6 +192,7 @@ def _point(
             spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt
         )
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not own.failed(e):
             raise
         unit = "nS" if stim_type in ("EPSG", "EPSGpair") else "pA"

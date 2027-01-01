@@ -73,6 +73,7 @@ def soma_voltage(
             raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
         _checks.check_run(t, x)
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, _SOMA_VOLTAGE)
         raise
     # one number that is no double is the double of its value, as at the
@@ -217,6 +218,7 @@ def passive_response(
     try:  # a float of any kind, or a 0-d array of one
         finite = math.isfinite(_checks.scalar(amp))
     except (TypeError, ValueError):
+        _checks.let_handlers_pass()
         finite = True  # no number: the model says so
     if not finite:
         # the model's words, and then whose it is

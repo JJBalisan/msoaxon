@@ -570,7 +570,7 @@ does:
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
-| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model). Measured: about 7 MΩ from the peak of the response at about three weeks of age (Scott et al. 2005, [doi](https://doi.org/10.1523/JNEUROSCI.1016-05.2005)), and about 4 to 5 MΩ at steady state in adult gerbils (Kladisios et al. 2020, [doi](https://doi.org/10.3389/fncel.2020.592213); Siveke et al. 2021, [doi](https://doi.org/10.1038/s41598-021-84230-9)) |
 | Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
 | Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
 | Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |

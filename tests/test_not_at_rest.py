@@ -38,6 +38,7 @@ def test_a_multi_away_from_minus_68_warns_once_at_its_caller():
     text = str(w.message)
     assert "starts at -60 mV" in text
     assert "far axon" in text
+    assert "with the default channels" in text  # a passive cell fires not
     assert "Multi(v0=-60.0, membrane={'rebalance_rest': True})" in text
 
 

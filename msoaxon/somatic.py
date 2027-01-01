@@ -343,6 +343,7 @@ def rheobase_current(
     try:
         return _dispatch.unbounded(find, probes, guess, ceiling, factor, unit)
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
                 "somatic.rheobase_current",
@@ -380,6 +381,7 @@ def _shown(**values: object) -> str:
             if coincidence._is_default(value, defaults[name].default):
                 continue
         except Exception:  # noqa: BLE001, S110  (then it is no default)
+            _checks.let_handlers_pass()
             pass
         if isinstance(value, coincidence.Relative):
             fraction = models._code(

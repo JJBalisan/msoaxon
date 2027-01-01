@@ -171,6 +171,10 @@ READS = {
     ),
     "_common.py::warn_short_input": (OWN_SYN, ["syn.t_end"]),
     "_dispatch.py::Stretch.of": (AS_1X, ["e.g", "e.t"]),
+    "_dispatch.py::Stretch._inert_1x": (
+        AS_1X,
+        ["e.e_rev", "e.node", "e.t", "e.tau"],
+    ),
     "_dispatch.py::_cells_own": (
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
@@ -236,6 +240,9 @@ READS = {
         BUNDLE,
         ["morph.lateral", "morph.medial", "morph.n"],
     ),
+    "coincidence.py::_first_event": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_silenced": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_peaks": (OTHER, ["np.diff"]),
     "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_as_floats": (
         OWN_SOURCE,
@@ -471,6 +478,7 @@ READS = {
     "somatic.py::_response": (OWN_SYN, ["syn.events"]),
     "somatic.py::_rest": (RESOLVED, ["cell.v0"]),
     "somatic.py::_run_args": (OWN_SYN, ["syn.events"]),
+    "_solve.py::start_up_spike": (OTHER, ["np.diff"]),
     "somatic.py::_sharpest": (OTHER, ["np.diff"]),
     "somatic.py::_shown": (TEXT, ["value.fraction"]),
     "somatic.py::ap_amplitude": (RESOLVED, ["cell.node", "cell.v0", "np.diff"]),

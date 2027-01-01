@@ -320,6 +320,7 @@ def h_axon_curve(
     try:
         curve = _floats(ih_axon_curve, "ih_axon_curve")
     except (TypeError, OverflowError) as error:
+        _checks.let_handlers_pass()
         if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise  # not a pair, or not of numbers
         curve = ()
@@ -429,6 +430,7 @@ def gate_fits(
     try:
         fit = _floats(ih_tau_fit, "ih_tau_fit")
     except (TypeError, OverflowError) as error:
+        _checks.let_handlers_pass()
         if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise  # not four values, or not numbers
         fit = ()
@@ -513,6 +515,7 @@ def two_gate_h(
         fast, slow = (HTau(*_floats(tau, "ih_two_gate")) for tau in taus)
         out = TwoGateH(*_floats([share], "ih_two_gate"), fast, slow)
     except (TypeError, ValueError, OverflowError) as error:
+        _checks.let_handlers_pass()
         if _checks.is_bool(error) or isinstance(error, _checks.NotPlainError):
             raise
         raise ValueError(

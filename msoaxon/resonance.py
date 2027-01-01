@@ -905,6 +905,7 @@ def _scan_on(
             n_fine=n_fine,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _scan_refusal(error, fn, name, kw)
         if better is None:
             raise

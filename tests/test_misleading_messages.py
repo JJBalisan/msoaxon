@@ -41,10 +41,10 @@ def test_the_error_of_a_cell_that_fires_alone_is_exported():
 
 
 def test_a_scan_can_catch_exactly_that_error():
-    cell = Multi(v0=-55.0)  # 6.5 mV of axon - soma before the input
+    cell = Multi(v0=-55.0)  # its far axon spikes before the input
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", msoaxon.NotAtRestWarning)
-        with pytest.raises(msoaxon.FiresWithoutInputError, match="reached 6.5"):
+        with pytest.raises(msoaxon.FiresWithoutInputError, match="spiked"):
             coincidence.coincident_threshold(cell, criterion=6.0)
 
 

@@ -274,9 +274,13 @@ def _check_elsewhere(
     further down answers, can fire the axon without a spike at the node:
     inf would read as "nothing fires" (#506). One more run, the search's
     largest, says which compartments rose `factor` mV above the soma.
-    A compartment counts if at one moment it stands `factor` above the
-    soma and above its own start, as before the input (#430): a soma that
-    falls below an axon at rest is no spike.
+    If one also stands `factor` above its own start, at one moment once the
+    input has started (_stands), the same cell is run once more without the
+    input, and only what the input adds to that run counts (_by_input): not
+    a drift from a start away from rest, before the input or still under
+    way when it starts, nor a spike that comes without it (#476). If the
+    solver fails on that run there is nothing to compare with, and what
+    _stands found is reported.
 
     Left out, and inf is then the answer: a cell with no sodium current
     (_has_sodium), which cannot fire; the dendrites, which an input there
@@ -296,12 +300,14 @@ def _check_elsewhere(
         return
     own = _bisect.Own()
     try:
-        _, x = _dispatch._run(
+        # no stop: the node does not spike, but it can drift past the
+        # criterion before the input, and a stop there would end the run
+        t, x = _dispatch._run(
             cell, stim, start, stop, amp, T_END, input_node=input_node, syn=syn,
-            stop_on_spike=factor,
-            stop_when_settled=_dispatch.STOP_WHEN_SETTLED, _own=own,
+            _own=own,
         )  # fmt: skip
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if own.failed(e):
             return  # no more is known than the search found
         raise
@@ -311,7 +317,9 @@ def _check_elsewhere(
     v = x[:, :n]
     above_soma = v - v[:, :1]
     node = _dispatch.axon_column(cell)
-    met = ((above_soma >= factor) & (v - v[0] >= factor)).any(axis=0)
+    # each onset is a time of the run
+    during = t >= (_first_event(syn) if stim == "Events" else min(start, stop))
+    met = _stands(v, during, factor)
     met[[0, node]] = False
     dendrites = (morph.lateral, morph.medial)
     for dendrite in dendrites:
@@ -319,13 +327,28 @@ def _check_elsewhere(
             met[np.asarray(dendrite) - 1] = False
     if not met.any():
         return
+    if stim == "Events":
+        syn = _silenced(syn)
+    try:
+        alone, x = _dispatch._run(
+            cell, stim, start, stop, 0.0, T_END, input_node=input_node, syn=syn,
+            _own=own,
+        )  # fmt: skip
+    except RuntimeError as e:
+        _checks.let_handlers_pass()
+        if not own.failed(e):
+            raise
+    else:
+        onset = t[during][0]
+        met &= _by_input(t, v, alone, x[:, :n], onset, factor)
+        if not met.any():
+            return
     # the nodes of a Morphology itself, of msoaxon's copy; one of a class
     # of the caller's keeps 2.0's range, which is not read here
-    last = None
-    if type(morph) is multi.Morphology:
-        last = multi._last_node(n, *dendrites)
+    plain = type(morph) is multi.Morphology
+    last = multi._last_node(n, *dendrites) if plain else None
     # rounded down: a rise just short of the criterion does not show as it
-    own = math.floor(above_soma[:, node].max() * 100) / 100
+    own = math.floor(above_soma[during, node].max() * 100) / 100
     raise error(
         f"the search found no spike at the cell's node, compartment "
         f"{node + 1}, but the axon met the spike criterion at another "
@@ -334,6 +357,143 @@ def _check_elsewhere(
         f"more above the soma, while compartment {node + 1} rose {own:g} mV",
         *_give(np.flatnonzero(met) + 1, last),
     )
+
+
+def _heights(v: np.ndarray) -> np.ndarray:
+    """Each voltage [mV] above the soma's, and above its own start."""
+    return np.stack([v - v[:, :1], v - v[0]])
+
+
+def _stands(v: np.ndarray, during: np.ndarray, factor: float) -> np.ndarray:
+    """Which compartments stand high once the input has started.
+
+    `factor` or more above the soma and above their own start, at one
+    moment. A soma that falls below an axon at rest is no spike. Whether
+    the input raised them is for _by_input to say, and not for the height
+    they had when it started: a drift can stand high then and end before
+    the spike (#476).
+
+    Args:
+        v: The voltages (n_times, n_compartments) from t = 0 [mV].
+        during: Which samples are at or after the input's start.
+        factor: The spike criterion [mV].
+    """
+    return (_heights(v)[:, during] >= factor).all(axis=0).any(axis=0)
+
+
+def _by_input(
+    t: np.ndarray,
+    v: np.ndarray,
+    alone: np.ndarray,
+    v_alone: np.ndarray,
+    onset: float,
+    factor: float,
+) -> np.ndarray:
+    """Which compartments rise because of the input (#476).
+
+    The run is compared with one of the same cell without the input, by a
+    compartment's height: above the soma or above its own start, whichever
+    is less. It counts if
+
+    - at one moment it stands `factor` or more on both, and `factor` or
+      more higher on both than without the input at that same time (read
+      between the solver's steps by a straight line), and
+    - that is no response that only came at another time (_new_peak).
+
+    Args:
+        t: The times of the run with the input [ms].
+        v: Its voltages (n_times, n_compartments) [mV].
+        alone: The times of the run without the input [ms].
+        v_alone: Its voltages [mV].
+        onset: When the input starts [ms].
+        factor: The spike criterion [mV].
+    """
+    during = t >= onset
+    same = np.column_stack([np.interp(t, alone, one) for one in v_alone.T])
+    high, base = _heights(v)[:, during], _heights(same)[:, during]
+    apart = ((high >= factor) & (high - base >= factor)).all(axis=0).any(axis=0)
+    # each on its own steps: a spike's top is not read between two
+    ours, theirs = _heights(v).min(axis=0), _heights(v_alone).min(axis=0)
+    for k in np.flatnonzero(apart):
+        one = alone, v_alone[:, [k]].T
+        spikes = _solve.start_up_spike(one, 1) is not None
+        apart[k] = _new_peak(ours[:, k], theirs[:, k], spikes, factor)
+    return apart
+
+
+def _new_peak(
+    ours: np.ndarray, theirs: np.ndarray, spikes: bool, factor: float
+) -> bool:
+    """Whether a height has a peak that the run without the input has not.
+
+    The peaks of the two runs are matched by rank, the highest with the
+    highest and so on, and not by time: a peak that the input only moves is
+    not its own. One is if it is `factor` or more above its match (above 0
+    where none is left). A spike without the input matches any one peak,
+    however high. Our peaks are those that stand out by `factor`, so that
+    ripples on one are not counted; theirs are all.
+
+    Args:
+        ours: The height at each step of the run with the input [mV].
+        theirs: The same without the input.
+        spikes: Whether the compartment spikes without the input
+            (_solve.start_up_spike).
+        factor: The spike criterion [mV].
+    """
+    mine = _peaks(ours, factor)
+    match = _peaks(theirs, 0.0)[: len(mine)]
+    match = np.pad(match, (0, len(mine) - len(match)))
+    own = mine - match >= factor
+    if spikes:
+        own &= match < _bisect.START_UP_RISE
+    return bool(own.any())
+
+
+def _peaks(height: np.ndarray, least: float) -> np.ndarray:
+    """The peaks of a height [mV] that stand out by `least`, highest first.
+
+    A peak stands out if the height rises to it and falls from it by that
+    much before it goes higher. A run may start or end in a peak.
+    """
+    low = min(0.0, height.min()) - 2 * least - 1
+    h = np.concatenate(
+        [[low], height[np.diff(height, prepend=low) != 0], [low]]
+    )
+    up = np.diff(h) > 0
+    turns = h[1:-1][up[:-1] != up[1:]]  # a top, a dip, ..., a top
+    found, top, dip = [], low, low
+    for turn in [*turns.tolist(), low]:
+        if top - dip >= least and top - turn >= least:
+            found.append(top)
+            top = dip = turn
+        elif turn > top:
+            top = turn
+        elif top - dip < least and turn < dip:
+            top = dip = turn
+    return np.sort(found)[::-1]
+
+
+def _silenced(syn: synaptic.SynParams) -> synaptic.SynParams:
+    """A run's settings with no conductance in any event.
+
+    Each event keeps its onset, so both runs have the same breakpoints.
+    They are plain Events, whatever class the caller's are of: one with a
+    constructor of its own cannot be copied with another conductance.
+    """
+    read = synaptic.event_arrays(tuple(syn.events))
+    silent = tuple(
+        synaptic.Event(t, k + 1, 0.0, (rise, decay), e_rev)
+        for t, k, rise, decay, e_rev in zip(
+            *(read[c].tolist() for c in ("t", "k", "rise", "decay", "e_rev")),
+            strict=True,
+        )
+    )
+    return dataclasses.replace(syn, events=silent)
+
+
+def _first_event(syn: synaptic.SynParams) -> float:
+    """When a run's first event with a conductance starts [ms]."""
+    return synaptic.first_input(synaptic.event_arrays(tuple(syn.events)), T_END)
 
 
 def _has_sodium(cell: models._Resolved) -> bool:
@@ -696,6 +856,7 @@ def _check_onsets(events: Sequence[Any], delay: float) -> None:
             try:
                 t = synaptic._event_read(e, f"events[{i}]", "")[0]
             except (TypeError, ValueError):
+                _checks.let_handlers_pass()
                 return  # not plain: the run says so, in its own words
             if not _checks.starts_in_run(t, T_END):
                 first = (i, t)
@@ -831,6 +992,7 @@ def _is_default(value: object, default: object) -> bool:
     try:
         return _plain(value) and bool(value == default)
     except Exception:  # noqa: BLE001  (then it is no default)
+        _checks.let_handlers_pass()
         return False
 
 
@@ -928,6 +1090,7 @@ def _call_of(
                 if _is_default(value, p.default):
                     continue
             except Exception:  # noqa: BLE001, S110  (then it is no default)
+                _checks.let_handlers_pass()
                 pass
         shown[name] = value
         if name == "event_lists":
@@ -1156,6 +1319,7 @@ def _threshold(
             argument="ceiling" if named is None else None,
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         if named is _UNNAMED:
             raise  # _source_height names the call it is part of
         cell = models._Resolved(model, v0, node, model_kw)
@@ -1329,27 +1493,29 @@ def _calibrate_gna2(
     beyond = math.log(2.0 * ceiling / target)
 
     def run(g: float) -> float:
-        return float(
-            _threshold(
-                models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
-                delay,
-                rel_tol=rel_tol / 100,
-                # coincident_threshold()'s default 50 nS guess is above a
-                # ceiling below 50, which would read as inf at every sample
-                guess=min(50.0, ceiling / 2),
-                ceiling=ceiling,
+        # the threshold, or 0 for a cell that fires with no input
+        try:
+            return float(
+                _threshold(
+                    models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
+                    delay,
+                    rel_tol=rel_tol / 100,
+                    # coincident_threshold()'s default 50 nS guess is above
+                    # a ceiling below 50, which would read as inf at every
+                    # sample
+                    guess=min(50.0, ceiling / 2),
+                    ceiling=ceiling,
+                )
             )
-        )
+        except _bisect.FiresWithoutInputError:
+            _checks.let_handlers_pass()
+            return 0.0
 
     found: dict[float, float] = {}
 
     def residual(log_g: float) -> float:
         if log_g not in found:
-            try:
-                th = run(math.exp(log_g))
-            except _bisect.FiresWithoutInputError:
-                th = 0.0
-            found[log_g] = th
+            found[log_g] = run(math.exp(log_g))
         th = found[log_g]
         if th == 0.0:
             return -beyond
@@ -1393,11 +1559,8 @@ def _calibrate_gna2(
     g = math.exp(log_g)
     # a registry of its own: the last run's warning shows on every call, also
     # under the "default" filter, which shows one text once per line
-    try:
-        with _common.rest_warnings({}):
-            th = run(g)
-    except _bisect.FiresWithoutInputError:
-        th = 0.0
+    with _common.rest_warnings({}):
+        th = run(g)
     # Brent's method converges onto a jump in the threshold as onto a
     # root, so the threshold it ends at is checked against the target
     miss = abs(th / target - 1.0) if 0.0 < th < math.inf else math.inf
@@ -2081,7 +2244,15 @@ def _event_chunk(args: tuple[Any, ...]) -> list[bool]:
 
 
 def _event_trial(args: tuple[Any, ...]) -> bool:
+    """One trial as a run of its own, as _dispatch.event_trials runs it."""
     model, events, node, v0, model_kw, factor = args
+    # checked as listed, then without the events of zero conductance
+    # (#649). The run checks the nodes, of the events it still has: this
+    # run, under a stand-in for _dispatch._run, misses the node of a
+    # dropped event, which the call in Rust refuses
+    synaptic.check_events(events, None, T_END)
+    keep = synaptic._is_input(synaptic.event_arrays(events))
+    events = tuple(e for e, k in zip(events, keep, strict=True) if k)
     return _dispatch.spikes(
         models._Resolved(model, v0, node, model_kw),
         "Events",
@@ -2179,6 +2350,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
         try:
             done = _ordered_trials(model, group, group_run)
         except ValueError:
+            _checks.let_handlers_pass()
             if group_run is not run and not groups[0][0]:
                 # no trial has run with the sites as the caller gave them:
                 # if a site is wrong, that run names the caller's argument
@@ -2453,6 +2625,7 @@ def _frozen(name: str, value: object) -> object:
     try:
         hash(value)
     except TypeError:
+        _checks.let_handlers_pass()
         raise TypeError(
             f"axon_spike_height can't cache on model keyword {name}="
             f"{value!r}: it is neither hashable nor a morphology or membrane"
@@ -2570,6 +2743,7 @@ def _spike_height(
             ),
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         if str(e).startswith("coincidence.axon_spike_height("):
             raise  # _threshold has named this call
         raise _bisect.FiresWithoutInputError(
@@ -2934,6 +3108,7 @@ def _source_height(
             named=_UNNAMED,
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         named = _own_call(named, source)
         raise _fires_alone(named, cell, f"{e} {_fired_by(source)}") from e
     if not np.isfinite(th):
@@ -3409,8 +3584,10 @@ def coincident_threshold(
         at delay 0 starts again from the amplitude its spike-height
         reference fired at. inf means that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
-        that ran no other compartment of the axon met it either, or that
-        the cell has no sodium current and cannot fire.
+        that ran the input made no other compartment of the axon meet it,
+        or that the cell has no sodium current and cannot fire. It does
+        not mean that the axon was silent: one that drifts or fires by
+        itself, once or again and again, also gives inf.
 
     Raises:
         ValueError: If rel_tol, guess or a float criterion is not > 0
@@ -3426,12 +3603,14 @@ def coincident_threshold(
         ValueError: If the search would return inf although another
             compartment of a Multi's axon met the criterion: in one more
             run at the largest amplitude that ran, it stood the criterion
-            above the soma and above its own start at one moment. The
-            message names the compartments. Give the cell one of them as
-            its node, or a lower criterion. (A compartment close to the
-            input can meet it by the input alone, with no spike.) Only
-            this function raises it: the curve, lowest_threshold(), the
-            windows and the other searches return inf.
+            above the soma and above its own start at one moment, and by
+            as much higher than in a run of the same cell without the
+            input. A drift or a spike of the cell's own does not count
+            (#476). The message names the compartments. Give the cell one of
+            them as its node, or a lower criterion. (A compartment close to the
+            input can meet it by the input alone, with no spike.) Only this
+            function raises it: the curve, lowest_threshold(), the windows and
+            the other searches return inf.
         RuntimeError: If the solver fails on a run: the message names the
             amplitude, and a ceiling below it is the way out. inf is
             never given for a range that could not be tested (#477).
@@ -4262,8 +4441,10 @@ def spiking_trials(
 
     The events are run as given (I = 1): the caller draws each trial's
     onsets, peaks and compartments (see synaptic.fibre_events and
-    bilateral_events). Scripts that call this in parallel need a __main__
-    guard.
+    bilateral_events). An event of zero conductance changes no trial's
+    result: a trial is run without them, unless it has no other event
+    (it is then watched for a spike from the first one listed). Scripts
+    that call this in parallel need a __main__ guard.
 
     Args:
         cell: The model: a models.Multi or models.Two.
@@ -4377,6 +4558,7 @@ def bilateral_spike_probability(
             **drive,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "bilateral_spike_probability", drive, ())
         if better is None:
             raise
@@ -4466,6 +4648,7 @@ def fibre_window(
             )
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "fibre_window", kw, ("n",))
         if better is None:
             raise
@@ -4566,6 +4749,7 @@ def itd_tuning(
             )
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "itd_tuning", kw, ("n",))
         if better is None:
             raise
