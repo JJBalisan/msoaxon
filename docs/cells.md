@@ -119,7 +119,7 @@ This matters when you look for a spike. By default a spike counts once the
 voltage at `node` is 10 mV above the soma. A compartment that rests below
 the soma must first make up that difference. In this cell it is 0.17 mV at
 the default `node=3`, but 9.9 mV at `node=45`. See the
-[spike criterion](literature.md#spike-criterion).
+[spike criterion](spike-criterion.md#which-voltages-are-compared).
 
 For the effect of changing the onset time on each model, see
 [the paired inputs](events.md#event-list-input).
