@@ -252,6 +252,45 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
     return _built(cell, _kinds(cell))
 
 
+HELD_MV_MS = 1e-9  # a held voltage moves less than this at v0 [mV/ms]
+
+
+def _hold(data: dict[str, Any], files: dict[str, Any], v0: float) -> None:
+    """Gives each compartment the leak reversal that holds it at v0.
+
+    A constant current into a compartment is a moved leak reversal:
+    g (V - e) - I = g (V - (e + I / g)). The current is the one that
+    stops the voltage at v0, every gate settled there. It is worked out
+    with the leak at v0, where the leak passes nothing: the reversal is
+    the one that adding to e_pas gives, without e_pas and its rounding.
+
+    Raises:
+        ValueError: If a compartment then still moves at v0: its leak
+            is too small to pass the current in numbers a float holds.
+    """
+    n = len(data["cap"])
+    data["vlk"] = np.full(n, float(v0))
+    slope = _moves(data, files)
+    with np.errstate(all="ignore"):
+        data["vlk"] = v0 - data["cap"] * slope / data["g_lk"]  # [mV]
+        fine = np.isfinite(data["vlk"])
+        if fine.all():
+            left = np.abs(_moves(data, files))
+            fine = left <= HELD_MV_MS + 1e-6 * np.abs(slope)
+    for k in np.flatnonzero(~fine):
+        raise ValueError(
+            f'hold="offset" cannot hold compartment {k + 1} at v0 = {v0} mV: '
+            "its leak is too small to pass the current that this takes. "
+            "Give the compartment a larger g_pas, or leave hold out"
+        )
+
+
+def _moves(data: dict[str, Any], files: dict[str, Any]) -> np.ndarray:
+    """Returns dV/dt of each compartment at the cell's start [mV/ms]."""
+    still = _general.General(data, files)
+    return still(0.0, still.rest())[: len(data["cap"])]
+
+
 @functools.lru_cache(maxsize=64)
 def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """built() for a cell and the types of its values: the cache's key."""
@@ -327,13 +366,7 @@ def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
             data[f"e_{ion}_mv"] = value
     _general._checked(data, files)
     if cell.hold == "offset":
-        # A constant current into a compartment is a moved leak reversal:
-        # g (V - e) - I = g (V - (e + I / g)). The current is the one
-        # that stops the voltage at v0, every gate settled there:
-        # cap dV/dt of the cell as it is.
-        still = _general.General(data, files)
-        slope = still(0.0, still.rest())[:n]  # [mV/ms]
-        data["vlk"] = data["vlk"] - data["cap"] * slope / data["g_lk"]
+        _hold(data, files, cell.v0)
     return data, files
 
 
@@ -444,10 +477,12 @@ class Cell:
         for name in ("ena", "ek"):
             if getattr(self, name) is not None:
                 _general._number(name, getattr(self, name), -200.0, 200.0)
-        if self.hold is not None and self.hold != "offset":
-            raise ValueError(
-                f'hold must be None or "offset", got {self.hold!r}'
-            )
+        hold = self.hold
+        if type(hold) is np.str_:
+            hold = str(hold)  # plain text, as a saved batch keeps it
+        if hold is not None and (type(hold) is not str or hold != "offset"):
+            raise ValueError(f'hold must be None or "offset", got {hold!r}')
+        put("hold", hold)
         tol = self.tol
         if tol is not None:
             _bisect.check_positive("tol", tol)
