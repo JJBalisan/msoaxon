@@ -15,9 +15,13 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 ### Numbers that change
 
 - A conductance input at the axon of `Two` uses the axon's own voltage, as it
-  always did in `Multi`. Before, it used the soma's. Thresholds for such
-  input rise: with a 10 mV criterion from 2.971 to 3.482 nS. Input at the soma
-  is the same, bit for bit (#583).
+  always did in `Multi` and for events. Before, it used the soma's. A threshold
+  for such input with a criterion in mV rises: with 10 mV from 2.971 to
+  3.482 nS. `axon_spike_height(Two(), input_node=3)` falls from 56.7 to 37.3 mV,
+  so a small `Relative` criterion gives a lower threshold (`Relative(0.2)`:
+  2.532 nS, was 3.323) and a large one a higher (`Relative(0.5)`: 6.290, was
+  4.848).
+  Input at the soma is the same, bit for bit (#583).
 - `measure.passive_response` reads `rin_peak` with a cubic spline between the
   solver's steps, not with a straight line. At the default tolerance it was up
   to 2.2e-3 off in the cells tested, and is now within 2e-4.
@@ -26,6 +30,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `spike_probability` draws no onset for an event of 0 nS, so to add one
   leaves the noise of the other events as it was. Seeded results with such an
   event can change (#477).
+- `spike_probability` and `spiking_trials` run a trial without its events of
+  0 nS. Before, such an event could make a drift of the cell count as a spike
+  (#649).
 - `Relative` takes a NumPy number or a zero-dimensional array as the plain
   float: `Relative(np.float16(.5))` gives the result of `Relative(.5)`. Before,
   the search computed in the narrow type (#343).
@@ -56,12 +63,14 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 - Worker processes that run only msoaxon's own functions use one BLAS thread.
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
-  does the same for your own functions (#372).
+  of `process_pool` and `map_tasks` does the same for your own functions (#372).
 - Worker processes end when the process that started them is killed (#504).
-- A `submit` or `map` of your own on a `process_pool()` is the standard
-  library's. `map_tasks`, `batch` and `batch_part` on such a pool say once if
-  the script has no `if __name__ == "__main__":`. A call no longer waits for
-  ever when two tasks cannot be sent (#607).
+- `batch`, `map_tasks` and the searches no longer wait for ever when two tasks
+  cannot be sent to their workers. Ctrl-C while their workers start or end no
+  longer hangs or leaves one running (#607).
+- `batch` refuses a keyword that the function does not take before the first
+  row, also for `msoaxon.run`, the resonance scans and the other functions that
+  hand keywords on. Before, it put the error in every row for these.
 - An error that a signal handler raises while msoaxon works comes back as it
   is, and is not taken for one of msoaxon's own (#646).
 - Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
@@ -77,17 +86,17 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `spiking_trials` names a bad event by its trial and place, except in the
   first list of each group of 16. A wrong `epsg_tau` or nested `diff` of a
   `SynParams` is named (#486).
-- `coincidence_window_edges` with an event source returns Python floats, also
-  where `max_delay` or `delay_tol` is a NumPy number. The values are the same
-  (#343).
+- `coincidence_window` and `coincidence_window_edges` with an event source
+  return Python floats, also where `max_delay` or `delay_tol` is a NumPy number.
+  The values are the same (#343).
 - The packages give their licence as `GPL-3.0-only` in the field that the
   package index reads (`License-Expression`).
 
 ### Documentation
 
-- New pages: a glossary, a page for users of NEURON, what counts as a spike,
-  and the checks of the input. The models page has a drawing of the cell with
-  its compartment numbers.
+- New pages, among them a glossary, a page for users of NEURON, how to choose a
+  cell and an input, what counts as a spike, and the checks of the input. The
+  models page has a drawing of the cell with its compartment numbers.
 - The design files of the port to Rust are no longer on `main`; they stay at
   the tag `v2.0.0rc1` (#344).
 

@@ -261,6 +261,14 @@ def test_an_interrupt_anywhere_in_the_call_leaves_queued_tasks_unstarted(
     assert {0, 1} <= started <= set(range(12))
 
 
+# the line of the standard library that notes a worker, and the workers noted
+# so far; Python 3.14 has both in a function without the pool
+NOTED = '"processes[p.pid] = p" in here'
+KNOWN = (
+    '(frame.f_locals.get("processes")'
+    ' or getattr(frame.f_locals.get("self"), "_processes", None))'
+)
+
 FROM_A_HANDLER = """
     import faulthandler
     import linecache
@@ -336,8 +344,25 @@ FROM_A_HANDLER = """
         ),
         # the pool's shutdown reads these as the pipe of a broken pool
         ("OSError", '"super().shutdown(" in here', 2),
+        # the worker runs, and the pool has not noted it yet
+        ("OSError", NOTED, 16),
+        ("OSError", NOTED + " and " + KNOWN, 16),
+        # the pool has the last chunk, and nobody has its future yet
+        (
+            "OSError",
+            '"self._queue_count += 1" in here'
+            ' and frame.f_locals["self"]._queue_count == 7',
+            16,
+        ),
     ],
-    ids=["as the first task is sent", "among the results", "in the shutdown"],
+    ids=[
+        "as the first task is sent",
+        "among the results",
+        "in the shutdown",
+        "as the first worker starts",
+        "as the second worker starts",
+        "as the last task is sent",
+    ],
 )
 def test_a_handlers_error_of_the_pools_kind_passes_and_the_pool_ends(
     tmp_path, kind, when, tasks
@@ -403,6 +428,72 @@ def test_a_worker_killed_after_a_tasks_error_leaves_no_other(tmp_path):
     """
     done = run(tmp_path, KILLED_AFTER_AN_ERROR)
     assert done.stdout.splitlines() == ["raised: task 0", "0 left"]
+    assert done.returncode == 0, done.stderr
+
+
+INTERRUPTED_AT_THE_END = """
+    import faulthandler
+    import multiprocessing
+    import os
+    import sys
+    import time
+    from concurrent import futures
+
+    import msoaxon
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+    def task(i):
+        open(os.path.join(HERE, f"start-{{i}}"), "w").close()
+        if i == 0:
+            while not os.path.exists(os.path.join(HERE, "start-1")):
+                time.sleep(0.01)
+            raise ValueError("task 0")
+        time.sleep(3600)  # only the end of its worker ends it
+
+
+    def interrupted(real, times):
+        left = [times]
+
+        def call(*args, **kw):
+            # the standard library's map() cancels too, before the end
+            by = sys._getframe(1).f_code.co_filename
+            if left[0] and os.path.basename(by) == "_parallel.py":
+                left[0] -= 1
+                raise KeyboardInterrupt
+            return real(*args, **kw)
+
+        return call
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(60, exit=True)
+        {cls}.{name} = interrupted({cls}.{name}, {times})
+        try:
+            msoaxon.map_tasks(task, range(20), 2)
+        except KeyboardInterrupt:
+            print("interrupted")
+        print(len(multiprocessing.active_children()), "left")
+"""
+
+
+@pytest.mark.parametrize(
+    ("cls", "name", "times"),
+    [
+        ("futures.Future", "cancel", 1),
+        ("futures.Future", "cancel", 3),
+        ("futures.ProcessPoolExecutor", "shutdown", 1),
+        ("futures.ProcessPoolExecutor", "shutdown", 3),
+    ],
+)
+def test_ctrl_c_at_the_end_of_a_pool_ends_its_workers_at_once(
+    tmp_path, cls, name, times
+):
+    """Once or again and again: what still runs is not waited for."""
+    code = INTERRUPTED_AT_THE_END.format(cls=cls, name=name, times=times)
+    done = run(tmp_path, code)
+    assert done.stdout.splitlines() == ["interrupted", "0 left"], done.stderr
     assert done.returncode == 0, done.stderr
 
 
