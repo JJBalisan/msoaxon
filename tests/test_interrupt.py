@@ -199,11 +199,12 @@ def test_batch_gets_a_callers_runtime_error_as_the_same_object(call, kind):
             seen.append(e)
             raise
 
-    with ctrl_c(error):
-        (row,) = msoaxon.batch(quantity, [msoaxon.Two()], workers=1)
+    # the handler's: it ends the batch, and is no row's text (review f21b)
+    with pytest.raises(kind) as caught, ctrl_c(error):
+        msoaxon.batch(quantity, [msoaxon.Two()], workers=1)
     assert len(seen) == 1
     assert seen[0] is error
-    assert row["error"] == f"{kind.__name__}: unrelated"
+    assert caught.value is error
 
 
 def test_a_run_takes_no_plain_error_for_the_solvers():

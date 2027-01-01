@@ -7,8 +7,9 @@
 docs/cluster.md has the job scripts and what a sweep in parts cannot do. The
 sweep is the threshold of a coincident EPSG pair over the length of the axon
 initial segment and the soma's low-threshold potassium conductance (KLT). Put
-your own sweep in cells() and QUANTITY. Every command needs the same
---lengths: batch_part refuses a folder that holds another sweep.
+your own sweep in cells() and QUANTITY. Every part needs the same
+--lengths, and so does dask: batch_part refuses a folder that holds another
+sweep. join ignores --lengths and --workers: it reads what the folder holds.
 """
 
 import argparse
@@ -79,7 +80,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     part = commands.add_parser("part", parents=[common], help="part K of N")
     part.add_argument("k", type=int, help="from 0 to N - 1")
     part.add_argument("n", type=int)
-    commands.add_parser("join", parents=[common], help="read all parts")
+    commands.add_parser(
+        "join",
+        parents=[common],
+        help="read all parts",
+        description="Reads all parts. It ignores --lengths and --workers.",
+    )
     dask = commands.add_parser("dask", parents=[common], help="all, with Dask")
     dask.add_argument("--scheduler-file", help="of a cluster that runs")
     args = parser.parse_args(argv)

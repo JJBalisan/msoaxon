@@ -74,10 +74,6 @@ WATCHER = "only in a worker's thread that waits for its owner's end"
 
 # catches without the call: "file:function:classes" -> why
 EXEMPT = {
-    "_batch.py:_row:Exception": (
-        "batch's contract, with a test: any Exception of a row becomes "
-        "the row's text (test_batch_gets_a_callers_runtime_error...)"
-    ),
     "_parallel.py:_runs:ProcessLookupError": WATCHER,
     "_parallel.py:_runs:OSError": WATCHER,
     "_parallel.py:_Pool._spawn_process:BaseException": (
