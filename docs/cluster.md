@@ -141,14 +141,21 @@ dask scheduler --scheduler-file "$file" --port 0 \
 scheduler=$!
 srun --ntasks="$SLURM_NTASKS" --cpus-per-task="$SLURM_CPUS_PER_TASK" \
   dask worker --scheduler-file "$file" --dashboard-address 127.0.0.1:0 \
-  --nworkers "$SLURM_CPUS_PER_TASK" --nthreads 1 &
-python cluster_sweep.py dask --folder sweep-dask --scheduler-file "$file"
+  --nworkers "$SLURM_CPUS_PER_TASK" --nthreads 1 --death-timeout 60 &
+workers=$!
+# until the scheduler has written its file, or has failed
+until [[ -e $file ]] || ! kill -0 "$scheduler" 2> /dev/null; do sleep 1; done
+[[ -e $file ]] &&
+  python cluster_sweep.py dask --folder sweep-dask --scheduler-file "$file"
 status=$?
-kill "$scheduler"  # the workers end with it
+kill "$scheduler" "$workers" 2> /dev/null  # they may still be starting
 wait
+rm -f "$file"
 exit "$status"
 ```
 
-The workers end with errors about a closed connection, when the scheduler
-stops. Not tried with Dask: several computers, more than two worker
+The job ends when the sweep does, with its exit code, also when every row
+was saved before or the sweep stops with an error. The workers may print
+errors about a closed connection then. A worker that finds no scheduler for
+60 seconds ends by itself (`--death-timeout`). Not tried with Dask: several computers, more than two worker
 processes, more than one thread for each, and Windows.
