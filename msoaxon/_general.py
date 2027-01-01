@@ -379,7 +379,8 @@ def _checked(cell: Any, files: Any) -> _Checked:
         for ion in ("na", "k")
     }
     listed = cell["channels"]
-    if type(listed) not in (list, tuple) or len(listed) > MAX_CHANNELS:
+    plain = type(listed) is list or type(listed) is tuple
+    if not plain or len(listed) > MAX_CHANNELS:
         raise ValueError(
             f"cell: channels must be a list of at most {MAX_CHANNELS} dicts"
         )

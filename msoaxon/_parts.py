@@ -74,6 +74,7 @@ def _classes() -> dict[str, type]:
     # what the package's import leaves out: these import the others
     for name in (
         "_channel_file",
+        "_general",
         "resonance",
         "somatic",
         "threshold",
