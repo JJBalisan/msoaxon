@@ -39,7 +39,23 @@ that hangs on the soma makes no compartment: it is where a branch
 begins, on the soma's surface, and its own distance to the soma's
 middle is not used. Such a point without points of its own is left out.
 
-No coarser cut is made: a compartment for each piece.
+read() makes no coarser cut: a compartment for each piece. merge() cuts
+each run of pieces anew, into compartments of one length. A run is what
+lies between the soma, a fork, a change of the role and an end, so a
+fork stays at the end of a compartment. A border may fall inside a
+cone: the area and the two halves of the axial resistance of each new
+compartment are the integrals over its own length, so the area of a run
+and its resistance from end to end do not change. How many: the run's
+length over `longest` [um], rounded up; or, with `fraction`, its length
+in length constants at a frequency over that fraction, which is NEURON's
+d_lambda rule with lambda_f = 1e5 sqrt(diam / (4 pi f Ra cm)) um (Hines
+and Carnevale 2001, The Neuroscientist 7:123-135; NEURON's own default
+is the fraction 0.1 at 100 Hz, and an odd number).
+
+A fork keeps the order 1 of #629: the far half of its parent is in
+series with each branch (_cable.cylinders()), so the error there falls
+with the length of a compartment, not with its square.
+tests/test_swc_merge.py measures it.
 """
 
 import math
@@ -132,7 +148,9 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
         What _cable.split() returns, a compartment for each piece,
         "side" empty, and: "axial", the two halves of each compartment
         for _cable.cylinders(); "ids", the id of the point at the far
-        end of each compartment (the soma: of the first point).
+        end of each compartment (the soma: of the first point);
+        "radii", the radius at its near and at its far end [um], for
+        merge().
 
     Raises:
         ValueError: For a file that is too large or is not as the top of
@@ -193,6 +211,7 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
                     (above[4], far),
                     (half / above[2], half / radius),
                     ident,
+                    (above[2], radius),
                 )
             )
     if not points:
@@ -200,7 +219,8 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
     size = math.sqrt((soma or 4.0 * math.pi * points[0][2] ** 2) / math.pi)
     whole = ("soma", 0, size, size, (-0.5 * size, 0.0))
     whole += ((2.0 / (math.pi * size),) * 2, next(iter(seen)))
-    roles, parents, lengths, diams, ends, axial, ids = zip(
+    whole += ((0.5 * size,) * 2,)
+    roles, parents, lengths, diams, ends, axial, ids, radii = zip(
         whole, *pieces, strict=True
     )
     return {
@@ -212,4 +232,126 @@ def read(path: str | os.PathLike) -> dict[str, Any]:
         "side": [],
         "axial": np.array(axial),
         "ids": list(ids),
+        "radii": np.array(radii),
+    }
+
+
+def _counts(parts: dict[str, Any], rule: dict[str, Any]) -> np.ndarray:
+    """How many compartments each piece asks for, by its length."""
+    if (rule["longest"] is None) == (rule["fraction"] is None):
+        raise ValueError("give longest [um] or fraction, one of the two")
+    if rule["fraction"] is None:
+        longest = _general._number("longest", rule["longest"], 1e-3, 1e6)
+        return parts["L"] / longest
+    fraction = _general._number("fraction", rule["fraction"], 1e-3, 1.0)
+    f, ra, cm = (
+        _general._number(name, rule[name], 1e-6, 1e9)
+        for name in ("frequency", "Ra", "cm")
+    )
+    diam = parts["radii"].sum(axis=1)  # of the middle of each piece [um]
+    constant = 1e5 * np.sqrt(diam / (4.0 * math.pi * f * ra * cm))  # [um]
+    return parts["L"] / (fraction * constant)
+
+
+def merge(
+    parts: dict[str, Any],
+    longest: float | None = None,
+    *,
+    fraction: float | None = None,
+    frequency: float = 100.0,
+    Ra: float | None = None,  # noqa: N803
+    cm: float | None = None,
+    odd: bool = False,
+    most: int = MAX_POINTS,
+) -> dict[str, Any]:
+    """Cuts each run of read()'s pieces into compartments of one length.
+
+    Args:
+        parts: What read() returned.
+        longest: The largest length of a compartment [um]; or
+        fraction: The largest length as a fraction of the length
+            constant at `frequency` [Hz], with Ra [Ohm cm] and cm
+            [uF/cm^2] (see the top of this file).
+        frequency: See fraction.
+        Ra: See fraction.
+        cm: See fraction.
+        odd: Whether every run gets an odd number, as in NEURON.
+        most: How many compartments the cell may have.
+
+    Returns:
+        What read() returns, of the new compartments. "ids" is the id
+        of the point at or after the far end of each.
+
+    Raises:
+        ValueError: For a rule that is not as described, and for a cut
+            that needs more than `most` compartments.
+        TypeError: For a value that is no plain number.
+    """
+    rule = {"longest": longest, "fraction": fraction, "frequency": frequency}
+    asked = _counts(parts, {**rule, "Ra": Ra, "cm": cm})
+    up = np.array([0, *parts["parents"]]) - 1  # the piece each hangs on
+    forks = np.bincount(up[1:], minlength=len(up))
+    runs: list[list[int]] = []
+    run_of = [-1] * len(up)
+    for i in range(1, len(up)):
+        p = int(up[i])
+        same = parts["roles"][p] == parts["roles"][i]
+        if p and forks[p] == 1 and same:
+            run_of[i] = run_of[p]
+            runs[run_of[i]].append(i)
+        else:
+            run_of[i] = len(runs)
+            runs.append([i])
+    counts = [max(1, math.ceil(asked[run].sum() - 1e-9)) for run in runs]
+    if odd:
+        counts = [count + 1 - count % 2 for count in counts]
+    if 1 + sum(counts) > most:
+        raise ValueError(
+            f"the cut needs {1 + sum(counts)} compartments, more than "
+            f"{most}: take a larger longest or fraction"
+        )
+    new: dict[str, list] = {
+        key: [parts[key][0]] for key in parts if key != "side"
+    }
+    new["parents"] = []
+    last: list[int] = []  # the last new compartment of each run, 0-based
+    for run, count in zip(runs, counts, strict=True):
+        h = parts["L"][run]
+        r1, r2 = parts["radii"][run].T
+        x = np.concatenate([[0.0], np.cumsum(h)])
+        slant = math.pi * (r1 + r2) * np.hypot(h, r1 - r2)  # a piece's side
+        area = np.concatenate([[0.0], np.cumsum(slant)])
+        axial = np.concatenate([[0.0], np.cumsum(h / (math.pi * r1 * r2))])
+        # the ends and the middles of the new compartments, along the run
+        q = x[-1] * np.arange(2 * count + 1) / (2 * count)
+        k = np.clip(np.searchsorted(x, q, side="left") - 1, 0, len(h) - 1)
+        t = (q - x[k]) / h[k]  # how far into its piece, 0 to 1
+        r = r1[k] + (r2[k] - r1[k]) * t
+        # a part of a cone is a cone: its side and its resistance
+        area = area[k] + slant[k] * t * (r1[k] + r) / (r1[k] + r2[k])
+        axial = axial[k] + t * h[k] / (math.pi * r1[k] * r)
+        length = x[-1] / count
+        near = parts["distance"][run[0]][0]
+        first = len(new["L"])
+        above = last[run_of[up[run[0]]]] if up[run[0]] else 0
+        new["parents"] += [above + 1, *range(first + 1, first + count)]
+        last.append(first + count - 1)
+        new["roles"] += [parts["roles"][run[0]]] * count
+        new["L"] += [length] * count
+        new["diam"] += (
+            (area[2::2] - area[:-1:2]) / (math.pi * length)
+        ).tolist()
+        new["distance"] += zip(near + q[:-1:2], near + q[2::2], strict=True)
+        new["axial"] += zip(
+            axial[1::2] - axial[:-1:2], axial[2::2] - axial[1::2], strict=True
+        )
+        new["radii"] += zip(r[:-1:2], r[2::2], strict=True)
+        new["ids"] += [parts["ids"][run[j]] for j in k[2::2]]
+    arrays = ("L", "diam", "distance", "axial", "radii")
+    return {
+        **{
+            key: np.array(new[key]) if key in arrays else new[key]
+            for key in new
+        },
+        "side": [],
     }
