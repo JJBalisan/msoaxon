@@ -120,8 +120,12 @@ def is_limited(found):
 
 def test_a_callers_function_has_the_threads_it_always_had():
     before = plain(seen, [0])[0]
-    # a job can have set them for its whole run, as that of the wheels does
-    assert before[0] == seen()[0]
+    # not {}: a fork server that started before this test keeps the variables
+    # of that time, and the wheels job sets one. So: a limited pool first,
+    # and nothing of it may stay
+    with msoaxon.process_pool(1, one_blas_thread=True) as pool:
+        pool.submit(seen).result()
+    assert plain(seen, [0])[0] == before
     assert msoaxon.map_tasks(seen, [0, 1], workers=2) == [before, before]
     with msoaxon.process_pool(1) as pool:
         assert pool.submit(seen).result() == before

@@ -261,6 +261,14 @@ def test_an_interrupt_anywhere_in_the_call_leaves_queued_tasks_unstarted(
     assert {0, 1} <= started <= set(range(12))
 
 
+# the line of the standard library that notes a worker, and the workers noted
+# so far; Python 3.14 has both in a function without the pool
+NOTED = '"processes[p.pid] = p" in here'
+KNOWN = (
+    '(frame.f_locals.get("processes")'
+    ' or getattr(frame.f_locals.get("self"), "_processes", None))'
+)
+
 FROM_A_HANDLER = """
     import faulthandler
     import linecache
@@ -337,13 +345,8 @@ FROM_A_HANDLER = """
         # the pool's shutdown reads these as the pipe of a broken pool
         ("OSError", '"super().shutdown(" in here', 2),
         # the worker runs, and the pool has not noted it yet
-        ("OSError", '"._processes[p.pid] = p" in here', 16),
-        (
-            "OSError",
-            '"._processes[p.pid] = p" in here'
-            ' and frame.f_locals["self"]._processes',
-            16,
-        ),
+        ("OSError", NOTED, 16),
+        ("OSError", NOTED + " and " + KNOWN, 16),
         # the pool has the last chunk, and nobody has its future yet
         (
             "OSError",
