@@ -581,6 +581,15 @@ class _Kind:
     height_mv: float | None = None
     lacks: Mapping[str, str] = {}
 
+    def rest_advice(self, cell: Any) -> str | None:
+        """What to give `cell` so that it starts at rest, after "give".
+
+        None: a Multi's own advice, _bisect.REST_HINT, stands
+        (_dispatch.named).
+        """
+        del cell
+        return None
+
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
         """Returns why the kind's cells lack an ability, or None if not.
 

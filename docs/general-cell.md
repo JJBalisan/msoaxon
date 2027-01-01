@@ -43,7 +43,8 @@ print(round(somatic.rheobase_current(cell), 1), "pA just fires it")
 ```
 
 Every argument is a keyword. The cell is checked when it is made, and a
-message names the argument and the entry, such as `channels[2]`.
+message names the entry in words and counts from 1, such as
+"channel 2" for the second entry of `channels`.
 
 - `sections` is a list of dicts, the soma first. `parent` is the number of
   the section it hangs on, counted from 1. It hangs on the parent's far

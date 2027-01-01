@@ -12,6 +12,7 @@ import dataclasses
 import inspect
 import math
 import pickle
+import re
 import types
 
 import general_cells as cells
@@ -855,7 +856,7 @@ def test_an_entry_is_named_in_words_and_counted_from_one(changes, error, text):
     with pytest.raises(error) as caught:
         small(**changes)
     assert text in str(caught.value)
-    assert "[" not in str(caught.value).split(", got ")[0]
+    assert not re.search(r"(sections|channels)\[", str(caught.value))
 
 
 def test_true_is_no_number_and_nought_is_not_offered_for_it():

@@ -149,7 +149,7 @@ class _Held:
         self.looked = False  # whether a run has looked for a drift
         self.held = False  # whether an offset holds it at its start
         # how its maker starts it at rest, for the warning of a drift
-        self.advice = "rest_mv the voltages that the cell settles at"
+        self.advice = _GeneralKind.advice
         rest = general.rest()
         self.soma_mv = float(rest[0])
         # the Rust side's cell, and the state that a run starts at
@@ -225,7 +225,7 @@ def _warn_if_unstable(held: _Held) -> None:
             f'the rest that hold="offset" gives the cell at v0 = '
             f"{held.soma_mv} mV is unstable: the leading eigenvalue is "
             f"{lead:+.3g} /ms. A small disturbance can grow away from it, "
-            "and the cell then fire with no input. Choose a v0 nearer to "
+            "and the cell can then fire with no input. Choose a v0 nearer to "
             "where the cell rests without the offset",
             _common.UnstableRestWarning,
         )
@@ -379,6 +379,7 @@ class _GeneralKind(models._Kind):
     typed = False  # it is its channels: no model_type
     from_start = True  # a criterion is a height above the run's start
     height_mv = SPIKE_MV
+    advice = "rest_mv the voltages that the cell settles at"
     lacks = {
         models._AXON: (
             f"{{fn}} needs a Multi: {A_CELL} has no Morphology to read "
@@ -429,6 +430,12 @@ class _GeneralKind(models._Kind):
         """The cell's compartments."""
         return given()["cell"].size
 
+    def rest_advice(self, cell: Any) -> str | None:
+        """The advice of the cell that runs, which its maker has set."""
+        if isinstance(cell, models._Resolved):
+            return str(cell.kw["cell"].advice)
+        return self.advice
+
     def resolve(
         self,
         cell: Any,
@@ -453,8 +460,8 @@ class _GeneralKind(models._Kind):
         if given:
             raise _checks.fault(
                 ValueError,
-                f"{', '.join(given)} only apply to a Multi: {A_CELL} holds "
-                "its own shape and channels",
+                f"{', '.join(given)} {'are' if given[1:] else 'is'} only for "
+                f"a Multi: {A_CELL} holds its own shape and channels",
                 given[0],
             )
         return {"input_node2": input_node2, "input_scaling": input_scaling}
@@ -464,6 +471,7 @@ class _CellKind(_GeneralKind):
     """msoaxon.Cell as a kind: the general cell of its sections."""
 
     cls = _cell.Cell
+    advice = 'the cell hold="offset", or the v0 that it settles at'
     lacks = {
         ability: reason
         for ability, reason in _GeneralKind.lacks.items()
@@ -482,9 +490,7 @@ class _CellKind(_GeneralKind):
         own = Cell(data, files, cell.node, cell.tol)
         resolved = super().resolve(own, mem, seen, uncalibrated)
         resolved.kw["cell"].held = cell.hold == "offset"
-        resolved.kw[
-            "cell"
-        ].advice = 'the cell hold="offset", or the v0 that it settles at'
+        resolved.kw["cell"].advice = self.advice
         return resolved
 
 
