@@ -224,7 +224,9 @@ class Population:
         """
         _checks.finite("Population.run", t_end=t_end, criterion=criterion)
         t_end = float(t_end)
-        same = {"t_end": t_end, "criterion": float(criterion)}
+        if criterion is not _common.FACTOR:  # the default stays itself
+            criterion = float(criterion)
+        same = {"t_end": t_end, "criterion": criterion}
         # batch's own checks, then its row for each cell and its pool. Not
         # batch itself: that gives every row the same keywords, so every
         # task would carry the events of all cells

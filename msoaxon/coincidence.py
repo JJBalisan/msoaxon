@@ -3193,6 +3193,7 @@ def _resolve_criterion(
     """
     model, v0, node, model_kw = cell
     _check_site(stim, input_node2)
+    criterion = models._height(cell, criterion)
     if not isinstance(criterion, Relative):
         _bisect.check_positive("criterion", criterion)
         return criterion

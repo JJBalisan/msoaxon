@@ -221,6 +221,7 @@ def _drive(
     syn = synaptic.SynParams(t_end=t_end, events=events or (NO_INPUT,))
     t, x = _dispatch.run(cell, "Events", 0.0, 0.0, 1.0, t_end, syn=syn)
     read, column = _dispatch.compared(cell, x)
+    criterion = models._height(cell, criterion)
     times = trains.crossing_times(t, read, column + 1, criterion=criterion)
     return t, x, times
 

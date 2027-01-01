@@ -153,7 +153,38 @@ TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 # resting offset (docs/spike-criterion.md, "Spike criterion"; #135).
 START = 5.0
 T_END = 20.0
-FACTOR = 10.0
+
+
+@_checks.own
+class _PapersHeight(float):
+    """FACTOR: 10.0 as the default of a criterion, and known as that.
+
+    It is the number 10.0 in every use. A protocol tells by `is FACTOR`
+    that its caller gave no criterion, and then asks the cell's kind for
+    its own (models._height): a Multi and a Two have this one. A copy
+    and a pickle of it are FACTOR itself, so a pool worker knows it too.
+    """
+
+    __slots__ = ()
+
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        """FACTOR of the process that reads the pickle."""
+        return _papers_height, ()
+
+    def __copy__(self) -> "_PapersHeight":
+        """Itself."""
+        return self
+
+    def __deepcopy__(self, memo: Any) -> "_PapersHeight":
+        """Itself."""
+        return self
+
+
+def _papers_height() -> float:
+    return FACTOR
+
+
+FACTOR = _PapersHeight(10.0)
 
 # The v0 a cell or a run takes [mV], both ends included (#431). Far outside
 # it no channel here was measured: a Multi ran from 60 mV or from -1e6 mV,

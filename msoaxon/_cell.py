@@ -1,0 +1,350 @@
+"""msoaxon.Cell: a cell of any shape, with its channels from files (#622).
+
+The class is public as msoaxon.Cell. This module holds its data and its
+checks, and turns it into what _general.General takes (built()); the
+kind that runs it is in _general_cell. The words and units are NEURON's
+where the quantity is the same: L and diam [um], nseg, Ra [Ohm cm], cm
+[uF/cm^2], g_pas and gbar [S/cm^2], e_pas, ena and ek [mV], celsius.
+"""
+
+import copy
+import dataclasses
+import functools
+import importlib
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+
+from msoaxon import (
+    _bisect,
+    _cable,
+    _channel_file,
+    _checks,
+    _common,
+    _general,
+)
+
+_SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
+_PLACED = frozenset(("channel", "version", "gbar", "g", "role"))
+_S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
+_REVERSALS = {"na": "ena", "k": "ek"}  # of an ion: the cell's argument
+
+
+def _own(where: str, value: Any) -> Any:
+    """Returns a value as the cell's own, which nothing outside can change.
+
+    A dict is its sorted (key, value) pairs, a list or an array a tuple,
+    a NumPy number Python's, and a channel file a copy.
+    """
+    if isinstance(value, _channel_file.Channel):
+        return copy.deepcopy(value)
+    if isinstance(value, Mapping):
+        if not all(type(key) is str for key in value):
+            raise TypeError(f"{where}: every key must be text")
+        return tuple((k, _own(where, value[k])) for k in sorted(value))
+    if hasattr(value, "__array__") and not isinstance(value, np.generic):
+        value = np.asarray(value).tolist()
+    if isinstance(value, list | tuple):
+        return tuple(_own(where, item) for item in value)
+    if isinstance(value, np.generic):
+        value = value.item()
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    raise TypeError(
+        f"{where} must be a number, text, or a list or a dict of them, "
+        f"got {value!r}"
+    )
+
+
+def _dicts(name: str, value: Any, keys: frozenset[str]) -> tuple[Any, ...]:
+    """Returns a list of dicts as the cell's own, its keys checked."""
+    if isinstance(value, Mapping | str) or not hasattr(value, "__iter__"):
+        raise TypeError(f"{name} must be a list of dicts, got {value!r}")
+    out = []
+    for i, entry in enumerate(value):
+        where = f"{name}[{i + 1}]"
+        try:
+            given = dict(entry)
+        except (TypeError, ValueError):
+            _checks.let_handlers_pass()
+            raise TypeError(f"{where} must be a dict, got {entry!r}") from None
+        unknown = [key for key in given if key not in keys]
+        if unknown:
+            raise ValueError(
+                f"{where}: unknown key {unknown[0]!r}. The keys are "
+                f"{', '.join(sorted(keys))}"
+            )
+        out.append(_own(where, given))
+    return tuple(out)
+
+
+def _is_rule(value: Any) -> bool:
+    """Whether a kept value is a rule: the pairs of a dict."""
+    return (
+        isinstance(value, tuple)
+        and bool(value)
+        and all(isinstance(item, tuple) for item in value)
+    )
+
+
+def _dense(where: str, value: Any, parts: dict[str, Any]) -> np.ndarray:
+    """Returns a density in each compartment [S/cm^2].
+
+    Of one number, one number per compartment, or a rule (_cable).
+    """
+    if _is_rule(value):
+        rule = dict(value)
+        take = rule.pop("take", "mean")
+        try:
+            return _cable.density(rule, parts["distance"], take)
+        except (TypeError, ValueError) as error:
+            _checks.let_handlers_pass()
+            raise type(error)(f"{where}: {error}") from None
+    given = list(value) if isinstance(value, tuple) else value
+    return _general._floats(
+        where, given, len(parts["L"]), "compartment", fill=True
+    )
+
+
+def _file(where: str, channel: Any) -> _channel_file.Channel:
+    """Returns the channel file that an entry of `channels` names.
+
+    The one place where a name becomes a channel: a loaded file is
+    itself, and a name is one of msoaxon's own files (msoaxon.channels).
+    """
+    if isinstance(channel, _channel_file.Channel):
+        return channel
+    if type(channel) is not str:
+        raise TypeError(
+            f"{where}: channel must be the name of one of msoaxon's "
+            f"channels or a loaded channel file, got {channel!r}"
+        )
+    try:
+        channels = importlib.import_module("msoaxon.channels")
+    except ImportError:
+        _checks.let_handlers_pass()
+        raise ValueError(
+            f"{where}: channel {channel!r}: this version of msoaxon has "
+            "no channel files of its own. Give a loaded channel file"
+        ) from None
+    return channels.get(channel)
+
+
+def _placed(
+    i: int,
+    entry: dict[str, Any],
+    parts: dict[str, Any],
+    sa: np.ndarray,
+    reversals: dict[str, float | None],
+) -> tuple[_channel_file.Channel, dict[str, Any]]:
+    """Returns one entry of `channels` as its file and _general's entry."""
+    where = f"channels[{i + 1}]"
+    if "channel" not in entry:
+        raise ValueError(f"{where}: channel is missing")
+    file = _file(where, entry["channel"])
+    if file.ion in _REVERSALS and reversals[file.ion] is None:
+        raise ValueError(
+            f"{where}: {file.name} is a channel of the ion {file.ion}, so "
+            f"the cell needs {_REVERSALS[file.ion]}, its reversal [mV]"
+        )
+    if ("gbar" in entry) == ("g" in entry):
+        raise ValueError(
+            f"{where} needs one of gbar, a density [S/cm^2], and g, the "
+            "whole conductance of each compartment [nS]"
+        )
+    if "gbar" in entry:
+        density = _dense(f"{where}: gbar", entry["gbar"], parts) * _S_CM2
+    else:
+        density = _dense(f"{where}: g", entry["g"], parts) / sa
+    role = entry.get("role")
+    has = np.array([role in (None, r) for r in parts["roles"]])
+    if not has.any():
+        raise ValueError(
+            f"{where}: no section has the role {role!r}. The cell's roles "
+            f"are {', '.join(sorted(set(parts['roles'])))}"
+        )
+    for k in np.flatnonzero(has & ~(density >= 0.0)):
+        raise ValueError(
+            f"{where}: the density of compartment {k + 1} must be 0 or "
+            f"above, got {density[k] / _S_CM2} S/cm^2"
+        )
+    held = {k: float(density[k]) for k in np.flatnonzero(has & (density > 0))}
+    if not held:
+        raise ValueError(f"{where} puts the channel in no compartment")
+    out = {
+        "channel": file.name,
+        "density": {int(k): v for k, v in held.items()},
+    }
+    if entry.get("version") is not None:
+        out["version"] = entry["version"]
+    return file, out
+
+
+@functools.lru_cache(maxsize=64)
+def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
+    """Returns a cell as _general.General takes it: (cell, files).
+
+    Checks everything that making the compartments can find. Kept per
+    cell: equal cells are built once. The caller must not change it.
+
+    Raises:
+        ValueError, TypeError: For a cell that is not as Cell describes.
+    """
+    parts = _cable.split([dict(section) for section in cell.sections])
+    n = len(parts["L"])
+    if not 1 <= cell.node <= n:
+        raise ValueError(
+            f"node must be a compartment of the cell, 1 to {n}, got {cell.node}"
+        )
+    leak = _dense("g_pas", cell.g_pas, parts)
+    for k in np.flatnonzero(~(leak > 0.0)):
+        raise ValueError(
+            f"g_pas must be above 0 in every compartment, since the leak "
+            f"holds the cell's rest: got {leak[k]} in compartment {k + 1}"
+        )
+    passive = {
+        name: list(value) if isinstance(value, tuple) else value
+        for name, value in (("Ra", cell.Ra), ("cm", cell.cm))
+    }
+    made = _cable.cylinders(parts, **passive, gbar_lk=leak)
+    e_pas = list(cell.e_pas) if isinstance(cell.e_pas, tuple) else cell.e_pas
+    files: dict[str, Any] = {}
+    channels = []
+    reversals = {"na": cell.ena, "k": cell.ek}
+    for i, pairs in enumerate(cell.channels):
+        file, entry = _placed(i, dict(pairs), parts, made["sa"], reversals)
+        if files.setdefault(file.name, file) != file:
+            raise ValueError(
+                f"channels[{i + 1}]: another channel file of this cell is "
+                f"named {file.name!r} too, and is not the same file"
+            )
+        channels.append(entry)
+    data = {
+        "cap": made["cap"],
+        "sa": made["sa"],
+        "g_lk": made["g_lk"],
+        "vlk": _general._floats("e_pas", e_pas, n, "compartment", fill=True),
+        "parent": np.array(parts["parents"], dtype=int) - 1,
+        "child": np.arange(1, n),
+        "g_ax": made["g_ax"],
+        "channels": channels,
+        "rest_mv": cell.v0,
+        "temperature_c": cell.celsius,
+    }
+    for ion, value in reversals.items():
+        if value is not None:
+            data[f"e_{ion}_mv"] = value
+    _general._checked(data, files)
+    return data, files
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class Cell:
+    """A cell of any shape: sections, passive numbers and channels.
+
+    It goes wherever a Multi goes: msoaxon.run, the protocols, batch, a
+    Chain and a Population. Compartment 1 is the soma, where an input
+    enters unless the call says otherwise; the compartments of each
+    section follow in the order of `sections`. A spike is `node` rising
+    a criterion [mV] above the voltage it had at the start of the run,
+    by default 23.5 mV. No height fits every cell: for a cell of one
+    compartment with small spikes it is not reliable, so give your own
+    `criterion` there.
+
+    Every argument is a keyword. A cell is checked when it is made, and
+    it keeps its own copy of what it was given: a dict as its sorted
+    (key, value) pairs and a list as a tuple. Two cells with the same
+    values are equal and have the same hash.
+
+    Attributes:
+        sections: A list of dicts, the soma first. L and diam: length
+            and diameter [um]. nseg: the number of equal compartments
+            the section is cut into, 1 for the soma. role: "soma",
+            "dendrite" or "axon". parent: the number of the section it
+            hangs on, counted from 1. at: the compartment of the parent
+            on whose middle it hangs, as a side branch; left out, it
+            hangs on the parent's far end.
+        Ra: Axial resistivity [Ohm cm]: one number, or one for each
+            compartment.
+        cm: Capacitance [uF/cm^2], likewise.
+        g_pas: Leak density [S/cm^2], above 0: one number, one for each
+            compartment, or a rule (see `channels`).
+        e_pas: Leak reversal [mV]: one number, or one for each
+            compartment.
+        v0: The voltage every compartment starts at [mV], from -150 to
+            50. The gates start at their steady state there.
+        channels: A list of dicts. channel: a loaded channel file.
+            version: one of the file's versions; left out, its default.
+            gbar: the density [S/cm^2]: one number, one for each
+            compartment, or a rule of the distance from the soma, such
+            as {"rule": "line", "gbar": 1e-5, "slope": 2e-7}. The rules
+            are "constant", "step" (gbar_far, at), "line" (slope) and
+            "exponential" (length), each with an optional begin and end
+            [um]. A rule gives a compartment the mean over its length;
+            "take": "centre" in the rule gives the value at its middle.
+            g: in place of gbar, the whole conductance of each
+            compartment [nS]. role: only the sections of that role;
+            left out, everywhere.
+        ena: Reversal of the sodium channels [mV]; needed if the cell
+            has one.
+        ek: Reversal of the potassium channels [mV], likewise.
+        celsius: The temperature of the run [C], 0 to 50. The channel
+            files hold at 35; every time constant is divided by
+            3 ** ((celsius - 35) / 10).
+        node: The compartment where a spike is read, counted from 1.
+        tol: The solver's relative and absolute tolerance, above 0;
+            None is the package's.
+
+    Raises:
+        ValueError: For a value that is not as described; the message
+            names the argument and the entry.
+        TypeError: For a value of the wrong kind.
+    """
+
+    sections: Any
+    Ra: Any
+    cm: Any
+    g_pas: Any
+    e_pas: Any
+    v0: float
+    channels: Any = ()
+    ena: float | None = None
+    ek: float | None = None
+    celsius: float = _general.FILES_C
+    node: int = 1
+    tol: float | None = None
+
+    def __post_init__(self) -> None:
+        """Keeps the values as the cell's own, and checks the cell."""
+        put = functools.partial(object.__setattr__, self)
+        put("sections", _dicts("sections", self.sections, _SECTION))
+        put("channels", _dicts("channels", self.channels, _PLACED))
+        for name in ("Ra", "cm", "g_pas", "e_pas"):
+            put(name, _own(name, getattr(self, name)))
+        _checks.plain_fields(self)
+        put("node", _checks.whole("node", self.node, "Cell"))
+        _common.check_v0(self.v0, "Cell")
+        _general._number("celsius", self.celsius, *_general._CELSIUS)
+        for name in ("ena", "ek"):
+            if getattr(self, name) is not None:
+                _general._number(name, getattr(self, name), -200.0, 200.0)
+        if self.tol is not None:
+            _bisect.check_positive("tol", self.tol)
+        built(self)
+
+    def __hash__(self) -> int:
+        """Of every value of the cell."""
+        return hash(_hashed(dataclasses.astuple(self)))
+
+
+def _hashed(value: Any) -> Any:
+    """Returns a cell's values as one thing that can be hashed."""
+    if isinstance(value, Mapping):
+        return tuple((k, _hashed(v)) for k, v in sorted(value.items()))
+    if isinstance(value, list | tuple):
+        return tuple(_hashed(item) for item in value)
+    return value
+
+
+Cell.__module__ = "msoaxon"  # where a pickle and a message find it

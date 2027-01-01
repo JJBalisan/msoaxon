@@ -95,7 +95,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks
+from msoaxon import _checks, _namespaces
 
 FORMAT = "msoaxon-channel"
 VERSION = 1
@@ -701,3 +701,6 @@ def load(path: str | pathlib.Path) -> Channel:
         _checks.let_handlers_pass()
         raise ChannelFileError(f"{path.name}{error}") from None
     return parse(data, path.name)
+
+
+_namespaces.register(__name__)  # batch_part saves a Cell's files
