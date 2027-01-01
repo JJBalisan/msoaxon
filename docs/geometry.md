@@ -645,3 +645,158 @@ What the higher resistivity does:
   17 mV.
 
 So 200 Ω·cm doesn't reconcile the two variants. 100 stays the default.
+
+## Parts of a cell and a tree of your own
+
+A cell's compartments have numbers, counted from 1, and roles. The roles
+say what a compartment is, whatever its number:
+
+- `"soma"`: compartment 1.
+- `"dendrite"`: the compartments that the morphology's `lateral` and
+  `medial` name.
+- `"axon"`: every other compartment. A hillock is part of the axon.
+- `"readout"`: where the cell can be read, the range of `Multi(node=...)`.
+  These are the soma and the compartments up to the first dendrite.
+
+Each compartment is the soma, axon or a dendrite. `"readout"` is not a
+fourth kind: it overlaps `"soma"` and `"axon"`. It ends before the first
+dendrite, also when the axon has compartments numbered after it.
+
+`multi.compartments(morph, role)` returns the numbers:
+
+```python
+from msoaxon import multi
+
+morph = multi.with_dendrites(n_seg=3)
+print(multi.compartments(morph, "dendrite"))  # [46 47 48 49 50 51]
+print(multi.compartments(morph, "readout")[-1])  # 45
+```
+
+`multi.tree(...)` builds a `Morphology` from parts. A part is one
+compartment. The parts are numbered in the order given. Part 1 is the soma,
+and every other part names the part it hangs on:
+
+```python
+cell = multi.tree(
+    roles=["soma", "axon", "axon", "dendrite"],
+    parents=[1, 2, 1],  # of parts 2, 3 and 4
+    g_ax=[2.4e-7, 1.1e-7, 3.0e-7],  # each part to its parent [S]
+    sa=[8750.0, 34.0, 20.7, 800.0],  # [um^2]
+    cap=[0.008, 0.008, 0.008, 0.008],  # [ms nS/um^2]
+    g_na=[0.2, 4.0, 4.0, 0.0],  # [nS/um^2], as the other densities
+    g_kht=[0.1, 0.0, 0.0, 0.0],
+    g_klt=[1.55, 1.55, 1.55, 1.55],
+    g_h=[0.02, 0.02, 0.02, 0.02],
+    g_lk=[0.0005, 0.0005, 0.0005, 0.0005],
+    labels=["soma", "AIS", "AIS", "lateral dendrite"],
+)
+```
+
+The values are those of a `Morphology`, in its units. `tree` computes
+nothing from lengths or diameters: `multi.cylinders` does that (below).
+It checks that the parts form a tree.
+It refuses values that no run can work with: an area, a capacitance, an
+axial or a leak conductance that is not above 0, and another density below
+0. A `Morphology` made without `tree` is not checked for these.
+A part without a parent in the cell (an orphan) is refused. Parts that hang
+on each other (a loop) are refused too. Built from the values of a
+`Morphology` that was made by hand, the result equals that one to the last
+bit.
+
+### A tree from lengths and diameters
+
+`multi.cylinders(...)` turns a geometry into the values that `tree` takes.
+Each part is a cylinder. The names and units are NEURON's: `L` and `diam` in
+µm, `Ra` in Ω·cm, `cm` in µF/cm² and each `gbar` in S/cm².
+
+```python
+morph = multi.tree(
+    roles=["soma", "axon", "dendrite", "dendrite"],
+    labels=["soma", "AIS", "lateral dendrite", "lateral dendrite"],
+    **multi.cylinders(
+        parents=[1, 1, 3],  # of parts 2, 3 and 4
+        L=[20.0, 20.0, 40.0, 40.0],  # [um]
+        diam=[20.0, 1.0, 3.0, 3.0],  # [um]
+        Ra=150.0,  # [Ohm cm], one number for all parts
+        cm=1.0,  # [uF/cm^2]
+        gbar_na=[0.02, 0.4, 0.0, 0.0],  # [S/cm^2], as the other densities
+        gbar_klt=0.0155,
+        gbar_h=0.0002,
+        gbar_lk=0.0002,
+    ),
+)
+```
+
+What `cylinders` computes:
+
+| Value | From | Unit |
+|---|---|---|
+| Area `sa` | π · `diam` · `L`, the side of the cylinder without its ends | µm² |
+| Axial conductance `g_ax` | 1 / (r of the part + r of its parent), r = `Ra` · (`L`/2) / (π · `diam`²/4) with the lengths in cm | S |
+| Capacitance `cap` | `cm` · 0.01 | ms·nS/µm² |
+| Densities `g_na` to `g_lk` | `gbar` · 10 | nS/µm² |
+
+- **The soma is a cylinder too.** A sphere has the same area as a cylinder
+  with `L` equal to `diam`, so give a round soma of 20 µm as `L=20, diam=20`.
+- **The axial conductance goes from centre to centre.** Half of the part and
+  half of its parent are in series, each with its own `Ra`. This is what
+  NEURON computes when the end of a section is connected to the end of its
+  parent, each with one segment.
+- **One part is one compartment.** There is no `nseg`, and a long part is not
+  split. Give a long cylinder as several parts in a row. As a rule of thumb,
+  keep each part shorter than a tenth of its length constant at 100 Hz,
+  which is 10⁵ · √(`diam` / (4π · 100 · `Ra` · `cm`)) µm (NEURON's `d_lambda`
+  rule). For the dendrite above that is 399 µm, so its parts are 40 µm.
+- **A channel density that is left out is 0.** The channels are the five
+  that a `Morphology` has: Na, KHT, KLT, h and leak. The leak must be given
+  and above 0: it holds the rest of the cell.
+- **A wrong unit is the main danger.** `cylinders` refuses what `tree`
+  refuses, in the same words: a value that is not finite, a size or a leak
+  of 0 or below, and another density below 0. A value far from any
+  neuron's gets a `UserWarning` that asks for its unit: for example `L`
+  below 0.02 µm (100 µm given in cm), or a density above 10 S/cm² (120
+  mS/cm² taken as S/cm²). The values are still made.
+- **The warning misses many mistakes.** Its ranges hold real neurons, from
+  the neck of a spine to a squid axon, so they are wide. It says nothing
+  for values in msoaxon's own units (nS/µm² is 10 times too large as
+  S/cm², and ms·nS/µm² 100 times too small as µF/cm²), for a length in
+  mm, and for a small density in mS/cm² (a leak of 0.2 mS/cm² given as
+  0.2). Check the areas and conductances that `cylinders` returns.
+
+The tests compare a passive cable with cable theory. NEURON itself was not
+run for them.
+
+### How a cell built by hand is used
+
+A cell built by hand is used by its own roles, wherever its dendrites
+are numbered:
+
+- `dendrite_klt_scale` and `dendrite_kht_scale` of `multi.membrane` change
+  the cell's dendrites and nothing else.
+- `ih_axon_curve` is the curve of the cell's axon. It needs an axon in one
+  run of numbers: compartments 2 to k, with every dendrite after them. A
+  cell with a dendrite numbered before the end of its axon is refused with
+  this setting.
+- `lateral` and `medial` hold compartments of the cell after the soma. A
+  `Morphology` refuses any other number.
+
+Three functions read a run without its cell, and refuse what they can see
+is not theirs:
+
+- `spiking.spiking` with `"multi"`, `plotting.graphing` and
+  `plotting.graph_window` read the first 45 columns as the default chain's
+  voltages. They take 45 columns, or a whole run of 45 compartments and
+  more. A whole run has 7 columns for each compartment, 8 with the M
+  current or the slow h gate, and 9 with both. They refuse every other
+  width: it may be a whole run of a shorter cell. A width that both kinds
+  of cell have cannot be told apart and is taken: 315 columns are 45
+  compartments, or 35 with the M current and the slow h gate.
+- `initiation.site_fractions` refuses spikes of a run with another number
+  of compartments than the `morph` it is given. Two cells with the same
+  number of compartments cannot be told apart: pass the `morph` that the
+  run used.
+
+The numbers above are examples, not a published cell. `multi.tree`,
+`multi.compartments` and `multi.ROLES` are new in 2.2.0. They are among the
+names that stay until the next major version. `multi.cylinders` is new
+too, and is not yet among them.

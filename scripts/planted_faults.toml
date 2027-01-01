@@ -84,8 +84,8 @@ text = "the dendrites' factor of klt_scales skips their first compartment"
 
 [[fault.P02.edit]]
 file = "msoaxon/multi.py"
-old = 'g_klt[N:] *= klt_scales[2]'
-new = 'g_klt[N + 1:] *= klt_scales[2]'
+old = 'g_klt[dendrites] *= klt_scales[2]'
+new = 'g_klt[dendrites][1:] *= klt_scales[2]'
 
 [fault.P03]
 text = "conductance Q10 not applied to dendritic KHT / KHT as a whole"

@@ -38,7 +38,7 @@ import numbers
 import operator
 import sys
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -399,8 +399,15 @@ class Morphology(_Bundle):
         labels: A name per compartment ("soma", "AIS", "node", "lateral
             dendrite", ...).
         lateral: 1-indexed compartment numbers of the lateral dendrite,
-            proximal to distal; with_dendrites() only.
+            proximal to distal; None without one. with_dendrites() and
+            tree() set it. Any compartments after the soma, 2 to n: the
+            dendrite scales of membrane() and compartments() go by
+            these numbers, not by the default chain's.
         medial: As lateral, for the medial dendrite.
+
+    Raises:
+        ValueError: If lateral or medial names a compartment that the
+            cell does not have, or the soma (#648).
     """
 
     key: str | tuple[Any, ...]
@@ -1115,6 +1122,36 @@ def _examined(
             if value is not None:
                 for part in value if name == "y0_gates" else (value,):
                     _array_of(name, part)
+    for fields, kind in bunches:
+        if kind is Morphology:
+            _check_dendrites(fields)
+
+
+def _check_dendrites(fields: dict[str, Any]) -> None:
+    """Raises ValueError for a dendrite that the cell does not have (#648).
+
+    `lateral` and `medial` of a Morphology itself name compartments of
+    the cell after the soma: 2 to n, in any order. `fields` are in
+    msoaxon's own storage, their numbers checked as whole ones.
+    """
+    n = fields.get("n")
+    for name in ("lateral", "medial"):
+        value = fields.get(name)
+        if value is None or n is None:
+            continue
+        numbers = np.ravel(value)
+        wrong = numbers[(numbers < 2) | (numbers > n)]
+        if wrong.size:
+            after = f"2..{int(n)} (1-indexed)"
+            if n < 2:
+                after = "and this cell has none"
+            raise _checks.fault(
+                ValueError,
+                f"{name} must hold compartments of the cell after the soma, "
+                f"{after}, got {int(wrong[0])}",
+                name,
+                "Morphology",
+            )
 
 
 def _freeze_fields(
@@ -2051,6 +2088,614 @@ def with_axon(
     )
 
 
+# The roles of a cell's compartments (#609). Each compartment is the soma,
+# axon or a dendrite. "readout" is where a cell can be read: its node,
+# Multi(node=...), is one of these.
+ROLES = ("soma", "readout", "axon", "dendrite")
+
+
+def _dendrite_places(morph: "Morphology") -> tuple[int, np.ndarray]:
+    """Returns a cell's number of compartments and where its dendrites are.
+
+    The places are 0-based and sorted: those that `lateral` and `medial`
+    name, each once. A number that is no compartment of the cell after
+    the soma is not counted, as in _last_node.
+    """
+    n, lateral, medial = int(morph.n), morph.lateral, morph.medial
+    held = [np.ravel(d) for d in (lateral, medial) if d is not None]
+    if not held:
+        return n, np.arange(0)
+    places = np.unique(np.concatenate(held)) - 1
+    return n, places[(places >= 1) & (places < n)]
+
+
+def _places(morph: Any) -> tuple[Any, Any]:
+    """Returns where a cell's axon and its dendrites are, to index arrays.
+
+    Of a Morphology itself, by its own `lateral` and `medial`
+    (_dendrite_places), not by the default chain's numbers (#648). Where
+    the dendrites are numbered after the axon, as with_dendrites() builds
+    them, and where there are none, both are slices: what is computed
+    is then what the fixed numbers computed, to the bit. Else both are
+    arrays of places. A morphology of a class of the caller's keeps the
+    default chain's numbers, as in 1.x.
+    """
+    if type(morph) is not Morphology:
+        return slice(1, N), slice(N, None)
+    n, places = _dendrite_places(morph)
+    first = n - places.size
+    if np.array_equal(places, np.arange(first, n)):
+        return slice(1, first), slice(first, n)
+    return np.setdiff1d(np.arange(1, n), places), places
+
+
+def _has_dendrites(morph: Any) -> bool:
+    """Returns whether a cell has a dendrite, for membrane()'s scales.
+
+    Of a Morphology itself, by `lateral` and `medial` together
+    (_dendrite_places): a cell with medial dendrites only has some, and
+    one with an empty `lateral` has none (#648). A morphology of a class
+    of the caller's is asked as in 1.x: whether it has a `lateral`.
+    """
+    if type(morph) is not Morphology:
+        return morph.lateral is not None
+    return bool(_dendrite_places(morph)[1].size)
+
+
+def _axon_stop(morph: Any) -> int:
+    """Returns one past the axon's last place, 0-based: its first is 1.
+
+    For the axon's own h curve (#246), which the equations take for one
+    run of compartments.
+
+    Raises:
+        ValueError: If a dendrite is numbered before the axon's end.
+    """
+    axon, dendrites = _places(morph)
+    if isinstance(axon, slice):
+        return axon.stop
+    raise _checks.fault(
+        ValueError,
+        "ih_axon_curve needs a cell whose axon is compartments 2 to k with "
+        "every dendrite after them: this cell's dendrites are compartments "
+        f"{', '.join(str(d + 1) for d in dendrites)} and its axon ends at "
+        f"{axon[-1] + 1}. Number the dendrites last",
+        "ih_axon_curve",
+        "membrane",
+    )
+
+
+def _h_axon(fits: C.GateFits, morph: Any) -> slice:
+    """Returns where fits.ih_axon applies, for _gates_at: the cell's axon.
+
+    Without that curve nothing is asked of the cell.
+
+    Raises:
+        ValueError: As _axon_stop, if the curve is set.
+    """
+    return slice(1, N if fits.ih_axon is None else _axon_stop(morph))
+
+
+def compartments(morph: Morphology | None, role: str) -> np.ndarray:
+    """Returns the numbers of the compartments of a cell that have a role.
+
+    The roles (ROLES) say what a compartment is, whatever its number:
+
+    - "soma": compartment 1, where a run puts its input by default.
+    - "dendrite": the compartments that `lateral` and `medial` name.
+    - "axon": every other compartment. A hillock is part of it.
+    - "readout": where the cell can be read, the range of Multi(node=...):
+      the soma and the compartments up to the first dendrite.
+
+    Each compartment is the soma, axon or a dendrite. The labels of a
+    Morphology are finer names ("AIS", "node") and are not used here.
+
+    Args:
+        morph: The cell's morphology; None is LUMPED.
+        role: One of ROLES.
+
+    Returns:
+        The 1-indexed numbers, in rising order, in a new array; an empty
+        one if the cell has no such compartment.
+
+    Raises:
+        TypeError: If morph is not a Morphology itself. One of a class of
+            your own is not read: a run takes the default chain's layout
+            for it, as msoaxon 1.x did.
+        ValueError: For a role that is not one of ROLES.
+    """
+    if role not in ROLES:
+        raise _checks.fault(
+            ValueError,
+            f"role must be one of {', '.join(map(repr, ROLES))}, got {role!r}",
+            "role",
+            "compartments",
+        )
+    own = _read_once(_given("morph", morph) or LUMPED)
+    if type(own) is not Morphology:
+        raise _checks.fault(
+            TypeError,
+            "morph must be a Morphology itself, got "
+            f"{_checks.shown(own)}: one of a class of your own has no "
+            "roles",
+            "morph",
+            "compartments",
+        )
+    if role == "soma":
+        return np.array([1])
+    n, places = _dendrite_places(own)
+    if role == "dendrite":
+        return places + 1
+    if role == "axon":
+        return np.setdiff1d(np.arange(1, n), places) + 1
+    # up to the first dendrite: _last_node's rule (#606)
+    return np.arange(1, (places[0] if places.size else n) + 1)
+
+
+def _tree_parents(parents: Any, n: int, where: str = "tree") -> np.ndarray:
+    """Returns tree()'s parents 0-based, checked: they form one tree.
+
+    Each part after the soma hangs on one part. So the parts form a tree
+    exactly when every part leads to the soma: one that does not is in a
+    loop, or hangs on one. `parents` are plain whole numbers (tree()'s
+    wrapper). `where` is the function to name in a message.
+
+    Raises:
+        ValueError: For another count than n - 1, a number that is not
+            whole, an orphan part (its parent is no part of the cell) and
+            a loop.
+    """
+    given = _doubles("parents", parents, where)
+    if given.shape != (n - 1,):
+        raise _checks.fault(
+            ValueError,
+            "parents must have one number for each part after the soma, "
+            f"{n - 1}, got shape {given.shape}",
+            "parents",
+            where,
+        )
+    whole = np.isfinite(given) & (given == np.trunc(given))
+    for parent in given[~whole]:
+        raise _checks.fault(
+            ValueError,
+            f"parents must be whole numbers, got {float(parent)!r}",
+            "parents",
+            where,
+        )
+    up = [0, 0, *(int(parent) for parent in given)]  # up[part]
+    for part in range(2, n + 1):
+        if not 1 <= up[part] <= n:
+            raise _checks.fault(
+                ValueError,
+                f"parents must name parts of the cell, 1..{n}: part {part} "
+                f"hangs on part {up[part]}, which the cell does not have "
+                "(an orphan)",
+                "parents",
+                where,
+            )
+    leads = {1}  # the parts known to lead to the soma
+    for start in range(2, n + 1):
+        path, part = [], start
+        while part not in leads and part not in path:
+            path.append(part)
+            part = up[part]
+        if part not in leads:  # back at a part of this path
+            loop = [*path[path.index(part) :], part]
+            raise _checks.fault(
+                ValueError,
+                "parents must lead every part to the soma, part 1: parts "
+                f"{' -> '.join(map(str, loop))} hang on each other (a loop)",
+                "parents",
+                where,
+            )
+        leads.update(path)
+    return np.array(up[2:], dtype=np.int64) - 1
+
+
+def _doubles(name: str, value: Any, where: str) -> np.ndarray:
+    """Returns plain numbers as an array of doubles.
+
+    Raises:
+        TypeError: For None, which NumPy makes nan.
+        ValueError: For a whole number too large for a double and for
+            rows of different lengths, which NumPy refuses with errors
+            of its own.
+    """
+    if value is None:
+        raise _checks.fault(
+            TypeError, f"{name} must be numbers, got None", name, where
+        )
+    try:
+        return np.asarray(value, dtype=float)
+    except (OverflowError, ValueError) as error:
+        _checks.let_handlers_pass()
+        text = (
+            f"{name} must be numbers in one row, got rows of different lengths"
+        )
+        if isinstance(error, OverflowError):
+            text = (
+                f"{name} must be finite, got a whole number too large for "
+                "a double"
+            )
+        raise _checks.fault(ValueError, text, name, where) from None
+
+
+def _in_bounds(name: str, a: np.ndarray, zero: bool, where: str) -> None:
+    """Raises ValueError unless every number is finite and above zero.
+
+    The one check of tree() and of what is made for it, so that both
+    refuse the same values: a cell with one of them does not run, or runs
+    with voltages that mean nothing.
+
+    Args:
+        name: The argument, for the message.
+        a: Its numbers.
+        zero: Whether 0 is allowed: a part without that channel.
+        where: The function, for the message.
+    """
+    for bad in a[~np.isfinite(a)]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be finite, got {float(bad)!r}",
+            name,
+            where,
+        )
+    for bad in a[a < 0 if zero else a <= 0]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be {'>= 0' if zero else '> 0'}, got {float(bad)!r}",
+            name,
+            where,
+        )
+
+
+def _per_part(name: str, value: Any, count: int) -> np.ndarray:
+    """Returns one of tree()'s arrays in double, one number for each part.
+
+    `value` is plain numbers (tree()'s wrapper). The area, the
+    capacitance, the axial conductance and the leak are above 0: the
+    equations divide by the first two, a part with no axial conductance
+    is not joined to the cell, and a rest is held by the leak. A channel
+    density may be 0.
+
+    Raises:
+        ValueError: For another count, a number that is not finite, and
+            one that is below these bounds (_in_bounds).
+    """
+    a = _doubles(name, value, "tree")
+    if a.shape != (count,):
+        what = "edge" if name == "g_ax" else "part"
+        raise _checks.fault(
+            ValueError,
+            f"{name} must have one number for each {what}, {count}, got "
+            f"shape {a.shape}",
+            name,
+            "tree",
+        )
+    _in_bounds(name, a, name not in ("sa", "cap", "g_ax", "g_lk"), "tree")
+    return a
+
+
+@_checks.numbers_first
+def tree(
+    *,
+    roles: Sequence[str],
+    parents: Sequence[int],
+    g_ax: np.ndarray | Sequence[float],
+    sa: np.ndarray | Sequence[float],
+    cap: np.ndarray | Sequence[float],
+    g_na: np.ndarray | Sequence[float],
+    g_kht: np.ndarray | Sequence[float],
+    g_klt: np.ndarray | Sequence[float],
+    g_h: np.ndarray | Sequence[float],
+    g_lk: np.ndarray | Sequence[float],
+    labels: Sequence[str] | None = None,
+    key: str | tuple[Any, ...] = "tree",
+) -> Morphology:
+    """Builds a Morphology from parts that name their parents (#609).
+
+    A part is one compartment. The parts are numbered from 1 in the order
+    given, and that is the number of each compartment: part 1 is the
+    soma. Every other part hangs on one part, its parent, and the parts
+    must form a tree: a part without a parent in the cell (an orphan) and
+    parts that hang on each other (a loop) are refused. A part may come
+    before its parent.
+
+    The values are those of a Morphology, in its units. Nothing is
+    computed from a geometry here: give the area of each part and the
+    conductance of each edge, or make them from lengths and diameters
+    with cylinders().
+
+    Args:
+        roles: What each part is: "soma" (the first part, and only that
+            one), "axon" or "dendrite". See compartments(). Where a cell
+            is read is not a role of a part: it is the cell's node.
+        parents: For each part after the soma, the number of the part it
+            hangs on (1-indexed): n - 1 whole numbers for n parts.
+        g_ax: The axial conductance between each of those parts and its
+            parent [S], in the same order; above 0.
+        sa: Membrane area of each part [um^2]; above 0.
+        cap: Capacitance of each part [ms nS/um^2]; above 0.
+        g_na: Na density of each part [nS/um^2]; 0 or more, as the
+            densities of KHT, KLT and h: 0 is a part without the channel.
+        g_kht: KHT density of each part [nS/um^2].
+        g_klt: KLT density of each part [nS/um^2].
+        g_h: h density of each part [nS/um^2].
+        g_lk: Leak density of each part [nS/um^2]; above 0.
+        labels: A name for each part; None: its role. membrane() and
+            the initiation module go by the labels "AIS" and "node".
+            membrane(rebalance_rest=True) holds the parts labelled
+            "internode" and "node" at axon_rest: with other labels the
+            whole cell rests at v0. A
+            dendrite labelled "medial dendrite" is listed in `medial`,
+            every other dendrite in `lateral`.
+        key: A label that says how the cell was built. Nothing compares
+            it.
+
+    Returns:
+        The Morphology. Built of the values of one that was built by
+        hand, it equals that one to the last bit.
+
+    Raises:
+        TypeError: For values that are not plain numbers, and for
+            roles or labels given as one text.
+        ValueError: For roles that do not start with the one soma or
+            hold another word, a parent that is no whole number, an
+            orphan part, a loop, a count of values that is not that of
+            the parts, a value that is not finite, an area, a
+            capacitance, an axial or a leak conductance that is not
+            above 0, and another density below 0. A Morphology made
+            without tree() is not checked for these.
+    """
+    for name, words in (("roles", roles), ("labels", labels)):
+        if isinstance(words, str | bytes):
+            raise _checks.fault(
+                TypeError,
+                f"{name} must be a list of words, one for each part, got "
+                f"the one text {words!r}",
+                name,
+                "tree",
+            )
+    roles = tuple(roles)
+    n = len(roles)
+    for i, role in enumerate(roles):
+        if role not in ("soma", "axon", "dendrite"):
+            hint = ""
+            if role == "readout":
+                hint = ": where a cell is read is its node, Multi(node=...)"
+            raise _checks.fault(
+                ValueError,
+                f'roles[{i}] must be "soma", "axon" or "dendrite", got '
+                f"{role!r}{hint}",
+                "roles",
+                "tree",
+            )
+    if roles[:1] != ("soma",) or "soma" in roles[1:]:
+        raise _checks.fault(
+            ValueError,
+            'roles must start with the one "soma": part 1 is the soma, and '
+            f"no other part is, got {list(roles[:3])!r}",
+            "roles",
+            "tree",
+        )
+    parent, child = _tree_parents(parents, n), np.arange(1, n)
+    densities = {
+        name: _per_part(name, value, n)
+        for name, value in (
+            ("sa", sa),
+            ("cap", cap),
+            ("g_na", g_na),
+            ("g_kht", g_kht),
+            ("g_klt", g_klt),
+            ("g_h", g_h),
+            ("g_lk", g_lk),
+        )
+    }
+    g_ax = _per_part("g_ax", g_ax, n - 1)
+    labels = roles if labels is None else tuple(labels)
+    if len(labels) != n:
+        raise _checks.fault(
+            ValueError,
+            f"labels must have one name for each part, {n}, got {len(labels)}",
+            "labels",
+            "tree",
+        )
+    numbers = np.arange(1, n + 1)
+    dendrite = np.array([role == "dendrite" for role in roles])
+    medial = dendrite & np.array(
+        [label == "medial dendrite" for label in labels]
+    )
+    sides = (numbers[dendrite & ~medial], numbers[medial])
+    lateral, medial = (side if side.size else None for side in sides)
+    return Morphology(
+        key=key,
+        n=n,
+        **densities,
+        parent=parent,
+        child=child,
+        g_ax=g_ax,
+        chain=bool(np.array_equal(parent, child - 1)),
+        jac=_tree_jac_sparsity(n, parent, child),
+        labels=labels,
+        lateral=lateral,
+        medial=medial,
+    )
+
+
+# Outside these, cylinders() warns: no part of a neuron is so small or so
+# large, so the value is probably in another unit (um as cm, mS/cm^2 as
+# S/cm^2). Real neurons are inside: a squid giant axon (diam 500 to
+# 1000 um), the neck of a dendritic spine (0.04 um), a node of Ranvier
+# (gbar_na 3 S/cm^2, McIntyre et al 2002), a thick myelin sheath (cm
+# 0.0005 uF/cm^2), a node split into parts of 0.05 um. So the ranges are
+# wide, and many mistakes pass: see the docstring of cylinders().
+_PLAUSIBLE = {
+    "L": (0.02, 5000.0, "um"),
+    "diam": (0.02, 1000.0, "um"),
+    "Ra": (10.0, 1000.0, "Ohm cm"),
+    "cm": (1e-4, 10.0, "uF/cm^2"),
+    "gbar": (0.0, 10.0, "S/cm^2"),
+}
+
+
+def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
+    """Returns one of cylinders()' values as a double for each part.
+
+    One number stands for every part, but for L and diam, which say how
+    many parts there are. `value` is plain numbers (cylinders()' wrapper).
+    A value far from any neuron's gets a warning (_PLAUSIBLE).
+
+    Raises:
+        ValueError: For another count, and for a number that tree()
+            refuses too (_in_bounds): one that is not finite, one below
+            0, and 0 unless `zero` allows it.
+    """
+    a = _doubles(name, value, "cylinders")
+    one = a.ndim == 0 and name not in ("L", "diam")
+    if a.shape != (n,) and not one:
+        also = "" if name in ("L", "diam") else ", or be one number for all"
+        raise _checks.fault(
+            ValueError,
+            f"{name} must have one number for each part, {n}{also}, got "
+            f"shape {a.shape}",
+            name,
+            "cylinders",
+        )
+    a = np.full(n, float(a)) if one else a
+    _in_bounds(name, a, zero, "cylinders")
+    low, high, unit = _PLAUSIBLE[name.partition("_")[0]]
+    for i in np.flatnonzero((a < low) | (a > high))[:1]:
+        _common.warn_outside(
+            f"{name} of part {i + 1} is {float(a[i])!r} {unit}, outside "
+            f"{low:g} to {high:g} {unit}, where the parts of neurons are: "
+            f"is it in {unit}? ({name} of cylinders())",
+            UserWarning,
+        )
+    return a
+
+
+@_checks.numbers_first
+def cylinders(
+    *,
+    parents: Sequence[int],
+    L: np.ndarray | Sequence[float],
+    diam: np.ndarray | Sequence[float],
+    Ra: float | np.ndarray | Sequence[float],
+    cm: float | np.ndarray | Sequence[float],
+    gbar_na: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_kht: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_klt: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_h: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_lk: float | np.ndarray | Sequence[float],
+) -> dict[str, np.ndarray]:
+    """Turns the geometry of a tree of cylinders into what tree() takes.
+
+    Each part is a cylinder and one compartment. A long part is not split
+    (there is no nseg): give it as several parts. As a rule of thumb, keep
+    each part shorter than a tenth of its length constant at 100 Hz,
+    1e5 * sqrt(diam / (4 * pi * 100 * Ra * cm)) um (NEURON's d_lambda
+    rule).
+
+    The names and units are NEURON's. What is computed, for a part of
+    length L and diameter diam:
+
+    - Area [um^2]: pi * diam * L, the side of the cylinder without its
+      ends, as in NEURON. The soma is a cylinder too: a sphere has the
+      area of a cylinder with L = diam.
+    - Axial conductance of a part to its parent [S], from centre to
+      centre, half of each part in series, as NEURON connects the end of
+      a section to the end of its parent: 1 / (r(part) + r(parent)),
+      with r = Ra * (L / 2) / (pi * diam^2 / 4) [Ohm], the lengths in cm
+      (1 um = 1e-4 cm). Each half has the Ra of its own part.
+    - Capacitance [ms nS/um^2]: cm * 0.01 (1 uF/cm^2 = 0.01 ms nS/um^2).
+    - Channel densities [nS/um^2]: gbar * 10 (1 S/cm^2 = 10 nS/um^2).
+
+    Use the result as tree(roles=..., **cylinders(...)).
+
+    Args:
+        parents: For each part after the first, the number of the part it
+            hangs on (1-indexed), as for tree().
+        L: Length of each part [um].
+        diam: Diameter of each part [um].
+        Ra: Axial resistivity [Ohm cm]: one number, or one for each part.
+        cm: Specific capacitance [uF/cm^2]: one number, or one for each
+            part.
+        gbar_na: Na density [S/cm^2]: one number, or one for each part;
+            0 is none. So for the densities of KHT, KLT and h.
+        gbar_kht: KHT density [S/cm^2].
+        gbar_klt: KLT density [S/cm^2].
+        gbar_h: h density [S/cm^2].
+        gbar_lk: Leak density [S/cm^2]: one number, or one for each part;
+            above 0, since the rest of a cell is held by its leak.
+
+    Returns:
+        The keywords of tree() but for roles, labels and key: "parents",
+        "g_ax", "sa", "cap", "g_na", "g_kht", "g_klt", "g_h" and "g_lk",
+        each a new array in the units of a Morphology.
+
+    Raises:
+        TypeError: For values that are not plain numbers.
+        ValueError: For parents that do not form a tree (as tree()), a
+            count of values that is not that of the parts, a value that
+            is not finite, L, diam, Ra, cm or gbar_lk that is not
+            > 0, and another density below 0: what tree() refuses, in
+            the same words. Also for a value so large or so small that
+            what is made of it is not finite or is 0: the message then
+            names what tree() takes (sa, g_ax, cap, g_na).
+
+    Warns:
+        UserWarning: For a value far from any neuron's, which is
+            probably in another unit: L outside 0.02 to 5000 um, diam
+            outside 0.02 to 1000 um, Ra outside 10 to 1000 Ohm cm, cm
+            outside 0.0001 to 10 uF/cm^2, a density above 10 S/cm^2.
+            The ranges hold real neurons, so they are wide, and these
+            mistakes get no warning: values in msoaxon's own units
+            (nS/um^2 is 10 times too large as S/cm^2, ms nS/um^2 100
+            times too small as uF/cm^2), a length in mm, and a small
+            density in mS/cm^2 (a leak of 0.2 mS/cm^2 given as 0.2).
+    """
+    lengths = _doubles("L", L, "cylinders")
+    if lengths.ndim != 1 or not lengths.size:
+        least = ", 1 at least" if lengths.ndim == 1 else ""
+        raise _checks.fault(
+            ValueError,
+            f"L must have one number for each part{least}, got shape "
+            f"{lengths.shape}",
+            "L",
+            "cylinders",
+        )
+    n = lengths.size
+    up = _tree_parents(parents, n, "cylinders")
+    L, diam, Ra, cm = (
+        _per_cylinder(name, value, n, zero=False)
+        for name, value in (("L", L), ("diam", diam), ("Ra", Ra), ("cm", cm))
+    )
+    with np.errstate(all="ignore"):  # inf and 0 are refused below
+        # half of each cylinder along its axis [Ohm], lengths in cm
+        half = Ra * (L * 1e-4 / 2) / (np.pi * (diam * 1e-4) ** 2 / 4)
+        found = {
+            "g_ax": 1 / (half[1:] + half[up]),
+            "sa": np.pi * diam * L,
+            "cap": cm * 0.01,
+        }
+    for name, gbar in (
+        ("na", gbar_na),
+        ("kht", gbar_kht),
+        ("klt", gbar_klt),
+        ("h", gbar_h),
+        ("lk", gbar_lk),
+    ):
+        density = _per_cylinder(f"gbar_{name}", gbar, n, zero=name != "lk")
+        with np.errstate(over="ignore"):
+            found[f"g_{name}"] = 10.0 * density
+    # a finite value can make one that is not: what tree() would refuse
+    # is refused here, by the name that tree() has for it
+    for name, made in found.items():
+        above = name in ("sa", "cap", "g_ax", "g_lk")
+        _in_bounds(name, made, not above, "cylinders")
+    return {"parents": up + 1, **found}
+
+
 def _klt_to_leak(
     kind: str,
     d: _Densities,
@@ -2127,7 +2772,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
         ValueError: As membrane() documents.
     """
     _checks.check_number(**knobs)
-    if knobs["dendrite_kht_scale"] != 0.0 and morph.lateral is None:
+    if knobs["dendrite_kht_scale"] != 0.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_kht_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
@@ -2189,10 +2834,11 @@ def _densities(
     g_klt = morph.g_klt * conductance
     g_klt[0] *= klt_scales[0]
     g_klt[ais] *= klt_scales[1]
-    g_klt[N:] *= klt_scales[2]
+    _, dendrites = _places(morph)  # the cell's own, not 46 and up (#648)
+    g_klt[dendrites] *= klt_scales[2]
     g_kht = morph.g_kht.copy()
     if dendrite_kht_scale != 0.0:  # else any that morph has
-        g_kht[N:] = dendrite_kht_scale * C.G_KHT[0]
+        g_kht[dendrites] = dendrite_kht_scale * C.G_KHT[0]
     if soma_kht_density is not None:
         g_kht[0] = soma_kht_density
     g_m = None
@@ -2333,7 +2979,8 @@ def membrane(
         morph: The morphology these arrays are for (default: msoAxon.m's
             chain).
         dendrite_klt_scale: Multiplies gKLT in the dendrite compartments
-            (with_dendrites only). Mathews et al 2010 found dendritic Kv1
+            (a cell with dendrites only: with_dendrites(), or one built
+            by hand). Mathews et al 2010 found dendritic Kv1
             sharpens EPSPs.
         klt_to_leak: Replace KLT in every compartment by a leak, as the
             dynamic-clamp control of Mikiel-Hunter et al 2016: gKLT is
@@ -2385,8 +3032,8 @@ def membrane(
             is soma_na_vhalf.
         na_act_slope: The Na activation slope factor k [mV], positive
             (default: 11).
-        dendrite_kht_scale: gKHT in the dendrite compartments
-            (with_dendrites only), the same along them, as a multiple of
+        dendrite_kht_scale: gKHT in the dendrite compartments (a cell
+            with dendrites only), the same along them, as a multiple of
             the default somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
             and Lehnert et al 2014's: KHT at the soma only. Nabel et al
             2019 (Front Cell Neurosci 13:38) found high-voltage-activated
@@ -2461,11 +3108,13 @@ def membrane(
             the module's V_H, also where a script has changed that.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         ih_axon_curve: The h activation midpoint and slope factor [mV] of
-            the axon, compartments 2 to 45, in place of ih_vhalf and
-            ih_slope (#246; default None: the same curve). Of these only
-            the AIS (2 and 3) has h. The soma and the dendrites keep
-            ih_vhalf and ih_slope, and the time constant is the same
-            everywhere. KO_2016_H sets it.
+            the cell's axon, in place of ih_vhalf and ih_slope (#246;
+            default None: the same curve). In the default cell only the
+            AIS (2 and 3) has h. The soma and the dendrites keep ih_vhalf and
+            ih_slope, and the time constant is the same everywhere.
+            KO_2016_H sets it. The axon must be one run of numbers: a
+            cell with a dendrite numbered before the end of its axon is
+            refused.
 
     Returns:
         A Membrane: every density per compartment, final, with the leak
@@ -2477,7 +3126,9 @@ def membrane(
     Raises:
         ValueError: If rebalance_rest is not True or False, dendrite_klt_scale
             or dendrite_kht_scale is set
-            for a morphology without dendrites, klt_to_leak is not
+            for a morphology without dendrites, ih_axon_curve is set
+            for a cell with a dendrite numbered before the end of its
+            axon, klt_to_leak is not
             None, "chord" or "slope", "slope" at a v0 where KLT has no
             positive slope conductance, axon_rest is set without
             rebalance_rest or is not finite, ih_density_scale,
@@ -2512,7 +3163,7 @@ def membrane(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
     axon_rest = _axon_rest(axon_rest, rebalance_rest)
-    if dendrite_klt_scale != 1.0 and morph.lateral is None:
+    if dendrite_klt_scale != 1.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_klt_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
@@ -2583,6 +3234,7 @@ def membrane(
             ih_axon=C.h_axon_curve(ih_axon_curve),
         ),
     )
+    axon = _h_axon(fits, morph)  # refused here, before any run
     # stored negated, as C.hinf's vhalf (exp((V + vhalf) / 7.77)) expects
     na_vhalf = np.full(morph.n, 62.5)
     na_vhalf[0] = -soma_na_vhalf
@@ -2593,7 +3245,8 @@ def membrane(
         V[np.isin(morph.labels, _AXON_LABELS)] = axon_rest
         # each compartment balanced on its own, as if V were uniform: exact
         # when it is (no axial current flows), else the starting guess
-        gates = _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits)
+        with_m = d.g_m is not None
+        gates = _gates_at(V, na_vhalf, na_act, ih_vh, with_m, fits, axon)
         vlk = V + _ionic(V, gates, d, fits) / d.g_lk
         if axon_rest != v0:
             V, vlk = _solve_rest(
@@ -2601,7 +3254,7 @@ def membrane(
                 fits,
             )
             gates, v_rest = (
-                _gates_at(V, na_vhalf, na_act, ih_vh, d.g_m is not None, fits),
+                _gates_at(V, na_vhalf, na_act, ih_vh, with_m, fits, axon),
                 V,
             )
         y0_gates = gates
@@ -2668,12 +3321,14 @@ def _gates_at(
     ih_vhalf: float = 80.4,
     with_m: bool = False,
     fits: C.GateFits = C.GATE_FITS,
+    axon: slice = slice(1, N),
 ) -> tuple[np.ndarray, ...]:
     """Returns the steady-state gates (m, h, p, w, z, a) at V.
 
     na_act is (C.minf's vhalf, k) and ih_vhalf C.ainf's vhalf; with_m
     appends the M gate u; fits is Membrane.fits, whose two_gate appends
-    the slow h gate b, at a's steady state.
+    the slow h gate b, at a's steady state. `axon` is where the axon is,
+    for fits.ih_axon (_ainf).
     """
     gates = (
         C.minf(V, *na_act),
@@ -2681,22 +3336,29 @@ def _gates_at(
         C.pinf(V, fits.kht_vhalf, fits.kht_k),
         C.winf(V),
         C.zinf(V),
-        _ainf(V, ih_vhalf, fits),
+        _ainf(V, ih_vhalf, fits, axon),
     )
     gates = (*gates, C.uinf(V)) if with_m else gates
     return gates if fits.two_gate is None else (*gates, gates[5])
 
 
-def _ainf(V: np.ndarray, ih_vhalf: float, fits: C.GateFits) -> np.ndarray:
+def _ainf(
+    V: np.ndarray,
+    ih_vhalf: float,
+    fits: C.GateFits,
+    axon: slice = slice(1, N),
+) -> np.ndarray:
     """Returns the h activation at V: C.ainf, with fits.ih_axon if set.
 
-    That is the curve of the axon, compartments 2 to N (#246); the soma and
-    any dendrites keep ih_vhalf and fits.ih_k.
+    That is the curve of the axon (#246), the compartments `axon`: those
+    of the cell's own axon (_axon_stop, #648), by default the default
+    chain's 2 to N. The soma and any dendrites keep ih_vhalf and
+    fits.ih_k.
     """
     a = C.ainf(V, ih_vhalf, fits.ih_k)
     if fits.ih_axon is not None:
         vhalf, slope = fits.ih_axon
-        a[1:N] = C.ainf(V[1:N], -vhalf, 1.0 / slope)
+        a[axon] = C.ainf(V[axon], -vhalf, 1.0 / slope)
     return a
 
 
@@ -2768,13 +3430,14 @@ def _solve_rest(
         RuntimeError: If the solver does not reach the steady state.
     """
     v0 = V[0]
+    axon = _h_axon(fits, morph)
 
     def unpack(u: np.ndarray) -> tuple[np.ndarray, types.SimpleNamespace]:
         """Returns the state and a stand-in Membrane for unknowns u."""
         v = np.concatenate([[v0], u[1:]])
         lk = np.concatenate([u[:1], vlk[1:]])
         gates = _gates_at(
-            v, na_vhalf, na_act, ih_vhalf, d.g_m is not None, fits
+            v, na_vhalf, na_act, ih_vhalf, d.g_m is not None, fits, axon
         )
         x = np.concatenate([v, *gates])
         mem = types.SimpleNamespace(
@@ -3118,8 +3781,9 @@ def _last_node(n: int, lateral: Any, medial: Any) -> int:
     numbers or None) it is the compartment before the first of them:
     with_dendrites() appends them after the axon, and its last node
     stays 45. A number that is no compartment of the cell after the
-    soma, which nothing refuses in a Morphology, is not counted. `n` may
-    be a whole float, which a Morphology takes: the result is an int.
+    soma is not counted: a Morphology itself refuses one (#648), a
+    morphology of a class of the caller's may hold one. `n` may be a
+    whole float, which a Morphology takes: the result is an int.
     """
     last = int(n)
     for dendrite in (lateral, medial):

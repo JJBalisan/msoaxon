@@ -6,7 +6,7 @@ other pages are not run when the site is built.
 
 Versions follow [semantic versioning](https://semver.org/): a name on this
 page, and its arguments, stay until the next major version. That holds for the
-six [builders](#builders) too. The other functions of `msoaxon.multi`,
+eight [builders](#builders) too. The other functions of `msoaxon.multi`,
 `msoaxon.two` and `msoaxon.synaptic`, and the fields of the objects that the
 builders return, may change in any version.
 
@@ -191,8 +191,10 @@ These make the settings of a cell or the input of a search. The keywords of
 `membrane` (but for `v0` and `morph`) are the keys of `Multi(membrane={...})`,
 and those of `get_params` (but for `v0`, `node`, `input_node` and
 `model_type`) the keys of `Two(params={...})`. `with_axon` and
-`with_dendrites` make the `morph` of a `Multi`. `PairSource` is an event source
-for `events=`, and `Inhibition` its `inh`.
+`with_dendrites` make the `morph` of a `Multi`, and `tree` makes one from
+parts of your own. `compartments` gives the compartments of a cell that have a
+role, one of `multi.ROLES`. `PairSource` is an event source for `events=`, and
+`Inhibition` its `inh`.
 
 ### msoaxon.multi
 

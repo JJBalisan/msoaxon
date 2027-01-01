@@ -574,6 +574,9 @@ def test_every_field_counts_in_the_contents():
             new = changed(getattr(cell, field.name))
             if field.name in multi._INDICES:  # compartment numbers
                 new = new.astype(int)
+            if field.name in ("lateral", "medial"):
+                # a dendrite is a compartment after the soma (#648)
+                new = np.where((new < 2) | (new > cell.n), 2, new)
             copied = dataclasses.replace(cell, **{field.name: new})
             assert contents(copied) != contents(cell), field.name
             hash(contents(copied))
