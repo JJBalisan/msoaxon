@@ -724,7 +724,9 @@ def batch_part(
     k = _checks.whole("k", k, "batch_part")
     n = _checks.whole("n", n, "batch_part")
     if not 0 <= k < n <= _PARTS:
-        raise ValueError(f"part k of n needs 0 <= k < n, got {k} of {n}")
+        raise ValueError(
+            f"part k of n needs 0 <= k < n <= 2**32, got {k} of {n}"
+        )
     folder = pathlib.Path(folder)
     cells, seed, seeded = _batch.checked(
         "batch_part", quantity, cells, seed, workers, kw
