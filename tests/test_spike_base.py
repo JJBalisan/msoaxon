@@ -11,7 +11,9 @@ run that does not stop.
 
 import dataclasses
 import functools
+import importlib
 import inspect
+import pkgutil
 
 import numpy as np
 import pytest
@@ -26,8 +28,6 @@ from msoaxon import (
     chains,
     coincidence,
     constants,
-    initiation,
-    measure,
     models,
     multi,
     populations,
@@ -594,20 +594,28 @@ NO_CRITERION = {
 
 def test_the_walk_names_every_public_function_that_takes_a_cell():
     found = set()
-    modules = (
-        msoaxon, somatic, coincidence, resonance, measure, initiation
-    )  # fmt: skip
+    # every public module of the package, found here and not listed
+    modules = [msoaxon] + [
+        importlib.import_module(f"msoaxon.{info.name}")
+        for info in pkgutil.iter_modules(msoaxon.__path__)
+        if not info.name.startswith("_")
+    ]
+    assert len(modules) > 6
     for module in modules:
         short = module.__name__.rpartition(".")[2]
         for name, fn in vars(module).items():
-            if name.startswith("_") or not inspect.isfunction(fn):
+            takes = inspect.isfunction(fn) or inspect.isclass(fn)
+            if name.startswith("_") or not takes:
                 continue
             if module is not msoaxon and fn.__module__ != module.__name__:
                 continue
-            if {"cell", "cells"} & set(inspect.signature(fn).parameters):
+            try:
+                parameters = set(inspect.signature(fn).parameters)
+            except (TypeError, ValueError):  # a class with no signature
+                continue
+            if {"cell", "cells"} & parameters:
                 found.add(f"{short}.{name}")
-    classes = {"chains.Chain", "populations.Population"}
-    assert found | classes == set(WALK) | set(LATER) | NO_CRITERION
+    assert found == set(WALK) | set(LATER) | NO_CRITERION
 
 
 @pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
