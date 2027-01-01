@@ -725,8 +725,11 @@ is not theirs:
 - `spiking.spiking` with `"multi"`, `plotting.graphing` and
   `plotting.graph_window` read the first 45 columns as the default chain's
   voltages. They take 45 columns, or a whole run of 45 compartments and
-  more (315 columns and more). They refuse a width between the two: it may
-  be a whole run of a shorter cell.
+  more. A whole run has 7 columns for each compartment, 8 with the M
+  current or the slow h gate, and 9 with both. They refuse every other
+  width: it may be a whole run of a shorter cell. A width that both kinds
+  of cell have cannot be told apart and is taken: 315 columns are 45
+  compartments, or 35 with the M current and the slow h gate.
 - `initiation.site_fractions` refuses spikes of a run with another number
   of compartments than the `morph` it is given. Two cells with the same
   number of compartments cannot be told apart: pass the `morph` that the
