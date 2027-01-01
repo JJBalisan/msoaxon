@@ -9,8 +9,9 @@ For scripts and results of msoaxon 1.14.0.
    for `msoaxon.DriftWarning`.
 3. Give each function a cell, `Multi(...)` or `Two(...)`, in place of
    `"multi"` or `"two"`, `v0`, `node`, `mem=` and `model_kw`.
-4. Use the new names of the table below. An old name raises an error that
-   gives the new one and this page.
+4. Use the new names of the table below. An old name raises Python's plain
+   error for an unknown name (`AttributeError`, `ImportError` or
+   `TypeError`); the table says what replaces it.
 5. Where a function returned a dict, read the result by field:
    `r.amplitude`, not `r["amplitude"]`; `r._asdict()` gives the dict. A
    result that was a tuple still unpacks and indexes. `ap_amplitude` has an

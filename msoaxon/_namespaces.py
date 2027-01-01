@@ -1,9 +1,9 @@
 """The dicts of msoaxon's own modules, for what asks whether a name is theirs.
 
 Each module that holds quantities puts its dict here as it is imported
-(register). batch asks these, and nothing else, whether a function is
-msoaxon's: it reads sys.modules at no time, so nothing that another thread
-or a finalizer imports can disturb it.
+(register). batch_part asks these, and nothing else, whether a function
+is msoaxon's: it reads sys.modules at no time for that, so nothing that
+another thread or a finalizer imports can disturb it.
 """
 
 import sys

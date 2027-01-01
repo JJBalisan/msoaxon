@@ -1202,6 +1202,9 @@ class Stimulus:
     eq=False keeps identity equality and hashing, so the ndarray fields
     never reach a generated __eq__.
 
+    A pickle of an older msoaxon may hold one attribute more, t_end_local.
+    It loads, and the attribute stays on the object: nothing reads it.
+
     Attributes:
         start: Stimulus start [ms].
         stop: Stimulus stop [ms]; its meaning depends on the stimulus.
