@@ -268,7 +268,9 @@ def run(
     solver.atol(ATOL)
     seen = [h.Vector().record(sec(0.5)._ref_v, every_ms) for sec in sections]
     for sec, v in zip(sections, rest, strict=True):
-        sec.v = v
+        # the middle alone: sec.v sets the section's ends too, and the 0
+        # end of a child is the middle of its parent
+        sec(0.5).v = v
     h.finitialize()  # without a voltage: every section keeps its own
     # a few steps more: the last rows of the grid come after their time
     h.continuerun(t_end + 5.0 * every_ms)
