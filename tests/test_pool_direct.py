@@ -128,8 +128,7 @@ TWO_UNSENDABLE = """
     ("call", "late"),
     [
         ("msoaxon.map_tasks(abs, tasks, 2)", True),
-        # batch_part's way waits for every task it has sent: the second
-        # cannot fail after the shutdown
+        # here the first failure ends the call before the second is sent
         ("_parallel._map_tasks(abs, tasks, 2, each=print)", False),
     ],
     ids=["map", "as they end"],
@@ -140,6 +139,125 @@ def test_two_tasks_that_cannot_be_sent_raise_their_error(tmp_path, call, late):
     done = run(tmp_path, code)
     assert done.stdout.splitlines() == ["raised: cannot be sent", "[1, 2]"]
     assert done.returncode == 0, done.stderr
+
+
+ENDS_WHILE_SENDING = """
+    import faulthandler
+    import threading
+    from concurrent import futures
+
+    import msoaxon
+    from msoaxon import _parallel
+
+    sending, ending = threading.Event(), threading.Event()
+
+
+    class Unsendable:
+        def __reduce__(self):
+            sending.set()
+            ending.wait(60)  # it fails once the pool is shutting down
+            raise RuntimeError("cannot be sent")
+
+
+    def each(result):
+        sending.wait(60)
+        raise ERROR
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(120, exit=True)
+        real = futures.ProcessPoolExecutor.shutdown
+
+        def shutdown(self, *args, **kw):
+            timer = threading.Timer(0.5, ending.set)
+            timer.daemon = True
+            timer.start()
+            real(self, *args, **kw)
+
+        futures.ProcessPoolExecutor.shutdown = shutdown
+        try:
+            _parallel._map_tasks(abs, [-1, Unsendable()], 2, each=each)
+        except ERROR as e:
+            print(f"raised: {type(e).__name__}")
+        print(msoaxon.map_tasks(abs, [-1, -2], 2))
+"""
+
+
+@pytest.mark.parametrize("error", ["TypeError", "KeyboardInterrupt"])
+def test_an_end_while_a_task_cannot_be_sent_does_not_wait_for_ever(
+    tmp_path, error
+):
+    """A result that cannot be kept, or Ctrl-C, as batch_part meets them."""
+    done = run(tmp_path, ENDS_WHILE_SENDING.replace("ERROR", error))
+    assert done.stdout.splitlines() == [f"raised: {error}", "[1, 2]"]
+    assert done.returncode == 0, done.stderr
+
+
+INTERRUPTED = """
+    import faulthandler
+    import os
+    import sys
+    import time
+    from concurrent import futures
+
+    import msoaxon
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+    def task(i):
+        open(os.path.join(HERE, f"start-{i}"), "w").close()
+        while i > 1 and not os.path.exists(os.path.join(HERE, "go")):
+            time.sleep(0.01)
+        return i
+
+
+    def lines(frame, event, arg):
+        # the first line of the pool's code or msoaxon's, in this thread,
+        # once the first two tasks have run: in the middle of the call
+        if event == "line" and os.path.exists(os.path.join(HERE, "start-1")):
+            sys.settrace(None)
+            raise KeyboardInterrupt
+        return lines
+
+
+    def calls(frame, event, arg):
+        ours = ("process.py", "_parallel.py")
+        return lines if frame.f_code.co_filename.endswith(ours) else None
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(120, exit=True)
+        real = futures.ProcessPoolExecutor.shutdown
+
+        def shutdown(self, *args, **kw):
+            # the tasks that wait go on only now, after what ends the call
+            open(os.path.join(HERE, "go"), "w").close()
+            real(self, *args, **kw)
+
+        futures.ProcessPoolExecutor.shutdown = shutdown
+        sys.settrace(calls)
+        try:
+            msoaxon.map_tasks(task, range(16), 2, chunksize=2)
+        except KeyboardInterrupt:
+            print("raised")
+        finally:
+            sys.settrace(None)
+"""
+
+
+def test_an_interrupt_anywhere_in_the_call_leaves_queued_tasks_unstarted(
+    tmp_path,
+):
+    """Also inside the pool's own code, between two results.
+
+    Two chunks can be at work and the pool hands three more on, so of the
+    eight chunks the last two were still to send when the call ended.
+    """
+    done = run(tmp_path, INTERRUPTED)
+    assert done.stdout.splitlines() == ["raised"], done.stderr
+    started = {int(p.name[6:]) for p in tmp_path.glob("start-*")}
+    assert {0, 1} <= started <= set(range(12))
 
 
 def _wait_for(path):
