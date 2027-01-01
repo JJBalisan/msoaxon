@@ -11,10 +11,8 @@ dependencies = [
   "msoaxon-core==2.0.0rc2",
 ]
 authors = [{ name = "Julius John Balisanyuka-Smith" }]
+license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-classifiers = [
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-]
 
 [project.urls]
 Repository = "https://github.com/JJBalisan/msoaxon"
