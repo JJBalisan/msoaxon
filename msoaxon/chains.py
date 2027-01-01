@@ -24,7 +24,7 @@ What a link stands for, and what msoaxon does not know:
 
 import dataclasses
 from collections.abc import Iterable, Mapping
-from typing import Any, NamedTuple
+from typing import Any
 
 import numpy as np
 
@@ -90,8 +90,12 @@ class Link:
         object.__setattr__(self, "site", site)
 
 
-class Run(NamedTuple):
+@dataclasses.dataclass(frozen=True, eq=False)
+class Run:
     """One cell's run in a chain.
+
+    Two runs are equal only if they are the same object: t and x are
+    arrays, so compare them with np.array_equal.
 
     Attributes:
         t: The run's times [ms].
