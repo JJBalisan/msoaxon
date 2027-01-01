@@ -286,8 +286,9 @@ What to know:
   [Inhibition](events.md#inhibition-the-ipsg-and-dt_inh) says by whom and
   what is not known.
 - **A cell's spikes are read at its `node`**, by the cell's own rule: for
-  a `Multi` and a `Two` the rule of the section above, for a `Cell` its
-  node 23.5 mV above its start.
+  a `Multi` and a `Two` the rule of
+  [Spike times and their files](#spike-times-and-their-files), for a
+  `Cell` its node 23.5 mV above its start.
 - **Units are yours to check.** Times and `delay` are in ms, `strength` in
   nS, the criterion in mV. msoaxon does not judge whether a number is
   plausible. It warns once in a run (`msoaxon.StimulusWarning`) if a link
