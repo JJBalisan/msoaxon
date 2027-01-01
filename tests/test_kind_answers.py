@@ -12,7 +12,16 @@ import fractions
 import pytest
 
 import msoaxon
-from msoaxon import _checks, _dispatch, models, multi, synaptic, two
+from msoaxon import (
+    _checks,
+    _common,
+    _dispatch,
+    _solve,
+    models,
+    multi,
+    synaptic,
+    two,
+)
 
 STEP = ("step", 5.0, 10.0, 3000.0, 20.0)
 EVENTS = (
@@ -232,3 +241,27 @@ def test_a_name_that_is_no_kind_s_is_refused_as_before(model):
         _dispatch.check_spike_site(cell)
     assert _dispatch.warn_again(cell, 1) is None
     assert _checks.is_a(cell, models._Resolved)
+
+
+# A kind's own prepared run (_common.Prepared) is run as it says
+
+
+def test_a_stimulus_on_at_its_start_shares_no_stretch(odd, monkeypatch):
+    ramp = ("ramp", 5.0, 8.0, 900.0, 20.0)
+    run_prepared = _common.run_prepared
+    on = []
+
+    def as_the_kind_prepares(prepared, *args):
+        return run_prepared(
+            dataclasses.replace(prepared, on_at_start=bool(on)), *args
+        )
+
+    monkeypatch.setattr(_common, "run_prepared", as_the_kind_prepares)
+    _solve.clear_quiet_cache()
+    plain = msoaxon.run(odd, *ramp)
+    assert _solve.quiet_cache_len() > 0
+    _solve.clear_quiet_cache()
+    on.append(True)
+    alone = msoaxon.run(odd, *ramp)
+    assert _solve.quiet_cache_len() == 0
+    assert alone[1][-1] == pytest.approx(plain[1][-1], rel=1e-6)
