@@ -154,8 +154,8 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 
 ## Licence
 
-msoaxon is under the [GNU General Public License, version 3](LICENSE), and so is
-what you contribute.
+msoaxon is under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`), and so is what you contribute.
 
 ## Wheel build runners
 
