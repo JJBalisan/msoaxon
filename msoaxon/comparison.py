@@ -132,10 +132,15 @@ def _named(what: str, name: Any) -> None:
         raise ValueError(f"{what} must be on one line, got {name!r}")
 
 
-def _number(name: str, value: Any, ok: bool, words: str) -> None:
+def _number(
+    name: str,
+    value: Any,
+    words: str,
+    ok: Callable[[Any], bool] = lambda _: True,
+) -> None:
     """Raises for what is no finite number, or not `ok` for its field."""
     plain = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if not (plain and math.isfinite(value) and ok):
+    if not (plain and math.isfinite(value) and ok(value)):
         raise ValueError(f"{name} must be {words}, got {value!r}")
 
 
@@ -180,18 +185,27 @@ class Protocol:
     def __post_init__(self) -> None:
         """Checks every field."""
         _named("a Protocol's name", self.name)
-        small, step, delay = self.small_step_pa, self.step_pa, self.max_delay_ms
-        _number("small_step_pa", small, small != 0, "a finite step, not 0")
-        _number("step_pa", step, True, "a finite step")
-        _number("margin", self.margin, self.margin > 0, "finite and above 0")
-        _number("max_delay_ms", delay, delay >= 0, "finite and 0 or above")
-        tau = self.epsg_tau_ms
+        _number(
+            *("small_step_pa", self.small_step_pa),
+            *("a finite step, not 0", lambda x: x != 0),
+        )
+        _number("step_pa", self.step_pa, "a finite step")
+        _number(
+            *("margin", self.margin),
+            *("finite and above 0", lambda x: x > 0),
+        )
+        _number(
+            *("max_delay_ms", self.max_delay_ms),
+            *("finite and 0 or above", lambda x: x >= 0),
+        )
         words = "two finite time constants above 0 that differ"
-        if not (isinstance(tau, (tuple, list)) and len(tau) == 2):
-            raise ValueError(f"epsg_tau_ms must be {words}, got {tau!r}")
-        for one in tau:
-            _number("epsg_tau_ms", one, one > 0 and tau[0] != tau[1], words)
-        object.__setattr__(self, "epsg_tau_ms", tuple(tau))
+        pair = self.epsg_tau_ms
+        if not (isinstance(pair, (tuple, list)) and len(pair) == 2):
+            raise ValueError(f"epsg_tau_ms must be {words}, got {pair!r}")
+        rise, decay = pair = tuple(pair)  # read once; the default as it is
+        _number("epsg_tau_ms", rise, words, lambda x: x > 0)
+        _number("epsg_tau_ms", decay, words, lambda x: x > 0 and x != rise)
+        object.__setattr__(self, "epsg_tau_ms", pair)
         rules = self.spike_rules
         if not isinstance(rules, (tuple, list)):
             raise TypeError(
@@ -320,38 +334,49 @@ def _reason(error: BaseException) -> str:
     return f"{type(error).__name__}: {first[0]}".rstrip(": ")
 
 
-def _drives(cell: Any) -> bool:
+def _dense(morph: Any) -> bool:
+    """Whether a morphology has sodium in a compartment or more."""
+    return bool(np.any(np.asarray(morph.g_na) > 0.0))
+
+
+def _drives(cell: Any, general: bool) -> bool:
     """Whether a cell has a channel that can drive a spike.
 
     One whose gates move in the run and whose reversal is above 0 mV,
-    read from what the model runs and without a run. A Multi and a Two
-    have one such channel, the sodium (multi.V_NA and a Two's ENa, 69
-    mV): their h current reverses below 0 mV and their potassium at -90.
-    A frozen sodium (a model_type without its gates) stays the constant
+    read without a run from what the package itself made of the cell
+    (models._resolve, _cell.built). A Multi and a Two have one such
+    channel, the sodium (multi.V_NA and a Two's ENa, 69 mV): their h
+    current reverses below 0 mV and their potassium at -90. A frozen
+    sodium (a model_type without its gates) stays the constant
     conductance of the rest, and drives nothing.
+
+    Args:
+        cell: The model.
+        general: Whether it is a Cell, else a Multi or a Two.
     """
-    if isinstance(cell, _models.Multi):
-        moves = multi.ACTIVE_GATES[cell.model_type][0]
-        morph = multi.LUMPED if cell.morph is None else cell.morph
-        dense = np.any(np.asarray(morph.g_na) > 0.0)
-        return bool(moves and dense and multi.V_NA > 0.0)
-    if isinstance(cell, _models.Two):
-        if cell.model_type not in _common.TWO_NA_MODEL_TYPES:
+    if general:
+        data, files = _cell.built(cell)
+        for entry in data["channels"]:  # each is in a compartment or more
+            file = files[entry["channel"]]
+            reversal = file.reversal_mv
+            if file.ion != "nonspecific":
+                reversal = data[f"e_{file.ion}_mv"]
+            if reversal > 0.0:
+                return True
+        return False
+    # a Two's gNa2 need not be calibrated here: the searches say that
+    resolved = _models._resolve(cell, uncalibrated=True)
+    kind, kw = resolved.model, resolved.kw
+    if kind == "two":
+        if kw["model_type"] not in _common.TWO_NA_MODEL_TYPES:
             return False
-        given = dict(cell.params or ())
-        soma, axon = given.get("na1"), given.get("gNa2")
+        soma, axon = kw.get("na1"), kw.get("gNa2")
         soma = constants.NA_FRAC[0] if soma is None else soma
         # no gNa2 given: the model's own, 25.5 nS and more
         return bool(soma > 0.0 or axon is None or axon > 0.0)
-    data, files = _cell.built(cell)
-    for entry in data["channels"]:  # each is in a compartment or more
-        file = files[entry["channel"]]
-        reversal = file.reversal_mv
-        if file.ion != "nonspecific":
-            reversal = data[f"e_{file.ion}_mv"]
-        if reversal > 0.0:
-            return True
-    return False
+    moves = multi.ACTIVE_GATES[kw["model_type"]][0]
+    morph = kw["mem"].morph if "mem" in kw else kw.get("morph", multi.LUMPED)
+    return bool(moves and multi.V_NA > 0.0 and _dense(morph))
 
 
 def _above_start(cell: Any, amp: float) -> tuple[np.ndarray, np.ndarray]:
@@ -453,7 +478,7 @@ def _measured(
                 raise _NoRuleError(_NO_PAPER)
             if rule == "common":
                 if not drives:  # read once for the model
-                    drives.append(_drives(cell))
+                    drives.append(_drives(cell, common))
                 if not drives[0]:
                     return CANNOT_SPIKE
             return how(cell, common == (rule == "common"), p)
