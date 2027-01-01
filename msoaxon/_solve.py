@@ -406,8 +406,10 @@ def integrate(
         )
         y = prefix[1][:, -1]
         edges = edges[1:]
-        if _crosses(prefix, stop_event, t_end) and (
-            not decide or (decide is True and _based(stop_event))
+        # (asked in this order: a deciding run of the papers' rule does
+        # not read the prefix here)
+        if (not decide or (decide is True and _based(stop_event))) and _crosses(
+            prefix, stop_event, t_end
         ):
             # the cell crosses before its input (a cell that is not at
             # rest): the prefix has no event, so it ran on past it. A
