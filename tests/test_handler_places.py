@@ -379,24 +379,26 @@ def test_the_stated_limits_of_the_rule(handler):
     assert not _checks.from_handler(caught.value)
 
 
+def _given(call, number):
+    """Calls as a handler is called: a number, then a frame the error leaves."""
+    call(number, sys._getframe())
+
+
 def test_a_flag_is_no_signals_number(handler, monkeypatch):
     """True is 1, and 1 is a signal where there is a SIGHUP."""
     monkeypatch.setattr(signal, "valid_signals", lambda: {1, signal.SIGINT})
     handler(_raise)
-    here = sys._getframe()
-    assert not _checks.from_handler(_raised(lambda: _raise(True, here)))
-    assert _checks.from_handler(_raised(lambda: _raise(1, here)))
+    assert not _checks.from_handler(_raised(lambda: _given(_raise, True)))
+    assert _checks.from_handler(_raised(lambda: _given(_raise, 1)))
 
 
 def test_a_module_whose_name_is_no_text_is_looked_at_as_any_other(handler):
-    scope = {"__name__": 646, "_raise": _raise}
-    exec("def call(a, b): _raise(a, b)", scope)  # noqa: S102
+    scope = {"__name__": 646}
+    exec("def call(a, b): raise KeyError(a)", scope)  # noqa: S102
     handler(_raise)
-    here = sys._getframe()
     assert not _checks.from_handler(_raised(lambda: scope["call"]("a", 2)))
-    assert _checks.from_handler(
-        _raised(lambda: scope["call"](int(signal.SIGINT), here))
-    )
+    number = int(signal.SIGINT)
+    assert _checks.from_handler(_raised(lambda: _given(scope["call"], number)))
 
 
 # --- each catch, with a real handler ----------------------------------------
