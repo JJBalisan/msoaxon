@@ -164,8 +164,10 @@ These make the settings of a cell or the input of a search. The keywords of
 `membrane` (but for `v0` and `morph`) are the keys of `Multi(membrane={...})`,
 and those of `get_params` (but for `v0`, `node`, `input_node` and
 `model_type`) the keys of `Two(params={...})`. `with_axon` and
-`with_dendrites` make the `morph` of a `Multi`. `PairSource` is an event source
-for `events=`, and `Inhibition` its `inh`.
+`with_dendrites` make the `morph` of a `Multi`, and `tree` makes one from
+parts of your own. `compartments` gives the compartments of a cell that have a
+role, one of `multi.ROLES`. `PairSource` is an event source for `events=`, and
+`Inhibition` its `inh`.
 
 ### msoaxon.multi
 

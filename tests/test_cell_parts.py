@@ -7,6 +7,8 @@ name their parents, and checks that they form a tree.
 """
 
 import dataclasses
+import importlib.util
+import pathlib
 
 import numpy as np
 import pytest
@@ -359,3 +361,13 @@ def test_a_value_that_is_not_finite_is_refused(name, bad):
         refusal(lambda: multi.tree(**parts_of(FIVE, **{name: values})))
         == f"{name} must be finite, got {bad!r} ({name} of tree())"
     )
+
+
+def test_the_reference_lists_tree_and_compartments():
+    # the owner approved the names (#609): they are stable, in docs/api.md
+    ext = pathlib.Path(__file__).parents[1] / "docs" / "_ext" / "public_api.py"
+    spec = importlib.util.spec_from_file_location("public_api", ext)
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    assert {"tree", "compartments"} <= set(api.names("msoaxon.multi"))
+    assert multi.ROLES == ("soma", "readout", "axon", "dendrite")
