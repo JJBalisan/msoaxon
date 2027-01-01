@@ -1006,9 +1006,9 @@ def _specs(events: object) -> tuple[tuple | None, tuple | None]:
     if events is None:
         events = []
     for event in events if isinstance(events, list) else [events]:
-        if isinstance(event, _solve.SpikeStop):
+        if isinstance(event, _solve.Spike):
             spike = (int(event.axon_col), float(event.factor))
-            if event.base is not None:  # the pair, and its base
+            if isinstance(event, _solve.BaseStop):  # the pair, and its base
                 spike = (*spike, float(event.base))
         elif isinstance(event, _solve.SettledStop):
             settled = (

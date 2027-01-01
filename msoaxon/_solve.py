@@ -4,6 +4,7 @@ MATLAB original: https://github.com/JJBalisan/msoaxon/blob/v1.14.0/msoAxon.m
 (the other MATLAB files: the same address with their name)
 """
 
+import dataclasses
 from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -177,15 +178,27 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
 
 @_checks.own
 class SpikeStop(NamedTuple):
-    """Stops a run where the axon rises `factor` mV above the soma.
+    """Stops a run where the axon rises `factor` mV above the soma."""
 
-    Or above `base`, for a cell whose kind measures from the voltage its
-    read compartment starts at (models._Kind.from_start, #621).
+    axon_col: int  # the state column of the compared compartment
+    factor: float  # axon - soma [mV]
+
+
+@dataclasses.dataclass(frozen=True)
+class BaseStop:
+    """Stops a run where a compartment rises `factor` mV above `base`.
+
+    For a cell whose kind measures from the voltage that its read
+    compartment starts at (models._Kind.from_start, #621). A class of
+    its own, and no tuple: it is never equal to a SpikeStop.
     """
 
     axon_col: int  # the state column of the compared compartment
-    factor: float  # axon - soma [mV], or axon - base
-    base: float | None = None  # [mV]; None: the soma's voltage
+    factor: float  # its voltage less the base [mV]
+    base: float  # [mV]
+
+
+Spike = SpikeStop | BaseStop
 
 
 @_checks.own
@@ -197,12 +210,12 @@ class SettledStop(NamedTuple):
     below: float  # axon - soma has to be under this [mV]
 
 
-Event = SpikeStop | SettledStop
+Event = SpikeStop | BaseStop | SettledStop
 
 
 def spike_event(
     axon_col: int, factor: float, base: float | None = None
-) -> SpikeStop:
+) -> Spike:
     """Returns a stop where the axon rises `factor` mV above the soma.
 
     The continuous-time version of count_spikes' first detection.
@@ -212,7 +225,9 @@ def spike_event(
         factor: The spike criterion: axon - soma [mV].
         base: The voltage to measure from in place of the soma's [mV].
     """
-    return SpikeStop(axon_col, factor, base)
+    if base is None:
+        return SpikeStop(axon_col, factor)
+    return BaseStop(axon_col, factor, base)
 
 
 def settled_event(t_off: float, axon_col: int, factor: float) -> SettledStop:
@@ -462,7 +477,7 @@ def _unwatched(
     y: np.ndarray,
     arm: float,
     tols: tuple[float, float, float],
-    spike: SpikeStop,
+    spike: Spike,
     mine: dict[str, Any],
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """A search's run from its first edge to `arm`, solved with no event.
@@ -503,13 +518,13 @@ def _crosses(
     return any(
         _prefix_peak(prefix, event, t_end) >= event.factor
         for event in events
-        if isinstance(event, SpikeStop)
+        if isinstance(event, Spike)
     )
 
 
 def _prefix_peak(
     prefix: tuple[np.ndarray, np.ndarray] | None,
-    spike: SpikeStop,
+    spike: Spike,
     t_end: float,
 ) -> float:
     """The largest axon - soma in integrate()'s quiet prefix, or -inf."""
@@ -517,7 +532,8 @@ def _prefix_peak(
         return -np.inf
     t, y = prefix
     return spike_decision(
-        t, y.T, spike.axon_col, spike.factor, t_end, spike.base
+        *(t, y.T, spike.axon_col, spike.factor, t_end),
+        getattr(spike, "base", None),
     ).peak
 
 
@@ -582,7 +598,7 @@ def start_up_spike(
     return StartUp(k + 1, float(t[i]), float(rise[k, i]), float(upstroke[n]))
 
 
-def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
+def _spike_stop(stop_event: Event | list[Event] | None) -> Spike:
     """The spike event of stop_event, for integrate(decide=True).
 
     Raises:
@@ -590,7 +606,7 @@ def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
     """
     events = stop_event if isinstance(stop_event, list) else [stop_event]
     for event in events:
-        if isinstance(event, SpikeStop):
+        if isinstance(event, Spike):
             return event
     raise ValueError("decide=True needs a spike_event in stop_event")
 

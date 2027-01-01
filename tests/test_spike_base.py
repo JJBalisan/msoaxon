@@ -141,7 +141,8 @@ def test_a_decision_in_python_measures_from_the_base():
     found = _solve.spike_decision(t, y, 1, HEIGHT, 5.0, -60.0)
     assert found.spiked and found.peak == 22.0
     assert not _solve.spike_decision(t, y, 1, HEIGHT, 5.0).spiked
-    assert _solve.spike_event(1, HEIGHT) == (1, HEIGHT, None)
+    assert _solve.spike_event(1, HEIGHT) == (1, HEIGHT)
+    assert _solve.spike_event(1, HEIGHT, -60.0) != (1, HEIGHT)
 
 
 def test_a_quiet_stretch_is_measured_from_the_base_too():
