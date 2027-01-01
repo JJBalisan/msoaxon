@@ -350,7 +350,9 @@ def rheobase_current(
                 e,
                 given=given,
                 more=_shown(
-                    criterion=criterion,
+                    criterion=FACTOR
+                    if coincidence._own_height(cell, criterion)
+                    else criterion,
                     rel_tol=rel_tol,
                     guess=first_guess,
                     ceiling=ceiling,

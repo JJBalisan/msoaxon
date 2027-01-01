@@ -275,6 +275,15 @@ OWN = {
     "tuning_summary": {"x": [0.0, 1.0, 2.0]},
     "spike_probability": {"amp": 50.0},
     "initiation_fractions": {"cell": Multi()},
+    # a soma alone, passive (#622)
+    "Cell": {
+        "sections": [{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}],
+        "Ra": 150.0,
+        "cm": 1.0,
+        "g_pas": 5e-5,
+        "e_pas": -68.0,
+        "v0": -68.0,
+    },
     "Event": {"t": 5.0},
     "ipsg": {"t": 5.0},
     "current_event": {"t": 5.0},
@@ -1249,6 +1258,10 @@ def test_every_public_annotation_is_one_of_the_forms_read():
     assert unread == {
         "Multi-membrane",
         "Two-params",
+        # lists of dicts, and a number, numbers or a rule (_cell.built)
+        "Cell-sections",
+        "Cell-channels",
+        "Cell-g_pas",
         "SynParams-epsg_tau",
         "epsg_near-rise",
         "epsg_near-decay",
@@ -2869,6 +2882,7 @@ OWN_CLASSES = {
     "Passive", "Tuning", "TrainResistance", "_Resolved", "_Densities",
     "Scan", "SubthresholdResonance", "ThresholdResonance", "Response",
     "SpikeAmplitude", "DefaultTEnd", "Fractions",
+    "_PapersHeight",  # the default criterion, 10 mV (_common.FACTOR)
 }  # fmt: skip
 
 

@@ -1,10 +1,11 @@
 """A general cell as a kind of cell: it runs where a Multi runs (#622).
 
-Private: no name here is public. Importing this module adds the kind to
-models._KINDS, so that msoaxon.run, the protocols and the searches take
-a Cell of this module as they take a Multi. Only batch_part imports it
-(_parts, with every module whose classes a saved batch may hold), and a
-pool worker when it is handed such a cell (_Held).
+Private: no name here is public. Importing this module adds two kinds
+to models._KINDS, so that msoaxon.run, the protocols and the searches
+take their cells as they take a Multi: the Cell of this module, which
+is a cell by its numbers, and msoaxon.Cell (_cell), a cell by its
+sections, which is turned into the first when it is resolved. The
+package imports this module for the second.
 
 A Cell holds what _general.General takes, the cell as a dict and its
 channel files, and the compartment where a spike is read. Compartment 1
@@ -36,6 +37,7 @@ import numpy as np
 
 from msoaxon import (
     _bisect,
+    _cell,
     _channel_file,
     _checks,
     _common,
@@ -51,6 +53,13 @@ from msoaxon import (
 KIND = "general"  # a _Resolved's model
 A_CELL = "a general cell"  # in a message
 MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
+
+# The criterion of a protocol that is given none: the compartment that is
+# read rises this far above its voltage at the start of the run [mV]. The
+# only place of this number (plan-622, card 1: between the largest peak
+# without a spike, 22.3 mV, and the smallest spike, 24.7 mV, of a Multi
+# and a Two). No height fits every cell.
+SPIKE_MV = 23.5
 
 # A cell drifts if, with no input, a compartment moves further than
 # DRIFT_MV from its start within DRIFT_MS. Not decided by the owner.
@@ -90,10 +99,16 @@ class Cell:
         if tol is not None:
             _bisect.check_positive("tol", tol)
         for name in ("data", "files"):
-            given = getattr(self, name)
-            if isinstance(given, Mapping):  # any Mapping, held as a dict
-                given = dict(given)
-            object.__setattr__(self, name, copy.deepcopy(given))
+            object.__setattr__(self, name, _plain(getattr(self, name)))
+
+
+def _plain(value: Any) -> Any:
+    """Returns a deep copy with every Mapping in it as a dict."""
+    if isinstance(value, Mapping):
+        return {key: _plain(inner) for key, inner in value.items()}
+    if type(value) is list or type(value) is tuple:
+        return type(value)(_plain(inner) for inner in value)
+    return copy.deepcopy(value)
 
 
 def _frozen(value: Any) -> Any:
@@ -124,6 +139,8 @@ class _Held:
         general = _general.General(self.data, self.files)
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
+        # how its maker starts it at rest, for the warning of a drift
+        self.advice = "rest_mv the voltages that the cell settles at"
         rest = general.rest()
         self.soma_mv = float(rest[0])
         # the Rust side's cell, and the state that a run starts at
@@ -165,8 +182,7 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
             f"{A_CELL} starts away from its rest: with no input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            "start at rest, give rest_mv the voltages that the cell "
-            "settles at",
+            f"start at rest, give {held.advice}",
             _common.NotAtRestWarning,
         )
 
@@ -311,6 +327,7 @@ class _GeneralKind(models._Kind):
     cls = Cell
     silent_events = True  # the stimulus is a Multi's
     from_start = True  # a criterion is a height above the run's start
+    height_mv = SPIKE_MV
     lacks = {
         models._AXON: (
             f"{{fn}} needs a Multi: {A_CELL} has no Morphology to read "
@@ -392,4 +409,32 @@ class _GeneralKind(models._Kind):
         return {"input_node2": input_node2, "input_scaling": input_scaling}
 
 
+class _CellKind(_GeneralKind):
+    """msoaxon.Cell as a kind: the general cell of its sections."""
+
+    cls = _cell.Cell
+    lacks = {
+        ability: reason
+        for ability, reason in _GeneralKind.lacks.items()
+        if ability != models._PARTS  # its fields are plain data
+    }
+
+    def resolve(
+        self,
+        cell: Any,
+        mem: Any,
+        seen: dict[int, list[Any]],
+        uncalibrated: bool,
+    ) -> models._Resolved:
+        """The cell of its sections, checked and copied."""
+        data, files = _cell.built(cell)
+        own = Cell(data, files, cell.node, cell.tol)
+        resolved = super().resolve(own, mem, seen, uncalibrated)
+        resolved.kw[
+            "cell"
+        ].advice = 'the cell hold="offset", or the v0 that it settles at'
+        return resolved
+
+
 models._KINDS[KIND] = _GeneralKind()
+models._KINDS["cell"] = _CellKind()
