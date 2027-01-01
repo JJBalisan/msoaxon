@@ -786,6 +786,9 @@ def _fresh():
     synaptic._table.cache_clear()
     plotting.version.cache_clear()
     _watch._last = None
+    # the constants are compared in every tour, and not only in the first
+    # after another test file has set one and put it back
+    _watch._sealed = -1
     for kept in (multi._M_JAC, multi._STABILITY, two._STABILITY):
         kept.clear()
 
