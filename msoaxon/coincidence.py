@@ -3538,7 +3538,7 @@ def coincident_threshold(
     ~15, same guarantee.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delay: Time from the first EPSG onset to the second [ms]; negative:
             the second leads. The first starts at 5 ms and the run ends
             at 20 ms, so from -5 to below 15: the second EPSG has to
@@ -3570,7 +3570,9 @@ def coincident_threshold(
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
-        criterion: The spike criterion: axon - soma [mV], or a
+        criterion: The spike criterion [mV]: for a Multi and a Two axon -
+            soma, 10 if left out; for a msoaxon.Cell its node above the
+            voltage it had at the start of the run, 23.5 if left out. Or a
             Relative fraction of axon_spike_height().
         events: Drive with the "Events" stimulus instead of a pair: an
             event source (callable (delay, amp) -> tuple of
@@ -3674,7 +3676,7 @@ def coincident_threshold_curve(
     Scripts that call this in parallel need a __main__ guard.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays [ms].
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
@@ -3849,7 +3851,7 @@ def coincidence_window(
     (Two(): 0.8109 ms, as with the default).
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         margin: How far above the threshold the input is, as a fraction.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
@@ -3984,7 +3986,7 @@ def lowest_threshold(
     repeated around delay 0.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
         span: The delays searched are -span to +span [ms]. Without
@@ -4055,7 +4057,7 @@ def coincidence_window_edges(
     not beyond.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         margin: How far above the reference threshold the input is, as
             a fraction.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
@@ -4127,7 +4129,7 @@ def axon_spike_height(
     or a KLT block change the spike.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -4168,9 +4170,9 @@ def spike_criterion(
     """Turns a spike criterion into mV for this configuration.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
-        criterion: axon - soma [mV], or a Relative fraction of
-            axon_spike_height().
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
+        criterion: The height [mV] (see coincident_threshold()), or a
+            Relative fraction of axon_spike_height().
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -4374,7 +4376,7 @@ def spike_probability(
     source of your own, is moved to 0 ms (see Raises).
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays [ms].
         amp: The mean EPSG-pair amplitude.
         n_trials: Trials per delay.
@@ -4469,7 +4471,7 @@ def spiking_trials(
     that call this in parallel need a __main__ guard.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         event_lists: The trials' event tuples. The time the events start
             matters: a default Multi is still settling early in a run, so events
             before the usual 5 ms can give another answer.
@@ -4533,7 +4535,7 @@ def bilateral_spike_probability(
     same number whatever its peak, so this moves no other fibre's.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays of the second side [ms], signed.
         n_trials: Trials per delay and repeat.
         repeats: Independent repeats of the whole sweep, each a full set
@@ -4626,7 +4628,7 @@ def fibre_window(
     n_trials-trial experiment would report.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays of the second side [ms], signed and increasing.
         n_fibres: Fibres per side, 37 nS each unless g is given. The
             default 2 makes 4 fibres in all, Couchman et al 2010's
@@ -4720,7 +4722,7 @@ def itd_tuning(
     release_p, and peaking at g.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         itds: The ITDs [ms], increasing; -0.5 to 0.5 in 0.1 steps by
             default.
         n_trials: Trials per ITD.
@@ -4819,7 +4821,7 @@ def prepulse_coincident_thresholds(
     kinetics, at the pair's node; the search scales the pair only.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         pre_dts: The pre-pulse onsets relative to the pair [ms]
             (negative: before).
         g_pre: The pre-pulse peak [nS], not negative; the default is one

@@ -275,7 +275,7 @@ def soma_impedance(
     moved abs() of it by 2.8e-5 (relative) at most (#518).
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freq: Frequency [Hz].
         amp: Peak current [pA]; small enough to stay linear (the result
             moves by 1% from 20 to 80 pA). The result holds for small
@@ -374,7 +374,8 @@ def sine_threshold_current(
     """Finds the smallest rectified-sine train that fires [pA].
 
     Searches. The sine is on for `dur` ms from START and the run lasts
-    TAIL ms longer; a spike is cell.node rising FACTOR mV above the soma.
+    TAIL ms longer; a spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
     Near resonance the cell can fire in several ranges of the current;
     this is the lower edge of the lowest one found that is at least 0.1%
     wide. Narrower ranges can exist below it and are left out on purpose,
@@ -392,7 +393,7 @@ def sine_threshold_current(
     then too high; this is rare.
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freq: Frequency [Hz].
         dur: Train length [ms].
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
@@ -593,7 +594,7 @@ def epsg_train_threshold_conductance(
     then too high; this is rare.
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freq: Events per second [Hz].
         dur: Train length [ms].
         rel_tol: The relative tolerance of the threshold; above 1e-4 it
@@ -723,7 +724,7 @@ def best_frequency(
         fn: soma_impedance, sine_threshold_current or
             epsg_train_threshold_conductance, or a function of one's own
             that takes ``(cell, freq, **kw)``.
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freqs: The coarse frequencies, increasing [Hz].
         maximum: True to find the largest key(fn(...)), False the
             smallest.
@@ -976,7 +977,7 @@ def subthreshold_resonance_scan(
     at the lowest frequency, and one that is flat has a Q of 1.
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freqs: The coarse frequencies, increasing [Hz]; None is
             IMPEDANCE_FREQS.
         workers: Processes (see best_frequency).
@@ -1032,10 +1033,11 @@ def spike_resonance_scan(
     """Finds the sine frequency with the lowest firing threshold.
 
     Scans (many searches, in parallel) sine_threshold_current over
-    frequency; the spike is cell.node rising FACTOR mV above the soma.
+    frequency; the spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freqs: The coarse frequencies, increasing [Hz]; None is
             SINE_FREQS.
         workers: Processes (see best_frequency).
@@ -1085,10 +1087,11 @@ def epsg_resonance_scan(
     """Finds the EPSG-train rate with the lowest firing threshold.
 
     Scans (many searches, in parallel) epsg_train_threshold_conductance
-    over rate; the spike is cell.node rising FACTOR mV above the soma.
+    over rate; the spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
 
     Args:
-        cell: A models.Multi or models.Two.
+        cell: A Multi, a Two or a msoaxon.Cell.
         freqs: The coarse rates, increasing [Hz]; None is EPSG_RATES.
         workers: Processes (see best_frequency).
         executor: An existing process pool.

@@ -94,8 +94,8 @@ class Population:
         """Checks the cells, the fibres and the links.
 
         Args:
-            cells: The cells by name: each a Multi or a Two with its own
-                settings.
+            cells: The cells by name: each a Multi, a Two or a
+                msoaxon.Cell with its own settings.
             sides: The side of each cell, by the cell's name: any text,
                 for example "left" and "right".
             fibres: The input fibres (trains.Train). A link names a fibre
@@ -110,9 +110,9 @@ class Population:
                 link's source is no fibre or its target no cell, a link's
                 site is not a compartment of its target, or for a Multi
                 with node=1, which has no spike test.
-            TypeError: For a cell that is no Multi or Two, a fibre that
-                is no Train, a link that is no Link, or a side that is
-                not text.
+            TypeError: For a cell that is no Multi, Two or msoaxon.Cell, a
+                fibre that is no Train, a link that is no Link, or a side
+                that is not text.
         """
         self.cells = dict(cells)
         self.sides = dict(sides)
@@ -120,7 +120,8 @@ class Population:
         for name, cell in self.cells.items():
             if models._class_kind(cell) is None:
                 raise TypeError(
-                    f"cells must be Multi or Two, got {cell!r} for {name!r}"
+                    f"cells must be Multi, Two or Cell, got {cell!r} "
+                    f"for {name!r}"
                 )
         self.fibres = {}
         for fibre in fibres:

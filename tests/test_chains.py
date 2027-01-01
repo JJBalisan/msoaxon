@@ -249,7 +249,7 @@ def test_a_link_keeps_plain_numbers():
             "fibre",
         ),
         ({"a": Two()}, [("a", "a")], None, TypeError, "Link"),
-        ({"a": 3}, [], None, TypeError, "Multi, a Two or a Train"),
+        ({"a": 3}, [], None, TypeError, "Multi, a Two, a Cell or a Train"),
         ({"a": Multi(node=1)}, [], None, ValueError, "no spike test"),
         ({"a": Two()}, [], {"b": OWN}, ValueError, "no cell"),
         ({"a": Two()}, [], {"a": [5.0]}, TypeError, "Events"),
