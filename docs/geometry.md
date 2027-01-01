@@ -808,6 +808,15 @@ is not theirs:
   number of compartments cannot be told apart: pass the `morph` that the
   run used.
 
+The `initiation` functions read the order of an axon from the cell's
+connections, from the soma outwards, and not from the numbers. A chain
+numbered from its far end gives the same sites and fractions as the same
+chain numbered from the soma. The compartments labelled `"AIS"` and
+`"node"` must be on one path from the soma. If they are on more than one
+branch, the functions refuse the cell: give the compartments of a side
+branch labels of their own, such as `"branch node"`, and the main path is
+read alone.
+
 The numbers above are examples, not a published cell. `multi.tree`,
 `multi.compartments` and `multi.ROLES` are new in 2.2.0. They are among the
 names that stay until the next major version. `multi.cylinders` is new
