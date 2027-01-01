@@ -131,7 +131,11 @@ class Denied:
     def __init__(self, times, monkeypatch):
         self.left, self.real = times, _parts.pathlib.Path.open
         self.naps = []
-        monkeypatch.setattr(_parts.pathlib.Path, "open", self.open)
+
+        def opened(path, *args, **kw):  # a function: it is given the path
+            return self.open(path, *args, **kw)
+
+        monkeypatch.setattr(_parts.pathlib.Path, "open", opened)
         monkeypatch.setattr(_parts.time, "sleep", self.naps.append)
         monkeypatch.setattr(_parts.sys, "platform", "win32")
 
