@@ -1,0 +1,37 @@
+{
+  "format": "msoaxon-channel",
+  "version": 1,
+  "name": "kht_nabel_2019",
+  "ion": "k",
+  "source": "Nabel et al. 2019, Methods, Compartmental Modeling: constants.KHT_NABEL_2019 and KHT_TAU_NABEL_2019.",
+  "notes": "The time constant is one they assumed (they ran 0.8 and 1.5 ms and report 0.8's results).",
+  "default": "paper",
+  "versions": {
+    "paper": {
+      "gates": {
+        "p": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -44.9,
+            "slope_mv": -30.0
+          },
+          "tau_ms": {
+            "function": "constant",
+            "value": 0.8
+          }
+        }
+      },
+      "open": [
+        {
+          "weight": 1.0,
+          "powers": {
+            "p": 2
+          }
+        }
+      ]
+    }
+  }
+}

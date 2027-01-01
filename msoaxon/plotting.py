@@ -103,6 +103,7 @@ def _is_checkout(folder: pathlib.Path) -> bool:
     try:
         text = (folder / "pyproject.toml").read_text(encoding="utf-8")
     except OSError:
+        _checks.let_handlers_pass()
         return False
     return 'name = "msoaxon"' in text.splitlines()
 
@@ -162,6 +163,7 @@ def version() -> str:
                 if described:
                     return described
         except (OSError, ValueError, subprocess.SubprocessError):
+            _checks.let_handlers_pass()
             pass
     return f"msoaxon {_version.__version__}"
 

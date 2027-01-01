@@ -406,6 +406,7 @@ class _Part:
                         row["morph"] = self.shapes[row["morph"]]
                     failed = row["error"] is not None
                 except _UNREADABLE as e:
+                    _checks.let_handlers_pass()
                     raise _damaged(path) from e
                 if old and failed:
                     continue
@@ -455,6 +456,7 @@ def _save(
     try:
         payload = _json(_pack(row))
     except (TypeError, ValueError, RecursionError) as e:
+        _checks.let_handlers_pass()
         raise TypeError(f"the result of row {i}: {e}") from e
     if len(payload) > _LIMIT:
         raise ValueError(f"the result of row {i} is over 64 MiB when saved")
@@ -504,6 +506,7 @@ def _row(task: tuple[int, tuple, Any, str]) -> tuple[int, dict[str, Any]]:
     try:
         row = _batch._row(given, (Warning,))
     except Warning as e:
+        _checks.let_handlers_pass()
         raise ValueError(
             f"row {i} was not saved: a warning filter makes this warning an "
             f"error. Remove the filter. {type(e).__name__}: {e}"

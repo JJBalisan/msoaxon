@@ -35,7 +35,7 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 
-from msoaxon import _pages
+from msoaxon import _checks, _pages
 
 WATCHED = (
     "msoaxon.constants",
@@ -145,7 +145,7 @@ for _kind, _names in {
         "two._UNSTABLE_ABOVE _fast.RELEASES _fast.TYPE_CHECKING "
         "synaptic.CURRENT_E_REV multi._STABILITY_SIZE two._STABILITY_SIZE "
         "synaptic.GRID_ALLOWANCE multi._V0 multi.ALL_GATES synaptic.EPSG_NEAR "
-        "_fast._INTERFACE"
+        "_fast._INTERFACE synaptic._TABLE_TRIES"
     ),
 }.items():
     REFUSED.update(dict.fromkeys(_names.split(), _kind))
@@ -353,6 +353,7 @@ def _same(a: Any, b: Any) -> bool:
     try:
         return bool(_plain(a) == _plain(b))
     except TypeError:
+        _checks.let_handlers_pass()
         return False
 
 
@@ -439,6 +440,7 @@ def _named(module: str, name: str, value: Any) -> Any:
     try:
         return _plain(value)
     except TypeError as e:
+        _checks.let_handlers_pass()
         raise TypeError(f"{module}.{name}: {e}") from None
 
 
