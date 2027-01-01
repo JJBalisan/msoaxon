@@ -36,7 +36,7 @@ import numpy as np
 from scipy import optimize
 
 from msoaxon import _checks, _common, _parts, spiking
-from msoaxon._removed import register as _register
+from msoaxon._namespaces import register as _register
 
 _register(__name__)  # batch_part saves a Train
 

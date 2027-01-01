@@ -42,7 +42,7 @@ from msoaxon import (
     synaptic,
     trains,
 )
-from msoaxon._removed import register as _register
+from msoaxon._namespaces import register as _register
 
 _register(__name__)  # batch_part saves Rates
 
