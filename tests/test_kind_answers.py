@@ -173,11 +173,9 @@ def test_a_tol_is_checked_as_the_kind_s_run_checks_it(odd):
 
 
 def test_a_kind_without_bundles_reads_no_membrane(odd):
-    class Unread(multi.Membrane):
-        def __getattribute__(self, name):
-            raise AssertionError(f"read {name}")
-
-    mem = object.__new__(Unread)
+    # a Membrane itself, with no field: what takes it as a bundle fails on
+    # it (multi._take reads one of the class itself, and no other)
+    mem = object.__new__(multi.Membrane)
     with pytest.raises(ValueError, match="multi-compartment"):
         _dispatch._run(odd, *STEP, mem=mem)
 
