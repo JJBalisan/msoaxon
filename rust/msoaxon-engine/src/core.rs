@@ -767,7 +767,7 @@ impl Stim {
     /// Sets the amplitude, the run's `I`, as rebuilding the stimulus with
     /// it would; for a search, whose runs differ in nothing else. A
     /// stimulus without one (none, Synaptic) is an error.
-    fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
+    pub(crate) fn set_amp(&mut self, to: f64) -> Result<(), CoreError> {
         match self {
             Stim::Ramp { amp, .. }
             | Stim::Ramp2 { amp, .. }
@@ -784,7 +784,7 @@ impl Stim {
 
     /// Holds an event list's first `n` peaks under `set_amp`; any other
     /// stimulus is an error.
-    fn hold(&mut self, n: usize) -> Result<(), CoreError> {
+    pub(crate) fn hold(&mut self, n: usize) -> Result<(), CoreError> {
         match self {
             Stim::Events(e) => e.hold(n),
             _ => Err(CoreError::new("only Events can hold events")),
@@ -792,7 +792,7 @@ impl Stim {
     }
 
     /// The bounds this stimulus puts on the steps of the segment [t0, t1].
-    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+    pub(crate) fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
         let b = StepBound::NONE;
         match self {
             Stim::Sine {
@@ -819,7 +819,7 @@ impl Stim {
     /// stimulus with them would (`td = stop - start`); for a delay search or
     /// trials, whose runs differ in nothing else. Any other stimulus is an
     /// error.
-    fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
+    pub(crate) fn set_pair(&mut self, to: f64, stop: f64) -> Result<(), CoreError> {
         match self {
             Stim::EpsgPair { start, td, .. } | Stim::Bilateral { start, td, .. } => {
                 (*start, *td) = (to, stop - to);
@@ -1007,7 +1007,7 @@ impl Stim {
     /// the same on/off conditions; once per conductance input (so twice for
     /// a compartment two inputs share), never for a current that does not
     /// depend on V (ramp, ramp2, step, sine).
-    fn slopes(&self, t: f64, sa: &[f64], mut f: impl FnMut(usize, f64)) {
+    pub(crate) fn slopes(&self, t: f64, sa: &[f64], mut f: impl FnMut(usize, f64)) {
         match *self {
             Stim::None
             | Stim::Ramp { .. }
@@ -1914,7 +1914,7 @@ fn pattern_of(
 /// A list is tidied (sorted, each once) whenever it has doubled since it was
 /// last tidied, so the lists take no more than twice the pattern, however
 /// often the caller repeats an edge.
-fn tree_neighbours(
+pub(crate) fn tree_neighbours(
     n: usize,
     parent: &[usize],
     child: &[usize],

@@ -2,8 +2,8 @@
 //! each with its own list of channels, the channels read from data
 //! ([`crate::channel`]).
 //!
-//! Private to the engine. Nothing runs it yet: the solver needs its
-//! Jacobian (#617) and Python its binding (#618).
+//! Private to the engine. The solver runs it ([`Model`], with its exact
+//! Jacobian, #617), but only the tests build one: Python's binding is #618.
 //!
 //! # The state vector
 //!
@@ -39,10 +39,15 @@
 //! here: gates that are held, and a voltage shift or a rate factor per
 //! compartment. A channel with other numbers in some compartments is a
 //! second channel there.
-#![allow(dead_code)] // until the solver calls it (#617)
+#![allow(dead_code)] // until the binding builds one (#618)
 
 use crate::channel::{Columns, Gate};
-use crate::core::{check_len, copied, index, room, zeros, CoreError, Stim, StimSpec};
+use crate::core::{
+    check_len, copied, index, relax, room, tree_neighbours, zeros, CoreError, EventTable,
+    StepBound, Stim, StimSpec,
+};
+use crate::integrate::{self, Model};
+use diffsol::FaerSparseLU;
 use std::cell::RefCell;
 use std::ops::Range;
 
@@ -90,6 +95,8 @@ struct Channel {
     /// below `gates.len()` is that gate's block of the state; one above is
     /// a column of `powers`.
     terms: Vec<(f64, Vec<usize>)>,
+    /// The same terms as (gate, power)s, for the slopes.
+    open: Vec<(f64, Vec<(usize, i32)>)>,
     e: f64,
     at: Vec<usize>,
     g: Vec<f64>,
@@ -133,15 +140,18 @@ impl Channel {
         }
         let mut powers = room(MAX_ITEMS * MAX_ITEMS)?;
         let mut terms = room(open.len())?;
+        let mut pairs = room(open.len())?;
         for (weight, factors) in open {
             if !weight.is_finite() || factors.len() > MAX_ITEMS {
                 return Err(bad("a term of open has a finite weight and 0 to 8 powers"));
             }
             let mut list = room(factors.len())?;
+            let mut pair = room(factors.len())?;
             for &(gate, power) in factors {
                 if gate >= gates.len() || !(1..=MAX_ITEMS as u32).contains(&power) {
                     return Err(bad("a power of open is 1 to 8, of a gate of the channel"));
                 }
+                pair.push((gate, power as i32));
                 let wanted = (gate, f64::from(power));
                 list.push(match powers.iter().position(|p| *p == wanted) {
                     _ if power == 1 => gate,
@@ -153,11 +163,13 @@ impl Channel {
                 });
             }
             terms.push((*weight, list));
+            pairs.push((*weight, pair));
         }
         Ok(Channel {
             gates: built,
             powers,
             terms,
+            open: pairs,
             e: *e,
             at: places,
             g: copied(g)?,
@@ -180,7 +192,109 @@ struct Work {
     term: Vec<f64>,
     /// The columns of a channel's `powers`, one after the other.
     powers: Vec<f64>,
+    /// The slope of a channel's open fraction by each of its gates.
+    d_open: Vec<f64>,
     columns: Columns,
+}
+
+impl Work {
+    /// Room for `n` compartments, lists of up to `longest` compartments and
+    /// `powers` and `slopes` numbers of a channel's powers and slopes.
+    fn new(
+        n: usize,
+        events: bool,
+        [longest, powers, slopes]: [usize; 3],
+    ) -> Result<Self, CoreError> {
+        Ok(Work {
+            total: zeros(n)?,
+            axial: zeros(n)?,
+            density: zeros(if events { n } else { 0 })?,
+            v: zeros(longest)?,
+            open: zeros(longest)?,
+            term: zeros(longest)?,
+            powers: zeros(powers)?,
+            d_open: zeros(slopes)?,
+            columns: Columns::new(longest)?,
+        })
+    }
+}
+
+/// The Jacobian's pattern, and where its values go in it: worked out once.
+///
+/// Column-major, the columns and the rows of a column rising, each entry
+/// once. The column of a voltage has the voltages it is joined to (itself
+/// and its neighbours), then every gate of its compartment. The column of
+/// a gate has its compartment's voltage, then itself.
+#[derive(Clone, Debug)]
+struct Places {
+    /// Per compartment: itself and its neighbours, rising.
+    nbrs: Vec<Vec<usize>>,
+    /// Per compartment: its gates' places in the state, rising.
+    gates: Vec<Vec<usize>>,
+    /// (V_i, V_i) of each compartment.
+    diag: Vec<usize>,
+    /// Of each edge: (p, p), (p, c), (c, c) and (c, p).
+    edge: Vec<[usize; 4]>,
+    /// Of each gate, in the state's order: (gate, V). Its own column, (V,
+    /// gate) then (gate, gate), starts at `first + 2 k` for gate k.
+    gate_v: Vec<usize>,
+    /// Where the gates' columns start: the entries of the voltages' columns.
+    first: usize,
+}
+
+impl Places {
+    fn new(
+        n: usize,
+        nstates: usize,
+        parent: &[usize],
+        child: &[usize],
+        channels: &[Channel],
+    ) -> Result<Self, CoreError> {
+        let nbrs = tree_neighbours(n, parent, child)?;
+        let mut gates: Vec<Vec<usize>> = room(n)?;
+        gates.resize_with(n, Vec::new);
+        for ch in channels {
+            for k in 0..ch.gates.len() {
+                for (j, &i) in ch.at.iter().enumerate() {
+                    let place = ch.start + k * ch.at.len() + j;
+                    integrate::put(&mut gates[i], place).map_err(CoreError::Other)?;
+                }
+            }
+        }
+        let (mut start, mut first) = (room(n)?, 0);
+        for (nb, gates) in nbrs.iter().zip(&gates) {
+            start.push(first);
+            first += nb.len() + gates.len();
+        }
+        let at = |r: usize, j: usize| {
+            let row = nbrs[j].binary_search(&r);
+            row.map(|row| start[j] + row)
+                .map_err(|_| bad("an edge is not in the Jacobian's pattern"))
+        };
+        let mut diag = room(n)?;
+        for i in 0..n {
+            diag.push(at(i, i)?);
+        }
+        let mut edge = room(parent.len())?;
+        for (&p, &c) in parent.iter().zip(child) {
+            edge.push([at(p, p)?, at(p, c)?, at(c, c)?, at(c, p)?]);
+        }
+        let mut gate_v: Vec<usize> = room(nstates - n)?;
+        gate_v.resize(nstates - n, 0);
+        for (j, list) in gates.iter().enumerate() {
+            for (row, &place) in list.iter().enumerate() {
+                gate_v[place - n] = start[j] + nbrs[j].len() + row;
+            }
+        }
+        Ok(Places {
+            nbrs,
+            gates,
+            diag,
+            edge,
+            gate_v,
+            first,
+        })
+    }
 }
 
 /// The right-hand side of a general cell: f(t, x) -> dx/dt.
@@ -197,6 +311,9 @@ pub(crate) struct GeneralRhs {
     parent: Vec<usize>,
     child: Vec<usize>,
     stim: Stim,
+    places: Places,
+    /// The sizes of `work`, for a copy's.
+    sizes: [usize; 3],
     /// Borrowed for the length of one call, by that call alone.
     work: RefCell<Work>,
 }
@@ -234,7 +351,7 @@ impl GeneralRhs {
         };
         let (parent, child) = (ends("parent", &parent)?, ends("child", &child)?);
         let mut built = room(channels.len())?;
-        let (mut nstates, mut longest, mut most) = (n, 0, 0);
+        let (mut nstates, mut longest, mut most, mut slopes) = (n, 0, 0, 0);
         for (place, spec) in channels.iter().enumerate() {
             let channel = Channel::new(spec, n, nstates)
                 .map_err(|e| bad(&format!("channel {place}: {}", e.into_message())))?;
@@ -242,19 +359,13 @@ impl GeneralRhs {
             nstates += channel.gates.len() * len;
             longest = longest.max(len);
             most = most.max(channel.powers.len() * len);
+            slopes = slopes.max(channel.gates.len() * len);
             built.push(channel);
         }
         let stim = Stim::new(spec, n)?;
-        let work = Work {
-            total: zeros(n)?,
-            axial: zeros(n)?,
-            density: zeros(if stim.sums_events() { n } else { 0 })?,
-            v: zeros(longest)?,
-            open: zeros(longest)?,
-            term: zeros(longest)?,
-            powers: zeros(most)?,
-            columns: Columns::new(longest)?,
-        };
+        let sizes = [longest, most, slopes];
+        let work = Work::new(n, stim.sums_events(), sizes)?;
+        let places = Places::new(n, nstates, &parent, &child, &built)?;
         Ok(GeneralRhs {
             n,
             nstates,
@@ -267,8 +378,185 @@ impl GeneralRhs {
             parent,
             child,
             stim,
+            places,
+            sizes,
             work: RefCell::new(work),
         })
+    }
+
+    /// A copy, or `no_memory`'s error where `clone` would end the process:
+    /// every list of the caller's size is asked for with a check. The work
+    /// space is made anew.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        let lists = |lists: &[Vec<usize>]| {
+            let mut out = room(lists.len())?;
+            for list in lists {
+                out.push(copied(list)?);
+            }
+            Ok::<_, CoreError>(out)
+        };
+        let mut channels = room(self.channels.len())?;
+        for ch in &self.channels {
+            // the gates and the terms are a channel's own, at most 8 each
+            channels.push(Channel {
+                gates: ch.gates.clone(),
+                powers: ch.powers.clone(),
+                terms: ch.terms.clone(),
+                open: ch.open.clone(),
+                e: ch.e,
+                at: copied(&ch.at)?,
+                g: copied(&ch.g)?,
+                start: ch.start,
+            });
+        }
+        let places = &self.places;
+        Ok(GeneralRhs {
+            n: self.n,
+            nstates: self.nstates,
+            channels,
+            g_lk: copied(&self.g_lk)?,
+            vlk: copied(&self.vlk)?,
+            cap: copied(&self.cap)?,
+            sa: copied(&self.sa)?,
+            g_ax: copied(&self.g_ax)?,
+            parent: copied(&self.parent)?,
+            child: copied(&self.child)?,
+            stim: self.stim.try_clone()?,
+            places: Places {
+                nbrs: lists(&places.nbrs)?,
+                gates: lists(&places.gates)?,
+                diag: copied(&places.diag)?,
+                edge: copied(&places.edge)?,
+                gate_v: copied(&places.gate_v)?,
+                first: places.first,
+            },
+            sizes: self.sizes,
+            work: RefCell::new(Work::new(self.n, self.stim.sums_events(), self.sizes)?),
+        })
+    }
+
+    /// The Jacobian's pattern (rows, columns): see [`Places`].
+    fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+        let (mut rows, mut cols) = (Vec::new(), Vec::new());
+        let mut add = |r: usize, c: usize| {
+            integrate::put(&mut rows, r).map_err(CoreError::Other)?;
+            integrate::put(&mut cols, c).map_err(CoreError::Other)
+        };
+        let places = &self.places;
+        for (j, (nb, gates)) in places.nbrs.iter().zip(&places.gates).enumerate() {
+            for &r in nb.iter().chain(gates) {
+                add(r, j)?;
+            }
+        }
+        for ch in &self.channels {
+            for k in 0..ch.gates.len() {
+                for (j, &i) in ch.at.iter().enumerate() {
+                    let gate = ch.start + k * ch.at.len() + j;
+                    add(i, gate)?;
+                    add(gate, gate)?;
+                }
+            }
+        }
+        Ok((rows, cols))
+    }
+
+    /// Writes the Jacobian's values at (t, x) into `out`, in the order of
+    /// [`pattern`](Self::pattern): exact derivatives of
+    /// [`eval`](Self::eval)'s expressions, a column of compartments at a
+    /// time. A power of a gate is by multiplication here, as in `MultiRhs`.
+    fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        let n = self.n;
+        let v = &x[..n];
+        let places = &self.places;
+        assert_eq!(
+            out.len(),
+            places.first + 2 * (self.nstates - n),
+            "out is not the pattern's length"
+        );
+        out.fill(0.0);
+        let Work {
+            total,
+            v: here,
+            open,
+            term,
+            d_open,
+            columns,
+            ..
+        } = &mut *self.work.borrow_mut();
+        // the conductance of each compartment: the leak's, then the channels'
+        total.copy_from_slice(&self.g_lk);
+        for ch in &self.channels {
+            let (len, count) = (ch.at.len(), ch.gates.len());
+            if len == 0 {
+                continue;
+            }
+            let gates = &x[ch.start..ch.start + count * len];
+            let (open, term) = (&mut open[..len], &mut term[..len]);
+            let d_open = &mut d_open[..count * len];
+            open.fill(0.0);
+            d_open.fill(0.0);
+            for (weight, factors) in &ch.open {
+                // the term itself, then its slope by each of its factors:
+                // that factor's gate^p is p gate^(p - 1) there
+                for by in std::iter::once(None).chain((0..factors.len()).map(Some)) {
+                    term.fill(*weight);
+                    for (place, &(gate, power)) in factors.iter().enumerate() {
+                        let each = term.iter_mut().zip(&gates[gate * len..(gate + 1) * len]);
+                        if by == Some(place) {
+                            let p = f64::from(power);
+                            each.for_each(|(t, x)| *t *= p * x.powi(power - 1));
+                        } else {
+                            each.for_each(|(t, x)| *t *= x.powi(power));
+                        }
+                    }
+                    let sum = match by {
+                        None => &mut *open,
+                        Some(place) => {
+                            let gate = factors[place].0;
+                            &mut d_open[gate * len..(gate + 1) * len]
+                        }
+                    };
+                    sum.iter_mut().zip(&*term).for_each(|(s, t)| *s += t);
+                }
+            }
+            let here = &mut here[..len];
+            for ((here, &i), (g, open)) in here.iter_mut().zip(&ch.at).zip(ch.g.iter().zip(&*open))
+            {
+                *here = v[i];
+                total[i] += g * open;
+            }
+            for (k, gate) in ch.gates.iter().enumerate() {
+                gate.slopes(here, columns);
+                let block = k * len..(k + 1) * len;
+                let first = ch.start + block.start - n;
+                let (gate, d_open) = (&gates[block.clone()], &d_open[block]);
+                for (j, &i) in ch.at.iter().enumerate() {
+                    let col = places.first + 2 * (first + j);
+                    out[col] = -ch.g[j] * d_open[j] * (here[j] - ch.e) / self.cap[i];
+                    let (inf, tau) = (columns.inf[j], columns.tau[j]);
+                    let (dv, dx) = relax(inf, columns.d_inf[j], gate[j], tau, columns.d_tau[j]);
+                    out[places.gate_v[first + j]] = dv;
+                    out[col + 1] = dx;
+                }
+            }
+        }
+        for ((&at, g), cap) in places.diag.iter().zip(&*total).zip(&self.cap) {
+            out[at] -= g / cap;
+        }
+        self.stim.slopes(t, &self.sa, |k, s| {
+            out[places.diag[k]] -= s / self.cap[k];
+        });
+        // an edge adds -g_ax to d axial_r / dV_r and +g_ax to d axial_r /
+        // dV_o at both its ends r (o the other end), as in `MultiRhs`
+        for (e, (&pa, &ch)) in self.parent.iter().zip(&self.child).enumerate() {
+            let g = self.g_ax[e] * 1e9;
+            let [pp, pc, cc, cp] = places.edge[e];
+            for (r, own, other) in [(pa, pp, pc), (ch, cc, cp)] {
+                let gr = g / self.sa[r] / self.cap[r];
+                out[own] -= gr;
+                out[other] += gr;
+            }
+        }
     }
 
     /// The number of compartments.
@@ -380,6 +668,53 @@ impl GeneralRhs {
     }
 }
 
+/// The solver's view of the cell. Its Newton matrix goes to faer's sparse
+/// LU, the engine's general solver: the tree solver of `MultiRhs` is for six
+/// to eight gates in every compartment, which a general cell need not have.
+impl Model for GeneralRhs {
+    type Ls = FaerSparseLU<f64>;
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        GeneralRhs::try_clone(self)
+    }
+    fn nstates(&self) -> usize {
+        self.nstates
+    }
+    fn nv(&self) -> usize {
+        self.n
+    }
+    fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        GeneralRhs::eval(self, t, x, out);
+    }
+    fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        GeneralRhs::eval_v(self, t, x, dv);
+    }
+    fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        GeneralRhs::jacobian(self, t, x, out);
+    }
+    fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
+        GeneralRhs::pattern(self)
+    }
+    fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
+        self.stim.set_amp(amp)
+    }
+    fn set_pair(&mut self, start: f64, stop: f64) -> Result<(), CoreError> {
+        self.stim.set_pair(start, stop)
+    }
+    fn hold_events(&mut self, n: usize) -> Result<(), CoreError> {
+        self.stim.hold(n)
+    }
+    fn set_events(&mut self, table: &EventTable) -> Result<(), CoreError> {
+        let n = self.n;
+        match &mut self.stim {
+            Stim::Events(e) => e.set_table(table, |i| index("events k", i, n)),
+            _ => Err(bad("this stimulus is not \"Events\"")),
+        }
+    }
+    fn step_bound(&self, t0: f64, t1: f64) -> StepBound {
+        self.stim.step_bound(t0, t1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,7 +725,7 @@ mod tests {
     use crate::two_gate_h::TwoGateH;
 
     /// An EPSG pair into the soma, on from 5 ms.
-    fn spec() -> StimSpec {
+    pub(super) fn spec() -> StimSpec {
         StimSpec {
             stim_type: "EPSGpair".to_string(),
             start: 5.0,
@@ -406,7 +741,11 @@ mod tests {
     /// With `everywhere`, every compartment has every channel, so every
     /// gate of `MultiRhs` exists; else a compartment has a channel only
     /// where its density is not 0.
-    fn general(params: &Params, h: Option<TwoGateH>, everywhere: bool) -> (CellSpec, Vec<usize>) {
+    pub(super) fn general(
+        params: &Params,
+        h: Option<TwoGateH>,
+        everywhere: bool,
+    ) -> (CellSpec, Vec<usize>) {
         let c = &params.gating;
         let n = params.cap.len();
         let (mut channels, mut blocks) = (Vec::new(), Vec::new());
@@ -476,16 +815,26 @@ mod tests {
 
     /// A cell of `MultiRhs` and the same as a general cell, with the place
     /// in `MultiRhs`'s state of each number of the general cell's.
-    struct Pair {
-        multi: MultiRhs,
-        general: GeneralRhs,
-        from: Vec<usize>,
+    pub(super) struct Pair {
+        pub(super) multi: MultiRhs,
+        pub(super) general: GeneralRhs,
+        pub(super) from: Vec<usize>,
     }
 
-    fn pair(params: Params, h: Option<TwoGateH>, everywhere: bool) -> Pair {
+    pub(super) fn pair(params: Params, h: Option<TwoGateH>, everywhere: bool) -> Pair {
+        pair_with(params, h, everywhere, &spec())
+    }
+
+    /// [`pair`] with the stimulus of `spec`.
+    pub(super) fn pair_with(
+        params: Params,
+        h: Option<TwoGateH>,
+        everywhere: bool,
+        spec: &StimSpec,
+    ) -> Pair {
         let (cell, blocks) = general(&params, h, everywhere);
-        let multi = MultiRhs::new(params, &spec()).unwrap().with_two_gate_h(h);
-        let general = GeneralRhs::new(cell, &spec()).unwrap();
+        let multi = MultiRhs::new(params, spec).unwrap().with_two_gate_h(h);
+        let general = GeneralRhs::new(cell, spec).unwrap();
         let n = multi.n();
         let mut from: Vec<usize> = (0..n).collect();
         let mut blocks = blocks.iter();
@@ -505,7 +854,7 @@ mod tests {
 
     /// A state of chance of `MultiRhs`, -120 to +60 mV and gates from 0 to
     /// 1, and the same state of the general cell.
-    fn states(pair: &Pair, rng: &mut Rng) -> (Vec<f64>, Vec<f64>) {
+    pub(super) fn states(pair: &Pair, rng: &mut Rng) -> (Vec<f64>, Vec<f64>) {
         let n = pair.multi.n();
         let x: Vec<f64> = (0..pair.multi.nstates())
             .map(|i| match i < n {
@@ -550,7 +899,7 @@ mod tests {
     }
 
     /// `model_params` with an M current where its KLT current was.
-    fn m_for_klt() -> Params {
+    pub(super) fn m_for_klt() -> Params {
         let base = model_params();
         Params {
             g_m: Some(base.g_klt.clone()),
@@ -720,6 +1069,507 @@ mod tests {
             ("every gate", &mut every),
             ("gates that exist", &mut existing),
         ] {
+            let [low, median, high] = quartiles(ratios).map(|r| 100.0 * (r - 1.0));
+            println!("general cell, {name}: {median:+.1}% [{low:+.1}, {high:+.1}]");
+        }
+    }
+}
+
+/// The Jacobian and the solver's runs (#617).
+#[cfg(test)]
+mod solver_tests {
+    use super::tests::{m_for_klt, pair, pair_with, spec, states, Pair};
+    use super::*;
+    use crate::channel::tests::Rng;
+    use crate::core::tests::model_params;
+    use crate::core::Params;
+    use crate::integrate::{Events, Integrator, Run, Spike, H0, STOPPED};
+    use crate::two_gate_h::tests::khurana;
+    use crate::two_gate_h::TwoGateH;
+    use std::collections::HashMap;
+
+    type Cell = (&'static str, fn() -> Params, Option<TwoGateH>, bool);
+
+    /// The cells of the equations' tests: a name, the numbers, the two-gate
+    /// h current if any, and whether every compartment has every channel.
+    fn cells() -> [Cell; 5] {
+        [
+            ("the default cell", model_params, None, true),
+            ("h of two gates", model_params, Some(khurana()), true),
+            ("M in place of KLT", m_for_klt, None, false),
+            ("lists that differ", model_params, None, false),
+            ("both, lists that differ", m_for_klt, Some(khurana()), false),
+        ]
+    }
+
+    /// States at the hard points: every voltage at a linoid's zero point,
+    /// at an end of the files' range or at a midpoint, every gate shut,
+    /// open or half open.
+    fn hard(pair: &Pair) -> Vec<(Vec<f64>, Vec<f64>)> {
+        let n = pair.multi.n();
+        let mut out = Vec::new();
+        for v in [-30.0, -60.0, -59.0, -80.4, -200.0, 100.0] {
+            for gate in [0.0, 0.5, 1.0] {
+                let x: Vec<f64> = (0..pair.multi.nstates())
+                    .map(|i| if i < n { v } else { gate })
+                    .collect();
+                let y = pair.from.iter().map(|&k| x[k]).collect();
+                out.push((x, y));
+            }
+        }
+        out
+    }
+
+    /// The largest difference of the general cell's Jacobian from
+    /// `MultiRhs`'s at one state, as a share of the largest value of its
+    /// block there: a block is the entries of one kind of row (the
+    /// voltages, or a gate of `MultiRhs`) by one kind of column.
+    fn off_multi(pair: &Pair, t: f64, x: &[f64], y: &[f64]) -> f64 {
+        let n = pair.multi.n();
+        let kinds = pair.multi.nstates() / n;
+        let (rows, cols) = pair.multi.pattern().unwrap();
+        let mut values = vec![0.0; rows.len()];
+        pair.multi.jacobian(t, x, &mut values);
+        let mut top = vec![0.0f64; kinds * kinds];
+        let mut want = HashMap::new();
+        for ((&r, &c), &value) in rows.iter().zip(&cols).zip(&values) {
+            let block = &mut top[r / n * kinds + c / n];
+            *block = block.max(value.abs());
+            want.insert((r, c), value);
+        }
+        let (rows, cols) = pair.general.pattern().unwrap();
+        let mut got = vec![0.0; rows.len()];
+        pair.general.jacobian(t, y, &mut got);
+        let mut worst = 0.0f64;
+        for ((&r, &c), &got) in rows.iter().zip(&cols).zip(&got) {
+            let (r, c) = (pair.from[r], pair.from[c]);
+            assert!(got.is_finite(), "({r}, {c})");
+            let off = (got - want[&(r, c)]).abs();
+            if off > 0.0 {
+                worst = worst.max(off / top[r / n * kinds + c / n]);
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn the_jacobian_is_that_of_multi_rhs() {
+        for (name, params, h, everywhere) in cells() {
+            let pair = pair(params(), h, everywhere);
+            let mut rng = Rng(617);
+            let mut worst = 0.0f64;
+            for _ in 0..500 {
+                let (x, y) = states(&pair, &mut rng);
+                worst = worst.max(off_multi(&pair, 4.9 + 1.2 * rng.next(), &x, &y));
+            }
+            let mut at_hard = 0.0f64;
+            for (x, y) in hard(&pair) {
+                at_hard = at_hard.max(off_multi(&pair, 5.1, &x, &y));
+            }
+            println!("{name}: {worst:e}, at the hard points {at_hard:e}");
+            // `MultiRhs`'s slope of the M current's gate loses digits
+            // beside its removable point (V = -30 mV): 0.0004 mV from it,
+            // it is 2.5e-12 off a value of 60 digits, and the general
+            // cell's is right to 16 digits.
+            let limit = if name.contains("M in") { 1e-11 } else { 1e-12 };
+            assert!(worst.max(at_hard) <= limit, "{name}");
+        }
+    }
+
+    /// The largest difference of the Jacobian from central differences of
+    /// the equations at one state, as a share of the largest entry of its
+    /// row: an entry is as uncertain as its row's derivative is large. An
+    /// entry that the pattern does not have must be 0.
+    fn off_differences(rhs: &GeneralRhs, t: f64, y: &[f64]) -> f64 {
+        let ns = rhs.nstates();
+        let (rows, cols) = rhs.pattern().unwrap();
+        let mut values = vec![0.0; rows.len()];
+        rhs.jacobian(t, y, &mut values);
+        let mut top = vec![0.0f64; ns];
+        let mut jac = HashMap::new();
+        for ((&r, &c), &value) in rows.iter().zip(&cols).zip(&values) {
+            top[r] = top[r].max(value.abs());
+            jac.insert((r, c), value);
+        }
+        let (mut up, mut down) = (vec![0.0; ns], vec![0.0; ns]);
+        let mut moved = y.to_vec();
+        let mut worst = 0.0f64;
+        for c in 0..ns {
+            let step = 1e-6 * y[c].abs().max(1.0);
+            moved[c] = y[c] + step;
+            rhs.eval(t, &moved, &mut up);
+            moved[c] = y[c] - step;
+            rhs.eval(t, &moved, &mut down);
+            moved[c] = y[c];
+            for r in 0..ns {
+                let fd = (up[r] - down[r]) / (2.0 * step);
+                match jac.get(&(r, c)) {
+                    Some(value) => worst = worst.max((fd - value).abs() / top[r]),
+                    None => assert_eq!(fd, 0.0, "({r}, {c}) is not in the pattern"),
+                }
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn the_jacobian_is_that_of_finite_differences() {
+        for (name, params, h, everywhere) in cells() {
+            let pair = pair(params(), h, everywhere);
+            let mut rng = Rng(617);
+            let mut worst = 0.0f64;
+            for _ in 0..5 {
+                let (_, y) = states(&pair, &mut rng);
+                worst = worst.max(off_differences(&pair.general, 5.1, &y));
+            }
+            let mut at_hard = 0.0f64;
+            for (_, y) in hard(&pair) {
+                at_hard = at_hard.max(off_differences(&pair.general, 5.1, &y));
+            }
+            println!("{name}: {worst:e}, at the hard points {at_hard:e}");
+            assert!(worst.max(at_hard) <= 1e-6, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_pattern_is_column_major_with_each_entry_once() {
+        for (name, params, h, everywhere) in cells() {
+            let rhs = pair(params(), h, everywhere).general;
+            let (rows, cols) = rhs.pattern().unwrap();
+            let entries: Vec<_> = cols.iter().zip(&rows).collect();
+            assert!(entries.windows(2).all(|w| w[0] < w[1]), "{name}");
+            let (n, ns) = (rhs.n(), rhs.nstates());
+            assert!(rows.iter().chain(&cols).all(|&i| i < ns), "{name}");
+            // a chain: 3 n - 2 entries among the voltages, 3 per gate
+            assert_eq!(rows.len(), 3 * n - 2 + 3 * (ns - n), "{name}");
+        }
+    }
+
+    /// The numbers of msoaxon's 45-compartment cell, as Python hands them
+    /// to `MultiRhs` (2.0.0rc2; from the record of #614's trial): the soma,
+    /// two compartments of the initial segment, then 21 internodes and
+    /// nodes. The constants of the gates are `model_params`'s.
+    fn todays_params() -> Params {
+        let by = |head: [f64; 3], internode: f64, node: f64| -> Vec<f64> {
+            (0..45)
+                .map(|i| match i {
+                    0..=2 => head[i],
+                    _ if i % 2 == 1 => internode,
+                    _ => node,
+                })
+                .collect()
+        };
+        let mut g_ax = vec![6.7746423757609615e-09; 44];
+        g_ax[..3].copy_from_slice(&[
+            2.0736552867059933e-07,
+            5.1479737731422824e-08,
+            6.220353454107791e-09,
+        ]);
+        Params {
+            g_na: by([0.2, 4.0, 4.0], 0.0, 4.0),
+            g_kht: by([0.1, 0.0, 0.0], 0.0, 0.0),
+            g_klt: by([1.55; 3], 0.0, 1.55),
+            g_h: by([0.02; 3], 0.0, 0.0),
+            g_lk: by([0.0005; 3], 0.0002, 0.05),
+            vlk: vec![-68.0; 45],
+            na_vhalf: vec![62.5; 45],
+            cap: by([0.008; 3], 0.0001, 0.008),
+            sa: by(
+                [8750.0, 36.14115885672254, 20.734511513692635],
+                207.34511513692635,
+                2.0734511513692637,
+            ),
+            g_ax,
+            ..model_params()
+        }
+    }
+
+    /// Today's cell with an M current where its KLT current was.
+    fn todays_m_for_klt() -> Params {
+        let base = todays_params();
+        Params {
+            g_m: Some(base.g_klt.clone()),
+            g_klt: vec![0.0; 45],
+            ..base
+        }
+    }
+
+    /// The tolerances and the step limit [ms] of msoaxon's own runs.
+    const TOLS: (f64, f64, f64) = (1e-8, 1e-8, 2.0);
+    /// A step of current into the soma from 5 to 15 ms, and the run's cuts.
+    const EDGES: [f64; 4] = [0.0, 5.0, 15.0, 20.0];
+
+    fn step(amp: f64) -> StimSpec {
+        StimSpec {
+            stim_type: "step".to_string(),
+            start: 5.0,
+            stop: 15.0,
+            amp,
+            ..StimSpec::default()
+        }
+    }
+
+    /// Both cells with a step of `amp` [pA], and the state they rest in:
+    /// `MultiRhs`'s after 3 s without input, which both start from.
+    fn at_rest(cell: &Cell, amp: f64) -> (Pair, Vec<f64>) {
+        let (_, params, h, everywhere) = *cell;
+        let quiet = pair_with(params(), h, everywhere, &StimSpec::default());
+        let n = quiet.multi.n();
+        let start: Vec<f64> = (0..quiet.multi.nstates())
+            .map(|i| if i < n { -68.0 } else { 0.5 })
+            .collect();
+        let mut it = Integrator::new(quiet.multi).unwrap();
+        let (rtol, atol, _) = TOLS;
+        let free = Events::default();
+        let run = it.run(&start, 0.0, 3000.0, rtol, atol, 2.0, H0, &free);
+        let run = run.unwrap();
+        let rest = run.y[run.y.len() - start.len()..].to_vec();
+        (pair_with(params(), h, everywhere, &step(amp)), rest)
+    }
+
+    /// The voltages of a run of [0, 20] ms every 0.01 ms, compartment by
+    /// compartment. Between two rows it is the cubic through their
+    /// voltages and slopes; `slopes` gives the derivatives of a state, and
+    /// is asked at the middle time, as a step's current jumps at a cut.
+    fn traces(run: &Run, n: usize, slopes: impl Fn(f64, &[f64], &mut [f64])) -> Vec<f64> {
+        let ns = run.y.len() / run.t.len();
+        let row = |i: usize| &run.y[i * ns..(i + 1) * ns];
+        let (mut d0, mut d1) = (vec![0.0; ns], vec![0.0; ns]);
+        let mut at = usize::MAX;
+        let mut out = Vec::with_capacity(2001 * n);
+        for step in 0..=2000 {
+            let t = 0.01 * step as f64;
+            let i = run.t.partition_point(|&s| s < t).clamp(1, run.t.len() - 1);
+            let (t0, h) = (run.t[i - 1], run.t[i] - run.t[i - 1]);
+            if i != at {
+                slopes(t0 + 0.5 * h, row(i - 1), &mut d0);
+                slopes(t0 + 0.5 * h, row(i), &mut d1);
+                at = i;
+            }
+            let s = if h > 0.0 { (t - t0) / h } else { 1.0 };
+            let (s2, s3) = (s * s, s * s * s);
+            for k in 0..n {
+                out.push(
+                    (2.0 * s3 - 3.0 * s2 + 1.0) * row(i - 1)[k]
+                        + (s3 - 2.0 * s2 + s) * h * d0[k]
+                        + (3.0 * s2 - 2.0 * s3) * row(i)[k]
+                        + (s3 - s2) * h * d1[k],
+                );
+            }
+        }
+        out
+    }
+
+    /// The largest difference of two sets of traces [mV].
+    fn apart(a: &[f64], b: &[f64]) -> f64 {
+        let off = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+        off.fold(0.0, f64::max)
+    }
+
+    /// The traces of a run of [0, 20] ms from rest with `tol` as both
+    /// tolerances, and its number of rows: of `MultiRhs`, or of the
+    /// general cell.
+    fn traced(pair: &Pair, rest: &[f64], tol: f64, general: bool) -> (Vec<f64>, usize) {
+        let free = Events::default();
+        let n = pair.multi.n();
+        let run = if general {
+            let y0: Vec<f64> = pair.from.iter().map(|&k| rest[k]).collect();
+            let mut it = Integrator::new(pair.general.try_clone().unwrap()).unwrap();
+            it.run_segments(&y0, &EDGES, tol, tol, TOLS.2, H0, &free)
+        } else {
+            let mut it = Integrator::new(pair.multi.clone()).unwrap();
+            it.run_segments(rest, &EDGES, tol, tol, TOLS.2, H0, &free)
+        };
+        let run = run.unwrap();
+        let traces = if general {
+            traces(&run, n, |t, y, out| pair.general.eval(t, y, out))
+        } else {
+            traces(&run, n, |t, x, out| pair.multi.eval(t, x, out))
+        };
+        (traces, run.t.len())
+    }
+
+    fn todays_cells() -> [Cell; 5] {
+        [
+            ("today's cell, every gate", todays_params, None, true),
+            ("today's cell, gates that exist", todays_params, None, false),
+            ("h of two gates", todays_params, Some(khurana()), true),
+            ("M in place of KLT", todays_m_for_klt, None, false),
+            (
+                "both, lists that differ",
+                todays_m_for_klt,
+                Some(khurana()),
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_full_run_is_that_of_multi_rhs() {
+        for cell in todays_cells() {
+            // [pA]: below the threshold of every cell, and above it
+            for amp in [2000.0, 8000.0] {
+                let (pair, rest) = at_rest(&cell, amp);
+                let (want, rows) = traced(&pair, &rest, TOLS.0, false);
+                let (got, rows_got) = traced(&pair, &rest, TOLS.0, true);
+                let (exact, _) = traced(&pair, &rest, 1e-11, false);
+                let top = want.iter().fold(f64::MIN, |top, &v| top.max(v));
+                let (off, own) = (apart(&got, &want), apart(&want, &exact));
+                let from_exact = apart(&got, &exact);
+                println!(
+                    "{}, {amp} pA: highest voltage {top:.1} mV; {rows} and \
+                     {rows_got} rows; the traces are {off:.1e} mV apart; from a \
+                     run at 1e-11, MultiRhs is {own:.1e} mV and the general \
+                     cell {from_exact:.1e} mV",
+                    cell.0
+                );
+                assert_eq!(top > 0.0, amp > 5000.0, "{} {amp}", cell.0);
+                // the tolerance explains it: the general cell is as near
+                // to the exact run as `MultiRhs` is
+                assert!(from_exact <= 2.0 * own, "{} {amp}", cell.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_threshold_search_finds_multi_rhs_s_threshold() {
+        let cell = todays_cells()[1];
+        let (pair, rest) = at_rest(&cell, 0.0);
+        let y0: Vec<f64> = pair.from.iter().map(|&k| rest[k]).collect();
+        let events = Events {
+            spike: Some(Spike {
+                axon_col: 2,
+                factor: 30.0,
+            }),
+            settled: None,
+        };
+        let search = (15000.0, 1.0);
+        let mut multi = Integrator::new(pair.multi).unwrap();
+        let mut general = Integrator::new(pair.general).unwrap();
+        let want = multi.halving(&rest, &EDGES[1..], TOLS, &events, search);
+        let got = general.halving(&y0, &EDGES[1..], TOLS, &events, search);
+        println!("thresholds: {want:?} and {got:?} pA");
+        assert_eq!(got, want);
+        assert!(want.is_ok_and(|amp| amp > 3000.0 && amp < 5000.0));
+    }
+
+    #[test]
+    fn stops_and_errors_are_those_of_multi_rhs_and_never_a_panic() {
+        let (pair, rest) = at_rest(&todays_cells()[1], 8000.0);
+        let y0: Vec<f64> = pair.from.iter().map(|&k| rest[k]).collect();
+        let (n, ns) = (pair.general.n(), pair.general.nstates());
+        let free = Events::default();
+        let mut multi = Integrator::new(pair.multi.clone()).unwrap();
+        let mut general = Integrator::new(pair.general.try_clone().unwrap()).unwrap();
+        // the caller's stop, before the first step
+        let mut stopped = Integrator::new(pair.general).unwrap().with_stop(|| true);
+        let run = stopped.run_segments(&y0, &EDGES, 1e-8, 1e-8, 2.0, H0, &free);
+        assert_eq!(run, Err((0.0, 5.0, CoreError::Other(STOPPED.into()))));
+        // a state of the wrong length
+        let short = general.run(&y0[1..], 0.0, 5.0, 1e-8, 1e-8, 2.0, H0, &free);
+        let text = format!("y0 has {} entries, expected {ns}", ns - 1);
+        assert_eq!(short, Err(CoreError::Other(text)));
+        // an event on a column that is no voltage, an end before the
+        // start: the texts of MultiRhs
+        let gate = Events {
+            spike: Some(Spike {
+                axon_col: n,
+                factor: 30.0,
+            }),
+            settled: None,
+        };
+        for (events, t1) in [(&gate, 5.0), (&free, -1.0)] {
+            let want = multi.run(&rest, 0.0, t1, 1e-8, 1e-8, 2.0, H0, events);
+            let got = general.run(&y0, 0.0, t1, 1e-8, 1e-8, 2.0, H0, events);
+            assert!(want.is_err(), "{t1}");
+            assert_eq!(got, want, "{t1}");
+        }
+        // a segment too short for the solver to step ends on its edge
+        let edges = [5.0, 5.0 + 30.0 * f64::EPSILON * 5.0, 5.5];
+        let want = multi.run_segments(&rest, &edges, 1e-8, 1e-8, 2.0, H0, &free);
+        let got = general.run_segments(&y0, &edges, 1e-8, 1e-8, 2.0, H0, &free);
+        let (want, got) = (want.unwrap(), got.unwrap());
+        assert_eq!(got.t[..2], edges[..2]);
+        assert_eq!(got.t[..2], want.t[..2]);
+        assert_eq!(got.t.last(), Some(&5.5));
+        // a state that is no number, and one far out of range: an error or
+        // a run, as for MultiRhs, and no panic
+        for bad in [f64::NAN, f64::INFINITY, 1e300] {
+            let (mut x, mut y) = (rest.clone(), y0.clone());
+            (x[0], y[0]) = (bad, bad);
+            let want = multi.run(&x, 0.0, 5.0, 1e-8, 1e-8, 2.0, H0, &free);
+            let got = general.run(&y, 0.0, 5.0, 1e-8, 1e-8, 2.0, H0, &free);
+            assert_eq!(got.is_err(), want.is_err(), "{bad}");
+            if let (Err(got), Err(want)) = (got, want) {
+                let solver = |e: &CoreError| matches!(e, CoreError::Solver(_));
+                assert_eq!(solver(&got), solver(&want), "{bad}: {got} and {want}");
+            }
+        }
+        // what a stimulus cannot do is an error, in MultiRhs's words
+        let mut rhs = pair_with(todays_params(), None, false, &spec()).general;
+        assert!(Model::set_amp(&mut rhs, 50.0).is_ok());
+        assert!(Model::set_pair(&mut rhs, 5.0, 5.4).is_ok());
+        let text = |e: Result<(), CoreError>| e.unwrap_err().into_message();
+        assert_eq!(text(rhs.hold_events(1)), "only Events can hold events");
+        let table = EventTable::default();
+        assert_eq!(
+            text(rhs.set_events(&table)),
+            "this stimulus is not \"Events\""
+        );
+        let none = StimSpec::default();
+        let mut quiet = pair_with(todays_params(), None, false, &none).general;
+        assert!(Model::set_amp(&mut quiet, 1.0).is_err());
+    }
+
+    /// The time of a whole run against `MultiRhs`'s, taking turns for a
+    /// minute: today's cell from rest, a step of 8000 pA, with a spike.
+    ///
+    /// ```text
+    /// cargo test --release -p msoaxon-engine timing_of_a_run -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "a timing of one minute: run it alone, with --release"]
+    fn timing_of_a_run_against_multi_rhs() {
+        use std::time::{Duration, Instant};
+        let (rtol, atol, max_step) = TOLS;
+        let free = Events::default();
+        let mut ratios = [Vec::new(), Vec::new()];
+        let mut hard = Vec::new();
+        let cells = todays_cells();
+        let (pair, rest) = at_rest(&cells[0], 8000.0);
+        let (fewer, _) = at_rest(&cells[1], 8000.0);
+        let starts = [&pair, &fewer].map(|p| p.from.iter().map(|&k| rest[k]).collect::<Vec<_>>());
+        let mut multi = Integrator::new(pair.multi).unwrap();
+        let mut data = [pair.general, fewer.general].map(|rhs| Integrator::new(rhs).unwrap());
+        let end = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < end {
+            let start = Instant::now();
+            for _ in 0..5 {
+                let run = multi.run_segments(&rest, &EDGES, rtol, atol, max_step, H0, &free);
+                std::hint::black_box(run.unwrap());
+            }
+            let base = start.elapsed().as_secs_f64() / 5.0;
+            hard.push(base);
+            for ((it, y0), ratios) in data.iter_mut().zip(&starts).zip(&mut ratios) {
+                let start = Instant::now();
+                for _ in 0..5 {
+                    let run = it.run_segments(y0, &EDGES, rtol, atol, max_step, H0, &free);
+                    std::hint::black_box(run.unwrap());
+                }
+                ratios.push(start.elapsed().as_secs_f64() / 5.0 / base);
+            }
+        }
+        let quartiles = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            [v[v.len() / 4], v[v.len() / 2], v[3 * v.len() / 4]]
+        };
+        let [_, median, _] = quartiles(&mut hard);
+        println!(
+            "{} rounds; MultiRhs {:.2} ms a run",
+            hard.len(),
+            1e3 * median
+        );
+        for (name, ratios) in ["every gate", "gates that exist"].iter().zip(&mut ratios) {
             let [low, median, high] = quartiles(ratios).map(|r| 100.0 * (r - 1.0));
             println!("general cell, {name}: {median:+.1}% [{low:+.1}, {high:+.1}]");
         }
