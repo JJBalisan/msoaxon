@@ -696,7 +696,7 @@ pub(crate) fn copied<T: Copy>(v: &[T]) -> Result<Vec<T>, CoreError> {
 /// `per` is the compartment whose area divides the input: the soma (0), as
 /// in msoAxon.m, or `k` itself for the whole input there (`StimSpec::whole`).
 #[derive(Clone, Debug)]
-enum Stim {
+pub(crate) enum Stim {
     None,
     Ramp {
         start: f64,
@@ -830,7 +830,7 @@ impl Stim {
     }
 
     /// Whether [`add_to`](Self::add_to) needs its `density`.
-    fn sums_events(&self) -> bool {
+    pub(crate) fn sums_events(&self) -> bool {
         matches!(self, Stim::Events(_))
     }
 
@@ -839,7 +839,14 @@ impl Stim {
     /// Like the Python, a stimulus that is off still adds an exact 0.0 to
     /// the soma. `density` is the caller's work space for an "Events"
     /// stimulus: a zero per compartment (empty for any other stimulus).
-    fn add_to(&self, t: f64, v: &[f64], sa: &[f64], total: &mut [f64], density: &mut [f64]) {
+    pub(crate) fn add_to(
+        &self,
+        t: f64,
+        v: &[f64],
+        sa: &[f64],
+        total: &mut [f64],
+        density: &mut [f64],
+    ) {
         let (k, iext) = match *self {
             Stim::None => (0, 0.0),
             Stim::Ramp {
@@ -1196,7 +1203,7 @@ impl Default for StimSpec {
     }
 }
 
-fn check_len(name: &str, v: &[f64], n: usize) -> Result<(), CoreError> {
+pub(crate) fn check_len(name: &str, v: &[f64], n: usize) -> Result<(), CoreError> {
     if v.len() != n {
         return Err(CoreError::new(format!(
             "{name} has {} entries, expected {n}",
@@ -1206,7 +1213,7 @@ fn check_len(name: &str, v: &[f64], n: usize) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn index(name: &str, i: i64, n: usize) -> Result<usize, CoreError> {
+pub(crate) fn index(name: &str, i: i64, n: usize) -> Result<usize, CoreError> {
     usize::try_from(i)
         .ok()
         .filter(|&u| u < n)
@@ -1241,101 +1248,9 @@ pub struct MultiRhs {
 }
 
 impl Stim {
-    /// A copy, or `no_memory`'s error where `clone` would end the process:
-    /// only the events are vectors of the caller's size.
-    fn try_clone(&self) -> Result<Self, CoreError> {
-        Ok(match self {
-            Stim::Events(e) => Stim::Events(e.try_clone()?),
-            other => other.clone(),
-        })
-    }
-}
-
-impl MultiRhs {
-    /// A copy, or `no_memory`'s error where `clone` would end the process
-    /// (`integrate::Model::try_clone`).
-    pub fn try_clone(&self) -> Result<Self, CoreError> {
-        Ok(MultiRhs {
-            n: self.n,
-            g_na: copied(&self.g_na)?,
-            g_kht: copied(&self.g_kht)?,
-            g_klt: copied(&self.g_klt)?,
-            g_h: copied(&self.g_h)?,
-            g_lk: copied(&self.g_lk)?,
-            vlk: copied(&self.vlk)?,
-            na_vhalf: copied(&self.na_vhalf)?,
-            cap: copied(&self.cap)?,
-            sa: copied(&self.sa)?,
-            g_ax: copied(&self.g_ax)?,
-            parent: copied(&self.parent)?,
-            child: copied(&self.child)?,
-            nbrs: self.nbrs.clone(),
-            active: self.active,
-            gating: self.gating.clone(),
-            g_m: self.g_m.as_deref().map(copied).transpose()?,
-            two_gate_h: self.two_gate_h,
-            axon_h: self.axon_h.clone(),
-            stim: self.stim.try_clone()?,
-        })
-    }
-
-    /// Builds the right-hand side of one run; the checks (and their texts)
-    /// are those of the Python constructor.
-    pub fn new(params: Params, spec: &StimSpec) -> Result<Self, CoreError> {
-        let Params {
-            g_na,
-            g_kht,
-            g_klt,
-            g_h,
-            g_lk,
-            vlk,
-            na_vhalf,
-            cap,
-            sa,
-            g_ax,
-            parent,
-            child,
-            active,
-            gating,
-            g_m,
-        } = params;
-        let n = g_na.len();
-        if n == 0 {
-            // every later index would be out of range (#435)
-            return Err(CoreError::new("need one compartment or more, got 0"));
-        }
-        let arrays = [
-            ("g_kht", &g_kht),
-            ("g_klt", &g_klt),
-            ("g_h", &g_h),
-            ("g_lk", &g_lk),
-            ("vlk", &vlk),
-            ("na_vhalf", &na_vhalf),
-            ("cap", &cap),
-            ("sa", &sa),
-        ];
-        for (name, v) in arrays {
-            check_len(name, v, n)?;
-        }
-        if let Some(g_m) = &g_m {
-            check_len("g_m", g_m, n)?;
-        }
-        if parent.len() != g_ax.len() || child.len() != g_ax.len() {
-            return Err(CoreError::new(
-                "g_ax, parent and child must have one entry per edge",
-            ));
-        }
-        let edge = |name, ends: Vec<i64>| {
-            let mut out = room(ends.len())?;
-            for i in ends {
-                out.push(index(name, i, n)?);
-            }
-            Ok::<_, CoreError>(out)
-        };
-        let (parent, child) = (edge("parent", parent)?, edge("child", child)?);
-        // here, where it can fail: any number of edges may come (#435)
-        let nbrs = Arc::new(tree_neighbours(n, &parent, &child)?);
-
+    /// The stimulus of `spec` for a cell of `n` compartments; the checks
+    /// (and their texts) are those of the Python constructor.
+    pub(crate) fn new(spec: &StimSpec, n: usize) -> Result<Self, CoreError> {
         let StimSpec {
             ref stim_type,
             start,
@@ -1451,6 +1366,105 @@ impl MultiRhs {
             other => return Err(CoreError::new(format!("unknown stim {other:?}"))),
         };
         check_stim_times(stim_type, start, stop)?;
+        Ok(stim)
+    }
+
+    /// A copy, or `no_memory`'s error where `clone` would end the process:
+    /// only the events are vectors of the caller's size.
+    pub(crate) fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(match self {
+            Stim::Events(e) => Stim::Events(e.try_clone()?),
+            other => other.clone(),
+        })
+    }
+}
+
+impl MultiRhs {
+    /// A copy, or `no_memory`'s error where `clone` would end the process
+    /// (`integrate::Model::try_clone`).
+    pub fn try_clone(&self) -> Result<Self, CoreError> {
+        Ok(MultiRhs {
+            n: self.n,
+            g_na: copied(&self.g_na)?,
+            g_kht: copied(&self.g_kht)?,
+            g_klt: copied(&self.g_klt)?,
+            g_h: copied(&self.g_h)?,
+            g_lk: copied(&self.g_lk)?,
+            vlk: copied(&self.vlk)?,
+            na_vhalf: copied(&self.na_vhalf)?,
+            cap: copied(&self.cap)?,
+            sa: copied(&self.sa)?,
+            g_ax: copied(&self.g_ax)?,
+            parent: copied(&self.parent)?,
+            child: copied(&self.child)?,
+            nbrs: self.nbrs.clone(),
+            active: self.active,
+            gating: self.gating.clone(),
+            g_m: self.g_m.as_deref().map(copied).transpose()?,
+            two_gate_h: self.two_gate_h,
+            axon_h: self.axon_h.clone(),
+            stim: self.stim.try_clone()?,
+        })
+    }
+
+    /// Builds the right-hand side of one run; the checks (and their texts)
+    /// are those of the Python constructor.
+    pub fn new(params: Params, spec: &StimSpec) -> Result<Self, CoreError> {
+        let Params {
+            g_na,
+            g_kht,
+            g_klt,
+            g_h,
+            g_lk,
+            vlk,
+            na_vhalf,
+            cap,
+            sa,
+            g_ax,
+            parent,
+            child,
+            active,
+            gating,
+            g_m,
+        } = params;
+        let n = g_na.len();
+        if n == 0 {
+            // every later index would be out of range (#435)
+            return Err(CoreError::new("need one compartment or more, got 0"));
+        }
+        let arrays = [
+            ("g_kht", &g_kht),
+            ("g_klt", &g_klt),
+            ("g_h", &g_h),
+            ("g_lk", &g_lk),
+            ("vlk", &vlk),
+            ("na_vhalf", &na_vhalf),
+            ("cap", &cap),
+            ("sa", &sa),
+        ];
+        for (name, v) in arrays {
+            check_len(name, v, n)?;
+        }
+        if let Some(g_m) = &g_m {
+            check_len("g_m", g_m, n)?;
+        }
+        if parent.len() != g_ax.len() || child.len() != g_ax.len() {
+            return Err(CoreError::new(
+                "g_ax, parent and child must have one entry per edge",
+            ));
+        }
+        let edge = |name, ends: Vec<i64>| {
+            let mut out = room(ends.len())?;
+            for i in ends {
+                out.push(index(name, i, n)?);
+            }
+            Ok::<_, CoreError>(out)
+        };
+        let (parent, child) = (edge("parent", parent)?, edge("child", child)?);
+        // here, where it can fail: any number of edges may come (#435)
+        let nbrs = Arc::new(tree_neighbours(n, &parent, &child)?);
+
+        let stim = Stim::new(spec, n)?;
         Ok(MultiRhs {
             n,
             g_na,
