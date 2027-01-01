@@ -664,6 +664,7 @@ def fibre_events(
             for i in order
         )
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, fibre_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -717,6 +718,7 @@ def bilateral_events(
         second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
         return tuple(sorted(first + second, key=lambda e: e.t))
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, bilateral_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -1173,8 +1175,10 @@ class SynParams:
             try:
                 _checks.only_plain("epsg_tau", self.epsg_tau, "SynParams")
             except _checks.TooDeepError:
+                _checks.let_handlers_pass()
                 pass  # no pair of numbers: an EPSG's own check refuses it
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)
                 raise
             else:
@@ -1233,6 +1237,7 @@ def _own_events(events: Any, where: str) -> None:
             try:
                 _event_read(e, f"events[{i}]", where)
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)  # the holder's, not a later caller's
                 raise
 
@@ -1292,6 +1297,7 @@ def check_epsg_tau(
             _checks.only_plain("epsg_tau", rise, where)
             _checks.only_plain("epsg_tau", decay, where)
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
     if not (rise > 0 and decay > 0 and rise != decay):
@@ -1356,6 +1362,7 @@ def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     try:
         return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
     except OSError:
+        _checks.let_handlers_pass()
         return None
 
 
@@ -1558,6 +1565,7 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         _checks.check_curve("t_syn", table[0], "g_syn", table[1])
         _checks.all_finite("g_syn", table[1])
     except ValueError:
+        _checks.let_handlers_pass()
         if table[0] is t_syn and table[1] is g_syn:
             raise
         # in the words for what was given: a list is shown as a list

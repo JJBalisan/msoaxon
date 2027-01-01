@@ -307,6 +307,7 @@ def _check_elsewhere(
             _own=own,
         )  # fmt: skip
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if own.failed(e):
             return  # no more is known than the search found
         raise
@@ -334,6 +335,7 @@ def _check_elsewhere(
             _own=own,
         )  # fmt: skip
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not own.failed(e):
             raise
     else:
@@ -854,6 +856,7 @@ def _check_onsets(events: Sequence[Any], delay: float) -> None:
             try:
                 t = synaptic._event_read(e, f"events[{i}]", "")[0]
             except (TypeError, ValueError):
+                _checks.let_handlers_pass()
                 return  # not plain: the run says so, in its own words
             if not _checks.starts_in_run(t, T_END):
                 first = (i, t)
@@ -989,6 +992,7 @@ def _is_default(value: object, default: object) -> bool:
     try:
         return _plain(value) and bool(value == default)
     except Exception:  # noqa: BLE001  (then it is no default)
+        _checks.let_handlers_pass()
         return False
 
 
@@ -1086,6 +1090,7 @@ def _call_of(
                 if _is_default(value, p.default):
                     continue
             except Exception:  # noqa: BLE001, S110  (then it is no default)
+                _checks.let_handlers_pass()
                 pass
         shown[name] = value
         if name == "event_lists":
@@ -1314,6 +1319,7 @@ def _threshold(
             argument="ceiling" if named is None else None,
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         if named is _UNNAMED:
             raise  # _source_height names the call it is part of
         cell = models._Resolved(model, v0, node, model_kw)
@@ -1487,27 +1493,29 @@ def _calibrate_gna2(
     beyond = math.log(2.0 * ceiling / target)
 
     def run(g: float) -> float:
-        return float(
-            _threshold(
-                models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
-                delay,
-                rel_tol=rel_tol / 100,
-                # coincident_threshold()'s default 50 nS guess is above a
-                # ceiling below 50, which would read as inf at every sample
-                guess=min(50.0, ceiling / 2),
-                ceiling=ceiling,
+        # the threshold, or 0 for a cell that fires with no input
+        try:
+            return float(
+                _threshold(
+                    models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
+                    delay,
+                    rel_tol=rel_tol / 100,
+                    # coincident_threshold()'s default 50 nS guess is above
+                    # a ceiling below 50, which would read as inf at every
+                    # sample
+                    guess=min(50.0, ceiling / 2),
+                    ceiling=ceiling,
+                )
             )
-        )
+        except _bisect.FiresWithoutInputError:
+            _checks.let_handlers_pass()
+            return 0.0
 
     found: dict[float, float] = {}
 
     def residual(log_g: float) -> float:
         if log_g not in found:
-            try:
-                th = run(math.exp(log_g))
-            except _bisect.FiresWithoutInputError:
-                th = 0.0
-            found[log_g] = th
+            found[log_g] = run(math.exp(log_g))
         th = found[log_g]
         if th == 0.0:
             return -beyond
@@ -1551,11 +1559,8 @@ def _calibrate_gna2(
     g = math.exp(log_g)
     # a registry of its own: the last run's warning shows on every call, also
     # under the "default" filter, which shows one text once per line
-    try:
-        with _common.rest_warnings({}):
-            th = run(g)
-    except _bisect.FiresWithoutInputError:
-        th = 0.0
+    with _common.rest_warnings({}):
+        th = run(g)
     # Brent's method converges onto a jump in the threshold as onto a
     # root, so the threshold it ends at is checked against the target
     miss = abs(th / target - 1.0) if 0.0 < th < math.inf else math.inf
@@ -2350,6 +2355,7 @@ def _trial_chunk(args: tuple[Any, ...]) -> list[bool]:
         try:
             done = _ordered_trials(model, group, group_run)
         except ValueError:
+            _checks.let_handlers_pass()
             if group_run is not run and not groups[0][0]:
                 # no trial has run with the sites as the caller gave them:
                 # if a site is wrong, that run names the caller's argument
@@ -2624,6 +2630,7 @@ def _frozen(name: str, value: object) -> object:
     try:
         hash(value)
     except TypeError:
+        _checks.let_handlers_pass()
         raise TypeError(
             f"axon_spike_height can't cache on model keyword {name}="
             f"{value!r}: it is neither hashable nor a morphology or membrane"
@@ -2741,6 +2748,7 @@ def _spike_height(
             ),
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         if str(e).startswith("coincidence.axon_spike_height("):
             raise  # _threshold has named this call
         raise _bisect.FiresWithoutInputError(
@@ -3105,6 +3113,7 @@ def _source_height(
             named=_UNNAMED,
         )
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         named = _own_call(named, source)
         raise _fires_alone(named, cell, f"{e} {_fired_by(source)}") from e
     if not np.isfinite(th):
@@ -4560,6 +4569,7 @@ def bilateral_spike_probability(
             **drive,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "bilateral_spike_probability", drive, ())
         if better is None:
             raise
@@ -4644,6 +4654,7 @@ def fibre_window(
             )
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "fibre_window", kw, ("n",))
         if better is None:
             raise
@@ -4739,6 +4750,7 @@ def itd_tuning(
             )
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _drive_refusal(error, "itd_tuning", kw, ("n",))
         if better is None:
             raise

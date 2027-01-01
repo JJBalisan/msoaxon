@@ -282,6 +282,7 @@ def _simulate(
                 **kw,
             )
         except TypeError as error:
+            _checks.let_handlers_pass()
             _unknown_keyword(error, multi.mso_axon)
             raise
     if model != "two":
@@ -324,6 +325,7 @@ def _simulate(
             **kw,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         _unknown_keyword(error, two.two_cpt)
         raise
 
@@ -647,6 +649,7 @@ def run(
             **kw,
         )
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         # "(max_step of msoaxon.run())", not "of two_cpt()"
         _checks.name_caller(error, _RUN_NUMBERS)
         raise
@@ -821,6 +824,7 @@ class Stretch:
                 )
                 self.until = own
         except (AttributeError, TypeError, ValueError) as error:
+            _checks.let_handlers_pass()
             if isinstance(error, _checks.NotPlainError) or _checks.is_bool(
                 error
             ):
@@ -1345,6 +1349,7 @@ def unbounded(
     try:
         found = find(ceiling)
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not probes.own.failed(e):
             raise
         if ceiling != np.inf:

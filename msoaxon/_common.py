@@ -182,12 +182,14 @@ def check_v0(v0: float, where: str = "") -> None:
         _checks.check_number(v0=v0)
         _checks.check_finite(v0=v0)
     except (ValueError, TypeError) as error:
+        _checks.let_handlers_pass()
         text = getattr(error, "msoaxon_fault", (str(error),))[0]
         kind = "bool" if _checks.is_bool(error) else type(error)
         raise _checks.fault(kind, text, "v0", where) from None
     try:
         number = float(v0)
     except OverflowError:  # an int past any float
+        _checks.let_handlers_pass()
         number = math.inf if v0 > 0 else -math.inf
     if not low <= number <= high:
         raise _checks.fault(
@@ -395,6 +397,7 @@ def check_stimulus(
         try:
             _checks.check_finite(amp=I)
         except ValueError as error:
+            _checks.let_handlers_pass()
             raise _checks.fault(ValueError, str(error), "amp", where) from None
     # (the fields of a syn of a class of the caller's: as in 1.x)
     read = getattr if own else synaptic._field_1x
@@ -555,6 +558,7 @@ def integrate(
     try:
         return _solve.integrate(rhs, y0, t_end, *args, **kw)
     except (RuntimeError, ValueError) as error:
+        _checks.let_handlers_pass()
         stim_type, amp, max_step, syn = given
         named = input_error(error, stim_type, amp, t_end, max_step, syn)
         if named is None:
