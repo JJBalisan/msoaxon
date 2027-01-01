@@ -1,16 +1,21 @@
 """A general cell as a kind of cell: it runs where a Multi runs (#622).
 
-Private: no name here is public, and nothing in the package imports this
-module. Importing it adds the kind to models._KINDS, so that
-msoaxon.run, the protocols and the searches take a Cell of this module
-as they take a Multi. A pool worker imports it when it is handed such a
-cell (_Held).
+Private: no name here is public. Importing this module adds the kind to
+models._KINDS, so that msoaxon.run, the protocols and the searches take
+a Cell of this module as they take a Multi. Only batch_part imports it
+(_parts, with every module whose classes a saved batch may hold), and a
+pool worker when it is handed such a cell (_Held).
 
 A Cell holds what _general.General takes, the cell as a dict and its
 channel files, and the compartment where a spike is read. Compartment 1
-is the soma: a spike is compartment `node` rising above it, an input
-enters there unless the call says otherwise, and the cell's v0 is the
-voltage that the soma starts at.
+is the soma: an input enters there unless the call says otherwise, and
+the cell's v0 is the voltage that the soma starts at.
+
+A spike criterion in mV is a height above the voltage that the read
+compartment has at the start of the run (models._Kind.from_start, #621),
+not above the soma. So a cell is read at any compartment, the soma too,
+and a cell of one compartment has a spike test. A cell that drifts that
+far with no input has spiked: start it at its rest.
 
 The stimulus is a Multi's in every point (the Rust side's GeneralRhs
 takes MultiRhs's keywords): the same names, the same scaling by area
@@ -69,12 +74,23 @@ class Cell:
     node: int = 1
     tol: float | None = None
 
+    # Two cells are compared and hashed by their fields as they are, which
+    # fails for arrays and dicts. The public class is to give a cell its
+    # == and hash (PR 5 of plan-622); nothing in the package asks for them.
+
     def __post_init__(self) -> None:
-        """Checks node and tol; the cell itself is checked at its use."""
+        """Checks node and tol, and copies the cell and its files.
+
+        The copies are deep: a later change to what the cell was made
+        from, a gate of a channel file too, does not reach it. The cell
+        itself is checked at its use.
+        """
         _checks.whole("node", self.node)
         tol = self.tol
         if tol is not None:
             _bisect.check_positive("tol", tol)
+        for name in ("data", "files"):
+            object.__setattr__(self, name, copy.deepcopy(getattr(self, name)))
 
 
 def _frozen(value: Any) -> Any:
@@ -98,10 +114,13 @@ class _Held:
 
     def __init__(self, cell: Cell) -> None:
         """Checks the cell and copies it."""
-        general = _general.General(cell.data, cell.files)
-        self.data = copy.deepcopy(dict(cell.data))  # plain, as checked
-        self.files = dict(cell.files)
+        # its own copies first, the files' gates too: the numbers below
+        # are then those of the cell that runs
+        self.data = copy.deepcopy(cell.data)
+        self.files = copy.deepcopy(cell.files)
+        general = _general.General(self.data, self.files)
         self.size = general.compartments
+        self.looked = False  # whether a run has looked for a drift
         rest = general.rest()
         self.soma_mv = float(rest[0])
         # the Rust side's cell, and the state that a run starts at
@@ -121,15 +140,23 @@ class _Held:
 
 
 @functools.lru_cache(maxsize=16)
-def _drift(held: _Held) -> float:
-    """Returns how far a compartment moves with no input [mV]."""
+def _drift(held: _Held, tol: float) -> float:
+    """Returns how far a compartment moves with no input [mV].
+
+    One run of DRIFT_MS at the cell's tolerance, kept per cell.
+    """
     general = held.build()
-    _, y, _ = general.run([0.0, DRIFT_MS])
+    _, y, _ = general.run([0.0, DRIFT_MS], rtol=tol, atol=tol)
     return float(np.abs(y[:, : held.size] - y[0, : held.size]).max())
 
 
-def _warn_of_drift(held: _Held) -> None:
-    moved = _drift(held)
+def _warn_of_drift(held: _Held, tol: float | None) -> None:
+    """Warns if the cell starts away from its rest.
+
+    Called once a run's arguments are checked, just before it starts: a
+    call that is refused looks for no drift and warns of none.
+    """
+    moved = _drift(held, multi.RTOL if tol is None else tol)
     if moved > DRIFT_MV:
         _common.warn_deferred(
             f"{A_CELL} starts away from its rest: with no input a "
@@ -141,6 +168,7 @@ def _warn_of_drift(held: _Held) -> None:
         )
 
 
+@_checks.model
 def run_cell(
     stim: str,
     start: float,
@@ -242,6 +270,9 @@ def run_cell(
         () if s.events is None else s.events["t"], start, until, t_end
     )
     cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
+    if not cell.looked:  # once per resolved cell, before its first run
+        cell.looked = True
+        _warn_of_drift(cell, tol)
     prepared = _common.Prepared(
         general.native,
         cell.build().native,
@@ -254,6 +285,7 @@ def run_cell(
         max_step=(
             multi.MAX_STEP_FRACTION * t_end if max_step is None else max_step
         ),
+        from_start=True,  # as the kind says
     )
     return _common.run_prepared(
         prepared, (stim, amp, max_step, syn), s, t_end, cuts, start, stop,
@@ -267,6 +299,7 @@ class _GeneralKind(models._Kind):
     name = KIND
     cls = Cell
     silent_events = True  # the stimulus is a Multi's
+    from_start = True  # a criterion is a height above the run's start
     lacks = {
         models._AXON: (
             f"{{fn}} needs a Multi: {A_CELL} has no Morphology to read "
@@ -279,6 +312,23 @@ class _GeneralKind(models._Kind):
     def run(self) -> Callable[..., Any]:  # type: ignore[override]
         """run_cell, as it is now."""
         return run_cell
+
+    @staticmethod
+    def rest_warning(
+        v0: float,  # noqa: ARG004
+        node: int,  # noqa: ARG004
+        input_node: int,  # noqa: ARG004
+        kw: Mapping[str, Any],
+    ) -> None:
+        """Warns of a drift where a kept result makes no run."""
+        _warn_of_drift(kw["cell"], kw.get("tol"))
+
+    def owned(
+        self,
+        cell: Any,  # noqa: ARG002
+    ) -> tuple[tuple[str, ...], dict[str, str]]:
+        """The run's `cell` is the cell's own, and no keyword of a call."""
+        return ("cell",), {}
 
     def described(
         self,
@@ -303,11 +353,10 @@ class _GeneralKind(models._Kind):
         seen: dict[int, list[Any]],  # noqa: ARG002
         uncalibrated: bool,  # noqa: ARG002  (a Two's)
     ) -> models._Resolved:
-        """The cell checked and copied, and warned of if it drifts."""
+        """The cell checked and copied: no run, so no look for a drift."""
         held, node = _Held(cell), cell.node
         if not 1 <= node <= held.size:
             raise ValueError(f"node must be in 1..{held.size}, got {node}")
-        _warn_of_drift(held)
         kw = {"model_type": MODEL_TYPE, "tol": cell.tol, "cell": held}
         return models._Resolved(KIND, held.soma_mv, node, kw)
 
