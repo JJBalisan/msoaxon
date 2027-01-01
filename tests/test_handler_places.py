@@ -42,6 +42,7 @@ import pytest
 import msoaxon
 from msoaxon import (
     _bisect,
+    _channel_file,
     _checks,
     _common,
     _dispatch,
@@ -110,6 +111,8 @@ class Site:
         kind = eval(self.kind, scope)  # noqa: S307  (msoaxon's source)
         while isinstance(kind, tuple):
             kind = kind[0]
+        if kind is UnicodeDecodeError:  # it takes no text alone
+            return kind("utf-8", b"", 0, 1, text)
         return kind(text)
 
 
@@ -675,6 +678,15 @@ def _parts_tour():
             )
 
 
+def _channel_tour():
+    """Reads a channel file that is JSON and no channel."""
+    _channel_file._show(1.0)
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "channel.json")
+        path.write_text("{}", encoding="utf-8")
+        _refused(lambda: _channel_file.load(path))
+
+
 def _version_tour():
     """Asks a git that is not there about a folder with a .git in it.
 
@@ -699,6 +711,7 @@ TOURS |= {
     "a constant set": _constant_tour,
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
+    "a channel file": _channel_tour,
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),

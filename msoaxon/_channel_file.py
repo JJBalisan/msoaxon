@@ -95,6 +95,8 @@ from typing import Any
 
 import numpy as np
 
+from msoaxon import _checks
+
 FORMAT = "msoaxon-channel"
 VERSION = 1
 MAX_BYTES = 65536  # of a file: today's largest is under 4,000
@@ -176,6 +178,7 @@ def _show(x: Any) -> str:
     try:
         text = repr(x)
     except ValueError:  # a huge whole number inside it, not from JSON
+        _checks.let_handlers_pass()
         return f"a {type(x).__name__} that cannot be shown"
     return text if len(text) <= 60 else f"{text[:57]}..."
 
@@ -253,13 +256,13 @@ def _counted(obj: Any, where: str, least: int = 1) -> None:
 def _choice(obj: dict, key: str, where: str, table: Any) -> Any:
     """Returns obj[key], which is one of `table`'s."""
     _fields(obj, where, (key,), None)
-    kind = obj[key]
-    if not isinstance(kind, str) or kind not in table:
+    choice = obj[key]
+    if not isinstance(choice, str) or choice not in table:
         raise ChannelFileError(
             f"{where}.{key}: must be one of {', '.join(table)}, got "
-            f"{_show(kind)}"
+            f"{_show(choice)}"
         )
-    return kind
+    return choice
 
 
 def _tagged(obj: Any, where: str, tag: str, table: dict) -> dict[str, Any]:
@@ -632,6 +635,7 @@ def parse(data: Any, name: str = "channel") -> Channel:
     try:
         return _channel(data)
     except ChannelFileError as error:
+        _checks.let_handlers_pass()
         text = str(error)
         raise ChannelFileError(
             f"{name}: {text.removeprefix(': ').removeprefix('.')}"
@@ -686,11 +690,14 @@ def load(path: str | pathlib.Path) -> Channel:
             object_pairs_hook=_pairs,
         )
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        _checks.let_handlers_pass()
         raise ChannelFileError(
             f"{path.name}: is not JSON in UTF-8: {error}"
         ) from None
     except RecursionError:  # of the decoder, at about a thousand levels
+        _checks.let_handlers_pass()
         raise ChannelFileError(f"{path.name}: is nested too deeply") from None
     except ChannelFileError as error:
+        _checks.let_handlers_pass()
         raise ChannelFileError(f"{path.name}{error}") from None
     return parse(data, path.name)
