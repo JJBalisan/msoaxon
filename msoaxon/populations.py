@@ -118,7 +118,7 @@ class Population:
         self.sides = dict(sides)
         self.links = tuple(links)
         for name, cell in self.cells.items():
-            if not isinstance(cell, models.Multi | models.Two):
+            if models._class_kind(cell) is None:
                 raise TypeError(
                     f"cells must be Multi or Two, got {cell!r} for {name!r}"
                 )

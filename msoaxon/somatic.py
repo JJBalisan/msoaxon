@@ -33,7 +33,6 @@ from msoaxon import (
     _solve,
     coincidence,
     models,
-    multi,
     synaptic,
 )
 
@@ -170,7 +169,7 @@ def _response(
     """
     scale, kept = amp, ()
     protocol = type(check_quiet) is _dispatch.Stretch
-    if protocol and amp == 0 and models._kind(cell) == "multi":
+    if protocol and amp == 0 and models._of(cell).silent_events:
         kept = check_quiet.inert  # response() adds them to this run
     (stim, start, stop), amp, syn = _run_args(amp, events, kept)
     if type(check_quiet) is _dispatch.Stretch:
@@ -470,9 +469,7 @@ def _rest(cell: models._Resolved, t: np.ndarray, x: np.ndarray) -> float:
         t: The run's times [ms].
         x: Its states; the soma's voltage is the first.
     """
-    if cell.model != "multi" or multi.starts_at_rest(
-        cell.v0, cell.kw.get("mem")
-    ):
+    if models._of(cell).rests(cell.v0, cell.kw):
         return cell.v0
     return float(np.interp(START, t, x[:, 0]))
 

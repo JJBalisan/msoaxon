@@ -603,6 +603,108 @@ def integrate(
         raise named from error
 
 
+@dataclasses.dataclass(frozen=True)
+class Prepared:
+    """A cell's model, compiled for one stimulus and ready to run (#619).
+
+    What the function of every kind of cell hands to run_prepared, which
+    makes the run: the same for a Multi, a Two and any later kind.
+
+    Attributes:
+        rhs: The compiled model with its stimulus (_fast.Native).
+        quiet_rhs: The same model with no stimulus.
+        y0: The state that the run starts at.
+        cache_key: What names the cell among the kept stretches before an
+            input (_solve.integrate's quiet and lead): every number that
+            such a stretch depends on.
+        column: The state column of the compared compartment.
+        n_volt: How many columns are voltages: the first of the state.
+        rtol: The solver's relative tolerance.
+        atol: Its absolute tolerance.
+        max_step: Its largest step [ms].
+        on_at_start: Whether this stimulus already acts at its start time.
+            The stretch before it is then solved for this run alone: shared,
+            its last step would end on other equations.
+    """
+
+    rhs: Any
+    quiet_rhs: Any
+    y0: np.ndarray
+    cache_key: tuple[Any, ...]
+    column: int
+    n_volt: int
+    rtol: float
+    atol: float
+    max_step: float
+    on_at_start: bool = False
+
+
+def run_prepared(
+    prepared: Prepared,
+    given: tuple[str, float, float | None, synaptic.SynParams],
+    s: "Stimulus",
+    t_end: float,
+    cuts: list[float],
+    start: float,
+    stop: float,
+    until: float | None,
+    stop_on_spike: float | None,
+    stop_when_settled: bool,
+    decide: bool | str,
+    own: _bisect.Own | None,
+) -> Any:
+    """Runs a prepared model: the one end of mso_axon and two_cpt.
+
+    Args:
+        prepared: The model, its start state and what the solver needs.
+        given: The run's (stim_type, I, max_step as the caller gave it,
+            syn), as integrate takes it.
+        s: The run's stimulus.
+        t_end: End of the run [ms].
+        cuts: The breakpoints (_solve.breakpoints).
+        start: Stimulus start [ms], after the cut at the stretch.
+        stop: Stimulus stop [ms].
+        until: The end of the stretch without input that a search's probe
+            checks [ms] (multi._first_input), or None.
+        stop_on_spike: The model's argument.
+        stop_when_settled: The model's argument.
+        decide: The model's _decide.
+        own: The model's _own.
+
+    Returns:
+        What _solve.integrate returns for `decide`.
+    """
+    before = _solve.pre_stimulus_is_quiet(cuts, start, stop)
+    quiet, arm = None, until
+    # (each of decide="trials"'s runs decides for itself)
+    if decide == "trials" or (before and not prepared.on_at_start):
+        quiet = prepared.cache_key, prepared.quiet_rhs
+    elif until is None and before and decide in ("search", "checked"):
+        # a search's check then reads a stretch solved for it alone (#476)
+        until = cuts[0]
+    return integrate(
+        given,
+        prepared.rhs,
+        prepared.y0,
+        t_end,
+        cuts,
+        rtol=prepared.rtol,
+        atol=prepared.atol,
+        max_step=prepared.max_step,
+        quiet=quiet,
+        stop_event=_stops(
+            prepared.column, stop_on_spike, stop_when_settled, given[0], s
+        ),
+        decide=decide,
+        n_volt=prepared.n_volt,
+        own=own,
+        lead=None
+        if until is None
+        else (prepared.cache_key, prepared.quiet_rhs, until),
+        arm=None if arm is None else (prepared.quiet_rhs, arm),
+    )
+
+
 # set in a pool task (_parallel._Deferred): its Noted
 _deferred = threading.local()
 

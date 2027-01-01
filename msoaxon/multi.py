@@ -4100,32 +4100,33 @@ def mso_axon(
         whole,
     )
     quiet_rhs = build("none", s, input_node, active, mem, morph)
-    key = ("mso", model_type, float(v0), _contents(mem))
-    quiet = None
     # unlike two_cpt, step shares the prefix: msoAxon.m switches stimuli on for
     # t > start (the EPSG waveforms are zero at onset), so the equations at
-    # t == start are still stimulus-free.
-    # (each of _decide="trials"'s runs decides for itself)
-    if _decide == "trials" or _solve.pre_stimulus_is_quiet(cuts, start, stop):
-        quiet = key, quiet_rhs
-    return _common.integrate(
-        (stim, amp, max_step, syn),
+    # t == start are still stimulus-free (on_at_start stays False).
+    prepared = _common.Prepared(
         rhs,
+        quiet_rhs,
         y0,
-        t_end,
-        cuts,
+        cache_key=("mso", model_type, float(v0), _contents(mem)),
+        column=node - 1,
+        n_volt=morph.n,
         rtol=RTOL if tol is None else tol,
         atol=ATOL if tol is None else tol,
         max_step=(MAX_STEP_FRACTION * t_end if max_step is None else max_step),
-        quiet=quiet,
-        stop_event=_common._stops(
-            node - 1, stop_on_spike, stop_when_settled, stim, s
-        ),
-        decide=_decide,
-        n_volt=morph.n,
-        own=_own,
-        lead=None if until is None else (key, quiet_rhs, until),
-        arm=None if until is None else (quiet_rhs, until),
+    )
+    return _common.run_prepared(
+        prepared,
+        (stim, amp, max_step, syn),
+        s,
+        t_end,
+        cuts,
+        start,
+        stop,
+        until,
+        stop_on_spike,
+        stop_when_settled,
+        _decide,
+        _own,
     )
 
 

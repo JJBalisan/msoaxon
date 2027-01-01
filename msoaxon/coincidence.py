@@ -296,7 +296,7 @@ def _check_elsewhere(
     if run is None:
         return
     largest_amp, (cell, stim, start, stop, amp, input_node, syn) = run
-    if models._kind(cell) != "multi" or not _has_sodium(cell):
+    if models._of(cell).lack(models._AXON) or not _has_sodium(cell):
         return
     own = _bisect.Own()
     try:
@@ -1467,7 +1467,9 @@ def _calibrate_gna2(
     samples: int = 9,
 ) -> GNa2Calibration:
     """calibrated_gna2's body, on a resolved cell."""
-    _, v0, node, model_kw = cell
+    # the cell's own model: its kind runs it, and says before
+    # the first run if it has no spike test
+    model, v0, node, model_kw = cell
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
     ceiling = 4.0 * target if ceiling is None else ceiling
@@ -1497,7 +1499,7 @@ def _calibrate_gna2(
         try:
             return float(
                 _threshold(
-                    models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
+                    models._Resolved(model, v0, node, {**model_kw, "gNa2": g}),
                     delay,
                     rel_tol=rel_tol / 100,
                     # coincident_threshold()'s default 50 nS guess is above
@@ -2816,6 +2818,7 @@ def _events_pair(
     a float16 summed in its own type loses a lead, and 6.6 + 6.6 + 0.2 +
     0.2 is not 0.2 + 6.6 + 6.6 + 0.2 in plain addition.
     """
+    site = models._by_name(model).site
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
     for i, e in enumerate(events):
@@ -2828,9 +2831,7 @@ def _events_pair(
             ):
                 continue
             tau = tuple(float(x) for x in e.tau)
-            at = _checks.whole_1x("an event's node", e.node)
-            if model == "two" and at != 1:
-                at = 2
+            at = site(_checks.whole_1x("an event's node", e.node))
             by_tau.setdefault(tau, []).append(float(e.g))
             by_node.setdefault(at, []).append(float(e.g))
             continue
@@ -2842,9 +2843,7 @@ def _events_pair(
         if not (e_rev >= 0 and g > 0):
             continue
         tau = tuple(float(x) for x in tau)
-        at = _checks.whole("an event's node", at)
-        if model == "two" and at != 1:
-            at = 2
+        at = site(_checks.whole("an event's node", at))
         by_tau.setdefault(tau, []).append(float(g))
         by_node.setdefault(at, []).append(float(g))
     if not by_tau:
@@ -2956,11 +2955,12 @@ def _reference(
         own = _events_pair(source.events, model)
     if own is None:
         return _Reference(tau, stim, input_node, input_node2, None)
-    two = model == "two"
+    # a kind with no second site of the plain pair takes one by events
+    # only, and so keeps an event reference (a Two)
+    one_site = models._by_name(model).lack(models._SECOND_SITE)
+    two = one_site is not None
     if two and input_node2 is not None:  # the plain pair's refusal, kept
-        raise ValueError(
-            "input_node2 only apply to the multi-compartment model"
-        )
+        raise ValueError(one_site)
     if tau == tuple(float(x) for x in synaptic.EPSG_TAU):
         tau = own[0]
     node, node2 = input_node, input_node2
@@ -4273,7 +4273,13 @@ def calibrated_gna2(
         TypeError: If cell is not a models.Two.
     """
     if not isinstance(cell, models.Two):
-        raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        # a cell of another kind says why, unless it has a gNa2 too
+        kind = models._class_kind(cell)
+        if kind is None:  # the cell's text is made here only
+            raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
+        if reason is not None:
+            raise TypeError(reason)
     return _calibrate_gna2(
         target,
         models._enter(

@@ -175,20 +175,11 @@ READS = {
         AS_1X,
         ["e.e_rev", "e.node", "e.t", "e.tau"],
     ),
-    "_dispatch.py::_cells_own": (
-        TEXT,
-        ["cell.membrane", "cell.morph", "cell.params"],
-    ),
     "_dispatch.py::_warn_if_proximal_ais": (
         BUNDLE,
         ["mem.morph", "shape.labels"],
     ),
     "_dispatch.py::_node": (ONCE, ["cell.node"]),
-    "_dispatch.py::describe": (
-        TEXT,
-        ["cell.membrane", "cell.morph", "cell.params", "mem.settings"],
-    ),
-    "_dispatch.py::event_trials": (BUNDLE, ["morph.n"]),
     "_dispatch.py::response": (OWN_SYN, ["syn.events"]),
     "_fast.py::_build": (
         STIMULUS,
@@ -235,7 +226,6 @@ READS = {
         ["threading.Thread(target=_exit_with_parent, daemon=True).start"],
     ),
     "chains.py::Link.__post_init__": (ONCE, ["self.e_rev", "self.tau"]),
-    "chains.py::_compartments": (BUNDLE, ["morph.n"]),
     "chains.py::_link_events": (ONCE, ["link.e_rev", "link.tau"]),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
     "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
@@ -378,7 +368,17 @@ READS = {
         ["shape.lateral", "shape.medial", "shape.n"],
     ),
     "models.py::_membrane": (OTHER, ["_watch.key"]),
-    "models.py::_resolve": (
+    # _resolve's reads, which each kind of cell now makes for itself (#619):
+    # of the copy that _resolve hands it, as before
+    "models.py::_MultiKind.described": (
+        TEXT,
+        ["cell.membrane", "cell.morph", "mem.settings"],
+    ),
+    "models.py::_TwoKind.described": (TEXT, ["cell.params"]),
+    "models.py::_MultiKind.event_nodes": (BUNDLE, ["morph.n"]),
+    "models.py::_MultiKind.owned": (TEXT, ["cell.membrane", "cell.morph"]),
+    "models.py::_TwoKind.owned": (TEXT, ["cell.params"]),
+    "models.py::_MultiKind.resolve": (
         CELL,
         [
             "_watch.key",
@@ -386,11 +386,20 @@ READS = {
             "cell.model_type",
             "cell.morph",
             "cell.node",
-            "cell.params",
             "cell.tol",
             "cell.v0",
             "kw['mem'].morph",
             "mem.morph",
+        ],
+    ),
+    "models.py::_TwoKind.resolve": (
+        CELL,
+        [
+            "cell.model_type",
+            "cell.node",
+            "cell.params",
+            "cell.tol",
+            "cell.v0",
         ],
     ),
     # of a Multi or a Two itself, as it is made (#438)

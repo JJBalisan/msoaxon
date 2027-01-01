@@ -820,8 +820,11 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    if model != "multi":
-        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+    reason = models._by_name(model).lack(
+        models._AXON, "initiation_fractions", cell
+    )
+    if reason is not None:
+        raise TypeError(reason)
     lead = _lead(lead)  # before the run
     kw = dict(kw)
     morph = kw.pop("morph", None)
@@ -833,6 +836,8 @@ def initiation_fractions(
     syn = synaptic.SynParams(
         t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
     )
+    # Every kind but a Multi lacks an axon today. One that has one
+    # needs its own run here, not mso_axon (#622)
     t, x = multi.mso_axon(
         "Synaptic",
         _common.START,
