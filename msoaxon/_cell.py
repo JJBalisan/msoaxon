@@ -218,6 +218,18 @@ def _placed(
     return file, out
 
 
+def _above_zero(name: str, value: Any, n: int) -> np.ndarray:
+    """Returns Ra or cm of each compartment, in a Cell's own words."""
+    given = list(value) if isinstance(value, tuple) else value
+    a = _general._floats(name, given, n, "compartment", fill=True)
+    for k in np.flatnonzero(a <= 0.0):
+        raise ValueError(
+            f"{name} must be above 0 in every compartment: got {a[k]} in "
+            f"compartment {k + 1}"
+        )
+    return a
+
+
 def _cells_words(text: str) -> str:
     """Returns a warning of multi.cylinders() in the words of a Cell."""
     text = re.sub(r" \(\w+ of cylinders\(\)\)$", "", text)
@@ -307,16 +319,10 @@ def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
             f"g_pas must be above 0 in every compartment, since the leak "
             f"holds the cell's rest: got {leak[k]} in compartment {k + 1}"
         )
-    passive = {}
-    for name, value in (("Ra", cell.Ra), ("cm", cell.cm)):
-        given = list(value) if isinstance(value, tuple) else value
-        a = _general._floats(name, given, n, "compartment", fill=True)
-        for k in np.flatnonzero(a <= 0.0):
-            raise ValueError(
-                f"{name} must be above 0 in every compartment: got {a[k]} "
-                f"in compartment {k + 1}"
-            )
-        passive[name] = a
+    passive = {
+        name: _above_zero(name, value, n)
+        for name, value in (("Ra", cell.Ra), ("cm", cell.cm))
+    }
     words = multi._words.set(_cells_words)  # its warnings, as a Cell's
     try:
         made = _cable.cylinders(parts, **passive, gbar_lk=leak)
