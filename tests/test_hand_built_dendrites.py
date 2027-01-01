@@ -313,3 +313,44 @@ def test_a_dendrite_set_behind_the_morphology_is_refused_at_its_use():
     object.__setattr__(morph, "lateral", np.array([9]))
     text = refusal(lambda: multi.membrane(-68.0, morph=morph))
     assert text.startswith("lateral must hold compartments of the cell")
+
+
+# --- review p609: the dendrite scales ask for dendrites, not for `lateral` ---
+
+# SHORT with both dendrites in `medial`, and SHORT's parts with no dendrite
+MEDIAL_ONLY = dataclasses.replace(SHORT, lateral=None, medial=np.array([6, 7]))
+EMPTY_LATERAL = dataclasses.replace(
+    SHORT, lateral=np.array([], dtype=int), medial=None
+)
+
+
+def test_a_cell_with_medial_dendrites_only_takes_the_dendrite_scales():
+    assert multi.compartments(MEDIAL_ONLY, "dendrite").tolist() == [6, 7]
+    scaled = multi.membrane(-68.0, morph=MEDIAL_ONLY, **SCALES)
+    same = multi.membrane(-68.0, morph=SHORT, **SCALES)
+    plain = multi.membrane(-68.0, morph=MEDIAL_ONLY)
+    for name in ("g_klt", "g_kht"):
+        assert np.array_equal(getattr(scaled, name), getattr(same, name))
+    assert np.array_equal(scaled.g_klt[5:], 2.0 * plain.g_klt[5:])
+    assert np.array_equal(scaled.g_klt[:5], plain.g_klt[:5])
+
+
+def test_a_run_treats_medial_dendrites_as_lateral_ones():
+    run = ("EPSG", 1.0, 2.0, 150.0, 6.0)
+    settings = {**SCALES, "rebalance_rest": True}
+    _, x = msoaxon.run(
+        Multi(node=3, morph=SHORT, membrane=settings), *run, input_node=6
+    )
+    _, x2 = msoaxon.run(
+        Multi(node=3, morph=MEDIAL_ONLY, membrane=settings), *run, input_node=6
+    )
+    assert x[:, 0].max() - x[0, 0] > 5.0  # an EPSP of some size [mV]
+    assert np.array_equal(x, x2)
+
+
+@pytest.mark.parametrize("name", ["dendrite_klt_scale", "dendrite_kht_scale"])
+@pytest.mark.parametrize("morph", [EMPTY_LATERAL, multi.LUMPED, HILLOCK])
+def test_a_cell_without_dendrites_refuses_the_dendrite_scales(name, morph):
+    assert multi.compartments(morph, "dendrite").size == 0
+    text = refusal(lambda: multi.membrane(-68.0, morph=morph, **{name: 2.0}))
+    assert text.startswith(f"{name} needs a morphology with dendrites")
