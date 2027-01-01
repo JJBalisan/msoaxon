@@ -27,8 +27,8 @@ The tests run no MATLAB. What they and the earlier work checked:
 - **Constants:** `Area.mat`, `Fractions.mat` and `Coupling.mat` match the Python
   values to 1e-12 (`tests/`).
 - **Rest:** with no input the 2-CPT model stays at `v0` to 1e-6 mV, at a stable
-  rest (see "The two-compartment model" under "The BDF integrator in Rust" for an unstable
-  one). The 45-CPT
+  rest (for an unstable one see "The two-compartment model" under
+  [The BDF integrator in Rust](rust.md#the-bdf-integrator-in-rust)). The 45-CPT
   model's far axon (compartment 45) settles about 0.9 mV away from it, the soma under 0.3 mV. The same happens in MATLAB, since
   `msoAxon.m` starts from rounded gating values and doesn't subtract resting
   currents.
@@ -156,7 +156,7 @@ reference these are history; they are not reverted.
   runs under scipy's BDF differ
   by about the golden tolerance, which of them crosses it depends on the
   platform, and the passive-step `tau` is 5% off (see "The two-compartment model"
-  under "The BDF integrator in Rust").
+  under [The BDF integrator in Rust](rust.md#the-bdf-integrator-in-rust)).
 
 ## Axonal conductance in the two-compartment model
 

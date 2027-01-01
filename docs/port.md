@@ -235,6 +235,15 @@ if __name__ == "__main__":
 
 In a script, the `if __name__ == "__main__":` line is needed: the worker
 processes load the script again, and without it each would start `batch` too.
+`batch`, `batch_part`, `map_tasks` and the scans say so when no worker could
+start. A
+`submit` or `map` of your own on a `process_pool()` gives Python's own error
+there (`BrokenProcessPool`, or on a fork server a `RuntimeError` or
+`EOFError`): its futures and its shutdown are the standard library's.
+With your own `submit`, a pool that is shut down with `cancel_futures=True`
+while two of its tasks cannot be sent may wait without end, as Python's own
+pool does; a pool that `batch`, `batch_part` or `map_tasks` makes ends with
+their error.
 
 **Ctrl-C** in a terminal raises `KeyboardInterrupt` in the script within
 about 0.1 s in-process. With `workers` above 1, on the pool that `batch` or
@@ -250,6 +259,31 @@ pool of your own (`executor=`) Ctrl-C does what `concurrent.futures` does:
 the call's tasks not yet handed out are cancelled, and the others still run.
 A terminal's Ctrl-C also reaches your worker processes, and interrupts the
 task each is running.
+
+**Memory of the workers.** The BLAS library of NumPy and SciPy (OpenBLAS in
+the usual wheels) can set memory aside for one thread per CPU: on Windows with
+24 CPUs, 1.5 GB for each worker process. In a pool that msoaxon makes for its
+own functions only (the scans and searches with `workers`, and `batch`,
+`batch_part` or `map_tasks` with a function of msoaxon's), each worker has one
+BLAS thread, and takes about 0.1 GB. msoaxon's numbers are the same to the last digit (#372). A
+pool that may run code of yours keeps all threads: your own function, a source
+of events or a cell class that you wrote, and every `process_pool()`. For less
+memory there, ask for it:
+
+```python
+if __name__ == "__main__":
+    with msoaxon.process_pool(2, one_blas_thread=True) as pool:
+        rows = msoaxon.batch(somatic.rheobase_current, cells, executor=pool)
+```
+
+`map_tasks(..., one_blas_thread=True)` does it for the pool that the call makes.
+The last digits of `np.dot`, `@` or `np.linalg` in your function may then
+change, and differ from `workers=1`, which runs in your own process. Programs
+that such a worker starts have the setting too. A worker forked from a server
+that has NumPy loaded is limited after its start; with Apple's Accelerate that
+needs macOS 15, and holds for the thread that runs the tasks. If you have set
+`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` or another variable for BLAS threads
+before the pool is made, msoaxon changes nothing.
 
 **If the parent process dies**, each worker started by msoaxon has a
 thread waiting for that event. It exits the worker even in the middle of

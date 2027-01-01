@@ -203,6 +203,12 @@ A search refuses a cell that spikes before its input
 A `Multi`'s `node` goes up to the cell's own number of compartments, or the
 compartment before the first dendrite (#606).
 
+A conductance input at the axon of `Two` uses the axon's own voltage, not the
+soma's (#583). Its thresholds rise: with `criterion=10` from 2.971 to 3.482 nS.
+Input at the soma gives the same numbers.
+
+`resonance.epsg_resonance_scan` takes `freqs=` only, no longer `rates=`.
+
 The peak resistance is read by a cubic spline (#570): `rin_peak` of
 `measure.passive_response(Two())` goes from 4.8711 to 4.8730 MΩ. `rin_steady`
 and `tau` do not change.

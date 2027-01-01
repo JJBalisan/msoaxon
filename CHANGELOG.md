@@ -7,6 +7,90 @@ minor version at least. The `msoaxon-core` crate in `rust/` carries the
 same version as the package, bumped in the same release PR. Between releases
 `main` has the next version with the ending `.dev0`.
 
+## Unreleased
+
+Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
+[From 2.0 to 2.1](docs/migration-2.0.md#from-20-to-21) says what to do.
+
+### Numbers that change
+
+- A conductance input at the axon of `Two` uses the axon's own voltage, as it
+  always did in `Multi`. Before, it used the soma's. Thresholds for such
+  input rise: with a 10 mV criterion from 2.971 to 3.482 nS. Input at the soma
+  is the same, bit for bit (#583).
+- `measure.passive_response` reads `rin_peak` with a cubic spline between the
+  solver's steps, not with a straight line. At the default tolerance it was up
+  to 2.2e-3 off in the cells tested, and is now within 2e-4.
+  `Multi(tol=1e-11)` gives 4.7638 MΩ (was 4.7633) and `Two()` 4.8730 (was
+  4.8711). `tau` and `rin_steady` do not change (#570).
+- `spike_probability` draws no onset for an event of 0 nS, so to add one
+  leaves the noise of the other events as it was. Seeded results with such an
+  event can change (#477).
+- `Relative` takes a NumPy number or a zero-dimensional array as the plain
+  float: `Relative(np.float16(.5))` gives the result of `Relative(.5)`. Before,
+  the search computed in the narrow type (#343).
+- A noise table is computed again if another thread changed the number of BLAS
+  threads meanwhile, so its last digits no longer depend on that. After five
+  tries it stops with an error (#645).
+
+### Added
+
+- `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
+  `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
+  for a sweep that is split over the jobs of a cluster's queue. Each row is
+  saved as it ends, and a part that was stopped goes on where it was (#346).
+- [A batch on a cluster](docs/cluster.md) and `scripts/cluster_sweep.py` show
+  one sweep as an array of jobs, and with Dask through `executor=`. Dask stays
+  optional (#346).
+- `scripts/neuroml_deposit.py` builds the folder of NeuroML files that is to be
+  published, with msoaxon's curves, checks and metadata (#86).
+
+### Removed
+
+- The errors for names of version 1.x no longer name the new call: Python's
+  plain error is raised. The table in the
+  [migration guide](docs/migration-2.0.md) has the new names.
+- `resonance.epsg_resonance_scan` no longer takes `rates=`; give `freqs=`.
+
+### Changed and repaired
+
+- Worker processes that run only msoaxon's own functions use one BLAS thread.
+  On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
+  does the same for your own functions (#372).
+- Worker processes end when the process that started them is killed (#504).
+- A `submit` or `map` of your own on a `process_pool()` is the standard
+  library's. `map_tasks`, `batch` and `batch_part` on such a pool say once if
+  the script has no `if __name__ == "__main__":`. A call no longer waits for
+  ever when two tasks cannot be sent (#607).
+- An error that a signal handler raises while msoaxon works comes back as it
+  is, and is not taken for one of msoaxon's own (#646).
+- Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
+  a `PanicException`. `import msoaxon` now loads it (#585).
+- A search refuses a cell for what it does before its input only if a
+  compartment spikes there (a rise of 30 mV and a slope of 100 mV/ms), whatever
+  the criterion. A `Two` is checked for every input, and an event of 0 nS no
+  longer makes a drift a spike (#476).
+- `coincident_threshold`'s error for an axon that fires past the node counts
+  only what the input adds to a run without it (#476).
+- `Multi(node=...)` is checked against the cell's own morphology, not against
+  the default chain of 45 compartments (#606).
+- `spiking_trials` names a bad event by its trial and place, except in the
+  first list of each group of 16. A wrong `epsg_tau` or nested `diff` of a
+  `SynParams` is named (#486).
+- `coincidence_window_edges` with an event source returns Python floats, also
+  where `max_delay` or `delay_tol` is a NumPy number. The values are the same
+  (#343).
+- The packages give their licence as `GPL-3.0-only` in the field that the
+  package index reads (`License-Expression`).
+
+### Documentation
+
+- New pages: a glossary, a page for users of NEURON, what counts as a spike,
+  and the checks of the input. The models page has a drawing of the cell with
+  its compartment numbers.
+- The design files of the port to Rust are no longer on `main`; they stay at
+  the tag `v2.0.0rc1` (#344).
+
 ## 2.0.0rc2 (1 Jan 2027)
 
 A second trial version of 2.0.0, with two repairs and shorter documentation. No

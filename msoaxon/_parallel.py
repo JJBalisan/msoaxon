@@ -3,10 +3,17 @@
 import collections
 import contextlib
 import contextvars
+import copy
+import ctypes
 import dataclasses
+import functools
+import io
 import multiprocessing
+import operator
 import os
+import pathlib
 import pickle
+import pkgutil
 import queue
 import secrets
 import signal
@@ -20,7 +27,11 @@ from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-from msoaxon import _checks, _common, _pages, _warn, _watch
+import numpy as np
+from scipy import sparse
+from threadpoolctl import threadpool_limits
+
+from msoaxon import _checks, _common, _pages, _warn, _watch, synaptic
 
 # the warnings msoaxon issues, which a pool worker may issue in the parent's
 # place
@@ -123,6 +134,133 @@ def _with_ours(already: Sequence[str]) -> list[str]:
     return [*already, *(name for name in _PRELOAD if name not in already)]
 
 
+_ACCELERATE = pathlib.PurePosixPath(
+    "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+)
+_MACOS = sys.platform == "darwin"
+# the class of the cause that Python gives an error from a worker
+_REMOTE = ("concurrent.futures.process", "_RemoteTraceback")
+# NumPy's own classes of numbers, by being the class: a class of the
+# caller's can give numpy as its module
+_SCALARS = frozenset(id(kind) for kind in _checks._NUMPY_SCALARS)
+
+# What sets the thread count of the BLAS that NumPy or SciPy loads: OpenBLAS,
+# MKL, BLIS and Apple's Accelerate.
+_BLAS_LIMITS = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "BLIS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",
+}
+# What some of them read when their own is not set. Not set here: OpenMP is
+# also used by libraries that are no BLAS.
+_BLAS_FALLBACKS = ("GOTO_NUM_THREADS", "OMP_NUM_THREADS")
+
+
+def _blas_limits() -> dict[str, str]:
+    """The variables that give a worker one BLAS thread.
+
+    None at all if the user has set any of them: the user then decides the
+    threads, and one of ours could overrule a fallback that they set.
+    """
+    if any(os.environ.get(n) for n in (*_BLAS_LIMITS, *_BLAS_FALLBACKS)):
+        return {}
+    return dict(_BLAS_LIMITS)
+
+
+class _Setting(dict[str, str]):
+    """Becomes os.environ, with these variables set, where it is unpickled."""
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        items = iter(self.items())
+        return pkgutil.resolve_name, ("os:environ",), None, None, items
+
+
+class _Name(str):
+    """A process name that sets environment variables in that process.
+
+    BLAS reads them when NumPy loads, and keeps the memory it takes then. A
+    new worker's first act is to unpickle its name, with the script's path:
+    then it loads the script, NumPy and msoaxon. So the name is the one place
+    that is early enough and leaves this process's environment alone, which
+    its threads and its other children see. The name is made with the
+    standard library only, as nothing else can be imported yet. Should a
+    later Python send the name later, worker_init still sets the count, and
+    only the memory is not saved.
+    """
+
+    variables: dict[str, str]
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        pair = str(self), _Setting(self.variables)
+        return operator.getitem, (pair, 0)  # there, the plain name
+
+
+def _with_variables(
+    context: multiprocessing.context.BaseContext, variables: dict[str, str]
+) -> multiprocessing.context.BaseContext:
+    """Returns a copy of the context whose processes have the variables."""
+    make = context.Process  # type: ignore[attr-defined]
+
+    def process(*args: Any, **kw: Any) -> Any:
+        made = make(*args, **kw)
+        name = _Name(made.name)
+        name.variables = variables
+        made.name = name
+        return made
+
+    context = copy.copy(context)  # the original is every caller's
+    context.Process = process  # type: ignore[attr-defined]
+    return context
+
+
+class _OwnPickler(pickle.Pickler):
+    """Raises an error at the first thing that may run a caller's code.
+
+    pickle goes through all that a task holds, and asks here about each
+    object but plain Python values and containers. The bytes are not used.
+    """
+
+    def reducer_override(self, obj: Any) -> Any:
+        """Passes msoaxon's own objects, and data; refuses all else."""
+        kind = type(obj)
+        if kind is np.ndarray or id(kind) in _SCALARS:
+            held = obj.dtype  # it can hold objects, as can what describes it
+            if not (held.hasobject or held.metadata or held.fields):
+                return int, ()  # data only: no need to copy it
+        elif obj is int or obj is sparse.csc_array or obj is functools.partial:
+            return NotImplemented
+        elif kind is sparse.csc_array or kind is functools.partial:
+            return NotImplemented  # what it holds is asked about next
+        else:
+            # pickle itself refuses a function or class that only says it is
+            # msoaxon's: it looks the name up there. A function is known by
+            # the module it was written in: a wrapper can be put under a
+            # name of msoaxon's
+            if kind is types.FunctionType:
+                home = obj.__globals__.get("__name__", "")
+            else:
+                home = (obj if isinstance(obj, type) else kind).__module__
+            if _checks.internal(home):
+                return NotImplemented
+        raise pickle.PicklingError
+
+
+def _only_own(*sent: Any) -> bool:
+    """Whether a pool that is sent this runs no code but msoaxon's own.
+
+    A caller's function can be the pool's own, or one that msoaxon's calls
+    (a quantity, a source of events), or a method of a caller's class (a
+    cell, a number). In doubt the answer is no.
+    """
+    try:
+        _OwnPickler(io.BytesIO(), pickle.HIGHEST_PROTOCOL).dump(sent)
+    except Exception:  # noqa: BLE001  (the pool reports what cannot be sent)
+        _checks.let_handlers_pass()
+        return False
+    return True
+
+
 def warning_filters() -> list[tuple[Any, ...]]:
     """Returns the warning filters that can match msoaxon's own warnings.
 
@@ -185,6 +323,7 @@ def worker_init(
     stop_when_settled: bool,
     filters: Sequence[tuple[Any, ...]] = (),
     started: Any = None,
+    one_blas_thread: bool = False,
 ) -> None:
     """Gives a new pool worker this process's module state.
 
@@ -203,8 +342,22 @@ def worker_init(
         filters: The parent's warning_filters(), which go in front of
             the worker's own.
         started: A shared byte to set when the worker is ready (_map).
+        one_blas_thread: Whether the BLAS libraries that are loaded already
+            get one thread: a forkserver's worker has them from the server.
     """
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
+
+    if one_blas_thread:  # as synaptic._one_blas_thread, and for good
+        threadpool_limits(limits=1, user_api="blas")
+        for _, limit in synaptic._wheel_blas():
+            limit(1)
+        # Accelerate reads its variable only when it loads. Its own setting
+        # (macOS 15 or newer) is for this thread, which runs the tasks
+        library = synaptic._loaded(_ACCELERATE) if _MACOS else None
+        single = getattr(library, "BLASSetThreading", None)
+        if single:
+            single.argtypes, single.restype = [ctypes.c_uint], ctypes.c_int
+            single(1)  # BLAS_THREADING_SINGLE_THREADED
 
     os.environ.pop(_checks.MODE_ENV, None)
     _dispatch.STOP_WHEN_SETTLED = stop_when_settled
@@ -254,6 +407,8 @@ def _cpus() -> int:
 
 def process_pool(
     max_workers: int | None = None,
+    *,
+    one_blas_thread: bool = False,
 ) -> futures.ProcessPoolExecutor:
     """Returns a ProcessPoolExecutor using pool_context().
 
@@ -265,12 +420,19 @@ def process_pool(
     Args:
         max_workers: The number of processes (default: all CPUs that this
             process may use). Windows allows at most 61; more become 61.
+        one_blas_thread: True gives each worker one BLAS thread. On Windows
+            a worker then takes some 0.1 GB in place of 1.5 GB (with 24
+            CPUs). The last digits of a function of your own that uses BLAS
+            (np.dot, @, np.linalg) may change; msoaxon's own results do not.
+            No effect if OPENBLAS_NUM_THREADS, OMP_NUM_THREADS or another
+            variable for BLAS threads is set when the pool is made.
 
     Returns:
         A concurrent.futures.ProcessPoolExecutor.
 
     Raises:
-        ValueError: If MSOAXON_MODE asks for a mode that is gone.
+        ValueError: If one_blas_thread is not True or False, or MSOAXON_MODE
+            asks for a mode that is gone.
     """
     _checks.check_environment()
     _checks.only_plain(
@@ -279,6 +441,7 @@ def process_pool(
     if max_workers is not None and type(max_workers) is not int:
         # inf was the most the platform takes
         _checks.finite("process_pool", max_workers=max_workers)
+    _checks.check_flags(one_blas_thread=one_blas_thread)
     from msoaxon import _dispatch  # noqa: PLC0415  (imports _parallel)
 
     if max_workers is None:
@@ -286,6 +449,9 @@ def process_pool(
     if sys.platform == "win32":
         max_workers = min(max_workers, _MOST_ON_WINDOWS)
     context = pool_context()
+    limits = _blas_limits() if one_blas_thread else {}
+    if limits:
+        context = _with_variables(context, limits)
     started = context.RawValue("b", 0)  # stays 1 once a worker was ready
     pool = _Pool(
         max_workers=max_workers,
@@ -295,6 +461,7 @@ def process_pool(
             _dispatch.STOP_WHEN_SETTLED,
             warning_filters(),
             started,
+            bool(limits),
         ),
     )
     pool._msoaxon_started = started  # type: ignore[attr-defined]  # for _map
@@ -398,6 +565,7 @@ class _Pool(futures.ProcessPoolExecutor):
         try:
             future = super().submit(call, *args, **kw)
         except Exception as e:
+            _checks.let_handlers_pass()
             broken = getattr(self, "_broken", False)
             if isinstance(e, BrokenProcessPool) or not broken:
                 raise
@@ -420,13 +588,17 @@ class _Pool(futures.ProcessPoolExecutor):
         """Ends the pool, also while its own thread closes a broken one."""
         try:
             super().shutdown(wait, cancel_futures=cancel_futures)
-        except (OSError, TypeError):
-            if not getattr(self, "_broken", False):
+        except (OSError, TypeError) as e:
+            theirs = _checks.from_handler(e)
+            if not (theirs or getattr(self, "_broken", False)):
                 raise
             # 3.11: the pipe closed between the look at it and its use: an
             # OSError, or a TypeError once its number is None. The second
-            # look finds it closed
+            # look finds it closed. A signal handler's error goes on as it
+            # is, once the pool has ended
             super().shutdown(wait, cancel_futures=cancel_futures)
+            if theirs:
+                raise
 
 
 @dataclasses.dataclass(frozen=True)
@@ -519,11 +691,22 @@ def _sendable() -> tuple[tuple[str, str, Any], ...]:
         try:
             pickle.dumps(value)
         except Exception as e:
+            _checks.let_handlers_pass()
             raise TypeError(
                 f"{module}.{name} was rebound to a value that cannot go to "
                 f"a worker process: {e}"
             ) from e
     return wanted
+
+
+def _check_opt_in(one_blas_thread: Any, executor: Any) -> None:
+    """Raises ValueError unless map_tasks can do as one_blas_thread says."""
+    _checks.check_flags(one_blas_thread=one_blas_thread)
+    if one_blas_thread and executor is not None:
+        raise ValueError(
+            "one_blas_thread cannot change the workers of an executor that "
+            "exists: make it with msoaxon.process_pool(one_blas_thread=True)"
+        )
 
 
 def _whole(workers: Any) -> int | None:
@@ -667,6 +850,7 @@ def _as_they_end(
                 try:
                     future = pool.submit(fn, waiting.popleft())
                 except Exception as e:  # noqa: BLE001  (raised below)
+                    _checks.let_handlers_pass()
                     failed = e
                     waiting.clear()
                     continue
@@ -692,6 +876,50 @@ def _as_they_end(
     if failed is not None:
         raise failed
     return done
+
+
+@contextlib.contextmanager
+def _ended(pool: futures.Executor) -> Iterator[None]:
+    """Ends a pool that map_tasks made, whichever way its call ends.
+
+    After Ctrl-C or a task's error, what is still queued does not start, and
+    the workers have ended when it is raised again (#349). The futures are
+    kept until they end, and cancelled here: map() keeps its own where a
+    caller cannot always reach them, and with cancel_futures the standard
+    library (3.11 to 3.14) forgets a task that cannot be sent just then, and
+    waits for it without end.
+    """
+    sent: set[futures.Future[Any]] = set()
+    submit = pool.submit
+
+    def note(*args: Any, **kw: Any) -> futures.Future[Any]:
+        future = submit(*args, **kw)
+        sent.add(future)
+        future.add_done_callback(sent.discard)  # its result can be large
+        return future
+
+    def cancel() -> None:
+        for future in list(sent):
+            future.cancel()
+
+    pool.submit = note  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        del pool.submit  # type: ignore[method-assign]
+        workers = list((getattr(pool, "_processes", None) or {}).values())
+        try:
+            cancel()
+        finally:
+            cancel()  # those that Ctrl-C in the first round left
+            pool.shutdown(wait=True)
+            for worker in workers:
+                # 3.11: when a worker is killed, the pool's thread dies of
+                # the first cancelled task in its table, and ends no other
+                # worker
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join()
 
 
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
@@ -750,6 +978,7 @@ def _map(
         else:
             done = _as_they_end(pool, call, tasks, each)
     except (RuntimeError, ConnectionError, EOFError) as e:
+        _checks.let_handlers_pass()
         # the last two: Python 3.14's forkserver loads the script itself, and
         # when it dies of that, the pool cannot reach it to start a worker.
         # 3.13's does too, and on macOS the error is then a RuntimeError
@@ -762,7 +991,9 @@ def _map(
         started = getattr(pool, "_msoaxon_started", None)
         if started is None or started.value:
             raise  # not our pool, or a worker was ready: another cause
-        if not isinstance(e, BrokenProcessPool) and e.__cause__ is not None:
+        cause = e.__cause__
+        remote = (type(cause).__module__, type(cause).__name__) == _REMOTE
+        if remote or not (isinstance(e, BrokenProcessPool) or cause is None):
             raise  # from a task that could not be sent, not from the start
         raise BrokenProcessPool(_NO_WORKER) from e
     due: list[tuple[str, Any]] = []
@@ -792,6 +1023,8 @@ def map_tasks(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     chunksize: int = 1,
+    *,
+    one_blas_thread: bool = False,
 ) -> list[Any]:
     """Computes [fn(t) for t in tasks], in parallel unless workers == 1.
 
@@ -827,6 +1060,11 @@ def map_tasks(
             each: a fresh pool per call re-imports msoaxon in every
             worker and starts with an empty pre-stimulus cache.
         chunksize: Tasks sent to a worker at a time.
+        one_blas_thread: For a pool that is made here: see process_pool().
+            Workers that run nothing but msoaxon's own functions have one
+            BLAS thread anyway. In-process nothing changes, so a function of
+            your own that uses BLAS can differ in its last digits between
+            workers=1 and more.
 
     Returns:
         The results, in the order of `tasks`.
@@ -835,7 +1073,8 @@ def map_tasks(
         TypeError: If fn is a lambda or a function defined inside another
             and would go to a worker process: before any process starts.
         ValueError: If workers is no whole number or is below 1 (0 and
-            negative numbers too), or if MSOAXON_MODE asks for a mode that
+            negative numbers too), if one_blas_thread is not True or False,
+            or is True with an executor, or if MSOAXON_MODE asks for a mode that
             is gone: here, once, and not in each task or in a worker of the
             caller's own pool.
         KeyboardInterrupt: On Ctrl-C. On a pool made here, a terminal's
@@ -845,7 +1084,9 @@ def map_tasks(
             interrupt of this process alone, or on `executor`, lets the
             tasks already handed out finish (docs/port.md).
     """
-    return _map_tasks(fn, tasks, workers, executor, chunksize)
+    return _map_tasks(
+        fn, tasks, workers, executor, chunksize, one_blas_thread=one_blas_thread
+    )
 
 
 def _map_tasks(
@@ -855,6 +1096,8 @@ def _map_tasks(
     executor: futures.Executor | None = None,
     chunksize: int = 1,
     each: Callable[[Any], None] | None = None,
+    *,
+    one_blas_thread: bool = False,
 ) -> list[Any]:
     """map_tasks, or each(result) as every task ends, and no result returned.
 
@@ -874,6 +1117,7 @@ def _map_tasks(
     if type(chunksize) is not int:
         # nan was ignored with one worker and an unnamed error in a pool
         _checks.finite("map_tasks", chunksize=chunksize)
+    _check_opt_in(one_blas_thread, executor)
     if executor is not None:
         _whole(workers)  # refused, though the executor has its own size
         if isinstance(executor, futures.ProcessPoolExecutor):
@@ -905,13 +1149,7 @@ def _map_tasks(
         return _in_turn(fn, tasks, each)
     if problem := _unfindable(fn):
         raise TypeError(problem)
-    pool = process_pool(workers)
-    try:
-        done = _map(pool, fn, tasks, chunksize, own=True, each=each)
-    except BaseException:
-        # Ctrl-C or a task's error: what is still queued does not start,
-        # and the workers have ended when it is raised again (#349)
-        pool.shutdown(wait=True, cancel_futures=True)
-        raise
-    pool.shutdown(wait=True)
-    return done
+    one = one_blas_thread or _only_own(fn, tasks, _sendable())
+    pool = process_pool(workers, **({"one_blas_thread": True} if one else {}))
+    with _ended(pool):
+        return _map(pool, fn, tasks, chunksize, own=True, each=each)

@@ -750,12 +750,15 @@ def _with(page, slot, text):
 PLATFORM = {"% us": 0.3}
 # (section, number) of the numbers that are a solver's own error, each the
 # largest difference between two solvers over a set of runs. Number 4 is the
-# largest over the 364 of the 400 runs that start from a stable rest; number
-# 6 is the largest over the 4 of them that went past the tolerance and were
-# run again at a tighter one. Another computer's rounding moves the steps,
-# and the error with them: the 0.0846 of "below 0.1" is 0.0851 on GitHub's
-# Linux machines. The page's bound is still checked.
-SOLVER_ERRORS = {("random_sweep", 4), ("random_sweep", 6)}
+# largest over the 364 of the 400 runs that start from a stable rest. Another
+# computer's rounding moves the steps, and the error with them. The page's
+# bound is still checked.
+SOLVER_ERRORS = {("random_sweep", 4)}
+# the same, where the error is so small that it is mostly rounding: number 6
+# is the largest over the 2 runs that went past the tolerance and were run
+# again at 1e-12. It is 0.036 on Windows and 0.019 on GitHub's Linux
+# machines, so only the page's "under 0.1" can be checked.
+ONLY_BELOW = {("random_sweep", 6)}
 
 
 def _close(tn, row, new, name=""):
@@ -764,6 +767,8 @@ def _close(tn, row, new, name=""):
     number in % or points (a difference of two computed quantities), also
     tn.DIFFERENCE_ALLOWANCE points; for the unstable rest, either outcome."""
     kind, old = row["kind"], row["computed"]
+    if (name, row.get("number")) in ONLY_BELOW:
+        return 0 < new < float(row["printed"])
     if kind == "unstable" and abs(new - tn.UNSTABLE_REST) <= tn.ON_THE_REST:
         return True  # the other outcome: still on the rest; else as "="
     relative, absolute = tn.KINDS.get(kind, (0.0, 0.0))
@@ -1085,12 +1090,13 @@ def test_only_a_solvers_own_error_may_move_by_more_than_half_a_percent(tn):
     rows = {
         r["number"]: r for (r,) in map(dict.values, _stored(tn)["random_sweep"])
     }
-    for number in (4, 6):
-        row = rows[number]
-        assert _close(tn, row, row["computed"] * 1.04, "random_sweep")
-        assert not _close(tn, row, row["computed"] * 1.06, "random_sweep")
+    row = rows[4]
+    assert _close(tn, row, row["computed"] * 1.04, "random_sweep")
+    assert not _close(tn, row, row["computed"] * 1.06, "random_sweep")
+    for row in (rows[4], rows[6]):
         assert not _close(tn, row, row["computed"] * 1.04, "another section")
-    assert _close(tn, rows[6], 0.08507719670405531, "random_sweep")  # Linux
+    for new, well in ((0.019, True), (0.0999, True), (0.1, False), (0, False)):
+        assert _close(tn, rows[6], new, "random_sweep") is well  # 0.019: Linux
     assert not _close(tn, rows[3], 363.0 - 2, "random_sweep")  # a count
 
 
