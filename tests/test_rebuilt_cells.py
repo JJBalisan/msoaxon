@@ -35,10 +35,56 @@ import pytest
 import rebuilt_cells
 import rebuilt_compare as compare
 
-from msoaxon import constants as C, models, multi, synaptic, two
+from msoaxon import (
+    _cable,
+    constants as C,
+    models,
+    multi,
+    synaptic,
+    two,
+)
 
 Input = compare.Input
 REBALANCED = {"rebalance_rest": True}
+
+
+def _tree_of_cylinders():
+    """A Multi of a shape of its own: sections cut into cylinders.
+
+    A soma, an axon of six parts read at its end, two dendrites, and a
+    side branch on the middle of the first dendrite (#667). The axon
+    comes before the dendrites: a Multi is read in its axon, which ends
+    where the first dendrite is numbered.
+    """
+    sections = [
+        {"L": 20.0, "diam": 20.0, "nseg": 1, "role": "soma"},
+        {"L": 60.0, "diam": 1.0, "nseg": 6, "role": "axon", "parent": 1},
+        {"L": 150.0, "diam": 3.0, "nseg": 4, "role": "dendrite", "parent": 1},
+        {"L": 100.0, "diam": 2.0, "nseg": 3, "role": "dendrite", "parent": 1},
+        {
+            **{"L": 50.0, "diam": 1.5, "nseg": 2, "role": "dendrite"},
+            **{"parent": 3, "at": 2},
+        },
+    ]
+    parts = _cable.split(sections)
+    roles = np.array(parts["roles"])
+    axon = roles == "axon"
+    made = _cable.cylinders(
+        parts,
+        Ra=150.0,
+        cm=1.0,
+        gbar_na=np.where(axon, 0.04, 0.002),
+        gbar_klt=0.015,
+        gbar_h=np.where(axon, 0.0, 2e-4),
+        gbar_kht=np.where(roles == "soma", 1e-3, 0.0),
+        gbar_lk=5e-5,
+    )
+    return models.Multi(
+        node=int(np.flatnonzero(axon)[-1]) + 1,
+        morph=multi.tree(roles=parts["roles"], **made),
+        membrane=REBALANCED,
+    )
+
 
 # Every cell of the comparison, made when asked: a membrane warns of an
 # unstable rest when it is built.
@@ -110,6 +156,7 @@ CELLS = {
     "Multi, axon starts 10 um out": lambda: models.Multi(
         morph=multi.with_axon(ais_start=10.0), membrane=REBALANCED
     ),
+    "Multi, a tree of cylinders": _tree_of_cylinders,
     # Two
     "Two": models.Two,
     "Two, node 5": lambda: models.Two(node=5),

@@ -3,20 +3,20 @@
 The nightly set: each test here is marked slow. The fast core is
 tests/test_rebuilt_cells.py, which also says how the comparison is made.
 
-Every cell of the fast core's list (41: a Multi and a Two with their
+Every cell of the fast core's list (42: a Multi and a Two with their
 settings and shapes) is run with a current step, a pair of EPSGs, a
 conductance at the axon and a train of events, each below threshold and
 with a spike where the cell can fire; and its threshold is searched for
 each of the four. A Multi without rebalance_rest is run from its own
 start by the cell's equations (see the fast core).
 
-One run of the 328 is not within the rule at the models' own tolerance,
+One run of the 336 is not within the rule at the models' own tolerance,
 and the cause is the solver, not the cell: see BEYOND_THE_SOLVER.
 
-On the PC these were written on (1 Jan 2027, Windows): the other 327
+On the PC these were written on (1 Jan 2027, Windows): the other 335
 runs use at most 51 % of the rule (a conductance at the axon of
-"Multi, another axon"), 164 of them with a spike. Of the 164 threshold
-pairs, 4 are of cells that cannot fire, and the others are equal or one
+"Multi, another axon"), 168 of them with a spike. Of the 168 threshold
+pairs, 4 are of cells that cannot fire, 158 are equal and 6 are one
 last interval of the search apart (2.5e-5 of the value).
 """
 
@@ -28,7 +28,7 @@ import pytest
 import rebuilt_compare as compare
 import test_rebuilt_cells as core
 
-from msoaxon import models, somatic, synaptic
+from msoaxon import models, multi, somatic, synaptic
 
 pytestmark = pytest.mark.slow
 
@@ -100,14 +100,15 @@ def _quiet():
 
 
 def _read_at_the_last_node(cell):
-    """A Multi read at node 45, the last node of Ranvier.
+    """A Multi read at the end of its axon: the last node of Ranvier.
 
     A conductance at the axon starts the spike there. The AIS, the
     default read compartment, then rises less than 5 mV above the soma,
     so the papers' rule never sees it; the last node is all or none.
     """
     if isinstance(cell, models.Multi):
-        return dataclasses.replace(cell, node=45)
+        last = multi.compartments(cell.morph, "axon").max()
+        return dataclasses.replace(cell, node=int(last))
     return cell
 
 
