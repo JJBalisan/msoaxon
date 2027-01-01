@@ -11,8 +11,10 @@
 pub mod channel;
 pub mod consts;
 pub mod core;
-// the general cell's equations (#616, #617): private, run by tests only so far
-mod general;
+// the general cell (#616 to #618): Python builds one, but it is no public
+// interface yet
+#[doc(hidden)]
+pub mod general;
 pub mod half_width;
 pub mod initiation;
 pub mod integrate;

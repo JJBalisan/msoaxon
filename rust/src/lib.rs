@@ -50,8 +50,8 @@
 //! (`search_err` imports `msoaxon._bisect`): after the locks are given back.
 
 pub use msoaxon_engine::{
-    channel, consts, core, half_width, initiation, integrate, quiet, searches, segments, spline,
-    two, two_gate_h,
+    channel, consts, core, general, half_width, initiation, integrate, quiet, searches, segments,
+    spline, two, two_gate_h,
 };
 
 use numpy::ndarray::{ArrayView, Dimension};
@@ -77,7 +77,7 @@ use std::time::{Duration, Instant};
 
 /// The number of this interface with Python; `_fast._INTERFACE` must equal it
 /// and says when to raise both.
-const INTERFACE: u32 = 2;
+const INTERFACE: u32 = 3;
 
 // Building a problem used to raise ValueError. Running it raises RuntimeError.
 pyo3::create_exception!(msoaxon_core, SolverBuildError, PyValueError);
@@ -324,6 +324,13 @@ impl<T> Deref for Seq<T> {
     fn deref(&self) -> &[T] {
         &self.0
     }
+}
+
+/// An empty list with room for `n` entries, or `no_room`'s error.
+fn sized<T>(n: usize) -> PyResult<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| no_room::<T>(n))?;
+    Ok(v)
 }
 
 /// Python's `MemoryError` for a sequence of `n` entries of `T`.
@@ -642,7 +649,17 @@ fn call<'py, R: integrate::Model>(
     t: f64,
     x: Arr1<'py, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    let n = rhs.nstates();
+    call_with(rhs.nstates(), |t, x, out| rhs.try_eval(t, x, out), py, t, x)
+}
+
+/// `call` for any `eval` of `n` states.
+fn call_with<'py>(
+    n: usize,
+    eval: impl Fn(f64, &[f64], &mut [f64]) -> Result<(), core::CoreError>,
+    py: Python<'py>,
+    t: f64,
+    x: Arr1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
     // all of it while x is borrowed: Rust's code only, and the room for the
     // answer, a copy and the model's work space each asked for with a check
     let out = x.read(|x| -> Result<Vec<f64>, String> {
@@ -652,8 +669,8 @@ fn call<'py, R: integrate::Model>(
         let mut out: Vec<f64> = integrate::room(n)?;
         out.resize(n, 0.0);
         match x.as_slice() {
-            Some(xs) => rhs.try_eval(t, xs, &mut out),
-            None => rhs.try_eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
+            Some(xs) => eval(t, xs, &mut out),
+            None => eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
         }
         .map_err(core::CoreError::into_message)?;
         Ok(out)
@@ -977,10 +994,214 @@ impl TwoCptRhs {
     }
 }
 
+/// One channel of a general cell: its gates' tables, its open fraction as
+/// (weight, [(gate, power)]) terms, its reversal potential [mV], the
+/// compartments that have it (0-based, rising) and its density in each.
+type ChannelArgs<'py> = (
+    Seq<Arr1<'py, f64>>,
+    Seq<(f64, Seq<(usize, u32)>)>,
+    f64,
+    Arr1<'py, i64>,
+    Arr1<'py, f64>,
+);
+
+/// The right-hand side of one run of a general cell: f(t, x) -> dx/dt
+/// (`msoaxon/_general.py`; no public interface yet).
+#[pyclass(frozen, module = "msoaxon_core")]
+struct GeneralRhs {
+    /// The cell without a work space: each call makes its own, as
+    /// `MultiRhs` does, so threads share it without a lock.
+    inner: general::Built,
+    /// Whether it has no stimulus (`Integrator::quiet`).
+    quiet: bool,
+}
+
+#[pymethods]
+impl GeneralRhs {
+    /// Builds the right-hand side of one run.
+    ///
+    /// `channels` is the cell's channels in its order, each a
+    /// `ChannelArgs`; a gate's table is described in
+    /// `msoaxon-engine/src/channel.rs`. The other arrays and the stimulus
+    /// keywords are `MultiRhs`'s. The state is the voltages, then the
+    /// gates as `block` places them.
+    #[new]
+    #[pyo3(signature = (
+        *, channels, g_lk, vlk, cap, sa, g_ax, parent, child, stim_type,
+        start=0.0, stop=0.0, amp=0.0, k=0, k2=0, f=0.0, epsg=(1.0, 1.0, 1.0),
+        t_syn=None, g_syn=None, vsyn=0.0, diff=None, ev_t=None, ev_k=None,
+        ev_g=None, ev_rise=None, ev_decay=None, ev_inv_peak=None, ev_e_rev=None,
+        whole=false
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        channels: Seq<ChannelArgs<'_>>,
+        g_lk: Arr1<'_, f64>,
+        vlk: Arr1<'_, f64>,
+        cap: Arr1<'_, f64>,
+        sa: Arr1<'_, f64>,
+        g_ax: Arr1<'_, f64>,
+        parent: Arr1<'_, i64>,
+        child: Arr1<'_, i64>,
+        stim_type: &str,
+        start: f64,
+        stop: f64,
+        amp: f64,
+        k: i64,
+        k2: i64,
+        f: f64,
+        epsg: (f64, f64, f64),
+        t_syn: Option<Arr1<'_, f64>>,
+        g_syn: Option<Arr1<'_, f64>>,
+        vsyn: f64,
+        diff: Option<f64>,
+        ev_t: Option<Arr1<'_, f64>>,
+        ev_k: Option<Arr1<'_, i64>>,
+        ev_g: Option<Arr1<'_, f64>>,
+        ev_rise: Option<Arr1<'_, f64>>,
+        ev_decay: Option<Arr1<'_, f64>>,
+        ev_inv_peak: Option<Arr1<'_, f64>>,
+        ev_e_rev: Option<Arr1<'_, f64>>,
+        whole: bool,
+    ) -> PyResult<Self> {
+        let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
+        // the room for each list is asked for with a check (#435)
+        let mut specs = sized::<general::ChannelSpec>(channels.len())?;
+        for (gates, open, e, at, g) in channels.0 {
+            let mut tables = sized(gates.len())?;
+            for gate in gates.iter() {
+                tables.push(to_vec(gate)?);
+            }
+            let mut terms = sized(open.len())?;
+            terms.extend(
+                open.0
+                    .into_iter()
+                    .map(|(weight, factors)| (weight, factors.0)),
+            );
+            specs.push(general::ChannelSpec {
+                gates: tables,
+                open: terms,
+                e,
+                at: to_vec(&at)?,
+                g: to_vec(&g)?,
+            });
+        }
+        let cell = general::CellSpec {
+            channels: specs,
+            g_lk: to_vec(&g_lk)?,
+            vlk: to_vec(&vlk)?,
+            cap: to_vec(&cap)?,
+            sa: to_vec(&sa)?,
+            g_ax: to_vec(&g_ax)?,
+            parent: to_vec(&parent)?,
+            child: to_vec(&child)?,
+        };
+        let spec = core::StimSpec {
+            stim_type: short_name("stim_type", stim_type)?.to_string(),
+            start,
+            stop,
+            amp,
+            k,
+            k2,
+            f,
+            epsg,
+            t_syn: t_syn.as_ref().map(to_vec).transpose()?,
+            g_syn: g_syn.as_ref().map(to_vec).transpose()?,
+            vsyn,
+            diff,
+            events,
+            whole,
+        };
+        Ok(GeneralRhs {
+            quiet: stim_type == "none",
+            inner: general::Built::new(cell, &spec).map_err(py_err)?,
+        })
+    }
+
+    /// Returns dx/dt at time t for the state x as a new array.
+    fn __call__<'py>(
+        &self,
+        py: Python<'py>,
+        t: f64,
+        x: Arr1<'py, f64>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let eval = |t, x: &[f64], out: &mut [f64]| self.inner.try_eval(t, x, out);
+        call_with(self.inner.nstates(), eval, py, t, x)
+    }
+
+    /// The number of compartments.
+    #[getter]
+    fn n(&self) -> usize {
+        self.inner.n()
+    }
+
+    /// The length of the state.
+    #[getter]
+    fn nstates(&self) -> usize {
+        self.inner.nstates()
+    }
+
+    /// Where `gate` of `channel` is in the state, as (first, one past the
+    /// last): one place per compartment of the channel's list, in the
+    /// list's order. None if the cell has no such gate.
+    fn block(&self, channel: usize, gate: usize) -> Option<(usize, usize)> {
+        self.inner.block(channel, gate).map(|b| (b.start, b.end))
+    }
+
+    /// The cell as the right-hand side holds it, every number to the bit:
+    /// a dict of the constructor's cell keywords, `channels` a list of
+    /// (gates, open, e, at, g). The stimulus is not in it.
+    fn described<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let cell = self.inner.described().map_err(py_err)?;
+        let out = PyDict::new(py);
+        let channels = PyList::empty(py);
+        for ch in cell.channels {
+            let gates = PyList::empty(py);
+            for table in ch.gates {
+                gates.append(PyArray1::from_vec(py, table))?;
+            }
+            channels.append((
+                gates,
+                ch.open,
+                ch.e,
+                PyArray1::from_vec(py, ch.at),
+                PyArray1::from_vec(py, ch.g),
+            ))?;
+        }
+        out.set_item("channels", channels)?;
+        for (name, values) in [
+            ("g_lk", cell.g_lk),
+            ("vlk", cell.vlk),
+            ("cap", cell.cap),
+            ("sa", cell.sa),
+            ("g_ax", cell.g_ax),
+        ] {
+            out.set_item(name, PyArray1::from_vec(py, values))?;
+        }
+        out.set_item("parent", PyArray1::from_vec(py, cell.parent))?;
+        out.set_item("child", PyArray1::from_vec(py, cell.child))?;
+        Ok(out)
+    }
+
+    /// Returns a BDF integrator over this right-hand side (`Integrator`).
+    fn integrator(&self) -> PyResult<Integrator> {
+        Ok(Integrator {
+            nv: self.inner.n(),
+            quiet: self.quiet,
+            inner: Shared::new(AnyIntegrator::General(
+                integrate::Integrator::new(self.inner.rhs().map_err(py_err)?)
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
+            )),
+        })
+    }
+}
+
 /// One model's integrator, behind the one Python class.
 enum AnyIntegrator {
     Multi(integrate::Integrator<core::MultiRhs>),
     Two(integrate::Integrator<two::TwoCptRhs>),
+    General(integrate::Integrator<general::GeneralRhs>),
 }
 
 impl AnyIntegrator {
@@ -1001,6 +1222,9 @@ impl AnyIntegrator {
                 it.run_segments(y0, edges, rtol, atol, max_step, h0, events)
             }
             AnyIntegrator::Two(it) => it.run_segments(y0, edges, rtol, atol, max_step, h0, events),
+            AnyIntegrator::General(it) => {
+                it.run_segments(y0, edges, rtol, atol, max_step, h0, events)
+            }
         }
     }
 
@@ -1023,6 +1247,9 @@ impl AnyIntegrator {
             AnyIntegrator::Two(it) => {
                 it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, how)
             }
+            AnyIntegrator::General(it) => {
+                it.smallest_crossing(y0, edges, tols, events, prefix_peak, search, how)
+            }
         }
     }
 
@@ -1038,6 +1265,7 @@ impl AnyIntegrator {
         match self {
             AnyIntegrator::Multi(it) => it.halving(y0, edges, tols, events, search),
             AnyIntegrator::Two(it) => it.halving(y0, edges, tols, events, search),
+            AnyIntegrator::General(it) => it.halving(y0, edges, tols, events, search),
         }
     }
 
@@ -1058,6 +1286,9 @@ impl AnyIntegrator {
                 it.delay_crossing(y0, span, tols, stops, pair, prefix_peak, search)
             }
             AnyIntegrator::Two(it) => {
+                it.delay_crossing(y0, span, tols, stops, pair, prefix_peak, search)
+            }
+            AnyIntegrator::General(it) => {
                 it.delay_crossing(y0, span, tols, stops, pair, prefix_peak, search)
             }
         }
@@ -1082,6 +1313,9 @@ impl AnyIntegrator {
             AnyIntegrator::Two(it) => {
                 it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
             }
+            AnyIntegrator::General(it) => {
+                it.pair_trials(y0, t_end, tols, stops, epsg_tau, trials, prefix)
+            }
         }
     }
 
@@ -1098,6 +1332,7 @@ impl AnyIntegrator {
         match self {
             AnyIntegrator::Multi(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
             AnyIntegrator::Two(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
+            AnyIntegrator::General(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
         }
     }
 
@@ -1105,6 +1340,7 @@ impl AnyIntegrator {
         match self {
             AnyIntegrator::Multi(it) => it.nnz(),
             AnyIntegrator::Two(it) => it.nnz(),
+            AnyIntegrator::General(it) => it.nnz(),
         }
     }
 
@@ -1113,6 +1349,7 @@ impl AnyIntegrator {
         match self {
             AnyIntegrator::Multi(it) => it.hold_events(n),
             AnyIntegrator::Two(it) => it.hold_events(n),
+            AnyIntegrator::General(it) => it.hold_events(n),
         }
     }
 }
@@ -2180,6 +2417,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SolverError", m.py().get_type::<SolverError>())?;
     m.add_class::<MultiRhs>()?;
     m.add_class::<TwoCptRhs>()?;
+    m.add_class::<GeneralRhs>()?;
     m.add_class::<Integrator>()?;
     m.add_function(wrap_pyfunction!(interp, m)?)?;
     m.add_function(wrap_pyfunction!(quiet_cache_len, m)?)?;

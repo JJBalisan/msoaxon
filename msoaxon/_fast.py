@@ -45,7 +45,7 @@ RELEASES = "https://github.com/JJBalisan/msoaxon/releases"
 # What this package expects of msoaxon_core, as a number: a version covers
 # many states of the source. Raise it here and in rust/src/lib.rs (INTERFACE)
 # when the two must change together, or a build from before is used unnoticed
-_INTERFACE = 2
+_INTERFACE = 3
 
 
 def _import_ext(
