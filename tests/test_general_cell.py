@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+import types
 import warnings
 
 import general_cells as cells
@@ -710,3 +711,14 @@ def test_what_a_cell_hands_out_cannot_be_written_to():
         where[0] = 999
     general.rest()[:] = 0.0  # a copy
     assert np.array_equal(general.rest(), want)
+
+
+def test_the_files_come_in_a_plain_dict():
+    class Mine(dict):
+        def __getitem__(self, name):
+            raise AssertionError("the caller's __getitem__ ran")
+
+    with pytest.raises(TypeError, match="must be a dict of name"):
+        _general.General(cells.small(), Mine(cells.FILES))
+    with pytest.raises(TypeError, match="must be a dict of name"):
+        _general.General(cells.small(), types.MappingProxyType(cells.FILES))
