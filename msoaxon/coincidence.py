@@ -2515,11 +2515,9 @@ def _probability_events(
     events. An Event of no conductance leaves that reference unchanged
     and uses no onset draw (_jittered), so the trials' other events are
     the same with and without it (#477). The draw of the trial's amplitude
-    stays, one per trial. The trials keep the event, at its own onset,
-    where check_events judges it. If no other event starts then, it is
-    after 0 ms and the run reaches that onset, the solver restarts there
-    once more (_solve.breakpoints), which can decide a trial within
-    rounding of the criterion.
+    stays, one per trial. check_events judges the event at its own
+    onset. The trials then run without it (_dispatch.event_trials), so
+    it adds no restart of the solver (#649).
     """
     seed = _checks.check_seed("seed", seed)
     # the source's own timing, before the jitter and its clip at 0 ms
