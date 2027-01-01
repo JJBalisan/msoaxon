@@ -7,99 +7,112 @@
     "citation": "Goldwyn JH, Remme MWH, Rinzel J (2019) Soma-axon coupling configurations that enhance neuronal coincidence detection. PLoS Comput Biol 15:e1006476",
     "doi": "10.1371/journal.pcbi.1006476"
   },
-  "licence": "GPL-3.0: TwoCompartmentModel of Goldwyn, Remme and Rinzel (https://github.com/jhgoldwyn/TwoCompartmentModel), changed from 2019 on as TwoCpt.m and TwoCptODE.m of msoaxon (GPL-3.0-only).",
   "sources": [
-    "TwoCpt.m and TwoCptODE.m of the 2020 MATLAB files (tag v1.14.0), which msoaxon/two.py is a port of; read in full",
-    "docs/models.md, 'Two-compartment model': each value with its source"
+    {
+      "what": "TwoCpt.m and TwoCptODE.m of the 2020 MATLAB files (tag v1.14.0), which msoaxon/two.py is a port of",
+      "licence": "GPL-3.0-only: part of msoaxon. They started from TwoCompartmentModel of Goldwyn, Remme and Rinzel (https://github.com/jhgoldwyn/TwoCompartmentModel), GPL-3.0",
+      "read": "yes"
+    },
+    {
+      "what": "docs/models.md, 'Two-compartment model': each value with its source",
+      "licence": "GPL-3.0-only: part of msoaxon",
+      "read": "yes"
+    }
   ],
   "level": "parity",
   "parity": "The 2020 MATLAB files at tag v1.14.0 (docs/compare-matlab.md, docs/validation.md) and the reference in tests/reference (tests/test_reference.py, tests/test_golden.py). One comparison is left out: a conductance into the axon, where TwoCptODE.m uses the soma's voltage and two.py the axon's (docs/validation.md, 'Axonal conductance in the two-compartment model').",
-  "changed": [
-    {
-      "value": "glk1, the soma's leak conductance [nS]",
-      "from": 4.56775456452091,
-      "to": 4.11303498949814,
-      "why": "TwoCpt.m's leak is what Na, KLT and h leave of the soma's conductance at rest. In two.py the leak gives up KHT's share too, so that the conductances at rest still sum to the total (docs/validation.md, 'Deliberate differences')."
-    },
-    {
-      "value": "IKHT0, the KHT current taken away at rest [pA]",
-      "from": 0.0,
-      "to": 10.003830650500927,
-      "why": "TwoCptODE.m takes no KHT current away. two.py takes it away as it does Na's, KLT's and h's, so that the cell rests at v0 (docs/validation.md, 'Deliberate differences')."
-    },
-    {
-      "value": "gKHT, the soma's KHT conductance [nS]",
-      "from": 0.011428571428571429,
-      "to": 822.6069978996256,
-      "why": "TwoCpt.m has 0.1 / SA(1) * 1000, which leaves KHT without effect beside about 1e4 nS of KLT. two.py calculates it as every other conductance, from its share of the 45-compartment soma's conductance at rest (docs/validation.md, 'Deliberate differences')."
-    }
-  ],
-  "readings": [
-    "The values are for node 3, 10 MOhm, 0.71 ms and -68 mV: TwoCpt.m's calibration, not the paper's 8.5 MOhm and 0.34 ms (two.GOLDWYN_2019).",
-    "KLT has no inactivation: z stays at its value at rest.",
-    "Each current's value at rest is taken away, so the cell rests at v0."
-  ],
   "notes": "changed is against the MATLAB files, the first source. The solver's tolerance is 1e-8 where TwoCpt.m has 1e-6 (docs/validation.md); it is not a value of the cell.",
   "not_built": [
     "The cell as keywords of the general cell: it needs a KLT file without the gate z and a constant current in each compartment (#623)."
   ],
-  "cell": {
-    "model": "Two",
-    "settings": {"v0": -68.0, "node": 3, "model_type": "active-full"},
-    "values": {
-      "couple12": 0.9762,
-      "couple21": 0.2931,
-      "gNa2": 119.0,
-      "gKHT": 822.6069978996256,
-      "Vrest": -68.0,
-      "Elk": -68.0,
-      "VK": -90.0,
-      "EK": -90.0,
-      "gC": 41.05756326401773,
-      "gTot1": 99.02282999431638,
-      "gTot2": 1.000993654664644,
-      "tau1": 0.5068518038,
-      "tau2": 0.004000273972631576,
-      "cap1": 71.0,
-      "cap2": 0.16824575056824884,
-      "gKLT1": 12750.408467444197,
-      "gKLT2": 124.14135989365376,
-      "Vh": -35.0,
-      "gh1": 164.52139957992512,
-      "gh2": 1.60182399862779,
-      "glk1": 4.11303498949814,
-      "glk2": 0.08352810378961364,
-      "gNa1": 1645.2139957992513,
-      "ENa": 69.0,
-      "IappLoc": 1,
-      "INa0_1": -30.592341223805267,
-      "INa0_2": -2.2127751252591694,
-      "IKLT0_1": 1260.7595259706843,
-      "IKLT0_2": 12.275089261062062,
-      "Ih0_1": -1218.50924212222,
-      "IKHT0": 10.003830650500927,
-      "Ih0_2": -11.863729287282913,
-      "z_rest": 0.6645617305773268,
-      "na_vhalf1": 62.5,
-      "na_vhalf2": 62.5,
-      "gM1": 0.0,
-      "gM2": 0.0,
-      "IM0_1": 0.0,
-      "IM0_2": 0.0,
-      "gKHT2": 0.0,
-      "IKHT0_2": 0.0,
-      "ih_vhalf": 80.4,
-      "ih_k": 0.1,
-      "ih_tau_c": 79.0,
-      "ih_tau_a": 417.0,
-      "ih_tau_v": 61.5,
-      "ih_tau_w": 800.0,
-      "kht_vhalf": 23.0,
-      "kht_k": 6.0,
-      "kht_power": 1.0,
-      "kht_tau": 0.0,
-      "ih_vhalf2": 80.4,
-      "ih_k2": 0.1
+  "default": "code",
+  "versions": {
+    "code": {
+      "about": "The numbers of msoaxon's code.",
+      "changed": [
+        {
+          "value": "glk1, the soma's leak conductance [nS]",
+          "from": 4.56775456452091,
+          "to": 4.11303498949814,
+          "why": "TwoCpt.m's leak is what Na, KLT and h leave of the soma's conductance at rest. In two.py the leak gives up KHT's share too, so that the conductances at rest still sum to the total (docs/validation.md, 'Deliberate differences')."
+        },
+        {
+          "value": "IKHT0, the KHT current taken away at rest [pA]",
+          "from": 0.0,
+          "to": 10.003830650500927,
+          "why": "TwoCptODE.m takes no KHT current away. two.py takes it away as it does Na's, KLT's and h's, so that the cell rests at v0 (docs/validation.md, 'Deliberate differences')."
+        },
+        {
+          "value": "gKHT, the soma's KHT conductance [nS]",
+          "from": 0.011428571428571429,
+          "to": 822.6069978996256,
+          "why": "TwoCpt.m has 0.1 / SA(1) * 1000, which leaves KHT without effect beside about 1e4 nS of KLT. two.py calculates it as every other conductance, from its share of the 45-compartment soma's conductance at rest (docs/validation.md, 'Deliberate differences')."
+        }
+      ],
+      "readings": [
+        "The values are for node 3, 10 MOhm, 0.71 ms and -68 mV: TwoCpt.m's calibration, not the paper's 8.5 MOhm and 0.34 ms (two.GOLDWYN_2019).",
+        "KLT has no inactivation: z stays at its value at rest.",
+        "Each current's value at rest is taken away, so the cell rests at v0."
+      ],
+      "cell": {
+        "model": "Two",
+        "settings": {"v0": -68.0, "node": 3, "model_type": "active-full"},
+        "values": {
+          "couple12": 0.9762,
+          "couple21": 0.2931,
+          "gNa2": 119.0,
+          "gKHT": 822.6069978996256,
+          "Vrest": -68.0,
+          "Elk": -68.0,
+          "VK": -90.0,
+          "EK": -90.0,
+          "gC": 41.05756326401773,
+          "gTot1": 99.02282999431638,
+          "gTot2": 1.000993654664644,
+          "tau1": 0.5068518038,
+          "tau2": 0.004000273972631576,
+          "cap1": 71.0,
+          "cap2": 0.16824575056824884,
+          "gKLT1": 12750.408467444197,
+          "gKLT2": 124.14135989365376,
+          "Vh": -35.0,
+          "gh1": 164.52139957992512,
+          "gh2": 1.60182399862779,
+          "glk1": 4.11303498949814,
+          "glk2": 0.08352810378961364,
+          "gNa1": 1645.2139957992513,
+          "ENa": 69.0,
+          "IappLoc": 1,
+          "INa0_1": -30.592341223805267,
+          "INa0_2": -2.2127751252591694,
+          "IKLT0_1": 1260.7595259706843,
+          "IKLT0_2": 12.275089261062062,
+          "Ih0_1": -1218.50924212222,
+          "IKHT0": 10.003830650500927,
+          "Ih0_2": -11.863729287282913,
+          "z_rest": 0.6645617305773268,
+          "na_vhalf1": 62.5,
+          "na_vhalf2": 62.5,
+          "gM1": 0.0,
+          "gM2": 0.0,
+          "IM0_1": 0.0,
+          "IM0_2": 0.0,
+          "gKHT2": 0.0,
+          "IKHT0_2": 0.0,
+          "ih_vhalf": 80.4,
+          "ih_k": 0.1,
+          "ih_tau_c": 79.0,
+          "ih_tau_a": 417.0,
+          "ih_tau_v": 61.5,
+          "ih_tau_w": 800.0,
+          "kht_vhalf": 23.0,
+          "kht_k": 6.0,
+          "kht_power": 1.0,
+          "kht_tau": 0.0,
+          "ih_vhalf2": 80.4,
+          "ih_k2": 0.1
+        }
+      }
     }
   }
 }

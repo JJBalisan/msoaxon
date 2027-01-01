@@ -131,19 +131,38 @@ def minimal():
         "name": "small",
         "title": "One compartment",
         "paper": {"citation": "A and B (2020) J 1:1", "doi": "10.1000/x.1"},
-        "licence": "CC BY 4.0",
-        "sources": ["Table 1 of the journal's version"],
+        "sources": [
+            {
+                "what": "Table 1 of the journal's version",
+                "licence": "CC BY 4.0",
+                "read": "yes",
+            }
+        ],
         "level": "values",
-        "changed": [],
-        "cell": {
-            "sections": [{"L": 20.0, "diam": 20.0, "nseg": 1}],
-            "Ra": 200.0,
-            "cm": 1.0,
-            "g_pas": 0.0003,
-            "e_pas": -60.0,
-            "v0": -60.0,
+        "default": "only",
+        "versions": {
+            "only": {
+                "changed": [],
+                "cell": {
+                    "sections": [{"L": 20.0, "diam": 20.0, "nseg": 1}],
+                    "Ra": 200.0,
+                    "cm": 1.0,
+                    "g_pas": 0.0003,
+                    "e_pas": -60.0,
+                    "v0": -60.0,
+                },
+            }
         },
     }
+
+
+def only(data):
+    """The one version of minimal()."""
+    return data["versions"]["only"]
+
+
+def cell(data):
+    return only(data)["cell"]
 
 
 def test_the_cards_of_today():
@@ -186,7 +205,9 @@ def test_the_card_of_two_has_the_numbers_of_the_code():
 @pytest.mark.parametrize("name", ["multi", "two"])
 def test_the_cards_name_the_matlab_files_as_the_docs_do(name):
     card = _card.get(name)
-    text = " ".join((*card.sources, card.parity))
+    text = " ".join((*(s.what for s in card.sources), card.parity))
+    assert {s.read for s in card.sources} <= set(_card.READ)
+    assert all("GPL-3.0" in s.licence for s in card.sources[:1])
     assert "2019" not in text and "v1.14.0" in text
 
 
@@ -222,21 +243,35 @@ def test_the_sections_of_multi_are_the_cell_of_the_code():
         assert channel["version"] in file.versions
 
 
-@pytest.mark.parametrize("field", ["paper", "licence", "sources"])
-def test_a_card_without_paper_licence_or_sources_is_refused(field):
+@pytest.mark.parametrize(
+    ("drop", "field"),
+    [
+        (lambda d: d.pop("paper"), "paper"),
+        (lambda d: d.pop("sources"), "sources"),
+        (lambda d: d["sources"][0].pop("licence"), "sources.0.licence"),
+    ],
+)
+def test_a_card_without_paper_licence_or_sources_is_refused(drop, field):
     data = minimal()
-    del data[field]
+    drop(data)
     with pytest.raises(
         _card.CardError, match=rf"^small\.json: {field}: missing"
     ):
         _card.parse(data, "small.json")
 
 
+CHANGE = {"value": "g", "from": 1, "to": 2, "why": "w"}
+TARGET = {"what": "R [MOhm]", "accepted": "10.8 to 12", "value": "13.4"}
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         (lambda d: d.update(sources=[]), "sources: must be a list of 1 to"),
-        (lambda d: d.update(licence=""), "licence: must be text"),
+        (lambda d: d["sources"][0].update(licence=""), "licence: must be text"),
+        (lambda d: d["sources"][0].update(read="all"), "read: must be one of"),
+        (lambda d: d["sources"][0].update(url="x"), "sources.0.url: unknown"),
+        (lambda d: d.update(licence="CC0"), "licence: unknown field"),
         (
             lambda d: d["paper"].update(doi="https://doi.org/10.1/x"),
             "paper.doi",
@@ -246,117 +281,119 @@ def test_a_card_without_paper_licence_or_sources_is_refused(field):
         (lambda d: d.update(colour="red"), "colour: unknown field"),
         (lambda d: d.update(version=2), "format: must be"),
         (lambda d: d.update(name="Small"), "name: must be a name"),
-        (lambda d: d.pop("changed"), "changed: missing"),
+        (lambda d: only(d).pop("changed"), "versions.only.changed: missing"),
+        (lambda d: only(d).pop("cell"), "versions.only.cell: missing"),
         (
-            lambda d: d.update(changed=[{"value": "g", "from": 1, "to": 2}]),
+            lambda d: only(d).update(level="runs"),
+            "versions.only.level: unknown",
+        ),
+        (
+            lambda d: only(d).update(
+                changed=[{"value": "g", "from": 1, "to": 2}]
+            ),
             "changed.0.why: missing",
         ),
-        (lambda d: d.update(default="a"), "default: needs versions"),
-        (
-            lambda d: d.update(versions={"a": "as printed"}, default="b"),
-            "default: must be one of a",
-        ),
+        (lambda d: d.pop("versions"), "versions: missing"),
+        (lambda d: d.pop("default"), "default: missing"),
+        (lambda d: d.update(default="b"), "default: must be one of only"),
         (lambda d: d.update(level="targets"), "needs at least one target"),
         (lambda d: d.update(level="parity"), "parity: missing"),
-        (lambda d: d["cell"].pop("Ra"), "cell.Ra: missing"),
-        (lambda d: d["cell"].update(sections=[]), "cell.sections: must be"),
-        (lambda d: d["cell"].update(model="Two"), "sections or model"),
-        (lambda d: d["cell"].update(gbar_na=1.0), "cell.gbar_na: unknown"),
-        # finding 2: no TypeError
+        (lambda d: cell(d).pop("Ra"), "cell.Ra: missing"),
+        (lambda d: cell(d).update(sections=[]), "cell.sections: must be"),
+        (lambda d: cell(d).update(model="Two"), "sections or model"),
+        (lambda d: cell(d).update(gbar_na=1.0), "cell.gbar_na: unknown"),
         (
-            lambda d: d.update(versions={"a": "as printed"}, default=[]),
-            "default: must be one of a",
+            lambda d: only(d).update(targets=[{**TARGET, "met": "yes"}]),
+            "targets.0.met: must be true or false",
         ),
         (
-            lambda d: d.update(versions={"a": "as printed"}, default={}),
-            "default: must be one of a",
+            lambda d: only(d).update(targets=[{**TARGET, "met": True, "n": 1}]),
+            "targets.0.n: unknown field",
         ),
-        (lambda d: d["cell"].update(channels=123), "cell.channels: must be"),
-        (lambda d: d["cell"].update(channels="na"), "cell.channels: must be"),
+        # no TypeError for a value of the wrong kind
+        (lambda d: d.update(default=[]), "default: must be one of only"),
+        (lambda d: d.update(default={}), "default: must be one of only"),
+        (lambda d: cell(d).update(channels=123), "cell.channels: must be"),
+        (lambda d: cell(d).update(channels="na"), "cell.channels: must be"),
         (
-            lambda d: d["cell"].update(channels={"a": 1}),
+            lambda d: cell(d).update(channels={"a": 1}),
             "cell.channels: must be a list",
         ),
-        (lambda d: d["cell"].update(channels=None), "cell.channels: must not"),
+        (lambda d: cell(d).update(channels=None), "cell.channels: must not"),
         (
-            lambda d: d["cell"].update(
+            lambda d: cell(d).update(
                 channels=[{"channel": "na", "gbar": 0.1}] * 300
             ),
             "cell.channels: must have at most 256 entries",
         ),
-        # finding 3: one rule for every value
+        (lambda d: only(d).update(changed={"a": 1}), "changed: must be a list"),
+        (lambda d: only(d).update(readings="x"), "readings: must be a list"),
+        (lambda d: d.update(measured=[1]), "measured.0: must be an object"),
+        # one rule for every value
         (lambda d: d.update(version=True), "version: must not be true"),
         (lambda d: d.update(version=1.0), "version: must be a whole number"),
         (
-            lambda d: d["cell"]["sections"][0].update(nseg=1.5),
+            lambda d: cell(d)["sections"][0].update(nseg=1.5),
             "cell.sections.0.nseg: must be a whole number",
         ),
-        (lambda d: d["cell"].update(node=3.0), "cell.node: must be a whole"),
-        (lambda d: d["cell"].update(Ra=True), "cell.Ra: must not be true"),
-        (lambda d: d["cell"].update(Ra=None), "cell.Ra: must not be null"),
-        (lambda d: d["cell"].update(Ra=math.inf), "cell.Ra: must be a finite"),
-        (lambda d: d["cell"].update(cm=math.nan), "cell.cm: must be a finite"),
-        (lambda d: d["cell"].update(v0=10**5000), "cell.v0: must be a finite"),
-        (lambda d: d["cell"].update(v0=1e16), "cell.v0: must be a finite"),
+        (lambda d: cell(d).update(node=3.0), "cell.node: must be a whole"),
+        (lambda d: cell(d).update(Ra=True), "cell.Ra: must not be true"),
+        (lambda d: cell(d).update(Ra=None), "cell.Ra: must not be null"),
+        (lambda d: cell(d).update(Ra=math.inf), "cell.Ra: must be a finite"),
+        (lambda d: cell(d).update(cm=math.nan), "cell.cm: must be a finite"),
+        (lambda d: cell(d).update(v0=10**5000), "cell.v0: must be a finite"),
+        (lambda d: cell(d).update(v0=1e16), "cell.v0: must be a finite"),
         (
-            lambda d: d["cell"].update(g_pas=[0.1, [0.2, math.inf]]),
+            lambda d: cell(d).update(g_pas=[0.1, [0.2, math.inf]]),
             "cell.g_pas.1.1: must be a finite",
         ),
         (
-            lambda d: d["cell"]["sections"][0].update(role=""),
+            lambda d: cell(d)["sections"][0].update(role=""),
             "cell.sections.0.role: must be text of 1 to 2,000",
         ),
         (
-            lambda d: d.update(
-                changed=[{"value": "g", "from": "", "to": 2, "why": "w"}]
-            ),
+            lambda d: only(d).update(changed=[{**CHANGE, "from": ""}]),
             "changed.0.from: must be text of 1 to 2,000",
         ),
         (
-            lambda d: d.update(
-                changed=[
-                    {"value": "g", "from": 1, "to": "x" * 5000, "why": "w"}
-                ]
-            ),
+            lambda d: only(d).update(changed=[{**CHANGE, "to": "x" * 5000}]),
             "changed.0.to: must be text of 1 to 2,000",
         ),
         (
-            lambda d: d.update(
-                changed=[{"value": "g", "from": 1, "to": math.inf, "why": "w"}]
-            ),
+            lambda d: only(d).update(changed=[{**CHANGE, "to": math.inf}]),
             "changed.0.to: must be a finite",
+        ),
+        (
+            lambda d: only(d).update(changed=[{**CHANGE, "to": [1]}]),
+            "changed.0.to: must be text or a number",
         ),
         (lambda d: d.update(notes={"": "x"}), "notes: the key '' must be"),
         (
-            lambda d: d["cell"].update(
+            lambda d: cell(d).update(
                 e_pas=functools.reduce(lambda x, _: [x], range(20), -60.0)
             ),
-            "is nested deeper than 8",
+            "is nested deeper than 10",
         ),
-        # finding 4: one rule for every name that can become a path
+        # one rule for every name that can become a path
         (
-            lambda d: d["cell"].update(
+            lambda d: cell(d).update(
                 channels=[{"channel": "../../etc/passwd", "gbar": 0.1}]
             ),
             "cell.channels.0.channel: must be a name",
         ),
         (
-            lambda d: d["cell"].update(
+            lambda d: cell(d).update(
                 channels=[{"channel": "na", "version": "../x", "gbar": 0.1}]
             ),
             "cell.channels.0.version: must be a name",
         ),
         (
-            lambda d: d.update(
-                versions={"../escape": "bad"}, default="../escape"
-            ),
+            lambda d: d.update(versions={"../escape": only(d)}),
             "versions.../escape: must be a name",
         ),
         (lambda d: d.update(versions={}), "versions: must have 1 to 8"),
         (
-            lambda d: d.update(
-                versions={f"v{i}": "x" for i in range(9)}, default="v0"
-            ),
+            lambda d: d.update(versions={f"v{i}": only(d) for i in range(9)}),
             "versions: must have 1 to 8",
         ),
     ],
@@ -370,37 +407,67 @@ def test_what_else_is_refused(change, message):
     assert message in str(caught.value)
 
 
-def test_an_unmet_target_keeps_the_level_at_runs():
+def test_an_unmet_target_of_the_default_keeps_the_level_at_runs():
     data = minimal()
-    target = {"what": "R [MOhm]", "accepted": "10.8 to 12", "value": "13.4"}
-    data.update(level="targets", targets=[{**target, "met": False}])
-    with pytest.raises(_card.CardError, match="targets.0 .* is not met"):
+    data["level"] = "targets"
+    only(data)["targets"] = [{**TARGET, "met": False}]
+    with pytest.raises(_card.CardError, match="target 0 .* is not met"):
         _card.parse(data)
     data["level"] = "runs"
     card = _card.parse(data)
-    assert card.targets[0].met is False
+    assert card.targets[0].met is False and card.targets[0].protocol == ""
     assert not card.at_least("targets")
-    data.update(level="targets", targets=[{**target, "met": True}])
-    assert _card.parse(data).at_least("targets")
+    only(data)["targets"] = [{**TARGET, "met": True, "protocol": "a step"}]
+    data["level"] = "targets"
+    card = _card.parse(data)
+    assert card.at_least("targets") and card.targets[0].protocol == "a step"
+    # another version may miss its targets: the level is the default's
+    other = copy.deepcopy(only(data))
+    other["targets"][0]["met"] = False
+    data["versions"]["second"] = other
+    card = _card.parse(data)
+    assert card.level == "targets"
+    assert card.versions["second"].targets[0].met is False
+    data["default"] = "second"
+    with pytest.raises(_card.CardError, match="is not met"):
+        _card.parse(data)
+
+
+def test_each_version_has_its_own_cell_and_the_default_is_the_cards():
+    data = minimal()
+    second = copy.deepcopy(only(data))
+    second["cell"]["Ra"] = 100.0
+    second.update(about="half the resistivity", changed=[CHANGE])
+    second["readings"] = ["the soma's area is without its ends"]
+    data["versions"]["second"] = second
+    card = _card.parse(data)
+    assert card.default == "only" and card.cell["Ra"] == 200.0
+    assert card.changed == ()
+    found = card.versions["second"]
+    assert found.cell["Ra"] == 100.0 and found.changed == (CHANGE,)
+    assert found.about == "half the resistivity"
+    assert found.readings == ("the soma's area is without its ends",)
 
 
 def test_the_optional_fields_are_kept():
     data = minimal()
     data.update(
         erratum="none found on 1 January 2027",
-        versions={"step": "as printed", "uniform": "the soma's values"},
-        default="step",
-        readings=["the soma's area is without its ends"],
         measured=[{"what": "R", "how": "end of a -10 pA step of 1 s"}],
         not_built=["the version with spikes"],
         notes="a trial",
     )
+    data["sources"].append(
+        {"what": "the supplement", "licence": "none printed", "read": "no"}
+    )
+    cell(data)["sections"][0]["name"] = "soma"
     card = _card.parse(data)
-    assert card.default == "step" and len(card.versions) == 2
-    assert card.readings == ("the soma's area is without its ends",)
     assert card.measured[0]["how"].startswith("end of")
     assert card.not_built == ("the version with spikes",)
     assert card.erratum.startswith("none") and card.notes == "a trial"
+    assert [s.read for s in card.sources] == ["yes", "no"]
+    assert card.sources[1].licence == "none printed"
+    assert card.cell["sections"][0]["name"] == "soma"
 
 
 def test_a_file_is_read_as_a_channel_file_is(tmp_path):
@@ -426,7 +493,8 @@ def test_a_file_is_read_as_a_channel_file_is(tmp_path):
 
 def test_a_two_card_with_a_bool_for_a_number_is_refused():
     data = json.loads((_card.FOLDER / "two.json").read_text(encoding="utf-8"))
-    data["cell"]["values"]["IappLoc"] = True
+    version = data["versions"][data["default"]]
+    version["cell"]["values"]["IappLoc"] = True
     with pytest.raises(_card.CardError, match="cell.values.IappLoc: must not"):
         _card.parse(data, "two.json")
 
@@ -434,6 +502,6 @@ def test_a_two_card_with_a_bool_for_a_number_is_refused():
 def test_what_the_general_cell_checks_is_not_the_cards():
     # sizes, densities and rules of the cell: text and numbers pass here
     data = minimal()
-    data["cell"]["sections"][0].update(L=0, name="soma")
-    data["cell"].update(channels=[{"channel": "na"}], Ra="as the paper")
+    cell(data)["sections"][0].update(L=0)
+    cell(data).update(channels=[{"channel": "na"}], Ra="as the paper")
     assert _card.parse(data).cell["Ra"] == "as the paper"
