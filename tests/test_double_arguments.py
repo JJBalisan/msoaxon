@@ -342,7 +342,8 @@ def cases():
             given = bound.get(arg, kw.get(arg))
             if arg in parameters and arg not in bound:
                 given = parameters[arg].default
-            if type(given) is float:
+            # a float, or the default criterion, which is one (FACTOR)
+            if type(given) is float or given is co.FACTOR:
                 yield pytest.param(name, arg, given, id=f"{name}: {arg}")
 
 
