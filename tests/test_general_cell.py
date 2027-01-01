@@ -718,7 +718,11 @@ def test_the_files_come_in_a_plain_dict():
         def __getitem__(self, name):
             raise AssertionError("the caller's __getitem__ ran")
 
-    with pytest.raises(TypeError, match="must be a dict of name"):
+    with pytest.raises(
+        TypeError, match="must be a mapping of name.*a dict; got"
+    ):
         _general.General(cells.small(), Mine(cells.FILES))
-    with pytest.raises(TypeError, match="must be a dict of name"):
+    with pytest.raises(
+        TypeError, match="must be a mapping of name.*a dict; got"
+    ):
         _general.General(cells.small(), types.MappingProxyType(cells.FILES))

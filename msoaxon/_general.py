@@ -453,10 +453,10 @@ def _checked(cell: Any, files: Any) -> _Checked:
     the Rust side and rest() are both computed from it.
     """
     _keys(cell, "cell", _NEEDED, _OPTIONAL)
-    if not isinstance(files, Mapping):
+    if type(files) is not dict:  # no mapping class: its code is the caller's
         raise TypeError(
             "the channel files must be a mapping of name: "
-            f"_channel_file.Channel, got {type(files).__name__}"
+            f"_channel_file.Channel, a dict; got {type(files).__name__}"
         )
     cap = _floats("cell: cap", cell["cap"], None, "compartment")
     n = len(cap)
@@ -564,7 +564,7 @@ class General:
     def __init__(
         self,
         cell: dict[str, Any],
-        files: Mapping[str, _channel_file.Channel],
+        files: dict[str, _channel_file.Channel],
         stim: dict[str, Any] | None = None,
     ) -> None:
         """Checks the cell and builds its right-hand side.
