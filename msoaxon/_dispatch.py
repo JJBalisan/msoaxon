@@ -462,29 +462,37 @@ _RUN_NUMBERS = _checks.Numbers(
 )
 
 
-def _cells_own(cell: object, kw: dict[str, Any]) -> None:
+def _cells_own(cell: object, kw: dict[str, Any]) -> tuple[str, ...]:
     """Raises for a keyword of a run that the cell sets itself (#431).
 
     Python's own refusal named a private function and gave no way out:
     "_simulate() got multiple values for keyword argument 'tol'". tol,
     model_type, v0 and node are always the cell's; a morph, a membrane and
-    a Two's params are when the cell has them. The first four also for a
-    cell of a class derived from Multi or Two, which is not read here.
+    a Two's params are when the cell has them. v0 and node also for a
+    cell of a class derived from Multi or Two, which is not read here:
+    for its tol and model_type Python's own refusal stays, after the
+    reads, as in 1.x.
+
+    Returns:
+        The names of the params that a Two holds: not a call's to give.
 
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
     """
     two_cell = _checks.is_a(cell, models.Two)
     if not two_cell and not _checks.is_a(cell, models.Multi):
-        return  # _run says what a cell is
+        return ()  # _run says what a cell is
     kind = "Two" if two_cell else "Multi"
+    exact = type(cell) is models.Two or type(cell) is models.Multi
     own = {
         name: f"{kind}({name}={models._code(kw[name])})"
-        for name in ("tol", "model_type", "v0", "node")
+        for name in (("tol", "model_type") if exact else ()) + ("v0", "node")
         if name in kw
     }
+    held: tuple[str, ...] = ()
     if type(cell) is models.Two:
-        for name in dict(cell.params or ()):
+        held = tuple(dict(cell.params or ()))
+        for name in held:
             own[name] = f"Two(params={{{name!r}: ...}})"
     elif type(cell) is models.Multi:
         if cell.morph is not None:
@@ -498,6 +506,7 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
                 f"{name!r}: {name} belongs to the cell. Set it there, as in "
                 f"{own[name]}, and leave it out of the call"
             )
+    return held
 
 
 # what a run can take by keyword, whatever the cell: the keywords of the
@@ -511,13 +520,16 @@ _RUN_TAKES = frozenset(
 ) - {"_until", "model"}
 
 
-def _no_run_takes(cell: object, kw: dict[str, Any]) -> None:
+def _no_run_takes(
+    cell: object, kw: dict[str, Any], held: tuple[str, ...]
+) -> None:
     """Raises for the first keyword of a run that neither model takes.
 
     Before the run: the model would refuse it at its own call, after the
     stimulus was made. For a Multi or a Two, or a cell of a class derived
-    from one, with the keywords its model takes (_unknown_keyword); a key
-    that is no plain str ends the pass, and is Python's to refuse.
+    from one, with the keywords its model takes (_unknown_keyword) less
+    those the cell holds (held, from _cells_own); a key that is no plain
+    str ends the pass, and is Python's to refuse.
 
     Raises:
         TypeError: Naming the keyword.
@@ -530,7 +542,7 @@ def _no_run_takes(cell: object, kw: dict[str, Any]) -> None:
         text = f"() got an unexpected keyword argument {name!r}"
         if name[:1] != "_" and _checks.is_a(cell, models.Two):
             # as in the run: the list leaves out what the cell sets
-            token = _held.set(tuple(dict(cell.params or ())))
+            token = _held.set(held)
             try:
                 _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
             finally:
@@ -631,8 +643,7 @@ def run(
         cell, seen, _keyword(kw, "mem"), _keyword(kw, "morph")
     )
     if kw:
-        _cells_own(cell, kw)
-        _no_run_takes(cell, kw)
+        _no_run_takes(cell, kw, _cells_own(cell, kw))
     # here, and not only in the model: that calls itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,

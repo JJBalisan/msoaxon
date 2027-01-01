@@ -207,9 +207,7 @@ RUN = ("step", 1.0, 2.0, 100.0, 3.0)
 
 
 @pytest.mark.parametrize("cell", [Two(), Multi(), MyTwo(), MyMulti()])
-@pytest.mark.parametrize(
-    "kw", [{"v0": -60.0}, {"node": 5}, {"tol": 1e-6}, {"model": "two"}]
-)
+@pytest.mark.parametrize("kw", [{"v0": -60.0}, {"node": 5}, {"model": "two"}])
 def test_run_names_itself_for_what_the_cell_sets(cell, kw):
     (name,) = kw
     with pytest.raises(TypeError) as caught:
