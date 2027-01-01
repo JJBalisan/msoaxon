@@ -549,10 +549,9 @@ TOURS = {
         "step", 1, 3, 10.0, 4096.0, workers=1
     ),
     "train": lambda: resonance.epsg_train_threshold_conductance(SILENT, 300.0),
-    "scan": lambda: _refused(
-        lambda: resonance.epsg_resonance_scan(
-            SILENT, freqs=[300.0], workers=1, ceilings=1.0
-        )
+    # a scan now refuses an unknown keyword before its try: one that runs
+    "scan": lambda: resonance.epsg_resonance_scan(
+        SILENT, freqs=[300.0], n_fine=0, workers=1
     ),
     "batch": lambda: (
         msoaxon.batch(somatic.rheobase_current, [TWO], workers=1),
