@@ -285,9 +285,12 @@ impl GeneralRhs {
     /// of the channel's list; None if the cell has no such gate.
     pub(crate) fn block(&self, channel: usize, gate: usize) -> Option<Range<usize>> {
         let ch = self.channels.get(channel)?;
+        if gate >= ch.gates.len() {
+            return None;
+        }
         let len = ch.at.len();
         let start = ch.start + gate * len;
-        (gate < ch.gates.len()).then_some(start..start + len)
+        Some(start..start + len)
     }
 
     /// Writes dx/dt for state `x` at time `t` into `out` (both
