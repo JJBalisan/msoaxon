@@ -2125,24 +2125,14 @@ def _axon_stop(morph: Any) -> int:
     """Returns one past the axon's last place, 0-based: its first is 1.
 
     For the axon's own h curve (#246), which the equations take for one
-    run of compartments. One past the last compartment before the
-    dendrites, but for the chain with a hillock (see the comment below).
+    run of compartments.
 
     Raises:
         ValueError: If a dendrite is numbered before the axon's end.
     """
     axon, dendrites = _places(morph)
     if isinstance(axon, slice):
-        stop = axon.stop
-        # Kept until the owner decides (#648): the chain with a hillock,
-        # with_axon(ais_start > 0), has 46 compartments, and its last node
-        # got the soma's curve when the axon was "2 to 45". That is wrong
-        # by 0.003 mV in a run, but it is a result of a built cell.
-        # Delete these two lines, and the test of the same name, to
-        # give that node the axon's curve.
-        if stop == N + 1 and morph.labels[1] == "hillock":
-            stop = N
-        return stop
+        return axon.stop
     raise _checks.fault(
         ValueError,
         "ih_axon_curve needs a cell whose axon is compartments 2 to k with "
