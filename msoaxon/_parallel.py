@@ -553,9 +553,35 @@ class _Pool(futures.ProcessPoolExecutor):
     pipes that the start of a worker still uses, which was an OSError
     ("handle is closed"), a TypeError or a RuntimeError.
 
-    `_broken` and `_processes` are the standard library's private names. A
-    Python without them has a pool that works as its own does.
+    `_broken`, `_processes`, `_mp_context` and `_spawn_process` are the
+    standard library's private names. A Python without them has a pool that
+    works as its own does.
     """
+
+    def _spawn_process(self) -> None:
+        """Starts a worker, which the pool then knows even after Ctrl-C.
+
+        The standard library starts it and then notes it. Ctrl-C between the
+        two left a worker that nobody ended: it took the word to end that was
+        meant for another, and the pool waited for that one without end.
+        """
+        context = self._mp_context
+        made = []
+
+        def process(*args: Any, **kw: Any) -> Any:
+            made.append(context.Process(*args, **kw))
+            return made[-1]
+
+        self._mp_context = types.SimpleNamespace(Process=process)
+        try:
+            super()._spawn_process()  # type: ignore[misc]
+        except BaseException:
+            for worker in made:
+                if worker.pid is not None:
+                    self._processes[worker.pid] = worker
+            raise
+        finally:
+            self._mp_context = context
 
     def submit(  # type: ignore[override]
         self, fn: Callable[..., Any], /, *args: Any, **kw: Any
@@ -878,6 +904,11 @@ def _as_they_end(
     return done
 
 
+# how often the end of a pool begins again after an error, such as Ctrl-C
+# pressed again and again: more often than a person can while workers end
+_ENDS = 100
+
+
 @contextlib.contextmanager
 def _ended(pool: futures.Executor) -> Iterator[None]:
     """Ends a pool that map_tasks made, whichever way its call ends.
@@ -888,6 +919,9 @@ def _ended(pool: futures.Executor) -> Iterator[None]:
     caller cannot always reach them, and with cancel_futures the standard
     library (3.11 to 3.14) forgets a task that cannot be sent just then, and
     waits for it without end.
+
+    The end waits for the tasks that run. Ctrl-C meanwhile ends their workers
+    at once, and is raised when all have ended.
     """
     sent: set[futures.Future[Any]] = set()
     submit = pool.submit
@@ -898,28 +932,36 @@ def _ended(pool: futures.Executor) -> Iterator[None]:
         future.add_done_callback(sent.discard)  # its result can be large
         return future
 
-    def cancel() -> None:
-        for future in list(sent):
-            future.cancel()
-
     pool.submit = note  # type: ignore[method-assign]
     try:
         yield
     finally:
-        del pool.submit  # type: ignore[method-assign]
         workers = list((getattr(pool, "_processes", None) or {}).values())
-        try:
-            cancel()
-        finally:
-            cancel()  # those that Ctrl-C in the first round left
-            pool.shutdown(wait=True)
-            for worker in workers:
-                # 3.11: when a worker is killed, the pool's thread dies of
-                # the first cancelled task in its table, and ends no other
-                # worker
-                if worker.is_alive():
-                    worker.terminate()
-                    worker.join()
+        stop: BaseException | None = None
+        for _ in range(_ENDS):
+            try:
+                vars(pool).pop("submit", None)
+                # the pool's own table has the one that was being sent too
+                table = getattr(pool, "_pending_work_items", None) or {}
+                sent.update(item.future for item in list(table.values()))
+                for future in list(sent):
+                    future.cancel()
+                if stop is not None:
+                    for worker in workers:
+                        worker.terminate()
+                pool.shutdown(wait=True)
+                for worker in workers:
+                    # 3.11: when a worker is killed, the pool's thread dies
+                    # of the first cancelled task in its table, and ends no
+                    # other worker
+                    if worker.is_alive():
+                        worker.terminate()
+                        worker.join()
+                break
+            except BaseException as e:  # noqa: BLE001  (raised below)
+                stop = e
+        if stop is not None:
+            raise stop
 
 
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:

@@ -26,6 +26,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `spike_probability` draws no onset for an event of 0 nS, so to add one
   leaves the noise of the other events as it was. Seeded results with such an
   event can change (#477).
+- `spike_probability` and `spiking_trials` run a trial without its events of
+  0 nS. Before, such an event could make a drift of the cell count as a spike
+  (#649).
 - `Relative` takes a NumPy number or a zero-dimensional array as the plain
   float: `Relative(np.float16(.5))` gives the result of `Relative(.5)`. Before,
   the search computed in the narrow type (#343).
@@ -58,10 +61,11 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
   does the same for your own functions (#372).
 - Worker processes end when the process that started them is killed (#504).
-- A `submit` or `map` of your own on a `process_pool()` is the standard
-  library's. `map_tasks`, `batch` and `batch_part` on such a pool say once if
-  the script has no `if __name__ == "__main__":`. A call no longer waits for
-  ever when two tasks cannot be sent (#607).
+- `batch`, `map_tasks` and the searches no longer wait for ever when two tasks
+  cannot be sent to their workers. Ctrl-C while their workers start or end no
+  longer hangs or leaves one running (#607).
+- `batch(msoaxon.run, ...)` refuses a keyword that `run` does not take before
+  the first row. Before, it put the error in every row.
 - An error that a signal handler raises while msoaxon works comes back as it
   is, and is not taken for one of msoaxon's own (#646).
 - Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
@@ -85,9 +89,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Documentation
 
-- New pages: a glossary, a page for users of NEURON, what counts as a spike,
-  and the checks of the input. The models page has a drawing of the cell with
-  its compartment numbers.
+- New pages, among them a glossary, a page for users of NEURON, how to choose a
+  cell and an input, what counts as a spike, and the checks of the input. The
+  models page has a drawing of the cell with its compartment numbers.
 - The design files of the port to Rust are no longer on `main`; they stay at
   the tag `v2.0.0rc1` (#344).
 

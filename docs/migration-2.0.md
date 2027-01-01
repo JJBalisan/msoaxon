@@ -207,6 +207,14 @@ A conductance input at the axon of `Two` uses the axon's own voltage, not the
 soma's (#583). Its thresholds rise: with `criterion=10` from 2.971 to 3.482 nS.
 Input at the soma gives the same numbers.
 
+In `spike_probability` and `spiking_trials` an event of 0 nS has no effect any
+more: it uses no random draw (#477), and a trial is run without it (#649).
+Results with a seed can change where such an event is given.
+
+A NumPy number inside `Relative` counts as the plain float (#343). A noise table
+no longer depends on another thread that changes the number of BLAS threads
+(#645).
+
 `resonance.epsg_resonance_scan` takes `freqs=` only, no longer `rates=`.
 
 The peak resistance is read by a cubic spline (#570): `rin_peak` of
