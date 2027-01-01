@@ -14,6 +14,7 @@ import dataclasses
 import importlib
 import inspect
 import pathlib
+import pickle
 import re
 import runpy
 import tomllib
@@ -536,6 +537,32 @@ def test_the_pages_do_not_say_an_old_name_still_works():
 
 def ramp():
     return _common.stimulus("ramp", 5.0, 8.0, 60.0, 20.0, synaptic.SynParams())
+
+
+def as_before_the_removal():
+    """A ramp's settings as an older msoaxon made them: with the field."""
+    old = object.__new__(_common.Stimulus)
+    vars(old).update({**vars(ramp()), "t_end_local": 13.0})
+    return old
+
+
+@pytest.mark.parametrize(
+    "load",
+    [lambda s: pickle.loads(pickle.dumps(s)), copy.copy, copy.deepcopy],  # noqa: S301
+    ids=["pickle", "copy", "deepcopy"],
+)
+def test_an_old_stimulus_loads_with_the_fields_that_stay(load):
+    # the removed field stays on the object, where nothing reads it
+    new = load(as_before_the_removal())
+    now = ramp()
+    assert [k for k in vars(new) if k != "t_end_local"] == list(vars(now))
+    assert (new.start, new.stop, new.I, new.t_end, new.slope, new.t_top) == (
+        (now.start, now.stop, now.I, now.t_end, now.slope, now.t_top)
+    )
+    assert not hasattr(_common.Stimulus, "t_end_local")
+    assert "t_end_local" not in {
+        f.name for f in dataclasses.fields(_common.Stimulus)
+    }
 
 
 def test_no_field_takes_the_removed_fields_position():

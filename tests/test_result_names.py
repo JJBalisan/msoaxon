@@ -73,6 +73,43 @@ def test_asdict_and_replace_use_the_new_names():
     assert co.Window(width=0.2, threshold=48.0) == WINDOW
 
 
+# result, a name it does not have, a field it has
+FIELDS = [
+    (WINDOW, "th0", "threshold"),
+    (EDGES, "th0", "threshold"),
+    (EDGES, "best", "delay"),
+    (PRE, "th0", "baseline"),
+]
+IDS = ["Window.th0", "WindowEdges.th0", "WindowEdges.best", "Prepulse.th0"]
+
+
+@pytest.mark.parametrize(("result", "wrong", "field"), FIELDS, ids=IDS)
+def test_the_class_and_replace_take_the_fields_only(result, wrong, field):
+    values = result._asdict()
+    values[wrong] = values.pop(field)
+    name = type(result).__name__
+    text = f"^{name}.*got an unexpected keyword argument '{wrong}'"
+    with pytest.raises(TypeError, match=text):
+        type(result)(**values)
+    place = result._fields.index(field)
+    with pytest.raises(TypeError, match=text):  # with some by position
+        type(result)(*result[:place], **{wrong: 1.0})
+    with pytest.raises((TypeError, ValueError), match=wrong):
+        result._replace(**{wrong: 1.0})
+    with pytest.raises(AttributeError, match=f"no attribute '{wrong}'"):
+        getattr(result, wrong)
+
+
+@pytest.mark.skipif(not hasattr(copy, "replace"), reason="Python 3.13 on")
+@pytest.mark.parametrize(("result", "wrong", "field"), FIELDS, ids=IDS)
+def test_copy_replace_takes_the_fields_only(result, wrong, field):
+    with pytest.raises((TypeError, ValueError), match=wrong):
+        copy.replace(result, **{wrong: 1.0})
+    again = copy.replace(result, **{field: 1.0})
+    assert again == result._replace(**{field: 1.0})
+    assert type(again) is type(result)
+
+
 @pytest.mark.parametrize("result", [WINDOW, EDGES, PRE])
 def test_any_other_wrong_name_gets_pythons_own_error(result):
     # a TypeError from the class; from _replace a ValueError before

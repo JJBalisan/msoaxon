@@ -264,6 +264,32 @@ class Child(SynParams):
     extra: int = 7
 
 
+def test_the_scan_of_trains_refuses_rate_before_any_work():
+    with pytest.raises(TypeError, match=keyword("rate")):
+        resonance.epsg_resonance_scan(Two(), rate=300.0, executor=Pool())
+
+
+@FIELDS
+def test_a_child_with_the_old_name_as_its_own_field_is_refused(old, new):
+    # its class holds the name, so the object can be made; no run takes it
+    own = dataclasses.make_dataclass(
+        "Own", [(old, float, dataclasses.field(default=100.0))], bases=(Child,)
+    )
+    syn = own(**{old: 300.0, "t_end": 5.0})
+    with pytest.raises(TypeError, match=only_old(old, new)):
+        SynParams.of(syn)
+    with pytest.raises(TypeError, match=only_old(old, new)):
+        run(Two(), "sine" if old == "f" else "Synaptic", syn)
+
+
+@FIELDS
+def test_a_child_cannot_be_given_the_old_name(old, new):
+    with pytest.raises(AttributeError, match=f"no attribute {old!r}"):
+        setattr(Child(), old, 300.0)
+    with pytest.raises(TypeError, match=keyword(old)):
+        Child(**{old: 300.0})
+
+
 @FIELDS
 @pytest.mark.parametrize(
     "make",

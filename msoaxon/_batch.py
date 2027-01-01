@@ -120,6 +120,8 @@ def _unknown(quantity: Any, kw: dict[str, Any]) -> TypeError | None:
         quantity = quantity.func
     if type(quantity) is not types.FunctionType:
         return None
+    if _checks.taken(quantity) is not None:
+        return None  # no **: batch's own binding has refused what it must
     for keywords in given:
         refusal = _keywords.unknown(quantity, keywords)
         if refusal is not None:

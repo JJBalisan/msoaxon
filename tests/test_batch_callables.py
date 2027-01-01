@@ -8,10 +8,12 @@ msoaxon's (_batch._held); that is tested here too.
 
 import asyncio
 import functools
+import gc
 import importlib
 import inspect
 import pkgutil
 import sys
+import threading
 import types
 from unittest import mock
 
@@ -22,6 +24,7 @@ from msoaxon import (
     Two,
     _batch,
     _dispatch,
+    _keywords,
     _namespaces,
     _watch,
     coincidence as co,
@@ -792,3 +795,180 @@ def test_a_module_put_into_sys_modules_is_not_msoaxons(kind, monkeypatch):
     assert batchs(custom, node=1)[1] == (
         "got an unexpected keyword argument 'node'"
     )
+
+
+# --- batch's check of the keywords of a quantity with a ** -------------------
+# Such a quantity binds any keyword, so batch checks what it is known to
+# take (_batch._unknown). Nothing of the caller's runs there, the walk
+# under partials is bounded, and sys.modules is not read at all.
+
+SCAN = resonance.subthreshold_resonance_scan
+MODE = "subthreshold_resonance_scan() got an unexpected keyword argument 'mode'"
+
+
+def refused():
+    got = raised(lambda: msoaxon.batch(SCAN, [Two()], workers=1, mode=1))
+    return got is not None and got[0] is TypeError and got[1].startswith(MODE)
+
+
+@pytest.mark.parametrize("kind", OPERANDS)
+def test_the_check_of_the_keywords_runs_nothing_of_the_callers(kind):
+    # _unknown has no guard: armed, anything of the caller's that ran would
+    # raise a BaseException through it
+    quantity, kw = OPERANDS[kind]()
+    trapped = {Trap("mode"): 1}
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._unknown(quantity, kw)
+        scan = _batch._unknown(SCAN, trapped)
+    finally:
+        ARMED[0] = False
+    assert found is None and scan is None
+    assert CALLED == []
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 16])
+def test_partials_up_to_the_bound_are_looked_under(length):
+    found = _batch._unknown(chain(length, SCAN), {"mode": 1})
+    assert type(found) is TypeError and str(found).startswith(MODE)
+
+
+def test_the_bound_on_partials_is_16():
+    assert _batch.DEPTH == 16
+    assert _batch._unknown(chain(16, SCAN), {"mode": 1}) is not None
+    assert _batch._unknown(chain(17, SCAN), {"mode": 1}) is None
+    assert _batch._unknown(chain(1, None, close=True), {"mode": 1}) is None
+
+
+def test_a_partials_keywords_are_a_plain_dict_even_from_a_subclass():
+    # CPython's partial.__setstate__ copies a dict subclass (3.11 to 3.14)
+    made = held(SCAN, Keys(mode=1))
+    assert type(made.keywords) is dict
+    got = raised(lambda: msoaxon.batch(made, [Two()], workers=1))
+    assert got[0] is TypeError and got[1].startswith(MODE)
+
+
+def test_the_keys_of_the_call_and_of_each_partial_are_checked():
+    inner = functools.partial(SCAN, mode=1)
+    for quantity, kw in (
+        (SCAN, {"mode": 1}),
+        (inner, {}),
+        (functools.partial(inner, workers=1), {"n_fine": 0}),
+        (chain(2, inner), {}),
+    ):
+        found = _batch._unknown(quantity, kw)
+        assert type(found) is TypeError and str(found).startswith(MODE)
+    assert _batch._unknown(SCAN, {"workers": 1, "amp": 2.0}) is None
+    assert _batch._unknown(functools.partial(SCAN, cycles=3), {}) is None
+
+
+def test_a_subclass_of_partial_is_not_looked_under():
+    assert _batch._unknown(PartialSub(SCAN, mode=1), {}) is None
+    assert _batch._unknown(PartialSub(SCAN), {"mode": 1}) is None
+
+
+def test_a_str_subclass_planted_as_a_key_is_not_asked(monkeypatch):
+    # in sys.modules, and in a module's own dict: a lookup by hash would
+    # compare the plain name with it, and its __eq__ would run
+    alias = "msoaxon.zz_planted"
+    module = types.ModuleType(alias)
+    custom = theirs(module=alias, name="custom")
+    vars(module)[Trap("custom")] = custom
+    monkeypatch.setitem(sys.modules, Trap(alias), module)
+    CALLED.clear()
+    ARMED[0] = True
+    try:
+        found = _batch._held(custom)
+        mine = _batch._held(RHEOBASE)
+        unknown = _batch._unknown(custom, {"node": 1})
+    finally:
+        ARMED[0] = False
+    assert not found and unknown is None and CALLED == []
+    assert mine
+
+
+def in_the_decision():
+    """Whether batch's check of the keywords is running in this thread."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        own = frame.f_globals is vars(_batch) and frame.f_code.co_name in (
+            "checked",
+            "_unknown",
+            "_held",
+        )
+        if own or frame.f_code is _keywords.unknown.__code__:
+            return True
+        frame = frame.f_back
+    return False
+
+
+def test_a_collection_that_adds_a_module_in_the_decision_changes_nothing():
+    # as a finalizer that imports does: here every collection that starts
+    # inside the decision puts a new module into sys.modules
+    added = []
+
+    def collected(phase, info):
+        if phase == "start" and in_the_decision():
+            name = f"zz_review_{len(added)}"
+            sys.modules[name] = types.ModuleType(name)
+            added.append(name)
+
+    old = gc.get_threshold()
+    gc.callbacks.append(collected)
+    try:
+        gc.set_threshold(1, 1, 1)
+        found = [refused() for _ in range(100)]
+    finally:
+        gc.set_threshold(*old)
+        gc.callbacks.remove(collected)
+        for name in added:
+            del sys.modules[name]
+    assert len(added) >= 100  # collections did start inside the decision
+    assert found == [True] * 100
+
+
+def test_a_finalizer_that_imports_changes_nothing():
+    class Pending:
+        def __init__(self):
+            self.cycle = self
+
+        def __del__(self):
+            import colorsys  # noqa: F401, PLC0415
+
+    found = []
+    old = gc.get_threshold()
+    try:
+        for _ in range(100):
+            gc.collect()
+            sys.modules.pop("colorsys", None)
+            Pending()
+            gc.set_threshold(1, 1, 1)
+            found.append(refused())
+            gc.set_threshold(*old)
+    finally:
+        gc.set_threshold(*old)
+    assert found == [True] * 100
+
+
+def test_a_thread_that_changes_sys_modules_changes_nothing():
+    stop = threading.Event()
+
+    def change():
+        while not stop.is_set():
+            sys.modules["zz_review_thread"] = types.ModuleType("zz")
+            del sys.modules["zz_review_thread"]
+
+    worker = threading.Thread(target=change)
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)
+    worker.start()
+    try:
+        found = [refused() for _ in range(100)]
+    finally:
+        stop.set()
+        worker.join()
+        sys.setswitchinterval(old)
+    assert found == [True] * 100
+    assert "sys" not in _batch._unknown.__code__.co_names
+    assert "sys" not in _keywords.unknown.__code__.co_names
