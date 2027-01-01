@@ -40,6 +40,10 @@ NO_GUARD = """
 
 CALLS = {
     "map_tasks": "msoaxon.map_tasks(abs, [-1, -2], executor=pool)",
+    "batch_part": (
+        "msoaxon.batch_part(somatic.rheobase_current, [Two(), Two()], "
+        "FOLDER, 0, 1, executor=pool)"
+    ),
     "batch": (
         "msoaxon.batch(somatic.rheobase_current, [Two(), Two()], executor=pool)"
     ),
@@ -64,7 +68,8 @@ def run(tmp_path, code, timeout=300):
 def test_a_call_on_ones_own_pool_without_the_guard_is_told_so_once(
     tmp_path, call, method
 ):
-    done = run(tmp_path, NO_GUARD.format(method=method, call=CALLS[call]))
+    code = NO_GUARD.format(method=method, call=CALLS[call])
+    done = run(tmp_path, code.replace("FOLDER", repr(str(tmp_path / "parts"))))
     assert done.returncode == 1
     assert done.stderr.count(SAID) == 1, done.stderr
     assert 'has no `if __name__ == "__main__":` guard' in done.stderr
@@ -83,6 +88,7 @@ TWO_UNSENDABLE = """
     from concurrent import futures
 
     import msoaxon
+    from msoaxon import _parallel
 
     began = threading.Event()
 
@@ -110,16 +116,28 @@ TWO_UNSENDABLE = """
 
         futures.ProcessPoolExecutor.shutdown = shutdown
         try:
-            msoaxon.map_tasks(abs, [Unsendable(False), Unsendable(True)], 2)
+            tasks = [Unsendable(False), Unsendable(LATE)]
+            CALL
         except RuntimeError as e:
             print(f"raised: {e}")
         print(msoaxon.map_tasks(abs, [-1, -2], 2))
 """
 
 
-def test_two_tasks_that_cannot_be_sent_raise_their_error(tmp_path):
+@pytest.mark.parametrize(
+    ("call", "late"),
+    [
+        ("msoaxon.map_tasks(abs, tasks, 2)", True),
+        # batch_part's way waits for every task it has sent: the second
+        # cannot fail after the shutdown
+        ("_parallel._map_tasks(abs, tasks, 2, each=print)", False),
+    ],
+    ids=["map", "as they end"],
+)
+def test_two_tasks_that_cannot_be_sent_raise_their_error(tmp_path, call, late):
     """Without an end before: the script stops itself after two minutes."""
-    done = run(tmp_path, TWO_UNSENDABLE)
+    code = TWO_UNSENDABLE.replace("CALL", call).replace("LATE", str(late))
+    done = run(tmp_path, code)
     assert done.stdout.splitlines() == ["raised: cannot be sent", "[1, 2]"]
     assert done.returncode == 0, done.stderr
 
@@ -233,6 +251,9 @@ def test_a_tasks_own_broken_pool_error_is_not_blamed_on_the_script():
             _parallel.map_tasks(abs, [_Lost()], executor=pool)
         assert "could start" not in str(e.value)
         assert _parallel.map_tasks(abs, [-1], executor=pool) == [1]
+        with pytest.raises(BrokenProcessPool, match="upstream worker") as e:
+            _parallel._map_tasks(abs, [_Lost()], executor=pool, each=print)
+        assert "could start" not in str(e.value)
     with pytest.raises(BrokenProcessPool, match="upstream worker") as e:
         _parallel.map_tasks(abs, [-1, _Lost()], workers=2)
     assert "could start" not in str(e.value)
