@@ -186,12 +186,14 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
     call that is refused looks for no drift and warns of none.
     """
     moved = _drift(held, multi.RTOL if tol is None else tol)
+    # a held cell has the hold: it is never advised it
+    advice = "the cell a v0 that it stays at" if held.held else held.advice
     if moved > DRIFT_MV:
         _common.warn_deferred(
             f"{A_CELL} starts away from its rest: with no input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            f"start at rest, give {held.advice}",
+            f"start at rest, give {advice}",
             _common.NotAtRestWarning,
         )
 
@@ -217,10 +219,14 @@ def _leading(held: _Held) -> float | None:
     return float(np.linalg.eigvals(slopes).real.max())
 
 
-def _warn_if_unstable(held: _Held) -> None:
-    """Warns if the rest that a held cell starts at is unstable."""
+def _warn_if_unstable(held: _Held) -> bool:
+    """Warns if the rest that a held cell starts at is unstable.
+
+    Returns whether it is. Not known for a cell too large to look at.
+    """
     lead = _leading(held)
-    if lead is not None and lead > STABLE_BELOW:
+    unstable = lead is not None and lead > STABLE_BELOW
+    if unstable:
         _common.warn_deferred(
             f'the rest that hold="offset" gives the cell at v0 = '
             f"{held.soma_mv} mV is unstable: the leading eigenvalue is "
@@ -229,19 +235,21 @@ def _warn_if_unstable(held: _Held) -> None:
             "where the cell rests without the offset",
             _common.UnstableRestWarning,
         )
+    return unstable
 
 
 def _look_for_drift(held: _Held, tol: float | None) -> None:
     """The warnings about a cell's start, once per resolved cell.
 
-    Before its first run: of a drift (_warn_of_drift), and for a cell
-    that is held at its start, of a rest that is unstable.
+    Before its first run. A cell that is held at its start is looked at
+    for a rest that is unstable first: if it is, that is why it moves,
+    and only that warning comes. Any other cell, and a held one whose
+    rest is not unstable, is looked at for a drift (_warn_of_drift).
     """
     if not held.looked:
         held.looked = True
-        _warn_of_drift(held, tol)
-        if held.held:
-            _warn_if_unstable(held)
+        if not (held.held and _warn_if_unstable(held)):
+            _warn_of_drift(held, tol)
 
 
 @_checks.model
