@@ -767,6 +767,18 @@ def _pool_tour():
         pool.submit(abs, -1).result()
 
 
+def _cell_tour():
+    msoaxon._cell.built.cache_clear()  # a cell that was built is kept
+    msoaxon.Cell(
+        sections=[{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}],
+        Ra=150.0,
+        cm=1.0,
+        g_pas={"rule": "constant", "gbar": 5e-5},
+        e_pas=-68.0,
+        v0=-68.0,
+    )
+
+
 TOURS |= {
     "a pool": _pool_tour,
     "a constant to send": _rebound_tour,
@@ -789,6 +801,8 @@ TOURS |= {
             gbar_lk=0.0002,
         ),
     ),
+    # _cell._dense, which names the entry that a rule is in
+    "a cell of sections": _cell_tour,
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),

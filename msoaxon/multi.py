@@ -30,6 +30,7 @@ Balisanyuka-Smith and Madison Shoraka during a summer research internship
 supervised by Joshua H. Goldwyn.
 """
 
+import contextvars
 import dataclasses
 import functools
 import inspect
@@ -2534,6 +2535,14 @@ _PLAUSIBLE = {
 }
 
 
+# How the one that cylinders() works for words its warnings: None for a
+# caller of cylinders(), or a function of the text (_cell: a Cell's user
+# gave g_pas to a Cell, not gbar_lk to cylinders()). Of this context only.
+_words: contextvars.ContextVar[Callable[[str], str] | None] = (
+    contextvars.ContextVar("_words", default=None)
+)
+
+
 def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
     """Returns one of cylinders()' values as a double for each part.
 
@@ -2561,12 +2570,13 @@ def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
     _in_bounds(name, a, zero, "cylinders")
     low, high, unit = _PLAUSIBLE[name.partition("_")[0]]
     for i in np.flatnonzero((a < low) | (a > high))[:1]:
-        _common.warn_outside(
+        text = (
             f"{name} of part {i + 1} is {float(a[i])!r} {unit}, outside "
             f"{low:g} to {high:g} {unit}, where the parts of neurons are: "
-            f"is it in {unit}? ({name} of cylinders())",
-            UserWarning,
+            f"is it in {unit}? ({name} of cylinders())"
         )
+        words = _words.get()
+        _common.warn_outside(words(text) if words else text, UserWarning)
     return a
 
 

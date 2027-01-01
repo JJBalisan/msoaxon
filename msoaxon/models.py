@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from msoaxon import (
+    _cell,
     _checks,
     _common,
     _keywords,
@@ -490,7 +491,7 @@ def _names_keywords(cls: type) -> None:
 _names_keywords(Multi)
 _names_keywords(Two)
 
-Cell = Multi | Two
+Cell = Multi | Two | _cell.Cell
 
 
 @_checks.own
@@ -557,6 +558,8 @@ class _Kind:
             above the criterion with no input has spiked, in a run and
             in a search alike (_bisect.check_drift). Its run says so as
             well (_common.Prepared.from_start).
+        height_mv: The criterion [mV] of a protocol that was given
+            none (_height); None: the papers' 10 mV, _common.FACTOR.
         lacks: What a protocol needs and the kind's cells cannot do
             (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
             _GNA2, _PARTS) with the reason in words, which the protocol
@@ -572,6 +575,7 @@ class _Kind:
     rest_warning: Callable[..., None] | None = None
     silent_events = False
     from_start = False
+    height_mv: float | None = None
     lacks: Mapping[str, str] = {}
 
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
@@ -736,6 +740,20 @@ def _of(cell: AnyCell) -> _Kind:
     if kind is None:
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
     return kind
+
+
+def _height(cell: AnyCell, criterion: Any) -> Any:
+    """Returns the criterion of a call, the kind's own if it gave none.
+
+    A criterion that is _common.FACTOR itself is the default of a
+    protocol: no caller's 10.0 is that object. Every protocol asks here.
+    What comes back is never that object: a Multi's and a Two's height
+    is the plain float 10.0, which means 10 mV to a Cell too.
+    """
+    if criterion is not _common.FACTOR:
+        return criterion
+    own = _of(cell).height_mv
+    return float(criterion) if own is None else own
 
 
 class _ConstantChangedError(Exception):
@@ -1348,7 +1366,7 @@ def _scalar(value: object) -> str | None:
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if kind is float or kind is np.float64:
+    if kind is float or kind is np.float64 or kind is _common._PapersHeight:
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None

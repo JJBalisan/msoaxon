@@ -622,6 +622,7 @@ def test_signature(name):
 
 EXPORTED = {
     *("Event", "Fractions", "Multi", "Spike", "SynParams", "Two"),
+    "Cell",
     "FiresWithoutInputError",
     *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
     *("SearchLimitWarning", "ShortLeadWarning", "UnstableRestWarning"),

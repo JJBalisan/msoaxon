@@ -147,7 +147,10 @@ def _ends(distance: Any) -> tuple[np.ndarray, np.ndarray]:
 
 
 def density(
-    rule: dict[str, Any], distance: Any, take: str = "mean"
+    rule: dict[str, Any],
+    distance: Any,
+    take: str = "mean",
+    only: np.ndarray | None = None,
 ) -> np.ndarray:
     """Returns the density of each compartment by a rule [S/cm^2].
 
@@ -156,6 +159,8 @@ def density(
         distance: The distances [um] of the two ends of each compartment,
             as split() gives them: distance[i] = (near, far).
         take: "mean" (see the top of this file) or "centre".
+        only: Which compartments the rule is for, as an array of bools;
+            None: all. The others get 0 and are not checked.
 
     Raises:
         ValueError: For a rule or distances that are not as described, a
@@ -196,6 +201,8 @@ def density(
     # a compartment without a length has the value at its place
     has = (hi > lo) if take == "mean" else (mid >= begin) & (mid <= end)
     has |= (far == near) & (near >= begin) & (near <= end)
+    if only is not None:
+        has &= only
     if not has.any():
         raise ValueError(
             "the rule gives no compartment a density: none is between "

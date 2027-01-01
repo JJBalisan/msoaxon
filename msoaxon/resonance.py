@@ -475,6 +475,7 @@ def _threshold(
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
     cell, stim, start, stop, t_end, syn = run
+    factor = models._height(cell, FACTOR)
     guess = _bisect.start(guess, ceiling)
 
     # the search ends at its own solver failure (#429, #477): its runs are
@@ -487,7 +488,7 @@ def _threshold(
             *(cell, stim, start, stop, amp, t_end),
             input_node=1,
             syn=syn,
-            factor=FACTOR,
+            factor=factor,
             _own=mine,
         )
 
@@ -498,25 +499,25 @@ def _threshold(
         # own: that search in Python over it (_dispatch.unbounded)
         if own is not None:  # after a failure: with what Rust was given
             return _bisect.lowest_crossing(
-                own, guess, ceiling, mine.rel_tol(rel_tol), FACTOR
+                own, guess, ceiling, mine.rel_tol(rel_tol), factor
             )
         if not guess > ceiling:
             search = _dispatch.search(
                 *(cell, stim, start, stop, guess, t_end),
                 input_node=1,
                 syn=syn,
-                factor=FACTOR,
+                factor=factor,
                 _own=mine,
             )
             if search is not None:
                 return search(guess, ceiling, rel_tol, scan=True)
-        return _bisect.lowest_crossing(probes, guess, ceiling, rel_tol, FACTOR)
+        return _bisect.lowest_crossing(probes, guess, ceiling, rel_tol, factor)
 
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
     unit = "nS" if stim == "Events" else "pA"
     return _dispatch.unbounded(
-        find, probes, guess, ceiling, FACTOR, unit, width=_bisect.MIN_WIDTH
+        find, probes, guess, ceiling, factor, unit, width=_bisect.MIN_WIDTH
     )
 
 
