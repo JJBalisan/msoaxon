@@ -25,6 +25,9 @@ AXON = {
     "hold_ld": True,
     "hillock_klt": False,
 }
+# and its number of nodes (#640), apart: a scale for each pair of the
+# default chain, as above, does not fit another number of them
+LONGER = {"n_nodes": 30}
 DENDRITES = {
     "length": 150.0,
     "diameter": 4.0,
@@ -62,6 +65,7 @@ def leaky(**kw):
 BUILDS = {
     "dendrites": multi.with_dendrites,
     "axon": lambda: multi.with_axon(**AXON),
+    "longer axon": lambda: multi.with_axon(**LONGER),
 }
 
 
@@ -115,8 +119,9 @@ KINDS = [np.float16, np.float32, np.float64, np.longdouble, np.asarray]
             lambda **kw: leaky(**kw, morph=multi.with_dendrites()),
             {"dendrite_klt_scale": 0.3, "dendrite_kht_scale": 0.054},
         ),
+        (multi.with_axon, LONGER),
     ],
-    ids=["axon", "dendrites", "leak", "channels"],
+    ids=["axon", "dendrites", "leak", "channels", "longer axon"],
 )
 def test_equal_numbers_of_any_type_give_the_same_contents(
     build, settings, kind
@@ -190,8 +195,9 @@ def contents(morph):
         (multi.with_axon, AXON),
         (lambda **kw: multi.with_axon(**{"ais_start": 4.0, **kw}), AXON),
         (multi.with_dendrites, DENDRITES),
+        (multi.with_axon, {**LONGER, "ais_start": 4.0}),
     ],
-    ids=["axon", "hillock", "dendrites"],
+    ids=["axon", "hillock", "dendrites", "longer axon"],
 )
 def test_different_settings_give_different_cells(build, changes):
     built = [build()] + [build(**{k: v}) for k, v in changes.items()]
@@ -202,7 +208,7 @@ def test_different_settings_give_different_cells(build, changes):
 
 def test_the_builders_have_no_other_argument():
     for build, named in (
-        (multi.with_axon, AXON),
+        (multi.with_axon, {**AXON, **LONGER}),
         (multi.with_dendrites, DENDRITES),
     ):
         assert set(build.__annotations__) - {"return"} == set(named)
