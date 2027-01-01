@@ -342,3 +342,52 @@ def test_a_file_nested_too_deeply_is_refused(tmp_path):
     with pytest.raises(_channel_file.ChannelFileError) as error:
         _channel_file.load(path)
     assert str(error.value) == "deep.json: is nested too deeply"
+
+
+# --- whole numbers too long to print ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "digits",
+    ["9" * 4500, "-" + "9" * 4500, "9" * 40],
+    ids=["4500", "negative", "40"],
+)
+@pytest.mark.parametrize("field", ["reversal_mv", "version"])
+def test_a_file_with_a_huge_whole_number_is_refused_by_name(
+    tmp_path, field, digits
+):
+    # Python refuses to read a whole number of more than 4300 digits with
+    # a plain ValueError: it must not leave load() as that
+    text = json.dumps(changed((field,), 12345)).replace("12345", digits)
+    path = tmp_path / "huge.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.load(path)
+    assert str(error.value).startswith(f"huge.json: {field}: ")
+    assert len(str(error.value)) < 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("reversal_mv",),
+        ("version",),
+        ("format",),
+        ("source",),
+        (*X, "inf", "mid_mv"),
+        (*OPEN, 0, "weight"),
+        (*OPEN, 0, "powers", "x"),
+    ],
+    ids=lambda path: str(path[-1]),
+)
+@pytest.mark.parametrize(
+    "huge",
+    [10**5000, -(10**5000), "x" * 5000],
+    ids=["whole", "negative", "text"],
+)
+def test_parse_names_the_field_of_a_huge_value_and_prints_it_short(path, huge):
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.parse(changed(path, huge), "example.json")
+    said = str(error.value)
+    assert said.startswith("example.json: ") and f"{path[-1]}: " in said
+    assert len(said) < 300
