@@ -1,8 +1,11 @@
 """msoaxon.channels: the channel files in the package, and a user's own."""
 
 import copy
+import dataclasses
 import importlib.resources
 import pickle
+import subprocess
+import sys
 import zipfile
 
 import pytest
@@ -61,6 +64,121 @@ def test_a_channel_is_plain_data():
     )
     na = channels.get("na")
     assert list(na.versions)[0] == na.default and len(na.versions) > 1
+
+
+def inside(channel):
+    """Every mapping inside a channel; nothing in it is a list."""
+    found = [channel.versions]
+    for version in channel.versions.values():
+        found.append(version.gates)
+        assert type(version.terms) is tuple
+        for gate in version.gates.values():
+            found.append(gate.parts)
+            if gate.scale is not None:
+                found.append(gate.scale)
+            for part in gate.parts.values():
+                assert not isinstance(part, list)
+                if isinstance(part, dict):
+                    found.append(part)
+                elif isinstance(part, tuple):
+                    found.extend(part)
+    assert all(isinstance(mapping, dict) for mapping in found)
+    return found
+
+
+CHANGES = (
+    lambda d: d.__setitem__("new", 1.0),
+    lambda d: d.__setitem__(next(iter(d)), 1.0),
+    lambda d: d.__setitem__(1, 2),
+    lambda d: d.__delitem__(next(iter(d))),
+    lambda d: d.pop(next(iter(d))),
+    lambda d: d.pop("absent", None),
+    lambda d: d.popitem(),
+    lambda d: d.clear(),
+    lambda d: d.setdefault("new", 1.0),
+    lambda d: d.update(new=1.0),
+    lambda d: d.update({}),
+    lambda d: d.__ior__({"new": 1.0}),
+)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_nothing_inside_a_channel_can_be_changed(name):
+    channel = channels.get(name)
+    was, held = hash(channel), {channel: "held"}
+    mappings = inside(channel)
+    assert len(mappings) >= 4
+    for mapping in mappings:
+        for change in CHANGES:
+            with pytest.raises(TypeError, match="cannot be changed"):
+                change(mapping)
+    assert channel == channels.get(name) and hash(channel) == was
+    assert held[channels.get(name)] == "held"
+
+
+def test_the_copies_of_a_channel_cannot_be_changed_either():
+    na = channels.get("na")
+    copies = [copy.copy(na), copy.deepcopy(na)]
+    for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+        copies.append(pickle.loads(pickle.dumps(na, protocol)))  # noqa: S301
+    # one made by hand of plain dicts and lists keeps its own, fixed
+    m = na.version().gates["m"]
+    parts = {
+        key: dict(part) if isinstance(part, dict) else part
+        for key, part in m.parts.items()
+    }
+    by_hand = dataclasses.replace(m, parts=parts, scale=dict(m.scale))
+    parts["inf"]["mid_mv"] = 0.0
+    assert by_hand == m and by_hand.parts is not parts
+    gates = {**na.version().gates, "m": by_hand}
+    version = dataclasses.replace(na.version(), gates=gates)
+    copies.append(dataclasses.replace(na, versions={na.default: version}))
+    for copied in copies[:-1]:
+        assert copied == na and hash(copied) == hash(na)
+    for copied in copies:
+        for mapping in inside(copied):
+            with pytest.raises(TypeError, match="cannot be changed"):
+                mapping["new"] = 1.0
+
+
+def test_the_hash_tells_channels_versions_and_gates_apart():
+    every = [channels.get(name) for name in NAMES]
+    assert len({hash(channel) for channel in every}) == len(every)
+    versions = [v for channel in every for v in channel.versions.values()]
+    gates = [gate for version in versions for gate in version.gates.values()]
+    assert len({hash(version) for version in versions}) == len(set(versions))
+    assert len(set(versions)) == len(versions) == 8
+    assert len({hash(gate) for gate in gates}) == len(set(gates)) > 8
+    # equal to the plain dict of the same items, in any order
+    parts = gates[0].parts
+    assert parts == dict(parts) == dict(reversed(parts.items()))
+    assert hash(parts) == hash(type(parts)(reversed(parts.items())))
+
+
+def test_a_pickled_channel_is_the_same_in_a_new_process(tmp_path):
+    every = [channels.get(name) for name in NAMES]
+    (tmp_path / "every.pickle").write_bytes(pickle.dumps(every))
+    code = (
+        "import pickle, sys\n"
+        "assert 'msoaxon' not in sys.modules\n"
+        "every = pickle.loads(open('every.pickle', 'rb').read())\n"
+        "from msoaxon import channels\n"
+        "assert every == [channels.get(c.name) for c in every]\n"
+        "assert len({*every, *map(channels.get, channels.names())}) == 7\n"
+        "try:\n"
+        "    every[0].versions['new'] = 1\n"
+        "except TypeError:\n"
+        "    print('refused')\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=100,
+        check=False,
+    )
+    assert done.stdout == "refused\n", done.stderr
 
 
 def test_the_files_are_read_from_a_zip_as_from_a_folder(tmp_path, monkeypatch):
