@@ -2816,7 +2816,7 @@ def _events_pair(
     a float16 summed in its own type loses a lead, and 6.6 + 6.6 + 0.2 +
     0.2 is not 0.2 + 6.6 + 6.6 + 0.2 in plain addition.
     """
-    site = models._KINDS[model].site
+    site = models._by_name(model).site
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
     for i, e in enumerate(events):
@@ -2955,7 +2955,7 @@ def _reference(
         return _Reference(tau, stim, input_node, input_node2, None)
     # a kind with no second site of the plain pair takes one by events
     # only, and so keeps an event reference (a Two)
-    one_site = models._KINDS[model].lack(models._SECOND_SITE)
+    one_site = models._by_name(model).lack(models._SECOND_SITE)
     two = one_site is not None
     if two and input_node2 is not None:  # the plain pair's refusal, kept
         raise ValueError(one_site)

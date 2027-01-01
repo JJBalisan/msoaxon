@@ -44,7 +44,6 @@ from msoaxon import (
     _common,
     _dispatch,
     models,
-    multi,
     synaptic,
     trains,
 )
@@ -230,13 +229,8 @@ def _compartments(cell: models.Cell) -> int:
     A Two takes an event at 1 to 45 (two_cpt: 1 is the soma, any other
     the axon compartment), a Multi at a compartment of its morphology.
     """
-    kind = models._class_kind(cell)
-    if kind is not None and kind.event_nodes is not None:
-        return kind.event_nodes
     # the keywords of the cell's run: also a morphology of its class
-    given = models._resolve(cell).kw
-    morph = multi._read_once(given.get("morph") or multi.LUMPED)
-    return morph.n
+    return models._of(cell).event_nodes(lambda: models._resolve(cell).kw)
 
 
 def _by_target(links: Iterable[Link]) -> dict[str, list[Link]]:

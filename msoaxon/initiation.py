@@ -820,7 +820,7 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    reason = models._KINDS[model].lack(
+    reason = models._by_name(model).lack(
         models._AXON, "initiation_fractions", cell
     )
     if reason is not None:

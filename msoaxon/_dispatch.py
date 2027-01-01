@@ -1198,7 +1198,7 @@ def describe(
         keywords are its params, which do not take them (#460).
     """
     model, v0, node, kw = models._resolve(cell)
-    kind = models._KINDS[model]
+    kind = models._by_name(model)
     if given is not None:
         cell = given
     parts = [f"v0={models._code(v0)}", f"node={models._code(node)}"]
