@@ -371,3 +371,60 @@ def test_the_reference_lists_tree_and_compartments():
     spec.loader.exec_module(api)
     assert {"tree", "compartments"} <= set(api.names("msoaxon.multi"))
     assert multi.ROLES == ("soma", "readout", "axon", "dendrite")
+
+
+# --- review p609: what a run cannot work with is refused ---------------------
+
+
+def with_one(name, value, at=1):
+    """tree()'s arguments for FIVE with one number of one array changed."""
+    values = np.array(parts_of(FIVE)[name], dtype=float)
+    values[at] = value
+    return parts_of(FIVE, **{name: values})
+
+
+@pytest.mark.parametrize("name", ["sa", "cap", "g_ax", "g_lk"])
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_an_area_a_capacitance_and_two_conductances_are_above_zero(name, bad):
+    # the equations divide by the area and the capacitance; a part without
+    # axial conductance is not joined to the cell; the rest needs a leak
+    assert refusal(lambda: multi.tree(**with_one(name, bad))) == (
+        f"{name} must be > 0, got {bad!r} ({name} of tree())"
+    )
+
+
+@pytest.mark.parametrize("name", ["g_na", "g_kht", "g_klt", "g_h"])
+def test_a_channel_density_is_not_below_zero(name):
+    assert refusal(lambda: multi.tree(**with_one(name, -1.0))) == (
+        f"{name} must be >= 0, got -1.0 ({name} of tree())"
+    )
+    # 0 is a part without that channel
+    assert getattr(multi.tree(**with_one(name, 0.0)), name)[1] == 0.0
+
+
+def test_a_morphology_by_hand_is_no_stricter_than_before():
+    # only the builder checks: a cell that ran before still is one
+    cell = dataclasses.replace(FIVE, g_lk=np.zeros(5))
+    assert np.array_equal(cell.g_lk, np.zeros(5))
+
+
+def test_a_huge_whole_number_is_refused_in_words():
+    parents = [1, 2, 3, 2**64]
+    text = refusal(lambda: multi.tree(**parts_of(FIVE, parents=parents)))
+    assert "part 5 hangs on part 18446744073709551616" in text
+    assert text.endswith("(an orphan) (parents of tree())")
+    for name, huge in (("parents", [1, 2, 3, 10**400]), ("sa", [10**400] * 5)):
+        text = refusal(lambda: multi.tree(**parts_of(FIVE, **{name: huge})))  # noqa: B023
+        assert text.startswith(f"{name} must be finite, got a whole number")
+        assert text.endswith(f"({name} of tree())")
+
+
+@pytest.mark.parametrize("name", ["labels", "roles"])
+def test_one_text_is_not_a_name_for_each_part(name):
+    text = refusal(
+        lambda: multi.tree(**parts_of(FIVE, **{name: "abcde"})), TypeError
+    )
+    assert text == (
+        f"{name} must be a list of words, one for each part, got the one "
+        f"text 'abcde' ({name} of tree())"
+    )

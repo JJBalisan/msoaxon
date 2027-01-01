@@ -1141,10 +1141,13 @@ def _check_dendrites(fields: dict[str, Any]) -> None:
         numbers = np.ravel(value)
         wrong = numbers[(numbers < 2) | (numbers > n)]
         if wrong.size:
+            after = f"2..{int(n)} (1-indexed)"
+            if n < 2:
+                after = "and this cell has none"
             raise _checks.fault(
                 ValueError,
                 f"{name} must hold compartments of the cell after the soma, "
-                f"2..{int(n)} (1-indexed), got {int(wrong[0])}",
+                f"{after}, got {int(wrong[0])}",
                 name,
                 "Morphology",
             )
@@ -2121,6 +2124,19 @@ def _places(morph: Any) -> tuple[Any, Any]:
     return np.setdiff1d(np.arange(1, n), places), places
 
 
+def _has_dendrites(morph: Any) -> bool:
+    """Returns whether a cell has a dendrite, for membrane()'s scales.
+
+    Of a Morphology itself, by `lateral` and `medial` together
+    (_dendrite_places): a cell with medial dendrites only has some, and
+    one with an empty `lateral` has none (#648). A morphology of a class
+    of the caller's is asked as in 1.x: whether it has a `lateral`.
+    """
+    if type(morph) is not Morphology:
+        return morph.lateral is not None
+    return bool(_dendrite_places(morph)[1].size)
+
+
 def _axon_stop(morph: Any) -> int:
     """Returns one past the axon's last place, 0-based: its first is 1.
 
@@ -2224,7 +2240,7 @@ def _tree_parents(parents: Any, n: int, where: str = "tree") -> np.ndarray:
             whole, an orphan part (its parent is no part of the cell) and
             a loop.
     """
-    given = np.asarray(parents)
+    given = _doubles("parents", parents, "tree")
     if given.shape != (n - 1,):
         raise _checks.fault(
             ValueError,
@@ -2271,16 +2287,67 @@ def _tree_parents(parents: Any, n: int, where: str = "tree") -> np.ndarray:
     return np.array(up[2:], dtype=np.int64) - 1
 
 
+def _doubles(name: str, value: Any, where: str) -> np.ndarray:
+    """Returns plain numbers as an array of doubles.
+
+    Raises:
+        ValueError: For a whole number too large for a double, which
+            NumPy refuses with an error of its own.
+    """
+    try:
+        return np.asarray(value, dtype=float)
+    except OverflowError:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be finite, got a whole number too large for a double",
+            name,
+            where,
+        ) from None
+
+
+def _in_bounds(name: str, a: np.ndarray, zero: bool, where: str) -> None:
+    """Raises ValueError unless every number is finite and above zero.
+
+    The one check of tree() and of what is made for it, so that both
+    refuse the same values: a cell with one of them does not run, or runs
+    with voltages that mean nothing.
+
+    Args:
+        name: The argument, for the message.
+        a: Its numbers.
+        zero: Whether 0 is allowed: a part without that channel.
+        where: The function, for the message.
+    """
+    for bad in a[~np.isfinite(a)]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be finite, got {float(bad)!r}",
+            name,
+            where,
+        )
+    for bad in a[a < 0 if zero else a <= 0]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be {'>= 0' if zero else '> 0'}, got {float(bad)!r}",
+            name,
+            where,
+        )
+
+
 def _per_part(name: str, value: Any, count: int) -> np.ndarray:
     """Returns one of tree()'s arrays in double, one number for each part.
 
-    `value` is plain numbers (tree()'s wrapper).
+    `value` is plain numbers (tree()'s wrapper). The area, the
+    capacitance, the axial conductance and the leak are above 0: the
+    equations divide by the first two, a part with no axial conductance
+    is not joined to the cell, and a rest is held by the leak. A channel
+    density may be 0.
 
     Raises:
-        ValueError: For another count, and for a number that is not
-            finite.
+        ValueError: For another count, a number that is not finite, and
+            one that is below these bounds (_in_bounds).
     """
-    a = np.asarray(value, dtype=float)
+    a = _doubles(name, value, "tree")
     if a.shape != (count,):
         what = "edge" if name == "g_ax" else "part"
         raise _checks.fault(
@@ -2290,13 +2357,7 @@ def _per_part(name: str, value: Any, count: int) -> np.ndarray:
             name,
             "tree",
         )
-    for bad in a[~np.isfinite(a)]:
-        raise _checks.fault(
-            ValueError,
-            f"{name} must be finite, got {float(bad)!r}",
-            name,
-            "tree",
-        )
+    _in_bounds(name, a, name not in ("sa", "cap", "g_ax", "g_lk"), "tree")
     return a
 
 
@@ -2337,18 +2398,19 @@ def tree(
         parents: For each part after the soma, the number of the part it
             hangs on (1-indexed): n - 1 whole numbers for n parts.
         g_ax: The axial conductance between each of those parts and its
-            parent [S], in the same order.
-        sa: Membrane area of each part [um^2].
-        cap: Capacitance of each part [ms nS/um^2].
-        g_na: Na density of each part [nS/um^2].
+            parent [S], in the same order; above 0.
+        sa: Membrane area of each part [um^2]; above 0.
+        cap: Capacitance of each part [ms nS/um^2]; above 0.
+        g_na: Na density of each part [nS/um^2]; 0 or more, as the
+            densities of KHT, KLT and h: 0 is a part without the channel.
         g_kht: KHT density of each part [nS/um^2].
         g_klt: KLT density of each part [nS/um^2].
         g_h: h density of each part [nS/um^2].
-        g_lk: Leak density of each part [nS/um^2].
+        g_lk: Leak density of each part [nS/um^2]; above 0.
         labels: A name for each part; None: its role. membrane() and
             the initiation module go by the labels "AIS" and "node". A
             dendrite labelled "medial dendrite" is listed in `medial`,
-            every other dendrite in `lateral`: runs treat the two alike.
+            every other dendrite in `lateral`.
         key: A label that says how the cell was built. Nothing compares
             it.
 
@@ -2357,12 +2419,25 @@ def tree(
         hand, it equals that one to the last bit.
 
     Raises:
-        TypeError: For values that are not plain numbers.
+        TypeError: For values that are not plain numbers, and for
+            roles or labels given as one text.
         ValueError: For roles that do not start with the one soma or
             hold another word, a parent that is no whole number, an
             orphan part, a loop, a count of values that is not that of
-            the parts, and a value that is not finite.
+            the parts, a value that is not finite, an area, a
+            capacitance, an axial or a leak conductance that is not
+            above 0, and another density below 0. A Morphology made
+            without tree() is not checked for these.
     """
+    for name, words in (("roles", roles), ("labels", labels)):
+        if isinstance(words, str | bytes):
+            raise _checks.fault(
+                TypeError,
+                f"{name} must be a list of words, one for each part, got "
+                f"the one text {words!r}",
+                name,
+                "tree",
+            )
     roles = tuple(roles)
     n = len(roles)
     for i, role in enumerate(roles):
@@ -2665,7 +2740,7 @@ def _check_channel_knobs(knobs: dict[str, float], morph: Morphology) -> None:
         ValueError: As membrane() documents.
     """
     _checks.check_number(**knobs)
-    if knobs["dendrite_kht_scale"] != 0.0 and morph.lateral is None:
+    if knobs["dendrite_kht_scale"] != 0.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_kht_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
@@ -2872,7 +2947,8 @@ def membrane(
         morph: The morphology these arrays are for (default: msoAxon.m's
             chain).
         dendrite_klt_scale: Multiplies gKLT in the dendrite compartments
-            (with_dendrites only). Mathews et al 2010 found dendritic Kv1
+            (a cell with dendrites only: with_dendrites(), or one built
+            by hand). Mathews et al 2010 found dendritic Kv1
             sharpens EPSPs.
         klt_to_leak: Replace KLT in every compartment by a leak, as the
             dynamic-clamp control of Mikiel-Hunter et al 2016: gKLT is
@@ -2924,8 +3000,8 @@ def membrane(
             is soma_na_vhalf.
         na_act_slope: The Na activation slope factor k [mV], positive
             (default: 11).
-        dendrite_kht_scale: gKHT in the dendrite compartments
-            (with_dendrites only), the same along them, as a multiple of
+        dendrite_kht_scale: gKHT in the dendrite compartments (a cell
+            with dendrites only), the same along them, as a multiple of
             the default somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
             and Lehnert et al 2014's: KHT at the soma only. Nabel et al
             2019 (Front Cell Neurosci 13:38) found high-voltage-activated
@@ -3000,11 +3076,13 @@ def membrane(
             the module's V_H, also where a script has changed that.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         ih_axon_curve: The h activation midpoint and slope factor [mV] of
-            the axon, compartments 2 to 45, in place of ih_vhalf and
-            ih_slope (#246; default None: the same curve). Of these only
-            the AIS (2 and 3) has h. The soma and the dendrites keep
-            ih_vhalf and ih_slope, and the time constant is the same
-            everywhere. KO_2016_H sets it.
+            the cell's axon, in place of ih_vhalf and ih_slope (#246;
+            default None: the same curve). In the default cell only the
+            AIS (2 and 3) has h. The soma and the dendrites keep ih_vhalf and
+            ih_slope, and the time constant is the same everywhere.
+            KO_2016_H sets it. The axon must be one run of numbers: a
+            cell with a dendrite numbered before the end of its axon is
+            refused.
 
     Returns:
         A Membrane: every density per compartment, final, with the leak
@@ -3016,7 +3094,9 @@ def membrane(
     Raises:
         ValueError: If rebalance_rest is not True or False, dendrite_klt_scale
             or dendrite_kht_scale is set
-            for a morphology without dendrites, klt_to_leak is not
+            for a morphology without dendrites, ih_axon_curve is set
+            for a cell with a dendrite numbered before the end of its
+            axon, klt_to_leak is not
             None, "chord" or "slope", "slope" at a v0 where KLT has no
             positive slope conductance, axon_rest is set without
             rebalance_rest or is not finite, ih_density_scale,
@@ -3051,7 +3131,7 @@ def membrane(
             f'klt_to_leak must be None, "chord" or "slope", got {klt_to_leak!r}'
         )
     axon_rest = _axon_rest(axon_rest, rebalance_rest)
-    if dendrite_klt_scale != 1.0 and morph.lateral is None:
+    if dendrite_klt_scale != 1.0 and not _has_dendrites(morph):
         raise ValueError(
             "dendrite_klt_scale needs a morphology with dendrites "
             "(morph=with_dendrites())"
