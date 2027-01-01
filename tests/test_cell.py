@@ -378,6 +378,11 @@ def test_batch_part_saves_a_cell(tmp_path):
     assert [row["node"] for row in rows] == [4, 3]
     want = [somatic.rheobase_current(cell) for cell in both]
     assert [row["value"] for row in rows] == want
+    # a row holds the cell's fields as they were, its channel files too
+    for row, cell in zip(rows, both, strict=True):
+        assert row["channels"] == cell.channels
+        gates = row["channels"][0][0][1].version().gates
+        assert type(gates) is type(F["na"].version().gates)
     with pytest.raises(ValueError):  # other cells than the folder's
         msoaxon.batch_part(
             somatic.rheobase_current,
