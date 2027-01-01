@@ -73,13 +73,18 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   hand keywords on. Before, it put the error in every row for these.
 - An error that a signal handler raises while msoaxon works comes back as it
   is, and is not taken for one of msoaxon's own (#646).
+- That holds in `batch` too: the handler's error ends the call. It was
+  saved as the text of a row, and the batch went on (#646).
+- `plotting.load` finds the file of a name with a dot in it, such as
+  `plot.v1.2`, and reads it as UTF-8.
 - Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
   a `PanicException`. `import msoaxon` now loads it (#585).
 - A search refuses a cell for what it does before its input only if a
   compartment spikes there (a rise of 30 mV, a slope of 100 mV/ms and a voltage
   of −30 mV or more), whatever the criterion. A cell that starts far below its
-  rest and only returns to it is searched, as in 2.0. A `Two` is checked for every input, and an event of 0 nS no
-  longer makes a drift a spike (#476).
+  rest and only returns to it is searched, as in 2.0. A `Two` is checked
+  for every input, and an event of 0 nS no longer makes a drift a spike
+  (#476).
 - `coincident_threshold`'s error for an axon that fires past the node counts
   only what the input adds to a run without it (#476).
 - `Multi(node=...)` is checked against the cell's own morphology, not against
