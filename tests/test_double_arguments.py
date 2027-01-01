@@ -236,6 +236,23 @@ ROWS = {
         (),
         {"internode_length": 100.3, "diameter": 0.66, "ais_start": 0.3},
     ),
+    # each may be one number for all parts, or one for each (#609)
+    "cylinders": (
+        multi.cylinders,
+        (),
+        {
+            "parents": [1],
+            "L": [20.3, 100.3],
+            "diam": [20.3, 2.1],
+            "Ra": 100.3,
+            "cm": 1.1,
+            "gbar_na": 0.11,
+            "gbar_kht": 0.013,
+            "gbar_klt": 0.17,
+            "gbar_h": 0.0021,
+            "gbar_lk": 0.00023,
+        },
+    ),
     "with_axon, scales": (
         multi.with_axon,
         (),
