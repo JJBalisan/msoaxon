@@ -94,7 +94,9 @@ commit, with its version in a comment after it
 that. Dependabot (`.github/dependabot.yml`) proposes new versions once a week.
 `dependencies.yml` runs the suite every Monday with the newest and with the
 oldest numpy, scipy and matplotlib that `pyproject.toml` allows, and with
-their newest pre-releases; a red run opens an issue. If you raise a lowest
+their newest pre-releases, and on Windows a part of it with the newest
+(the tests of NumPy's threads, worker processes, the import and the
+golden traces); a red run opens an issue. If you raise a lowest
 version, a run of the `oldest` job must have passed with it. `audit.yml`
 checks both locks every Monday for security advisories, and the Rust crates
 also for versions that their authors withdrew (`uv audit` does not report a
@@ -152,8 +154,8 @@ wait for JJ's answer. Don't widen a tolerance to make a test pass.
 
 ## Licence
 
-msoaxon is under the [GNU General Public License, version 3](LICENSE), and so is
-what you contribute.
+msoaxon is under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`), and so is what you contribute.
 
 ## Wheel build runners
 

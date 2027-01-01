@@ -16,10 +16,17 @@ What a link stands for, and what msoaxon does not know:
 
 - delay and strength have no default. They are the modeller's numbers.
 - A link's event is excitatory, with Event's own kinetics and reversal.
-- Multi and Two are models of MSO cells. No published evidence of synapses
-  from one MSO cell to another was found (#608), so such a link is a
-  hypothesis. It is taken only with hypothesis=True, and Chain.hypotheses
-  lists every link that is marked so.
+- Multi and Two are models of MSO cells. In the models and abstracts
+  that were read for #608, no published evidence of functional synapses
+  from one mature MSO cell to another was found. That was a study of
+  models, not a survey of the anatomy. So such a link is a hypothesis. It
+  is taken only with hypothesis=True, and Chain.hypotheses lists every
+  link that is marked so.
+
+Units are not checked against biology: delay and times are in ms, strength
+in nS, the criterion in mV. One mistake is certain and is reported
+(msoaxon.StimulusWarning): a link whose source fires, and whose events
+would all start after the end of the run.
 """
 
 import dataclasses
@@ -28,7 +35,19 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _common, _dispatch, models, synaptic, trains
+from msoaxon import (
+    _checks,
+    _common,
+    _dispatch,
+    constants,
+    models,
+    multi,
+    synaptic,
+    trains,
+)
+from msoaxon._removed import register as _register
+
+_register(__name__)  # batch_part saves a Link and a Run
 
 # The "Events" stimulus needs an event. A cell that gets none is run with
 # this one, which is no input: 0 nS.
@@ -119,6 +138,8 @@ def _link_events(
 
     Link after link in the order given, spike after spike. An event that
     would start at t_end or later is left out: the run is over by then.
+    If that leaves a link whose source fires without any event, it warns
+    (msoaxon.StimulusWarning): a delay or the times are probably not in ms.
 
     Args:
         links: The links into one cell.
@@ -131,9 +152,19 @@ def _link_events(
     out = []
     for link in links:
         delay, strength, site = link.delay, link.strength, link.site
-        for spike in spikes[link.source].times_ms:
+        fired = spikes[link.source].times_ms
+        before = len(out)
+        for spike in fired:
             if _checks.starts_in_run(spike + delay, t_end):
                 out.append(synaptic.Event(spike + delay, site, strength))
+        if fired and len(out) == before:
+            _common.warn_outside(
+                f"the link from {link.source!r} to {link.target!r} gives no "
+                f"input: its source fires from {fired[0]:g} ms and its delay "
+                f"is {delay:g} ms, so every event would start after the end "
+                f"of the run ({t_end:g} ms). Times and delays are in ms.",
+                _common.StimulusWarning,
+            )
     return tuple(out)
 
 
@@ -157,6 +188,26 @@ def _drive(
     t, x = _dispatch.run(cell, "Events", 0.0, 0.0, 1.0, t_end, syn=syn)
     site = _dispatch.axon_column(cell) + 1
     return t, x, trains.crossing_times(t, x, site, criterion=criterion)
+
+
+def _compartments(cell: models.Cell) -> int:
+    """The number of compartments of a cell, as its run checks an event.
+
+    A Two takes an event at 1 to 45 (two_cpt: 1 is the soma, any other
+    the axon compartment), a Multi at a compartment of its morphology.
+    """
+    if isinstance(cell, models.Two):
+        return constants.N_CPT
+    morph = multi._read_once(vars(cell).get("morph") or multi.LUMPED)
+    return morph.n
+
+
+def _by_target(links: Iterable[Link]) -> dict[str, list[Link]]:
+    """The links into each target, in their order: one pass."""
+    into: dict[str, list[Link]] = {}
+    for link in links:
+        into.setdefault(link.target, []).append(link)
+    return into
 
 
 def _is_cell(node: Any) -> bool:
@@ -197,7 +248,8 @@ class Chain:
 
         Raises:
             ValueError: If a link names a member that is not there, ends
-                in a fibre, or goes from one cell to another without
+                in a fibre, names a site that its target does not have,
+                or goes from one cell to another without
                 hypothesis=True; if the links make a loop; if inputs
                 names no cell; or for a Multi with node=1, which has no
                 spike test.
@@ -226,12 +278,17 @@ class Chain:
                     raise TypeError(
                         f"the inputs of {name!r} must be Events, got {event!r}"
                     )
+        sizes: dict[str, int] = {}
         for link in self.links:
-            self._check(link)
+            self._check(link, sizes)
+        self._into = _by_target(self.links)
         self.order = self._order()
 
-    def _check(self, link: Link) -> None:
-        """Raises for a link that this chain cannot take."""
+    def _check(self, link: Link, sizes: dict[str, int]) -> None:
+        """Raises for a link that this chain cannot take.
+
+        sizes: the number of compartments of the targets seen so far.
+        """
         if type(link) is not Link:
             raise TypeError(f"links must be Link objects, got {link!r}")
         for name in (link.source, link.target):
@@ -245,8 +302,18 @@ class Chain:
         if _is_cell(self.cells[link.source]) and not link.hypothesis:
             raise ValueError(
                 f"the link from {link.source!r} to {link.target!r} joins two "
-                "MSO cells. No published evidence of such synapses was "
-                "found, so it is a hypothesis: say so with hypothesis=True"
+                "MSO cells. In the models and abstracts read for #608, no "
+                "published evidence of functional synapses between mature "
+                "MSO cells was found, so it is a hypothesis: say so with "
+                "hypothesis=True"
+            )
+        if link.target not in sizes:
+            sizes[link.target] = _compartments(self.cells[link.target])
+        if link.site > sizes[link.target]:
+            raise ValueError(
+                f"the link from {link.source!r} to {link.target!r} has site "
+                f"{link.site}, and its target takes an event at 1 to "
+                f"{sizes[link.target]}"
             )
 
     def _order(self) -> tuple[str, ...]:
@@ -254,8 +321,8 @@ class Chain:
         waiting = {
             name: {
                 link.source
-                for link in self.links
-                if link.target == name and _is_cell(self.cells[link.source])
+                for link in self._into.get(name, ())
+                if _is_cell(self.cells[link.source])
             }
             for name, node in self.cells.items()
             if _is_cell(node)
@@ -286,7 +353,7 @@ class Chain:
         """Runs every cell once, in `order`.
 
         Args:
-            t_end: End of every run [ms]. The time the events start
+            t_end: End of every run [ms], above 0. The time the events start
                 matters: a default Multi is still settling early in a run,
                 so events before the usual 5 ms can give another answer.
                 membrane={"rebalance_rest": True} removes this
@@ -298,10 +365,15 @@ class Chain:
             The Run of each cell, by its name, in the order of the runs.
 
         Raises:
-            ValueError: As msoaxon.run, for example for an event at a
-                site that the cell does not have.
+            ValueError: If t_end is not above 0, and as msoaxon.run.
+
+        Warns:
+            msoaxon.StimulusWarning: For a link whose source fires, and
+                whose events would all start after the end of the run.
         """
         _checks.finite("Chain.run", t_end=t_end, criterion=criterion)
+        if not t_end > 0:
+            raise ValueError(f"t_end must be above 0, got {t_end!r}")
         t_end = float(t_end)
         spikes = {
             name: node
@@ -310,10 +382,9 @@ class Chain:
         }
         runs = {}
         for name in self.order:
-            into = [link for link in self.links if link.target == name]
             events = (
                 *self.inputs.get(name, ()),
-                *_link_events(into, spikes, t_end),
+                *_link_events(self._into.get(name, ()), spikes, t_end),
             )
             t, x, times = _drive(self.cells[name], events, t_end, criterion)
             spikes[name] = trains.Train(name, self.population, times)
