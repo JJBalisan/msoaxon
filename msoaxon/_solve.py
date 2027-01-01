@@ -448,9 +448,10 @@ def integrate(
                 y = part[1][:, -1]
                 early = np.max([early, _prefix_peak(part, spike, t_end)])
         if isinstance(spike, BaseStop):
-            # with a base, a drift above the criterion is a spike too
-            drift = np.max([early, _prefix_peak(before, spike, t_end)])
-            _bisect.check_drift(first, drift, spike.factor, no_input=none)
+            # with a base, a drift above the criterion is a spike too:
+            # in the stretch that no probe watches (a stretch that a
+            # probe does watch fires its run at zero)
+            _bisect.check_drift(first, early, spike.factor, no_input=none)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
