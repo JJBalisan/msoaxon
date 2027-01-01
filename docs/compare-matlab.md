@@ -332,7 +332,7 @@ Written by hand from the code of both: the 2020 files at tag
 | Many runs | One after another | `batch`, `map_tasks` and the searches use a pool of processes (`workers`) |
 | Solver | MATLAB's `ode15s` | A BDF integrator in Rust (diffsol), built into the package's extension `msoaxon-core` |
 | Tests | None | A test suite (its size is in the run's page) |
-| Licence of the code | GPL-3.0, as the repository's | GPL-3.0 |
+| Licence of the code | GPL-3.0-only, as the repository's | GPL-3.0-only |
 
 ## What must be installed, and what it costs
 

@@ -276,6 +276,9 @@ def _takes_a_cell(fn: Callable[..., object]) -> bool:
     try:
         first = next(iter(inspect.signature(fn).parameters), None)
     except (TypeError, ValueError):
+        from msoaxon import _checks  # noqa: PLC0415  (it imports this)
+
+        _checks.let_handlers_pass()
         return False
     return first == "cell"
 
@@ -475,6 +478,9 @@ def _takes_keyword(cls: type, name: str) -> bool:
     try:
         params = inspect.signature(cls.__init__).parameters
     except (TypeError, ValueError):
+        from msoaxon import _checks  # noqa: PLC0415  (it imports this)
+
+        _checks.let_handlers_pass()
         # Let a constructor without a signature decide what it accepts.
         return True
     return name in params or any(
