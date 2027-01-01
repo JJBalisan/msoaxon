@@ -51,6 +51,7 @@ from msoaxon import (
 
 # Open names (plan-622, cards 3 and 4): change them here
 KIND = "general"  # a _Resolved's model
+CELL = "cell"  # the key of a msoaxon.Cell's kind; its model is KIND too
 A_CELL = "a general cell"  # in a message
 MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
 
@@ -148,10 +149,7 @@ class _Held:
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
         self.held = False  # whether an offset holds it at its start
-        # whether it is a Cell's, with none of msoAxon.m's habits: its
-        # input is whole where input_node says unless the call asks for
-        # the scaling, its EPSG is not cut, its warnings are in its words
-        self.plain = False
+        self.kind = KIND  # its kind's key in models._KINDS (_GeneralKind.of)
         # how its maker starts it at rest, for the warning of a drift
         self.advice = _GeneralKind.advice
         rest = general.rest()
@@ -190,12 +188,14 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
     call that is refused looks for no drift and warns of none.
     """
     moved = _drift(held, multi.RTOL if tol is None else tol)
+    # a held cell has the hold: it is never advised it
+    advice = "the cell a v0 that it stays at" if held.held else held.advice
     if moved > DRIFT_MV:
         _common.warn_deferred(
             f"{A_CELL} starts away from its rest: with no input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            f"start at rest, give {held.advice}",
+            f"start at rest, give {advice}",
             _common.NotAtRestWarning,
         )
 
@@ -221,10 +221,14 @@ def _leading(held: _Held) -> float | None:
     return float(np.linalg.eigvals(slopes).real.max())
 
 
-def _warn_if_unstable(held: _Held) -> None:
-    """Warns if the rest that a held cell starts at is unstable."""
+def _warn_if_unstable(held: _Held) -> bool:
+    """Warns if the rest that a held cell starts at is unstable.
+
+    Returns whether it is. Not known for a cell too large to look at.
+    """
     lead = _leading(held)
-    if lead is not None and lead > STABLE_BELOW:
+    unstable = lead is not None and lead > STABLE_BELOW
+    if unstable:
         _common.warn_deferred(
             f'the rest that hold="offset" gives the cell at v0 = '
             f"{held.soma_mv} mV is unstable: the leading eigenvalue is "
@@ -233,19 +237,21 @@ def _warn_if_unstable(held: _Held) -> None:
             "where the cell rests without the offset",
             _common.UnstableRestWarning,
         )
+    return unstable
 
 
 def _look_for_drift(held: _Held, tol: float | None) -> None:
     """The warnings about a cell's start, once per resolved cell.
 
-    Before its first run: of a drift (_warn_of_drift), and for a cell
-    that is held at its start, of a rest that is unstable.
+    Before its first run. A cell that is held at its start is looked at
+    for a rest that is unstable first: if it is, that is why it moves,
+    and only that warning comes. Any other cell, and a held one whose
+    rest is not unstable, is looked at for a drift (_warn_of_drift).
     """
     if not held.looked:
         held.looked = True
-        _warn_of_drift(held, tol)
-        if held.held:
-            _warn_if_unstable(held)
+        if not (held.held and _warn_if_unstable(held)):
+            _warn_of_drift(held, tol)
 
 
 @_checks.model
@@ -317,7 +323,11 @@ def run_cell(
             f"{MODEL_TYPE!r}, got {model_type!r}"
         )
     _common.check_times(t_end, max_step, tol)
-    if cell.plain and _common.given_scaling(input_scaling) is None:
+    # a msoaxon.Cell has none of msoAxon.m's habits: its input is whole
+    # where input_node says unless the call asks for the scaling, its
+    # EPSG is not cut, and its warnings are in its words
+    plain = cell.kind == CELL
+    if plain and _common.given_scaling(input_scaling) is None:
         input_scaling = _common.UNSCALED  # a Cell's own: the input as given
     whole = _common.whole_input(input_scaling)
     if input_node2 is not None:
@@ -335,13 +345,13 @@ def run_cell(
         _common.check_span(start, stop)
     if stim == "Events":
         synaptic.check_events(tuple(syn.events), n, t_end)
-    if cell.plain and stim == "EPSG":
+    if plain and stim == "EPSG":
         stop = max(stop, t_end)  # a Cell's EPSG is whole: no cut at stop
     _common.warn_short_input(stim, stop, t_end, syn)
     sa = cell.data["sa"]
     share = float(sa[input_node - 1] / sa[0])
     site = 1 if whole else input_node  # as mso_axon: the input as given
-    model = "cell" if cell.plain else "multi"
+    model = "cell" if plain else "multi"
     _common.warn_stimulus(model, stim, start, stop, syn, site, share)
     s = _common.stimulus(stim, start, stop, amp, t_end, syn)
     if stim == "Events":
@@ -440,6 +450,10 @@ class _GeneralKind(models._Kind):
         """The cell's compartments."""
         return given()["cell"].size
 
+    def of(self, cell: models._Resolved) -> models._Kind:
+        """The kind that resolved it: this one, or a msoaxon.Cell's."""
+        return models._KINDS[cell.kw["cell"].kind]
+
     def rest_advice(self, cell: Any) -> str | None:
         """The advice of the cell that runs, which its maker has set."""
         if isinstance(cell, models._Resolved):
@@ -501,9 +515,9 @@ class _CellKind(_GeneralKind):
         resolved = super().resolve(own, mem, seen, uncalibrated)
         resolved.kw["cell"].held = cell.hold == "offset"
         resolved.kw["cell"].advice = self.advice
-        resolved.kw["cell"].plain = True
+        resolved.kw["cell"].kind = CELL
         return resolved
 
 
 models._KINDS[KIND] = _GeneralKind()
-models._KINDS["cell"] = _CellKind()
+models._KINDS[CELL] = _CellKind()

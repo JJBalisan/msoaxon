@@ -214,8 +214,7 @@ starts one earlier warns. Start a ramp at 5 ms or later.
 For a `Cell`, a spike is `node` rising a criterion above the voltage it
 had at the start of the run. A protocol that is given no `criterion` uses
 23.5 mV. `Multi` and `Two` keep the papers' rule and their 10 mV.
-For 10 mV on a `Cell` give the number, `criterion=10.0`: `coincidence.FACTOR`
-means that no criterion was given.
+For 10 mV on a `Cell` give the number, `criterion=10.0`.
 
 No height fits every cell. For a cell of one compartment with small
 spikes 23.5 mV is not reliable: give your own `criterion` there.

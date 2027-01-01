@@ -229,8 +229,11 @@ def density(
         lo, hi, width = lo[wide], hi[wide], (far - near)[wide]
         if take == "mean":
             found[wide] = _mean(own, lo, hi) * ((hi - lo) / width)
-        # a line can fall below 0 inside a compartment whose mean is above
-        least[wide] = np.minimum(_value(own, lo), _value(own, hi, left=True))
+            # a line can fall below 0 inside a compartment whose mean is
+            # above. "centre" asks the rule at the centres only
+            least[wide] = np.minimum(
+                _value(own, lo), _value(own, hi, left=True)
+            )
     least = np.minimum(least, found)
     for i in np.flatnonzero(~(np.isfinite(found) & (least >= 0.0))):
         raise ValueError(

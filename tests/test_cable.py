@@ -496,3 +496,18 @@ def test_no_channel_is_no_channel_at_any_length():
     # an end has no upper bound: it is where the rule stops
     assert _cable.density({**flat, "end": 1e7}, TWO).tolist() == [1.0, 1.0]
     assert "end has no upper bound" in " ".join(_cable.__doc__.split())
+
+
+def test_a_rule_taken_at_the_centres_is_asked_at_the_centres_only():
+    # a line that is above 0 at each centre, 5 and 15 um, and below 0
+    # from 18 um on, inside the second compartment
+    rule = {"rule": "line", "gbar": 0.018, "slope": -0.001}
+    ends = [(0.0, 10.0), (10.0, 20.0)]
+    found = _cable.density(rule, ends, "centre")
+    assert found.tolist() == pytest.approx([0.013, 0.003], rel=1e-12)
+    # the mean is of the whole compartment, which the rule must cover
+    with pytest.raises(ValueError, match="compartment 2 a density of -0.002"):
+        _cable.density(rule, ends, "mean")
+    # a centre below 0 is refused as before
+    with pytest.raises(ValueError, match="compartment 2 a density of -0.00"):
+        _cable.density({**rule, "gbar": 0.012}, ends, "centre")

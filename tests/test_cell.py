@@ -14,6 +14,7 @@ import math
 import pickle
 import re
 import types
+import warnings
 
 import general_cells as cells
 import numpy as np
@@ -33,6 +34,7 @@ from msoaxon import (
     coincidence,
     models,
     populations,
+    resonance,
     somatic,
     trains,
 )
@@ -465,7 +467,7 @@ def test_the_default_of_a_signature_is_still_the_number_ten():
         assert default == 10.0
         assert repr(default) == "10.0"
         assert isinstance(default, float)
-    assert somatic.FACTOR is coincidence.FACTOR is _common.FACTOR
+    assert somatic.FACTOR == coincidence.FACTOR == _common.FACTOR
     again = pickle.loads(pickle.dumps(_common.FACTOR))  # noqa: S301
     assert again is _common.FACTOR
     assert copy.deepcopy([_common.FACTOR])[0] is _common.FACTOR
@@ -510,13 +512,13 @@ def test_the_private_cell_takes_a_nested_mapping_of_any_kind():
 
 
 def test_the_marked_default_is_saved_and_comes_back_as_itself(tmp_path):
-    assert _parts._unpack(_parts._pack(somatic.FACTOR)) is somatic.FACTOR
+    assert _parts._unpack(_parts._pack(_common.FACTOR)) is _common.FACTOR
     msoaxon.batch_part(
         somatic.rheobase_current,
         [msoaxon.Two()],
         *(tmp_path / "parts", 0, 1),
         workers=1,
-        criterion=somatic.FACTOR,
+        criterion=_common.FACTOR,
     )
     (row,) = msoaxon.join_batch(tmp_path / "parts")
     assert row["error"] is None
@@ -873,3 +875,46 @@ def test_what_is_a_multi_s_alone_is_said_in_good_english():
     both = {"morph": msoaxon.multi.LUMPED, "mem": msoaxon.multi.membrane(-68.0)}
     with pytest.raises(ValueError, match="^mem, morph are only for a Multi: "):
         msoaxon.run(small(), *STEP, **both)
+
+
+# --- review f22b: a resolved Cell is of the Cell's kind -----------------------
+
+
+def test_a_resolved_cell_is_of_the_cell_s_kind():
+    kind = models._of(small())
+    assert type(kind) is _general_cell._CellKind
+    resolved = models._resolve(small())
+    assert models._of(resolved) is kind
+    assert resolved.model == "general"  # batch's `model` column, as saved
+    again = pickle.loads(pickle.dumps(resolved))  # noqa: S301
+    assert models._of(again) is kind  # in a pool worker too
+    # the private general cell keeps its own
+    private = _general_cell.Cell(cells.small(), F, 3)
+    assert type(models._of(private)) is _general_cell._GeneralKind
+    assert models._of(models._resolve(private)) is models._of(private)
+
+
+# --- review f22b: the public FACTOR is the plain number -----------------------
+
+
+def test_the_public_factor_is_the_plain_number_ten():
+    for module in (coincidence, somatic, resonance):
+        assert type(module.FACTOR) is float
+        assert module.FACTOR == 10.0
+    # so it means 10 mV to a Cell, as the number does: only the private
+    # default of a signature means that no criterion was given
+    assert models._height(small(), somatic.FACTOR) == 10.0
+    assert models._height(small(), _common.FACTOR) == 23.5
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        named = somatic.rheobase_current(small(), criterion=somatic.FACTOR)
+        assert named == somatic.rheobase_current(small(), criterion=10.0)
+        assert named != somatic.rheobase_current(small())
+    for fn in (
+        somatic.rheobase_current,
+        somatic.step_response,
+        coincidence.coincident_threshold,
+        coincidence.coincident_threshold_curve,
+    ):
+        default = inspect.signature(fn).parameters["criterion"].default
+        assert default is _common.FACTOR
