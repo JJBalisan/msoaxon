@@ -499,11 +499,13 @@ TOURS = {
         _refused(lambda: msoaxon.Multi(membrane={"gl": [[]]})),
     ),
     "rheobase": lambda: somatic.rheobase_current(TWO),
+    # from 1e6 pA up the same path to the solver's failure has fewer runs
     "rheobase no ceiling": lambda: somatic.rheobase_current(
-        SILENT, ceiling=np.inf
+        SILENT, guess=1e6, ceiling=np.inf
     ),
     "rheobase fails": lambda: _refused(
-        lambda: somatic.rheobase_current(SILENT, ceiling=1e40), RuntimeError
+        lambda: somatic.rheobase_current(SILENT, guess=1e6, ceiling=1e40),
+        RuntimeError,
     ),
     "threshold": lambda: coincidence.coincident_threshold(TWO, rel_tol=0.1),
     "threshold of a source": lambda: coincidence.coincident_threshold(
