@@ -55,6 +55,8 @@ from msoaxon import (
 KIND = "general"  # a _Resolved's model
 CELL = "cell"  # the key of a msoaxon.Cell's kind; its model is KIND too
 A_CELL = "a general cell"  # in a message
+A_PUBLIC = "a Cell"  # a msoaxon.Cell, in a message
+_KINDS_WORDS = {KIND: A_CELL, CELL: A_PUBLIC}  # by a running cell's kind
 MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
 
 # The criterion of a protocol that is given none: the compartment that is
@@ -194,7 +196,8 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
     advice = "the cell a v0 that it stays at" if held.held else held.advice
     if moved > DRIFT_MV:
         _common.warn_deferred(
-            f"{A_CELL} starts away from its rest: with no input a "
+            f"{_KINDS_WORDS[held.kind]} starts away from its rest: with no "
+            "input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
             f"start at rest, give {advice}",
@@ -320,7 +323,8 @@ def run_cell(
     )  # fmt: skip
     if model_type != MODEL_TYPE:
         raise ValueError(
-            f"{A_CELL} has its own channels: model_type must be "
+            f"{_KINDS_WORDS[cell.kind]} has its own channels: model_type "
+            "must be "
             f"{MODEL_TYPE!r}, got {model_type!r}"
         )
     _common.check_times(t_end, max_step, tol)
@@ -392,6 +396,7 @@ class _GeneralKind(models._Kind):
     from_start = True  # a criterion is a height above the run's start
     height_mv = SPIKE_MV
     advice = "rest_mv the voltages that the cell settles at"
+    a_cell = A_CELL  # what a message calls a cell of the kind
     lacks = {
         models._AXON: (
             f"{{fn}} needs a Multi: {A_CELL} has no Morphology to read "
@@ -442,9 +447,10 @@ class _GeneralKind(models._Kind):
         """The cell's compartments."""
         return given()["cell"].size
 
-    def of(self, cell: models._Resolved) -> models._Kind:
+    def of(self, kw: Mapping[str, Any]) -> models._Kind:
         """The kind that resolved it: this one, or a msoaxon.Cell's."""
-        return models._KINDS[cell.kw["cell"].kind]
+        held = kw.get("cell")
+        return self if held is None else models._KINDS[held.kind]
 
     def rest_advice(self, cell: Any) -> str | None:
         """The advice of the cell that runs, which its maker has set."""
@@ -477,7 +483,7 @@ class _GeneralKind(models._Kind):
             raise _checks.fault(
                 ValueError,
                 f"{', '.join(given)} {'are' if given[1:] else 'is'} only for "
-                f"a Multi: {A_CELL} holds its own shape and channels",
+                f"a Multi: {self.a_cell} holds its own shape and channels",
                 given[0],
             )
         return {"input_node2": input_node2, "input_scaling": input_scaling}
@@ -488,8 +494,9 @@ class _CellKind(_GeneralKind):
 
     cls = _cell.Cell
     advice = 'the cell hold="offset", or the v0 that it settles at'
+    a_cell = A_PUBLIC
     lacks = {
-        ability: reason
+        ability: reason.replace(A_CELL, A_PUBLIC)
         for ability, reason in _GeneralKind.lacks.items()
         if ability != models._PARTS  # its fields are plain data
     }

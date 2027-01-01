@@ -7,6 +7,7 @@ nothing needs a lock. Everything is stored as data: reading it runs no code
 that a file names.
 """
 
+import collections
 import contextlib
 import dataclasses
 import functools
@@ -20,6 +21,7 @@ import re
 import secrets
 import struct
 import sys
+import time
 import types
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent import futures
@@ -46,6 +48,7 @@ _ATOMS = (str, int, bool)  # as they are in JSON
 # floats saved by their bits, each under its own name
 _FLOATS = (float, synaptic.DefaultTEnd, _common._PapersHeight)
 _LIMIT = 64 * 1024 * 1024  # the most bytes of one row, or of one manifest
+_PARTS = 2**32  # the most parts of a batch
 _DTYPES = {np.dtype(kind).str for kind in np.typecodes["AllInteger"] + "?efdFD"}
 _NAME = re.compile(r"(0|[1-9][0-9]*)(\.json|-[0-9a-f]{16}\.rows)")
 # A record: the row's number, the payload's length and a seal of these two;
@@ -335,29 +338,104 @@ def _part_of(row: int, n: int) -> int:
     return (row + row // n) % n
 
 
+def _share(k: int, n: int, rows: int) -> int:
+    """How many of the first `rows` rows _part_of gives to part k of n."""
+    blocks, rest = divmod(rows, n)  # of each n in a row, every part has one
+    return blocks + ((k - blocks) % n < rest)
+
+
 def _seal(secret: bytes, data: bytes) -> bytes:
     return hashlib.blake2b(data, digest_size=_SEAL, key=secret).digest()
+
+
+# On Windows a file cannot be opened in the moment in which another
+# process gives it its name or removes a name of it. _open tries again,
+# _OPEN_TRIES times with _OPEN_NAP_S between: a second in all.
+_OPEN_TRIES = 100
+_OPEN_NAP_S = 0.01
 
 
 def _open(path: pathlib.Path) -> Any:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path} is no file of a batch part")
+    for _ in range(_OPEN_TRIES if sys.platform == "win32" else 0):
+        try:
+            return path.open("rb")
+        except PermissionError:
+            _checks.let_handlers_pass()
+            time.sleep(_OPEN_NAP_S)
     return path.open("rb")
 
 
-def _written(path: pathlib.Path, data: bytes) -> None:
+def _written(
+    path: pathlib.Path,
+    data: bytes,
+    place: Callable[[pathlib.Path, pathlib.Path], None] | None = None,
+) -> None:
     """Writes data to path, whole or not at all.
 
     First to a draft beside it, which then takes its place: a file that
-    was there is replaced only by the complete new one.
+    was there is replaced only by the complete new one, or as `place`
+    does it: a manifest's (_place) is never replaced.
     """
     draft = path.with_name(f".{secrets.token_hex(8)}.tmp")
     try:
         with draft.open("xb") as f:
             f.write(data)
-        os.replace(draft, path)
+        (place or os.replace)(draft, path)
     finally:
         draft.unlink(missing_ok=True)
+
+
+def _place(draft: pathlib.Path, path: pathlib.Path) -> None:
+    """Gives a finished draft the manifest's name, if none is there yet.
+
+    In one step, so a reader finds the whole manifest or none. A manifest
+    that is there is never replaced: on Windows, replacing a file that
+    another process reads fails for one of the two. There os.rename
+    refuses a name that is taken. Elsewhere it would replace it, so the
+    draft is linked under the name instead, which is refused in the same
+    way. The caller removes the draft.
+
+    On a disk without hard links (not Windows) the draft replaces what is
+    there, as before: that is safe where a reader keeps the file it opened.
+    """
+    try:
+        if sys.platform == "win32":
+            os.rename(draft, path)
+        else:
+            os.link(draft, path)
+    except FileExistsError:
+        _checks.let_handlers_pass()  # another first run's: it is read next
+    except OSError:
+        _checks.let_handlers_pass()
+        if sys.platform == "win32":
+            raise
+        os.replace(draft, path)
+
+
+def _shapes(says: Any, k: int) -> dict[str, Any]:
+    """Checks what is read of part k's manifest; returns its morphologies.
+
+    These are all its fields that msoaxon reads. The others are only
+    compared, as text, with those of this batch (_same).
+
+    Raises:
+        TypeError, KeyError, ValueError: For a field that is missing, or not
+            as batch_part writes it. The caller names the file.
+    """
+    if type(says) is not dict or type(says["shapes"]) is not dict:
+        raise TypeError("no manifest")
+    if type(says["version"]) is not str:
+        raise TypeError("no version")
+    form, part, count, rows = (
+        says[name] for name in ("format", "part", "count", "rows")
+    )
+    if any(type(v) is not int for v in (form, part, count, rows)):
+        raise TypeError("no whole number")  # True and 1.0 are none
+    if form != 1 or not k == part < count <= _PARTS or rows < 0:
+        raise ValueError("no part of a batch")
+    return {name: _unpack(packed) for name, packed in says["shapes"].items()}
 
 
 def _damaged(path: pathlib.Path) -> ValueError:
@@ -395,17 +473,20 @@ class _Part:
         digest, _, body = data.partition(b"\n")
         if len(data) > _LIMIT or _sha(body).encode() != digest:
             raise _damaged(path)
-        says = json.loads(body)
-        if says.get("format") != 1 or not k == says["part"] < says["count"]:
-            raise _damaged(path)
-        shapes = {k: _unpack(v) for k, v in says["shapes"].items()}
+        try:
+            says = json.loads(body)
+            shapes = _shapes(says, k)
+        except _UNREADABLE as e:
+            _checks.let_handlers_pass()
+            raise _damaged(path) from e
         return cls(folder, body, says, shapes)
 
     def publish(self) -> "_Part":
         """Writes the manifest, whole or not at all, and returns the one there.
 
-        Two first runs can both write it. If their arguments differ, the rows
-        of one no longer fit it: an error when they are read, not a mixture.
+        Two first runs can both write it: the first one's stays (_place).
+        If their arguments differ, the rows of the other do not fit it: an
+        error here, not a mixture.
         """
         path = self.folder / f"{self.says['part']}.json"
         data = _sha(self.body).encode() + b"\n"
@@ -413,7 +494,7 @@ class _Part:
             raise ValueError("too many morphologies in a part: use more parts")
         self.folder.mkdir(parents=True, exist_ok=True)
         if not path.exists() and not path.is_symlink():
-            _written(path, data + self.body)
+            _written(path, data + self.body, _place)
         there = _Part.read(self.folder, self.says["part"])
         _same(self.says, there.says, path)
         return there
@@ -689,8 +770,10 @@ def batch_part(
     """
     k = _checks.whole("k", k, "batch_part")
     n = _checks.whole("n", n, "batch_part")
-    if not 0 <= k < n <= 2**32:
-        raise ValueError(f"part k of n needs 0 <= k < n, got {k} of {n}")
+    if not 0 <= k < n <= _PARTS:
+        raise ValueError(
+            f"part k of n needs 0 <= k < n <= 2**32, got {k} of {n}"
+        )
     folder = pathlib.Path(folder)
     cells, seed, seeded = _batch.checked(
         "batch_part", quantity, cells, seed, workers, kw
@@ -767,10 +850,11 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
         expected = {**first, "part": k, "shapes": part.says["shapes"]}
         _same(expected, part.says, folder / f"{k}.json")
     rows: dict[int, tuple] = {}
-    every = range(first["rows"])
     for k, part in parts.items():
         part.load(journals[k], rows)
-    begun = {_part_of(i, n) for i in every if i not in rows} & parts.keys()
+    # counted, not looked for row by row: a manifest can say any number
+    have = collections.Counter(_part_of(i, n) for i in rows)
+    begun = {k for k in parts if have[k] < _share(k, n, first["rows"])}
     some = range(min(n, len(parts) + 10))  # n can be very large
     left = sorted(begun.union(k for k in some if k not in parts))
     if left:
@@ -781,4 +865,4 @@ def join_batch(folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
             f"{', '.join(map(str, left[:10]))}{more}. Call batch_part again "
             "for each, with the same arguments, then join"
         )
-    return [rows[i][0] for i in every]
+    return [rows[i][0] for i in range(first["rows"])]

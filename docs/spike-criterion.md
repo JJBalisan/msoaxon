@@ -69,10 +69,15 @@ the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
 5 mV high at the default node. A spike before the input is one
 compartment, the soma and the `node` included, that rises by at least 30 mV
-above its own starting voltage and has an upstroke of at least 100 mV/ms, the
-largest between two steps of the solver. The two need not come at the
-same time, and the search's criterion does not matter. The maintainer
-tried this rule on 821 cells, 228 of them with a spike before the input (told by
+above its own starting voltage, has an upstroke of at least 100 mV/ms, the
+largest between two steps of the solver, and reaches −30 mV or more. The three
+need not come at the same time, and the search's criterion does not matter.
+The third condition leaves out a cell that starts far below its rest: it
+returns fast and far (from −140 mV a passive cell rises 69 mV at 112 mV/ms)
+but not above −35 mV, where the h current reverses. In 1103 starts from −150
+to −40 mV, the 97 that only return stay at −46.9 mV or below, and the 210 that
+spike reach 4.8 mV or more. The maintainer
+tried the first two conditions on 821 cells, 228 of them with a spike before the input (told by
 a run without sodium): it refused no cell without a spike and missed no spike.
 These figures are the maintainer's own
 [measurement](https://github.com/JJBalisan/msoaxon/issues/476), not from a

@@ -109,7 +109,7 @@ def test_model_objects_are_frozen_values():
         ValueError, match="unknown two.get_params keywords: mem"
     ):
         Two(params={"mem": None})
-    with pytest.raises(TypeError, match="Multi or a Two"):
+    with pytest.raises(TypeError, match="a Multi, a Two or a Cell"):
         somatic.rheobase_current("multi")
 
 

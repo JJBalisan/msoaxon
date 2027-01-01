@@ -848,6 +848,13 @@ def _thread_share(pool: futures.Executor) -> int:
     return max(1, _cpus() // threads)
 
 
+# How long the wait for the next task lasts before it begins again [s]. On
+# Windows, before Python 3.14, Ctrl-C does not end a wait without a limit:
+# it was seen only when a task ended, and never if none did. A task that
+# ends is handed over at once; the limit adds no wait.
+_LOOK_S = 0.1
+
+
 def _as_they_end(
     pool: futures.Executor,
     fn: Callable[[Any], Any],
@@ -883,7 +890,12 @@ def _as_they_end(
                 sent.add(future)
                 future.add_done_callback(ended.put)
                 continue
-            future = ended.get()
+            while True:
+                try:
+                    future = ended.get(timeout=_LOOK_S)
+                    break
+                except queue.Empty:
+                    _checks.let_handlers_pass()
             sent.remove(future)
             gone = future.cancelled()
             error = futures.CancelledError() if gone else future.exception()

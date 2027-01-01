@@ -37,6 +37,7 @@ def _row(
             else quantity(cell, seed=seed, **kw)
         )
     except Exception as e:  # noqa: BLE001  (one failed run must not lose the rest)
+        _checks.let_handlers_pass()  # not the row's: it ends the batch
         if isinstance(e, fatal):
             raise
         return {**row, "error": f"{type(e).__name__}: {e}"}

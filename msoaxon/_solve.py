@@ -562,17 +562,21 @@ def start_up_spike(
 
     The start of a cell that is not at rest can fire, also far from the
     compartment a search watches (#430). It did if one compartment, in
-    the stretch before the input, both
+    the stretch before the input,
 
     - rises by at least _bisect.START_UP_RISE above its own voltage at
-      t = 0, and
+      t = 0,
     - has an upstroke of at least _bisect.START_UP_UPSTROKE: the largest
-      forward difference over consecutive solver steps.
+      forward difference over consecutive solver steps, and
+    - reaches _bisect.START_UP_LEVEL or more.
 
-    The two need not come at the same time. Every compartment counts, the
-    soma and the cell's node too, and the search's spike criterion does
-    not: a slow drift is no spike, however far it goes, and nor is a far
-    axon that rests above its soma.
+    The three need not come at the same time. Every compartment counts,
+    the soma and the cell's node too, and the search's spike criterion
+    does not: a slow drift is no spike, however far it goes, and nor is a
+    far axon that rests above its soma. A cell that starts far below its
+    rest returns to it far and fast, fastest at t = 0: that is no spike
+    either, and it ends below the level, which only a sodium current
+    passes (see _bisect.START_UP_LEVEL).
 
     This is the whole rule. To change it, change this function.
 
@@ -592,7 +596,9 @@ def start_up_spike(
     if len(t) < 2:
         return None
     rise = y[:n_volt] - y[:n_volt, :1]
-    high = np.flatnonzero(rise.max(axis=1) >= _bisect.START_UP_RISE)
+    far = rise.max(axis=1) >= _bisect.START_UP_RISE
+    top = y[:n_volt].max(axis=1) >= _bisect.START_UP_LEVEL
+    high = np.flatnonzero(far & top)
     if not high.size:  # nearly every cell
         return None
     upstroke = (np.diff(y[high]) / np.diff(t)).max(axis=1)
