@@ -77,8 +77,10 @@ print(gate.inf(-60.0), gate.tau_ms(-60.0))
 ```
 
 In `channels` of a cell, `channel` is one of these names, or a file of
-your own that `channels.load(path)` has read. `version` picks one of the
-file's versions; left out, it is the file's default.
+your own that `channels.load(path)` has read:
+[Write a channel file](channel-files.md) gives the format, with a file to
+copy. `version` picks one of the file's versions; left out, it is the
+file's default.
 
 `gbar` is the density. It is one number, one number for each compartment,
 or a rule of the distance from the middle of the soma:

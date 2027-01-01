@@ -15,6 +15,16 @@ fraction, the paper the numbers are from and the licence of the file.
     gate = klt.version().gates["w"]
     gate.inf(-60.0), gate.tau_ms(-60.0)
 
+The format, field by field, with a file to copy, is in the docs: "Write
+a channel file" (docs/channel-files.md). In short: a file has format
+("msoaxon-channel"), version (1), name, ion ("na", "k", or "nonspecific"
+with reversal_mv), source, default and versions, and may have notes,
+licence and why. A version has gates and open, a list of {weight,
+powers}. A gate has a mode, "inf_tau", "inf_rates" or "alpha_beta", whose
+fields are functions of the voltage: "constant", "sigmoid",
+"exponential", "linoid" or "gaussian". The files that msoaxon ships are
+examples: they are in the folder data/channels of the package.
+
 A file that is not as the format says is refused with a ChannelFileError,
 which is a ValueError. Its message names the file and the place in it, as
 "kx.json: versions.fit.gates.n.inf.slope_mv: must be between ...".
