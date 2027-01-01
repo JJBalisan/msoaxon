@@ -223,7 +223,7 @@ def test_errors_are_rows():
             rows[i]["error"] is None
             and fields(rows[i], cells[i]) == res._asdict()
         )
-    with pytest.raises(TypeError, match="Multi or Two"):
+    with pytest.raises(TypeError, match="Multi, Two or Cell"):
         msoaxon.batch(measure.passive_response, ["multi"])
     with pytest.raises(TypeError, match="amp"):  # before any run
         msoaxon.batch(measure.passive_response, CELLS, amps=1.0)
