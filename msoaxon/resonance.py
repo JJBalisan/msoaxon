@@ -61,7 +61,7 @@ from msoaxon import (
 START = _common.START  # stimulus onset [ms]
 V0 = -68.0
 NODE = 3  # the compartment compared with the soma, the AIS
-FACTOR = _common.FACTOR  # spike = NODE rises this far above the soma [mV]
+FACTOR = 10.0  # spike = NODE rises this far above the soma [mV]
 
 # impedance: the small-signal protocol
 AMP = 20.0  # sine amplitude [pA]; the response is linear to ~1% up to 80 pA
@@ -476,7 +476,7 @@ def _threshold(
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
     cell, stim, start, stop, t_end, syn = run
-    factor = models._height(cell, FACTOR)
+    factor = models._height(cell, _common.FACTOR)
     guess = _bisect.start(guess, ceiling)
 
     # the search ends at its own solver failure (#429, #477): its runs are
