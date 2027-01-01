@@ -205,7 +205,8 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     def full(src, dst):
         raise OSError(errno.ENOSPC, "no space left on device")
 
-    monkeypatch.setattr(os, "replace", full)
+    for name in ("rename", "link", "replace"):  # each way to name the draft
+        monkeypatch.setattr(os, name, full)
     with pytest.raises(OSError, match="no space"):
         part(tmp_path / "sweep", 0, 1, node, CELLS, workers=1)
     assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
