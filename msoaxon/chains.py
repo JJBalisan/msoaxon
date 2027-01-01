@@ -15,7 +15,10 @@ msoaxon.run by hand give the same bits (tests/test_chains.py).
 What a link stands for, and what msoaxon does not know:
 
 - delay and strength have no default. They are the modeller's numbers.
-- A link's event is excitatory, with Event's own kinetics and reversal.
+- A link's event is excitatory, with Event's own kinetics and reversal,
+  unless the link gives its own `tau` and `e_rev`. An inhibitory link is
+  made with synaptic.IPSG_TAU and synaptic.IPSG_E_REV, or the modeller's
+  own numbers.
 - Multi and Two are models of MSO cells. In the models and abstracts
   that were read for #608, no published evidence of functional synapses
   from one mature MSO cell to another was found. That was a study of
@@ -71,10 +74,15 @@ class Link:
         hypothesis: True marks a link that no published evidence supports.
             A link from one cell to another needs it (see the module's
             docstring).
+        tau: The event's (rise, decay) time constants [ms], as Event.tau:
+            an EPSG's by default.
+        e_rev: The event's reversal potential [mV], as Event.e_rev: 0, an
+            EPSG's, by default. Below rest, the link is inhibitory.
 
     Raises:
         ValueError: For a delay or a strength that is negative or not
-            finite, a site below 1 or not whole, or a name that
+            finite, a site below 1 or not whole, a tau that is not
+            0 < rise < decay, an e_rev that is not finite, or a name that
             trains.Train would refuse.
         TypeError: For True or False as a number, another value than True
             or False as hypothesis, or a name that is not text.
@@ -86,13 +94,17 @@ class Link:
     strength: float
     site: int = 1
     hypothesis: bool = False
+    tau: tuple[float, float] = synaptic.EPSG_TAU
+    e_rev: float = 0.0
 
     def __post_init__(self) -> None:
         """Checks the fields; keeps the numbers as floats and an int."""
         trains._name("source", self.source)
         trains._name("target", self.target)
-        delay, strength = self.delay, self.strength
-        _checks.finite("Link", delay=delay, strength=strength)
+        delay, strength, e_rev = self.delay, self.strength, self.e_rev
+        _checks.finite("Link", delay=delay, strength=strength, e_rev=e_rev)
+        rise, decay = synaptic._pair("tau", self.tau)
+        _checks.check_tau("tau", (rise, decay))
         if delay < 0 or strength < 0:
             raise ValueError(
                 "a Link's delay and strength must be 0 or more, got "
@@ -108,6 +120,8 @@ class Link:
         object.__setattr__(self, "delay", float(delay))
         object.__setattr__(self, "strength", float(strength))
         object.__setattr__(self, "site", site)
+        object.__setattr__(self, "tau", (float(rise), float(decay)))
+        object.__setattr__(self, "e_rev", float(e_rev))
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -151,9 +165,12 @@ def _link_events(
     out = []
     for link in links:
         delay, strength, site = link.delay, link.strength, link.site
+        tau, e_rev = link.tau, link.e_rev
         for spike in spikes[link.source].times_ms:
             if _checks.starts_in_run(spike + delay, t_end):
-                out.append(synaptic.Event(spike + delay, site, strength))
+                out.append(
+                    synaptic.Event(spike + delay, site, strength, tau, e_rev)
+                )
     return tuple(out)
 
 

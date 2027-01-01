@@ -7,7 +7,7 @@ import pytest
 import test_trains
 
 import msoaxon
-from msoaxon import Event, Multi, Two, chains, multi, trains
+from msoaxon import Event, Multi, Two, chains, multi, synaptic, trains
 
 T_END = 30.0
 # strong test inputs: one EPSG of about 96 nS fires these cells
@@ -129,6 +129,29 @@ def test_a_link_between_two_cells_must_be_marked_as_a_hypothesis():
     assert chain.hypotheses == (marked,)
 
 
+def test_an_inhibitory_link_gives_the_bits_of_an_ipsg_by_hand():
+    """And it keeps the cell from firing, which it does without it."""
+    fibres = {
+        "left": trains.Train("left", "input", [5.0]),
+        "right": trains.Train("right", "input", [4.5]),
+    }
+    excitatory = chains.Link("left", "a", 0.5, 105.0)
+    kinetics = {"tau": synaptic.IPSG_TAU, "e_rev": synaptic.IPSG_E_REV}
+
+    def run(*links):
+        return chains.Chain({"a": Two(), **fibres}, links).run(T_END)["a"]
+
+    alone = run(excitatory)
+    held = run(excitatory, chains.Link("right", "a", 0.5, 40.0, **kinetics))
+    events = (Event(t=5.5, g=105.0), synaptic.ipsg(5.0, g=40.0))
+    assert held.events == events
+    t, x = by_hand(Two(), events)
+    assert held.t.tobytes() == t.tobytes()
+    assert held.x.tobytes() == x.tobytes()
+    assert len(alone.train.times_ms) == 1
+    assert held.train.times_ms == ()
+
+
 def test_a_link_has_no_default_delay_or_strength():
     with pytest.raises(TypeError, match="strength"):
         chains.Link("a", "b", 1.0)
@@ -151,6 +174,14 @@ def test_a_link_has_no_default_delay_or_strength():
         ({"hypothesis": 1}, TypeError),
         ({"source": ""}, ValueError),
         ({"target": 3}, TypeError),
+        ({"tau": (1.5, 0.28)}, ValueError),
+        ({"tau": (0.0, 1.5)}, ValueError),
+        ({"tau": (0.28,)}, ValueError),
+        ({"tau": (0.28, float("nan"))}, ValueError),
+        ({"tau": 1.5}, (TypeError, ValueError)),
+        ({"tau": (0.28, True)}, TypeError),
+        ({"e_rev": float("inf")}, ValueError),
+        ({"e_rev": True}, TypeError),
     ],
 )
 def test_a_link_checks_what_it_holds(fields, error):
@@ -254,7 +285,7 @@ def given(cell, value=None):
 
 
 def test_a_link_and_a_run_are_saved_in_a_batch_part(tmp_path):
-    made = link("a", "b", site=2, hypothesis=True)
+    made = link("a", "b", site=2, hypothesis=True, tau=(0.3, 2.0), e_rev=-75.0)
     run = chains.Chain({"a": Two()}, [], {"a": OWN}).run(T_END)["a"]
     value = {"link": made, "run": run}
     msoaxon.batch_part(given, [Two()], tmp_path, 0, 1, workers=1, value=value)
