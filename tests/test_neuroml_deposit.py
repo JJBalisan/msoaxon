@@ -176,6 +176,128 @@ def test_the_deposits_citation_file(ready, tmp_path):
     assert papers == own["references"]
 
 
+# Read on 1 Jan 2027 from PubMed (PMID 20147532 and 40244473) and from
+# Crossref's record of each DOI, which agree; the titles as PubMed writes them.
+SCOTT_2010 = {
+    "type": "article",
+    "title": (
+        "Perisomatic voltage-gated sodium channels actively maintain linear "
+        "synaptic integration in principal neurons of the medial superior "
+        "olive"
+    ),
+    "authors": [
+        {"given-names": "Luisa L.", "family-names": "Scott"},
+        {"given-names": "Paul J.", "family-names": "Mathews"},
+        {"given-names": "Nace L.", "family-names": "Golding"},
+    ],
+    "journal": "The Journal of Neuroscience",
+    "volume": 30,
+    "issue": 6,
+    "start": 2039,
+    "end": 2050,
+    "year": 2010,
+    "doi": "10.1523/JNEUROSCI.2385-09.2010",
+}
+JING_2025 = {
+    "type": "article",
+    "title": (
+        "Axon initial segment plasticity caused by auditory deprivation "
+        "degrades time difference sensitivity in a model of neural responses "
+        "to cochlear implants"
+    ),
+    "authors": [
+        {"given-names": "Anna", "family-names": "Jing"},
+        {"given-names": "Sylvia", "family-names": "Xi"},
+        {"given-names": "Ivan", "family-names": "Fransazov"},
+        {"given-names": "Joshua H.", "family-names": "Goldwyn"},
+    ],
+    "journal": "Journal of Computational Neuroscience",
+    "volume": 53,
+    "issue": 2,
+    "start": 267,
+    "end": 288,
+    "year": 2025,
+    "doi": "10.1007/s10827-025-00902-9",
+}
+
+
+def test_the_papers_that_some_models_take_values_from(
+    ready, load_script, tmp_path
+):
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    own = yaml.safe_load((ROOT / "CITATION.cff").read_text("utf-8"))
+    new = yaml.safe_load((tmp_path / "d/CITATION.cff").read_text("utf-8"))
+    # the deposit's own two, after the package's; the package's file has
+    # the sources of the two models only
+    added = new["references"][1 + len(own["references"]) :]
+    assert len(added) == 2
+    for entry, paper in zip(added, (SCOTT_2010, JING_2025), strict=True):
+        assert entry.pop("notes")
+        assert entry == paper
+    dois = [r["doi"] for r in new["references"] if "doi" in r]
+    assert len(dois) == len(set(dois)) == 4
+    record = json.loads((tmp_path / "d/.zenodo.json").read_text("utf-8"))
+    cited = [
+        r["identifier"]
+        for r in record["related_identifiers"]
+        if r["relation"] == "references"
+    ]
+    assert cited == dois
+    for related in record["related_identifiers"]:
+        if related["relation"] == "references":
+            assert related["resource_type"] == "publication-article"
+    readme = (tmp_path / "d/README.md").read_text("utf-8")
+    for doi in dois:
+        assert f"https://doi.org/{doi}" in readme
+    # beside the models that use them, and no others
+    uses = {
+        "Scott et al. 2010": ("scott_na",),
+        "Jing et al. 2025": ("klt_to_m", "kv7_deprivation"),
+    }
+    rows = {
+        name: re.search(rf"^\| `{re.escape(name)}` \|.*$", readme, re.M)[0]
+        for name in load_script("export_neuroml").VARIANTS
+    }
+    assert len(rows) == 16
+    for paper, parts in uses.items():
+        named = {name for name, row in rows.items() if paper in row}
+        assert named == {n for n in rows if any(p in n for p in parts)}
+        assert named
+
+
+def test_the_deposit_names_its_own_repository(ready, tmp_path):
+    """JJBalisan/msoaxon-neuroml, which is made when the files are published."""
+    address = "https://github.com/JJBalisan/msoaxon-neuroml"
+    assert address == ready.REPOSITORY
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    own = yaml.safe_load((ROOT / "CITATION.cff").read_text("utf-8"))
+    new = yaml.safe_load((tmp_path / "d/CITATION.cff").read_text("utf-8"))
+    assert new["repository-code"] == address
+    assert own["repository-code"] == address.removesuffix("-neuroml")
+    assert new["references"][0]["repository-code"] == own["repository-code"]
+    readme = (tmp_path / "d/README.md").read_text("utf-8")
+    assert f"{address}\n" in readme
+    assert f"{own['repository-code']}/tree/v{msoaxon.__version__}\n" in readme
+
+
+def test_zenodos_title_and_description(ready, tmp_path):
+    ready.run(["--out-dir", str(tmp_path / "d"), "--doi", DOI])
+    record = json.loads((tmp_path / "d/.zenodo.json").read_text("utf-8"))
+    assert record["title"] == "msoaxon: the models as NeuroML 2 files"
+    assert record["upload_type"] == "software"
+    # the first sentence of the README, which follows the title
+    readme = (tmp_path / "d/README.md").read_text("utf-8")
+    head, _, rest = readme.partition("\n\n")
+    assert head == f"# {record['title']}"
+    first = " ".join(rest.partition("\n\n")[0].split())
+    assert first.startswith(record["description"] + " Made by msoaxon ")
+    assert record["description"].endswith("each with several settings.")
+    assert "msoaxon " not in record["description"]  # no second sentence
+    # the notice of the years is the README's, not Zenodo's
+    assert "Copyright (C) 2019-2026 Julius John Balisanyuka-Smith" in readme
+    assert "opyright" not in json.dumps(record)
+
+
 def test_what_is_not_ready_is_refused(deposit, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         deposit, "not_the_release", lambda *_: ["not the release"]
