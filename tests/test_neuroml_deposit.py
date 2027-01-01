@@ -636,12 +636,18 @@ def test_a_checkout_behind_a_link_is_this_one(deposit, monkeypatch, tmp_path):
 def test_the_agreement_is_the_documentations(deposit):
     models = (ROOT / "docs/models.md").read_text("utf-8")
     text = deposit.agreement(models)
-    rows = [line for line in text.splitlines() if line.startswith("| EPSG")]
-    assert len(rows) == 4
-    assert all(row in models for row in rows)
-    assert "\nNEURON 9.0.2 (through jNeuroML 0.14.0" in text
+    # one paragraph, as it stands there: NEURON against msoaxon itself
+    assert text.startswith("NEURON 9.0.2 (through jNeuroML 0.14.0")
+    assert f"\n\n{text}\n" in models
+    assert "\n\n" not in text
+    assert "msoaxon's own voltages" in text
+    assert "|" not in text  # the table of EDEN is not the README's
     with pytest.raises(ValueError, match=r"docs/models\.md"):
-        deposit.agreement(models.replace("| Protocol |", "| Run |"))
+        deposit.agreement(models.replace("\nNEURON 9.0.2 (", "\nNEURON ("))
+    # nor is a paragraph against the solver that version 2 no longer has
+    other = models.replace("msoaxon's own voltages", "the same scipy runs")
+    with pytest.raises(ValueError, match=r"docs/models\.md"):
+        deposit.agreement(other)
 
 
 @pytest.mark.parametrize(
