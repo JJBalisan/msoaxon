@@ -125,7 +125,9 @@ def test_the_offset_is_the_current_that_the_channels_pass_at_v0():
     held, _ = _cell.built(made.small(hold="offset"))
     for key in plain:
         if key != "vlk":
-            assert np.array_equal(plain[key], held[key]) or plain[key] == held[key]
+            assert (
+                np.array_equal(plain[key], held[key]) or plain[key] == held[key]
+            )
     v0 = made.GIVEN["v0"]
     # a constant current is a moved leak reversal: at v0 the leak then
     # passes what every channel passes, with the other sign
@@ -158,7 +160,9 @@ def test_a_held_passive_cell_is_the_cell_itself():
         tol=1e-10,
         hold="offset",
     )
-    assert np.array_equal(_cell.built(held)[0]["vlk"], _cell.built(cell)[0]["vlk"])
+    assert np.array_equal(
+        _cell.built(held)[0]["vlk"], _cell.built(cell)[0]["vlk"]
+    )
 
 
 def test_the_private_cell_keeps_its_own_words_about_a_drift():
