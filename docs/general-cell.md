@@ -177,15 +177,67 @@ spikes 23.5 mV is not reliable: give your own `criterion` there.
 
 ## From a morphology file
 
-`Cell.from_swc` will make a cell from an SWC file. It is not in this
-version yet.
+`Cell.from_swc` makes a cell with the shape of an SWC file. The file
+gives the sections, and you give the rest of the cell as for `Cell`:
+
+```python
+import pathlib
+import tempfile
+
+from msoaxon import Cell
+
+swc = """# a soma, a dendrite that forks, and an axon
+1 1 0 0 0 10 -1
+2 3 10 0 0 1 1
+3 3 110 0 0 1 2
+4 3 110 80 0 1 3
+5 3 110 -60 0 1 3
+6 2 0 10 0 0.5 1
+7 2 0 310 0 0.5 6
+"""
+with tempfile.TemporaryDirectory() as folder:
+    path = pathlib.Path(folder, "cell.swc")
+    path.write_text(swc, encoding="utf-8")
+    cell = Cell.from_swc(
+        path,
+        Ra=150.0,
+        cm=1.0,
+        g_pas=5e-5,
+        e_pas=-68.0,
+        v0=-68.0,
+        channels=[{"channel": "klt", "gbar": 0.01, "role": "soma"}],
+        ek=-90.0,
+        hold="offset",
+    )
+print(len(cell.sections), "compartments")
+print("the last:", dict(cell.sections[-1]))
+```
+
+The soma is one compartment, the first. Each stretch between the soma, a
+fork, a change of the role and an end is cut into compartments of one
+length. Each compartment is a section with `nseg` 1, so `cell.sections`
+shows the numbers that `node` counts by. The file's types are the roles:
+1 is the soma, 2 an axon, 3 and 4 a dendrite.
+
+A compartment is at most `cut` of the length constant at `frequency`
+long, 0.05 at 100 Hz by default, as NEURON's `d_lambda` rule. That holds
+on average over a stretch: where the stretch is thinner than its
+average, a compartment is longer than that. `longest`, in um, sets the
+length in place of the two.
+
+A compartment has the area of the file's pieces. Where the radius
+changes inside it, its section also has the key `axial_diam`: two
+diameters in um, for its near and its far half, which give the axial
+resistance of the file's cones. You can give `axial_diam` to a section
+of your own that tapers. It needs `nseg` 1 and is not for the soma.
 
 ## Limits
 
 What `Cell` does not check:
 
 - That `nseg` is large enough. A section that is cut too coarsely runs,
-  and gives the answer of the coarse cell.
+  and gives the answer of the coarse cell. `Cell.from_swc` cuts by a
+  rule; a cell that you write by hand is cut as you say.
 - That a value is in the unit it should be. `L`, `diam`, `Ra`, `cm` and
   `g_pas` far from any neuron's get a warning, and the ranges are wide. A
   channel's density is only checked to be finite and not below 0.
