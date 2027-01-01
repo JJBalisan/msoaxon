@@ -13,7 +13,7 @@ builders return, may change in any version.
 ## msoaxon
 
 The names `import msoaxon` provides: the cells, `run` and `batch`,
-`batch_part` and `join_batch`, the input, the warnings, and
+`batch_part` and `join_batch`, `compare`, the input, the warnings, and
 `FiresWithoutInputError`, the error of a search on a cell that fires before its
 input starts.
 
@@ -183,6 +183,23 @@ Many cells with shared input fibres, and the summed rate of each side. See
 [Spikes, chains and populations](networks.md#a-population-of-cells).
 
 ```{public-api} msoaxon.populations
+```
+
+## msoaxon.comparison
+
+Several models measured with the same inputs, in one table: `msoaxon.compare`
+is `comparison.compare`. A row holds one number with the spike rule and the
+input scale it was found with, or the reason that there is none.
+
+```python
+import msoaxon
+
+table = msoaxon.compare({"multi": msoaxon.Multi(), "two": msoaxon.Two()})
+print(table)
+table.to_csv("models.csv")
+```
+
+```{public-api} msoaxon.comparison
 ```
 
 ## Builders
