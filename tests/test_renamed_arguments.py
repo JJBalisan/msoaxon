@@ -175,8 +175,10 @@ def test_batch_says_what_it_said_for_a_keyword_a_quantity_lacks(quantity, old):
 def test_a_partial_of_run_in_batch_names_run_for_a_wrong_keyword():
     run = {"stim": "EPSG", "start": 5.0, "stop": 6.0, "amp": 30.0, "t_end": 8.0}
     quantity = functools.partial(msoaxon.run, **run)
-    (row,) = msoaxon.batch(quantity, [msoaxon.Two()], bogus=1)
-    assert row["error"].startswith(
-        "TypeError: msoaxon.run() got an unexpected keyword argument 'bogus'. "
+    # no run takes it: refused before the first row, in run's name
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(quantity, [msoaxon.Two()], bogus=1)
+    assert str(caught.value).startswith(
+        "msoaxon.run() got an unexpected keyword argument 'bogus'. "
         "The keywords are: "
     )
