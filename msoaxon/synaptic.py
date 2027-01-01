@@ -878,6 +878,37 @@ def first_input(ev: dict[str, np.ndarray], t_end: float) -> float:
     return float(real.min()) if real.size else float(t_end)
 
 
+def _is_input(ev: dict[str, np.ndarray]) -> np.ndarray:
+    """Which events a trial is run with: a mask over event_arrays' rows.
+
+    Those with a conductance. One of zero conductance is no input
+    (first_input), yet listed it is a cut of the run, and the first
+    listed is where a trial's watch for a spike starts: a trial is run
+    without it, so it changes no trial's result (#649). Where no event has
+    a conductance a run still needs one, and all are kept: such a trial
+    is watched from the first event listed.
+
+    Args:
+        ev: event_arrays' dict.
+    """
+    real = ev["g"] != 0
+    return real if real.any() else ~real
+
+
+def _input_alone(ev: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """event_arrays' dict with the rows of _is_input, read-only as it is.
+
+    The dict itself where that is every row: nothing is copied.
+    """
+    keep = _is_input(ev)
+    if keep.all():
+        return ev
+    out = {name: a[keep] for name, a in ev.items()}
+    for a in out.values():
+        a.flags.writeable = False
+    return out
+
+
 def epsg_near(rise: Any, decay: Any) -> Any:
     """Returns whether (rise, decay) are near: |decay - rise| < EPSG_NEAR * min.
 

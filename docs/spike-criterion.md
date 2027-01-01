@@ -11,7 +11,7 @@ it says otherwise.
 - **The results move little.** At 50% of the spike height the coincident
   thresholds of the 45-compartment model and `TwoCpt.m` rise by 1.1–1.7%,
   and their 3% windows narrow by at most 0.75%.
-- **A cell that passes the criterion before its input starts is refused.**
+- **A cell that spikes before its input starts is refused.**
   The search raises `msoaxon.FiresWithoutInputError`.
 
 The comparisons that use this criterion are in
@@ -60,26 +60,38 @@ offset of the same kind; the soma-only rebalance did not change it.
 
 ### A cell that fires before its input
 
-A cell that does not start at rest can pass the criterion before its input
+A cell that does not start at rest can spike before its input
 starts. Searches (thresholds, rheobase, curves, windows, resonance, the halving
 search, and `axon_spike_height()`) look at that stretch, once for each first
 onset they meet, and raise `msoaxon.FiresWithoutInputError` if it holds a spike.
 In the 45-compartment model they look at every compartment there, not only at
 the cell's `node`: with the other membrane settings at their defaults, a cell
 started above about −62 mV without `rebalance_rest` fires in its far axon,
-5 mV high at the default node. A compartment has crossed the
-criterion before the input if at one moment it stands more than the criterion
-above its own starting voltage, and its voltage less the soma's has grown by
-more than the criterion since the start. Both are needed: a cell that rests
-with its far axon above its soma (one rebalanced at −80 mV, 11.8 mV) is
-searched, and so is one whose soma only falls (`klt_to_leak="chord"` from
-−60 mV, where no compartment rises and no spike is fired). This is a
-criterion on voltages, not a test for a spike: it can refuse a cell in which
-a compartment drifts up by more than the criterion without a spike, and it
-can miss a spike where the soma rises with the axon. The stretch that is read
-ends at the first event with a conductance, as the events are given: events
+5 mV high at the default node. A spike before the input is one
+compartment, the soma and the `node` included, that rises by at least 30 mV
+above its own starting voltage and has an upstroke of at least 100 mV/ms, the
+largest between two steps of the solver. The two need not come at the
+same time, and the search's criterion does not matter. The maintainer
+tried this rule on 821 cells, 228 of them with a spike before the input (told by
+a run without sodium): it refused no cell without a spike and missed no spike.
+These figures are the maintainer's own
+[measurement](https://github.com/JJBalisan/msoaxon/issues/476), not from a
+paper. A `Two` is checked by
+the same rule in both its compartments. A slow drift is no spike
+and is searched, with a `NotAtRestWarning`: the far axon of
+`Multi(v0=-62.64)` drifts up by 7 mV, and that of `Multi(v0=-62.63)` spikes.
+A cell that rests with its far axon above its soma (one rebalanced at −80 mV,
+11.8 mV) is searched too, also with that axon as its `node`, and so is one
+whose soma only falls (`klt_to_leak="chord"` from −60 mV). The stretch that is
+read ends at the first event with a conductance, as the events are given: events
 of zero conductance do not shorten it, and a list with no conductance at all
-is read to the end of the run. Each run of a search at an amplitude that is
+is read to the end of the run. The `node` is watched from the end of the
+stretch on: a drift that meets the criterion there before it is no answer to
+the input, also after an event of zero conductance. The trials
+(`spiking_trials`, `spike_probability`, `bilateral_spike_probability`,
+`fibre_window`, `itd_tuning`) go by the same rule: a trial is run without its
+events of zero conductance, so they change no trial's result. (Not so in a list
+with no conductance at all: it is watched from the first event listed.) Each run of a search at an amplitude that is
 not zero is checked up to its own first event with a conductance; the run at
 zero, which every search makes, has no such event of its own
 and is checked up to that of the guess, and from there on it is watched at
@@ -101,16 +113,20 @@ same events are treated alike; a source that moves its onsets with the
 amplitude is checked up to the first input of each amplitude tried. A cell
 that crosses the criterion at its `node` with no input, later than the input
 starts, is refused whatever the guess is. The
-stretch is read whenever there is one, and it may end before the crossing:
-the default cell started at −60 mV has passed the criterion by 0.27 ms
-(11.3 mV, refused) and not yet by 0.25 ms (that input is searched); a cell
-started higher crosses sooner (from −55 mV an input at 0.15 ms is refused,
-from −50 mV one at 0.1 ms).
+stretch is read whenever there is one, and it may end before the spike: the
+far axon of the default cell started at −60 mV has risen 33.4 mV by 0.32 ms
+(refused) and 25.0 mV by 0.31 ms (that input is searched); a cell started
+higher spikes sooner (from −55 mV an input at 0.15 ms is refused, from −50 mV
+one at 0.1 ms).
 Single runs and trials (`step_response`, `step_fires`, `spiking_trials`,
 `spike_probability`) with a criterion in mV do not raise: `spiked` counts spikes
-from the onset on, and `step_response`'s `peak` covers the whole run, so a peak
-above the criterion with `spiked` False shows an early spike. With a `Relative`
-criterion they first measure the spike height, a search, and that may raise.
+from the onset on, and `step_response`'s `peak` covers the whole run. A peak
+above the criterion with `spiked` False is a peak above the criterion without a
+later crossing: an early spike gives one, and so does a node that rests above
+the criterion and never spikes:
+`Multi(v0=-80, node=45, membrane={"rebalance_rest": True})` with 0 pA has a peak
+of 11.82 mV. With a `Relative` criterion they first measure the spike height, a
+search, and that may raise.
 
 ### Choosing another criterion
 
