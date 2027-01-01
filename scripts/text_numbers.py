@@ -1306,8 +1306,8 @@ def train_length() -> Numbers:
     "sweep of {=} runs over stimuli, nodes and knobs",
     "(`scripts/random_sweep.py`), {=} of the {=} from a stable rest went past "
     "it at a sample point, by at "
-    "most {<=} times, and none failed in either integrator. All {=} are of "
-    "the 2-compartment model, and at a solver tolerance of 1e-12 the two "
+    "most {<=} times, and none failed in either integrator. These {=} are "
+    "of the 2-compartment model, and at a solver tolerance of 1e-12 the two "
     "integrators "
     "agree on them to under {<} times it",
     count=7,
