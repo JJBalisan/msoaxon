@@ -557,9 +557,12 @@ class _Kind:
             compartment has at the start of the run, so a cell read at
             its soma has a spike test too. That is the voltage at
             t = 0, not the one just before the input: a cell that drifts
-            above the criterion with no input has spiked, in a run and
-            in a search alike (_bisect.check_drift). Its run says so as
-            well (_common.Prepared.from_start).
+            above the criterion with no input stops a run with
+            stop_on_spike there, and a search refuses it
+            (_bisect.check_drift). A protocol of one run watches from
+            the start of its input, as for a Multi: a crossing before
+            it is in the peak and not in spiked (#280). Its run says so
+            as well (_common.Prepared.from_start).
         height_mv: The criterion [mV] of a protocol that was given
             none (_height); None: the papers' 10 mV, _common.FACTOR.
         lacks: What a protocol needs and the kind's cells cannot do
@@ -580,6 +583,24 @@ class _Kind:
     from_start = False
     height_mv: float | None = None
     lacks: Mapping[str, str] = {}
+
+    def of(self, cell: "_Resolved") -> "_Kind":
+        """The kind of a resolved cell whose `model` is this kind's name.
+
+        Itself, but for a name that two kinds share: a msoaxon.Cell runs
+        as a general cell, and batch's `model` column says "general".
+        """
+        del cell
+        return self
+
+    def rest_advice(self, cell: Any) -> str | None:
+        """What to give `cell` so that it starts at rest, after "give".
+
+        None: a Multi's own advice, _bisect.REST_HINT, stands
+        (_dispatch.named).
+        """
+        del cell
+        return None
 
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
         """Returns why the kind's cells lack an ability, or None if not.
@@ -738,7 +759,7 @@ def _of(cell: AnyCell) -> _Kind:
         ValueError: For a _Resolved of a model that is no kind's name.
     """
     if isinstance(cell, _Resolved):
-        return _by_name(cell.model)
+        return _by_name(cell.model).of(cell)
     kind = _class_kind(cell)
     if kind is None:
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")

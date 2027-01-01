@@ -371,7 +371,7 @@ def drift_of(cell, level):
 
 @pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
 @pytest.mark.parametrize(("v0", "level", "crosses"), DRIFTS)
-def test_a_drift_above_the_criterion_stops_a_run_and_fires_a_step(
+def test_a_drift_above_the_criterion_stops_a_run_and_is_in_a_step_s_peak(
     v0, level, crosses
 ):
     cell = drifting(v0)
@@ -384,8 +384,13 @@ def test_a_drift_above_the_criterion_stops_a_run_and_fires_a_step(
         assert t[-1] == pytest.approx(at, abs=0.05)
     else:
         assert t[-1] == somatic.T_END
-    assert somatic.step_fires(cell, 0.0, criterion=level) is crosses
-    assert somatic.step_fires(cell, SMALL, criterion=level) is crosses
+    # a one-run protocol watches from the step's start: the drift before
+    # it is in the peak, and not in spiked (#280)
+    for amp in (0.0, SMALL):
+        assert somatic.step_fires(cell, amp, criterion=level) is False
+        found = somatic.step_response(cell, amp, criterion=level)
+        assert found.spiked is False
+        assert (found.peak >= level) is crosses
 
 
 @pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")

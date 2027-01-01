@@ -16,7 +16,9 @@ A spike criterion in mV is a height above the voltage that the read
 compartment has at the start of the run (models._Kind.from_start, #621),
 not above the soma. So a cell is read at any compartment, the soma too,
 and a cell of one compartment has a spike test. A cell that drifts that
-far with no input has spiked: start it at its rest.
+far with no input stops a plain run there, and a search refuses it:
+start it at its rest. A protocol of one run (somatic.step_response)
+watches from where its input starts: what came before is in its peak.
 
 The stimulus is a Multi's in every point (the Rust side's GeneralRhs
 takes MultiRhs's keywords): the same names, the same scaling by area
@@ -51,6 +53,7 @@ from msoaxon import (
 
 # Open names (plan-622, cards 3 and 4): change them here
 KIND = "general"  # a _Resolved's model
+CELL = "cell"  # the key of a msoaxon.Cell's kind; its model is KIND too
 A_CELL = "a general cell"  # in a message
 MODEL_TYPE = "active-full"  # the one channel set: the cell's own channels
 
@@ -148,8 +151,9 @@ class _Held:
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
         self.held = False  # whether an offset holds it at its start
+        self.kind = KIND  # its kind's key in models._KINDS (_GeneralKind.of)
         # how its maker starts it at rest, for the warning of a drift
-        self.advice = "rest_mv the voltages that the cell settles at"
+        self.advice = _GeneralKind.advice
         rest = general.rest()
         self.soma_mv = float(rest[0])
         # the Rust side's cell, and the state that a run starts at
@@ -186,12 +190,14 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
     call that is refused looks for no drift and warns of none.
     """
     moved = _drift(held, multi.RTOL if tol is None else tol)
+    # a held cell has the hold: it is never advised it
+    advice = "the cell a v0 that it stays at" if held.held else held.advice
     if moved > DRIFT_MV:
         _common.warn_deferred(
             f"{A_CELL} starts away from its rest: with no input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            f"start at rest, give {held.advice}",
+            f"start at rest, give {advice}",
             _common.NotAtRestWarning,
         )
 
@@ -217,31 +223,37 @@ def _leading(held: _Held) -> float | None:
     return float(np.linalg.eigvals(slopes).real.max())
 
 
-def _warn_if_unstable(held: _Held) -> None:
-    """Warns if the rest that a held cell starts at is unstable."""
+def _warn_if_unstable(held: _Held) -> bool:
+    """Warns if the rest that a held cell starts at is unstable.
+
+    Returns whether it is. Not known for a cell too large to look at.
+    """
     lead = _leading(held)
-    if lead is not None and lead > STABLE_BELOW:
+    unstable = lead is not None and lead > STABLE_BELOW
+    if unstable:
         _common.warn_deferred(
             f'the rest that hold="offset" gives the cell at v0 = '
             f"{held.soma_mv} mV is unstable: the leading eigenvalue is "
             f"{lead:+.3g} /ms. A small disturbance can grow away from it, "
-            "and the cell then fire with no input. Choose a v0 nearer to "
+            "and the cell can then fire with no input. Choose a v0 nearer to "
             "where the cell rests without the offset",
             _common.UnstableRestWarning,
         )
+    return unstable
 
 
 def _look_for_drift(held: _Held, tol: float | None) -> None:
     """The warnings about a cell's start, once per resolved cell.
 
-    Before its first run: of a drift (_warn_of_drift), and for a cell
-    that is held at its start, of a rest that is unstable.
+    Before its first run. A cell that is held at its start is looked at
+    for a rest that is unstable first: if it is, that is why it moves,
+    and only that warning comes. Any other cell, and a held one whose
+    rest is not unstable, is looked at for a drift (_warn_of_drift).
     """
     if not held.looked:
         held.looked = True
-        _warn_of_drift(held, tol)
-        if held.held:
-            _warn_if_unstable(held)
+        if not (held.held and _warn_if_unstable(held)):
+            _warn_of_drift(held, tol)
 
 
 @_checks.model
@@ -379,6 +391,7 @@ class _GeneralKind(models._Kind):
     typed = False  # it is its channels: no model_type
     from_start = True  # a criterion is a height above the run's start
     height_mv = SPIKE_MV
+    advice = "rest_mv the voltages that the cell settles at"
     lacks = {
         models._AXON: (
             f"{{fn}} needs a Multi: {A_CELL} has no Morphology to read "
@@ -429,6 +442,16 @@ class _GeneralKind(models._Kind):
         """The cell's compartments."""
         return given()["cell"].size
 
+    def of(self, cell: models._Resolved) -> models._Kind:
+        """The kind that resolved it: this one, or a msoaxon.Cell's."""
+        return models._KINDS[cell.kw["cell"].kind]
+
+    def rest_advice(self, cell: Any) -> str | None:
+        """The advice of the cell that runs, which its maker has set."""
+        if isinstance(cell, models._Resolved):
+            return str(cell.kw["cell"].advice)
+        return self.advice
+
     def resolve(
         self,
         cell: Any,
@@ -453,8 +476,8 @@ class _GeneralKind(models._Kind):
         if given:
             raise _checks.fault(
                 ValueError,
-                f"{', '.join(given)} only apply to a Multi: {A_CELL} holds "
-                "its own shape and channels",
+                f"{', '.join(given)} {'are' if given[1:] else 'is'} only for "
+                f"a Multi: {A_CELL} holds its own shape and channels",
                 given[0],
             )
         return {"input_node2": input_node2, "input_scaling": input_scaling}
@@ -464,6 +487,7 @@ class _CellKind(_GeneralKind):
     """msoaxon.Cell as a kind: the general cell of its sections."""
 
     cls = _cell.Cell
+    advice = 'the cell hold="offset", or the v0 that it settles at'
     lacks = {
         ability: reason
         for ability, reason in _GeneralKind.lacks.items()
@@ -482,11 +506,10 @@ class _CellKind(_GeneralKind):
         own = Cell(data, files, cell.node, cell.tol)
         resolved = super().resolve(own, mem, seen, uncalibrated)
         resolved.kw["cell"].held = cell.hold == "offset"
-        resolved.kw[
-            "cell"
-        ].advice = 'the cell hold="offset", or the v0 that it settles at'
+        resolved.kw["cell"].advice = self.advice
+        resolved.kw["cell"].kind = CELL
         return resolved
 
 
 models._KINDS[KIND] = _GeneralKind()
-models._KINDS["cell"] = _CellKind()
+models._KINDS[CELL] = _CellKind()

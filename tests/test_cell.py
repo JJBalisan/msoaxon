@@ -12,7 +12,9 @@ import dataclasses
 import inspect
 import math
 import pickle
+import re
 import types
+import warnings
 
 import general_cells as cells
 import numpy as np
@@ -21,8 +23,10 @@ import test_spike_base as base
 
 import msoaxon
 from msoaxon import (
+    _bisect,
     _cell,
     _common,
+    _dispatch,
     _general_cell,
     _parts,
     chains,
@@ -30,6 +34,7 @@ from msoaxon import (
     coincidence,
     models,
     populations,
+    resonance,
     somatic,
     trains,
 )
@@ -239,17 +244,17 @@ def test_a_mapping_of_any_kind_is_taken_at_any_depth():
 REFUSED = [
     ({"sections": []}, ValueError, "sections"),
     ({"sections": "soma"}, TypeError, "sections must be a list of dicts"),
-    ({"sections": [3]}, TypeError, r"sections\[1\] must be a dict"),
+    ({"sections": [3]}, TypeError, r"section 1 must be a dict"),
     (
         {"sections": [{**SOMA, "length": 1.0}]},
         ValueError,
         "unknown key 'length'",
     ),
-    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, r"sections\[2\]"),
+    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, r"section 2"),
     (
         {"sections": [SOMA, {**AXON, "L": -1.0}]},
         ValueError,
-        r"sections\[2\]: L",
+        r"section 2: L",
     ),
     ({"Ra": 0.0}, ValueError, "Ra"),
     ({"cm": -1.0}, ValueError, "cm"),
@@ -267,7 +272,7 @@ REFUSED = [
     ({"ena": 500.0}, ValueError, "ena"),
     ({"ena": None}, ValueError, "ena"),
     ({"channels": {"channel": F["na"]}}, TypeError, "channels must be a list"),
-    ({"channels": [{"gbar": 1.0}]}, ValueError, r"channels\[1\]: channel is"),
+    ({"channels": [{"gbar": 1.0}]}, ValueError, r"channel 1: channel is"),
     ({"channels": [{"channel": F["na"]}]}, ValueError, "needs one of gbar"),
     (
         {"channels": [{"channel": F["na"], "gbar": 1.0, "g": 1.0}]},
@@ -282,12 +287,12 @@ REFUSED = [
     (
         {"channels": [{"channel": F["na"], "gbar": -1.0}]},
         ValueError,
-        r"channels\[1\]: the density of compartment 1 must be 0 or above",
+        r"channel 1: the density of compartment 1 must be 0 or above",
     ),
     (
         {"channels": [{"channel": F["na"], "gbar": 0.0}]},
         ValueError,
-        r"channels\[1\] puts the channel in no compartment",
+        r"channel 1 puts the channel in no compartment",
     ),
     (
         {
@@ -296,7 +301,7 @@ REFUSED = [
             ]
         },
         ValueError,
-        r"channels\[1\]: gbar: rule",
+        r"channel 1: gbar: rule",
     ),
     (
         {"channels": [{"channel": F["na"], "gbar": 1.0, "version": "none"}]},
@@ -320,7 +325,7 @@ REFUSED = [
             ]
         },
         ValueError,
-        r"channels\[2\]: another channel file of this cell is named 'klt'",
+        r"channel 2: another channel file of this cell is named 'klt'",
     ),
 ]
 
@@ -363,7 +368,7 @@ def test_a_name_is_one_of_the_package_s_channels(monkeypatch):
     with pytest.raises(ValueError) as refused:
         small(channels=[{"channel": "kx", "gbar": 1.0}])
     assert str(refused.value) == (
-        "channels[1]: msoaxon ships no channel 'kx': it has "
+        "channel 1: msoaxon ships no channel 'kx': it has "
         f"{', '.join(channels.names())}. Your own file: "
         "msoaxon.channels.load(path)"
     )
@@ -462,7 +467,7 @@ def test_the_default_of_a_signature_is_still_the_number_ten():
         assert default == 10.0
         assert repr(default) == "10.0"
         assert isinstance(default, float)
-    assert somatic.FACTOR is coincidence.FACTOR is _common.FACTOR
+    assert somatic.FACTOR == coincidence.FACTOR == _common.FACTOR
     again = pickle.loads(pickle.dumps(_common.FACTOR))  # noqa: S301
     assert again is _common.FACTOR
     assert copy.deepcopy([_common.FACTOR])[0] is _common.FACTOR
@@ -507,13 +512,13 @@ def test_the_private_cell_takes_a_nested_mapping_of_any_kind():
 
 
 def test_the_marked_default_is_saved_and_comes_back_as_itself(tmp_path):
-    assert _parts._unpack(_parts._pack(somatic.FACTOR)) is somatic.FACTOR
+    assert _parts._unpack(_parts._pack(_common.FACTOR)) is _common.FACTOR
     msoaxon.batch_part(
         somatic.rheobase_current,
         [msoaxon.Two()],
         *(tmp_path / "parts", 0, 1),
         workers=1,
-        criterion=somatic.FACTOR,
+        criterion=_common.FACTOR,
     )
     (row,) = msoaxon.join_batch(tmp_path / "parts")
     assert row["error"] is None
@@ -646,15 +651,16 @@ MASKED = [
 @pytest.mark.parametrize("changes", MASKED)
 def test_a_masked_array_is_refused(changes):
     (name,) = changes
+    name = {"sections": "section 1", "channels": "channel 1"}.get(name, name)
     with pytest.raises((TypeError, ValueError), match=f"{name}.*masked"):
         small(**changes)
 
 
 def test_g_takes_no_rule_and_says_what_is_below_nought_in_ns():
     rule = {"rule": "constant", "gbar": 100.0}
-    with pytest.raises(TypeError, match=r"channels\[1\]: g must be one num"):
+    with pytest.raises(TypeError, match=r"channel 1: g must be one num"):
         small(channels=[{"channel": F["klt"], "g": rule}])
-    with pytest.raises(ValueError, match=r"channels\[1\]: g: .*-5\.0 nS"):
+    with pytest.raises(ValueError, match=r"channel 1: g: .*-5\.0 nS"):
         small(channels=[{"channel": F["klt"], "g": -5.0}])
 
 
@@ -685,15 +691,15 @@ def test_a_rule_is_asked_only_where_its_role_is():
     middles = 10.0 + 10.0 * np.arange(5) + 5.0
     want = 10.0 * (-0.001 + 0.0002 * middles)
     assert [density[k] for k in range(1, 6)] == pytest.approx(want)
-    with pytest.raises(ValueError, match=r"channels\[1\]: gbar"):
+    with pytest.raises(ValueError, match=r"channel 1: gbar"):
         small(sections=sections, channels=[{**entry, "role": None}], node=1)
 
 
 def test_a_channel_twice_in_one_compartment_is_refused():
     twice = [{"channel": F["na"], "gbar": 0.2, "role": "axon"}] * 2
     text = (
-        r"channels\[2\]: the channel na is in compartment 2 already, by "
-        r"channels\[1\]\. Give one entry per place"
+        r"channel 2: the channel na is in compartment 2 already, by "
+        r"channel 1\. Give one entry per place"
     )
     with pytest.raises(ValueError, match=text):
         small(channels=twice)
@@ -708,7 +714,7 @@ CELLS_WORDS = [
     ({"cm": -1.0}, "cm must be above 0 in every compartment"),
     (
         {"channels": [{"channel": F["na"], "gbar": 0.4, "version": "nope"}]},
-        r"channels\[1\]: na has no version 'nope'",
+        r"channel 1: na has no version 'nope'",
     ),
     (
         {"channels": [{"channel": F["klt"], "g": 1e-6}] * 65},
@@ -772,3 +778,143 @@ def test_a_cell_s_copy_of_a_channel_file_is_its_own():
     assert held == kept
     _cell.built.cache_clear()
     assert np.array_equal(msoaxon.run(cell, *STEP)[1], want)
+
+
+# --- review f22a: a Cell's messages in a Cell's words ------------------------
+
+
+def test_a_cell_that_fires_alone_is_advised_what_a_cell_has():
+    searches = (
+        lambda: somatic.rheobase_current(small(v0=-55.0)),  # a spike alone
+        lambda: coincidence.coincident_threshold(small(v0=-55.0), 0.1),
+        lambda: somatic.rheobase_current(small(v0=-88.0), criterion=10.0),
+    )
+    for search in searches:
+        with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+            search()
+        text = str(caught.value)
+        assert (
+            'give the cell hold="offset", or the v0 that it settles at' in text
+        )
+        for others in ("rebalance_rest", "Multi(", "membrane", "KLT"):
+            assert others not in text
+
+
+def test_a_multi_that_fires_alone_keeps_its_advice():
+    error = f"the cell fires with no input. {_bisect.REST_HINT}"
+    assert _dispatch.named("f", msoaxon.Multi(), error).endswith(
+        'as in Multi(membrane={..., "rebalance_rest": True}).'
+    )
+    assert "rebalance_rest" not in _dispatch.named("f", small(), error)
+
+
+IN_WORDS = [
+    ({"sections": [3]}, TypeError, "section 1 must be a dict"),
+    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, "section 2: nseg"),
+    ({"sections": [SOMA, {**AXON, "L": -1.0}]}, ValueError, "section 2: L"),
+    (
+        {"sections": [{**SOMA, "length": 1.0}]},
+        ValueError,
+        "section 1: unknown key 'length'",
+    ),
+    (
+        {"channels": [{"gbar": 1.0}]},
+        ValueError,
+        "channel 1: channel is missing",
+    ),
+    (
+        {"ena": None},
+        ValueError,
+        "channel 1: na is a channel of the ion na, so the cell needs ena",
+    ),
+    (
+        {"channels": [{"channel": F["na"]}]},
+        ValueError,
+        "channel 1 needs one of gbar",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": -1.0}]},
+        ValueError,
+        "channel 1: the density of compartment 1 must be 0 or above",
+    ),
+    (
+        {"channels": [GIVEN["channels"][0]] * 2},
+        ValueError,
+        "channel 2: the channel na is in compartment 2 already, by channel 1. ",
+    ),
+    (
+        {
+            "channels": [
+                {"channel": F["na"], "gbar": {"rule": "ramp", "gbar": 1}}
+            ]
+        },
+        ValueError,
+        "channel 1: gbar: rule",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changes", "error", "text"), IN_WORDS)
+def test_an_entry_is_named_in_words_and_counted_from_one(changes, error, text):
+    with pytest.raises(error) as caught:
+        small(**changes)
+    assert text in str(caught.value)
+    assert not re.search(r"(sections|channels)\[", str(caught.value))
+
+
+def test_true_is_no_number_and_nought_is_not_offered_for_it():
+    with pytest.raises(TypeError) as caught:
+        small(sections=[SOMA, {**AXON, "parent": True}])
+    assert "section 2: True is no number" in str(caught.value)
+    assert "1 or 0" not in str(caught.value)
+
+
+def test_what_is_a_multi_s_alone_is_said_in_good_english():
+    with pytest.raises(ValueError, match="^morph is only for a Multi: "):
+        msoaxon.run(small(), *STEP, morph=msoaxon.multi.LUMPED)
+    both = {"morph": msoaxon.multi.LUMPED, "mem": msoaxon.multi.membrane(-68.0)}
+    with pytest.raises(ValueError, match="^mem, morph are only for a Multi: "):
+        msoaxon.run(small(), *STEP, **both)
+
+
+# --- review f22b: a resolved Cell is of the Cell's kind -----------------------
+
+
+def test_a_resolved_cell_is_of_the_cell_s_kind():
+    kind = models._of(small())
+    assert type(kind) is _general_cell._CellKind
+    resolved = models._resolve(small())
+    assert models._of(resolved) is kind
+    assert resolved.model == "general"  # batch's `model` column, as saved
+    again = pickle.loads(pickle.dumps(resolved))  # noqa: S301
+    assert models._of(again) is kind  # in a pool worker too
+    # the private general cell keeps its own
+    private = _general_cell.Cell(cells.small(), F, 3)
+    assert type(models._of(private)) is _general_cell._GeneralKind
+    assert models._of(models._resolve(private)) is models._of(private)
+
+
+# --- review f22b: the public FACTOR is the plain number -----------------------
+
+
+def test_the_public_factor_is_the_plain_number_ten():
+    for module in (coincidence, somatic, resonance):
+        assert type(module.FACTOR) is float
+        assert module.FACTOR == 10.0
+    # so it means 10 mV to a Cell, as the number does: only the private
+    # default of a signature means that no criterion was given
+    assert models._height(small(), somatic.FACTOR) == 10.0
+    assert models._height(small(), _common.FACTOR) == 23.5
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        named = somatic.rheobase_current(small(), criterion=somatic.FACTOR)
+        assert named == somatic.rheobase_current(small(), criterion=10.0)
+        assert named != somatic.rheobase_current(small())
+    for fn in (
+        somatic.rheobase_current,
+        somatic.step_response,
+        coincidence.coincident_threshold,
+        coincidence.coincident_threshold_curve,
+    ):
+        default = inspect.signature(fn).parameters["criterion"].default
+        assert default is _common.FACTOR

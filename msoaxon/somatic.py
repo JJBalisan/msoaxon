@@ -37,7 +37,7 @@ from msoaxon import (
 )
 
 START, STOP, T_END = _common.START, 105.0, 110.0
-FACTOR = _common.FACTOR  # spike = axon rises this far above soma
+FACTOR = coincidence.FACTOR  # spike = axon rises this far above soma
 CHARGING = 0.15  # ms after step onset excluded from the inflection search
 LOOKBACK = 0.5  # ms before the spike-detection time searched for the takeoff
 # Smallest d2V/dt2 at the inflection [mV/ms^2] that counts as a distinct one.
@@ -95,7 +95,14 @@ class Response(NamedTuple):
             started, as step_fires() says.
         peak: The run's largest axon - soma [mV], at the cell's node: about
             the criterion if it spiked, since the run stops there. A spike
-            before the input counts here and not in spiked.
+            before the input counts here and not in spiked. For a Cell
+            it is the largest rise of the node above its voltage at the
+            start of the run. A Cell that already stands above the
+            criterion when the input starts (it is not at rest) has no
+            reliable spiked: the run watches for the node crossing the
+            criterion, which it may never do again. peak is then the
+            criterion or more at every input, and a search refuses
+            such a cell.
     """
 
     spiked: bool
@@ -107,19 +114,22 @@ def step_fires(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> bool:
     """Returns whether a 100 ms somatic step makes the cell's node spike.
 
-    One run. The compartment compared with the soma is cell.node.
+    One run. The compartment compared with the soma is cell.node. In a
+    msoaxon.Cell the node is compared with its own voltage at the start.
 
     Args:
-        cell: The model (models.Multi or models.Two). Its v0, node and
-            options set the run.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. Its v0, node
+            and options set the run.
         amp: Step amplitude [pA].
-        criterion: The spike criterion: axon - soma [mV], or a
+        criterion: The spike criterion [mV]: for a Multi and a Two axon -
+            soma, 10 if left out; for a msoaxon.Cell its node above the
+            voltage it had at the start of the run, 23.5 if left out. Or a
             coincidence.Relative fraction of the spike height.
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
@@ -132,7 +142,8 @@ def step_fires(
         max_step: The solver's largest step [ms]; None: the function's default.
 
     Returns:
-        True if it spikes.
+        True if it spikes once the input has started. A spike before
+        that does not count (see Response).
 
     Raises:
         ValueError: If amp is not finite.
@@ -194,14 +205,14 @@ def step_response(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> Response:
     """Runs a 100 ms somatic step like step_fires(), and says how close it came.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         amp: Step amplitude [pA].
         criterion: The spike criterion (see step_fires()).
         events: An event list to run instead of the step (see
@@ -215,7 +226,7 @@ def step_response(
         Response(spiked, peak): step_fires()'s answer, and the largest
         axon - soma of the run [mV] (about the criterion if it spiked).
         A spike before the input starts counts in peak, not in spiked
-        (#280).
+        (#280), for a Cell too: see Response.
 
     Raises:
         ValueError: If amp is not finite.
@@ -228,7 +239,7 @@ def step_response(
 def rheobase_current(
     cell: models.Cell,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     rel_tol: float = 1e-4,
     guess: float = 2000.0,
     ceiling: float = 1e6,
@@ -248,7 +259,7 @@ def rheobase_current(
     halving down from `guess` (descent 2), makes exactly bisection's runs.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         criterion: The spike criterion (see step_fires()).
         rel_tol: The relative tolerance.
         guess: The first amplitude tried [pA]; one above the ceiling
@@ -350,7 +361,7 @@ def rheobase_current(
                 e,
                 given=given,
                 more=_shown(
-                    criterion=FACTOR
+                    criterion=_common.FACTOR
                     if coincidence._own_height(cell, criterion)
                     else criterion,
                     rel_tol=rel_tol,
@@ -528,7 +539,7 @@ def ap_amplitude(
     cell: models.Cell,
     amp: float,
     *,
-    criterion: coincidence.Criterion = FACTOR,
+    criterion: coincidence.Criterion = _common.FACTOR,
     with_trace: bool = False,
     max_step: float | None = None,
 ) -> SpikeAmplitude:
@@ -565,7 +576,7 @@ def ap_amplitude(
       - it is at least D2_MIN, a real convex takeoff.
 
     Args:
-        cell: The model (models.Multi or models.Two). The finely sampled
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. The finely sampled
             second run keeps its own max_step of 0.005 ms.
         amp: Step amplitude [pA].
         criterion: The spike criterion (see step_fires()); it also sets
@@ -602,13 +613,16 @@ def ap_amplitude(
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
     # where the step's spike is: asked as a search asks, so that a crossing
-    # before the step (a cell that is not at rest) does not end this run
+    # before the step (a cell that is not at rest) does not end this run.
+    # A cell measured from its start is checked as a search's probe is:
+    # one that met the criterion before the step has no spike to read
+    decide = "checked" if models._of(cell).from_start else True
     first = _dispatch._run(
         models._Resolved(
             cell.model,
             cell.v0,
             cell.node,
-            {**cell.kw, "stop_on_spike": factor, "_decide": True},
+            {**cell.kw, "stop_on_spike": factor, "_decide": decide},
         ),
         "step",
         START,

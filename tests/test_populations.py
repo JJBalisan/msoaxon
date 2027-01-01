@@ -235,7 +235,7 @@ def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
 
 
 def test_a_train_among_the_cells_is_refused_at_once():
-    with pytest.raises(TypeError, match="Multi or Two"):
+    with pytest.raises(TypeError, match="Multi, Two or Cell"):
         populations.Population(
             {"a": Two(), "x": trains.Train("x", "y", [1.0])},
             {"a": "left", "x": "left"},

@@ -174,6 +174,17 @@ def crossing_times(
     A run that starts above the criterion has its first spike at its first
     time.
 
+    This is the rule of a Multi and a Two. A msoaxon.Cell has another: its
+    node rises 23.5 mV above the voltage it had at the start of the run.
+    For the spikes of a Cell's run, give the node's voltage beside its
+    voltage at the start, in the soma's place:
+
+        own = x[:, cell.node - 1]
+        rise = np.column_stack([np.full_like(own, own[0]), own])
+        times = crossing_times(t, rise, site=2, criterion=23.5)
+
+    A Chain and a Population read a Cell in this way themselves.
+
     Args:
         t: The run's times [ms].
         x: The run's state, compartment voltages [mV] in the first

@@ -558,7 +558,7 @@ def run(
     The new API's msoaxon.run.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         stim: The stimulus name (see mso_axon).
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
@@ -1457,7 +1457,14 @@ def named(
             "<angle brackets>: a value with no short form, to be replaced by "
             "your own)"
         )
-    return f"{function}({config}){note}: {error}"
+    text = str(error)
+    if _bisect.REST_HINT in text:  # a Multi's advice: the cell has its own
+        advice = models._of(cell).rest_advice(cell)
+        if advice is not None:
+            text = text.replace(
+                _bisect.REST_HINT, f"To start it at rest, give {advice}."
+            )
+    return f"{function}({config}){note}: {text}"
 
 
 # for batch: a keyword that no run takes is refused before the first row.

@@ -191,7 +191,8 @@ Many cells with shared input fibres, and the summed rate of each side. See
 Ion channels as files: the seven that msoaxon ships, and your own. A file
 holds one channel's gates and open fraction, its paper and its licence. A
 `Cell` takes them by name or as loaded files
-([A cell of your own shape](general-cell.md#channels)).
+([A cell of your own shape](general-cell.md#channels)). The format of a
+file, field by field: [Write a channel file](channel-files.md).
 
 ```{public-api} msoaxon.channels
 ```

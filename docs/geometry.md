@@ -912,6 +912,6 @@ branch labels of their own, such as `"branch node"`, and the main path is
 read alone.
 
 The numbers above are examples, not a published cell. `multi.tree`,
-`multi.compartments` and `multi.ROLES` are new in 2.2.0. They are among the
+`multi.compartments` and `multi.ROLES` are new in 2.1.0. They are among the
 names that stay until the next major version. `multi.cylinders` is new
 too, and is not yet among them.

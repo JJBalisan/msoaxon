@@ -29,12 +29,16 @@ class UnstableRestWarning(UserWarning):
     active (#128), every function that takes a models.Multi once a call for
     the channels of its model_type (#317), and two.two_cpt for its starting
     state, on each run.
+
+    A msoaxon.Cell with hold="offset" gets it for the rest that the
+    offset makes at its v0, once in every call that runs the cell.
     """
 
 
 class NotAtRestWarning(UserWarning):
-    """A 45-compartment cell starts away from its rest, so it drifts first.
+    """A cell starts away from its rest, so it drifts first.
 
+    A 45-compartment cell (a Multi) and a msoaxon.Cell get it. A Multi:
     Without rebalance_rest, multi.membrane(v0) makes only the leak reversal
     v0, and the leak is too small to hold the cell there: started at a v0
     other than -68 mV, it goes back to about -68 mV within a few ms, and
@@ -48,6 +52,11 @@ class NotAtRestWarning(UserWarning):
     that takes a models.Multi issues this once a call (batch once a cell;
     with worker processes, once for equal cells), and multi.mso_axon, called
     directly, once a run.
+
+    A msoaxon.Cell gets it when, with no input, a compartment moves more
+    than 0.1 mV from its start within 50 ms: its v0 is then no rest of
+    its channels. It is warned once in every call that runs the cell. Give
+    the cell hold="offset", or the v0 that it settles at.
     """
 
 

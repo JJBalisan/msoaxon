@@ -67,7 +67,7 @@ def _own(where: str, value: Any) -> Any:
     if value is None or any(kind is plain for plain in _KEPT):
         return value
     if kind is bool:
-        raise TypeError(f"{where}: {value} is no number: give 1 or 0")
+        raise TypeError(f"{where}: {value} is no number")
     raise TypeError(
         f"{where} must be a number, text, or a list or a dict of them, "
         f"got {value!r}"
@@ -80,7 +80,7 @@ def _dicts(name: str, value: Any, keys: frozenset[str]) -> tuple[Any, ...]:
         raise TypeError(f"{name} must be a list of dicts, got {value!r}")
     out = []
     for i, entry in enumerate(value):
-        where = f"{name}[{i + 1}]"
+        where = f"{name[:-1]} {i + 1}"
         if not isinstance(entry, Mapping) and not _is_rule(entry):
             raise TypeError(f"{where} must be a dict, got {entry!r}")
         given = dict(entry)  # a dict, or a cell's own pairs of one
@@ -165,7 +165,7 @@ def _placed(
     reversals: dict[str, float | None],
 ) -> tuple[_channel_file.Channel, dict[str, Any]]:
     """Returns one entry of `channels` as its file and _general's entry."""
-    where = f"channels[{i + 1}]"
+    where = f"channel {i + 1}"
     if "channel" not in entry:
         raise ValueError(f"{where}: channel is missing")
     file = _file(where, entry["channel"])
@@ -345,15 +345,15 @@ def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         file, entry = _placed(i, dict(pairs), parts, made["sa"], reversals)
         if files.setdefault(file.name, file) != file:
             raise ValueError(
-                f"channels[{i + 1}]: another channel file of this cell is "
+                f"channel {i + 1}: another channel file of this cell is "
                 f"named {file.name!r} too, and is not the same file"
             )
         here = places.setdefault(file.name, {})
         for k in entry["density"]:
             if here.setdefault(k, i) != i:
                 raise ValueError(
-                    f"channels[{i + 1}]: the channel {file.name} is in "
-                    f"compartment {k + 1} already, by channels[{here[k] + 1}]"
+                    f"channel {i + 1}: the channel {file.name} is in "
+                    f"compartment {k + 1} already, by channel {here[k] + 1}"
                     ". Give one entry per place: add the densities up, or "
                     "give each entry its own role"
                 )
