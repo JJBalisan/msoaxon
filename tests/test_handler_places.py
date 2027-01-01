@@ -37,6 +37,7 @@ import types
 import warnings
 from concurrent import futures
 
+import general_cells
 import numpy as np
 import pytest
 
@@ -48,6 +49,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _general,
     _parallel,
     _solve,
     _watch,
@@ -647,6 +649,9 @@ TOURS = {
             workers=1,
             criterion=coincidence.Relative(0.5),
         )
+    ),
+    "a general cell": lambda: _general.General(
+        general_cells.small(), general_cells.FILES
     ),
     "the package": lambda: (
         _fast._import_ext(),

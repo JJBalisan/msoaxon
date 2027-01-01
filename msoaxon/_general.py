@@ -168,33 +168,98 @@ def _keys(obj: Any, where: str, needed: Sequence[str], optional: Any) -> None:
             raise ValueError(f"{where}: {key} is missing")
 
 
-def _numbers(
-    where: str, value: Any, count: int, of: str, whole: bool = False
+def _floats(
+    where: str,
+    value: Any,
+    count: int | None,
+    of: str,
+    *,
+    whole: bool = False,
+    fill: bool = False,
 ) -> np.ndarray:
-    """`value` as `count` finite numbers, one per `of`."""
+    """`value` as finite numbers, one per `of`, in an array of our own.
+
+    The one way a list of numbers comes in: plain numbers only
+    (_checks.only_plain), copied once into float64, and never written to
+    again. What NumPy cannot hold so (a ragged list, a whole number too
+    large for a float) is refused by name.
+
+    Args:
+        where: What the value is, for the messages.
+        value: The caller's value.
+        count: How many numbers it must have; None: any.
+        of: What each number belongs to, for the messages.
+        whole: Whether the numbers are whole ones, for only_plain.
+        fill: Whether one number stands for `count` of them.
+    """
     _checks.only_plain(where, value, whole=whole)
-    if value is None or np.ndim(value) != 1:
+    try:
+        a = None if value is None else np.array(value, dtype=np.float64)
+    except (ValueError, OverflowError) as error:
+        _checks.let_handlers_pass()
+        raise ValueError(
+            f"{where} cannot be held as numbers: {error}"
+        ) from None
+    if fill and a is not None and a.ndim == 0:
+        a = np.full(count, a)
+    if a is None or a.ndim != 1:
         raise ValueError(f"{where} must be a list of one number per {of}")
-    a = np.array(value, dtype=np.float64)
-    if len(a) != count:
+    if count is not None and len(a) != count:
         raise ValueError(
             f"{where} must have one number per {of}: {count}, got {len(a)}"
         )
     for i in np.flatnonzero(~np.isfinite(a)):
         raise ValueError(f"{where}[{i}] must be finite, got {a[i]}")
-    if not whole:
-        return a
+    a.setflags(write=False)
+    return a
+
+
+def _wholes(
+    where: str, value: Any, count: int | None, of: str, n: int
+) -> np.ndarray:
+    """`value` as compartments of a cell of n: whole numbers, 0-based."""
+    a = _floats(where, value, count, of, whole=True)
     for i in np.flatnonzero(a != np.floor(a)):
         raise ValueError(f"{where}[{i}] must be a whole number, got {a[i]}")
-    return a.astype(np.int64)
+    # before they are int64, which holds no 2**63
+    for i in np.flatnonzero((a < 0) | (a >= n)):
+        raise ValueError(
+            f"{where}[{i}] is compartment {int(a[i])}, which does not "
+            f"exist: the cell has {n}"
+        )
+    a = a.astype(np.int64)
+    a.setflags(write=False)
+    return a
+
+
+def _one(where: str, value: Any) -> float:
+    """`value` as one float; nan for what is no one number."""
+    _checks.only_plain(where, value, single=True)
+    single = isinstance(value, int | float | np.generic) or (
+        type(value) is np.ndarray and value.ndim == 0
+    )
+    try:
+        return float(value) if single else math.nan
+    except OverflowError:
+        _checks.let_handlers_pass()
+        return math.nan
 
 
 def _number(where: str, value: Any, low: float, high: float) -> float:
-    _checks.only_plain(where, value, single=True)
-    number = None if value is None else float(np.asarray(value))
-    if number is None or not low <= number <= high:
+    number = _one(where, value)
+    if not low <= number <= high:
         raise ValueError(
-            f"{where} must be from {low:g} to {high:g}, got {value}"
+            f"{where} must be from {low:g} to {high:g}, got "
+            f"{_checks.shown(value)}"
+        )
+    return number
+
+
+def _finite(where: str, value: Any) -> float:
+    number = _one(where, value)
+    if not math.isfinite(number):
+        raise ValueError(
+            f"{where} must be one finite number, got {_checks.shown(value)}"
         )
     return number
 
@@ -208,14 +273,12 @@ def _least(where: str, a: np.ndarray, above: bool) -> None:
 
 
 def _tree(parent: np.ndarray, child: np.ndarray, n: int) -> None:
-    """Raises unless the edges make one tree of the n compartments."""
-    for name, ends in (("parent", parent), ("child", child)):
-        for e in np.flatnonzero((ends < 0) | (ends >= n)):
-            raise ValueError(
-                f"cell: {name}[{e}] is compartment {ends[e]}, which does "
-                f"not exist: the cell has {n}"
-            )
-    above = np.full(n, -1)
+    """Raises unless the edges make one tree of the n compartments.
+
+    Each compartment is walked over once: the time grows with n.
+    """
+    above = [-1] * n  # the edge that each compartment is the child of
+    up = [-1] * n  # and that edge's parent
     for e, (p, c) in enumerate(
         zip(parent.tolist(), child.tolist(), strict=True)
     ):
@@ -224,10 +287,10 @@ def _tree(parent: np.ndarray, child: np.ndarray, n: int) -> None:
         if above[c] >= 0:
             raise ValueError(
                 f"cell: compartment {c} is the child of two edges "
-                f"({int(above[c])} and {e}): the edges must make a tree"
+                f"({above[c]} and {e}): the edges must make a tree"
             )
-        above[c] = e
-    roots = np.flatnonzero(above < 0)
+        above[c], up[c] = e, p
+    roots = [i for i in range(n) if above[i] < 0]
     if len(roots) != 1:
         found = ", ".join(map(str, roots[:5])) or "none: the edges make a loop"
         raise ValueError(
@@ -235,19 +298,22 @@ def _tree(parent: np.ndarray, child: np.ndarray, n: int) -> None:
             f"those that are not: {found}"
         )
     # with one root and n - 1 children, a compartment that does not lead
-    # to the root is on a loop
-    reached = np.zeros(n, dtype=bool)
-    reached[roots[0]] = True
+    # to the root is on a loop. 0: not seen, 1: on this walk, 2: leads to
+    # the root
+    state = [0] * n
+    state[roots[0]] = 2
     for start in range(n):
         path, at = [], start
-        while not reached[at]:
-            if at in path:
-                raise ValueError(
-                    f"cell: the edges make a loop through compartment {at}"
-                )
+        while state[at] == 0:
+            state[at] = 1
             path.append(at)
-            at = int(parent[above[at]])
-        reached[path] = True
+            at = up[at]
+        if state[at] == 1:
+            raise ValueError(
+                f"cell: the edges make a loop through compartment {at}"
+            )
+        for at in path:
+            state[at] = 2
 
 
 @dataclasses.dataclass(frozen=True)
@@ -280,16 +346,50 @@ def _density(where: str, density: Any, n: int) -> tuple[np.ndarray, np.ndarray]:
     at = sorted(density)
     g = []
     for key in at:
-        value = density[key]
-        _checks.only_plain(f"{where}: density[{key}]", value, single=True)
-        number = math.nan if value is None else float(np.asarray(value))
+        number = _one(f"{where}: density[{key}]", density[key])
         if not (math.isfinite(number) and number >= 0.0):
             raise ValueError(
                 f"{where}: density[{key}] must be a finite number of 0 or "
-                f"more, got {value}"
+                f"more, got {_checks.shown(density[key])}"
             )
         g.append(number)
-    return np.array(at, dtype=np.int64), np.array(g)
+    places = np.array(at, dtype=np.int64), np.array(g)
+    for a in places:
+        a.setflags(write=False)
+    return places
+
+
+def _own(version: Any, where: str) -> _channel_file.Version:
+    """A version of a file, checked again, in a copy of this module's.
+
+    A loaded file can be changed: its gates are plain dicts. So a version
+    goes through its file's own checks once more, as the object that the
+    file had, and the cell computes with what comes out of them. A change
+    of the file after that changes nothing of the cell.
+
+    Raises:
+        _channel_file.ChannelFileError: With `where` and the field, for a
+            gate or a term that a file may not have.
+    """
+    if type(version) is not _channel_file.Version:
+        raise TypeError(f"{where} must be a _channel_file.Version")
+    gates = {}
+    for name, gate in version.gates.items():
+        if type(gate) is not _channel_file.Gate:
+            raise TypeError(
+                f"{where}.gates.{name} must be a _channel_file.Gate"
+            )
+        parts = {
+            key: list(part) if type(part) is tuple else part
+            for key, part in gate.parts.items()
+        }
+        scale = {} if gate.scale is None else {"tau_scale": gate.scale}
+        gates[name] = {"mode": gate.mode, **parts, **scale}
+    terms = [
+        {"weight": weight, "powers": dict(powers)}
+        for weight, powers in version.terms
+    ]
+    return _channel_file._version({"gates": gates, "open": terms}, where)
 
 
 def _placed(
@@ -331,7 +431,8 @@ def _placed(
                 f"e_{file.ion}_mv"
             )
     places = _density(where, entry["density"], n)
-    return _Placed(name, file.versions[version], e_mv, *places)
+    own = _own(file.versions[version], f"{where}: versions.{version}")
+    return _Placed(name, own, e_mv, *places)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -346,30 +447,34 @@ class _Checked:
 
 
 def _checked(cell: Any, files: Any) -> _Checked:
-    """Checks a cell and its files, each fault named."""
+    """Takes a cell and its files in, once: checked, each fault named.
+
+    What comes out is this module's own copy, which nothing writes to:
+    the Rust side and rest() are both computed from it.
+    """
     _keys(cell, "cell", _NEEDED, _OPTIONAL)
     if not isinstance(files, Mapping):
         raise TypeError(
             "the channel files must be a mapping of name: "
             f"_channel_file.Channel, got {type(files).__name__}"
         )
-    _checks.only_plain("cell: cap", cell["cap"])
-    n = len(cell["cap"]) if np.ndim(cell["cap"]) == 1 else 0
+    cap = _floats("cell: cap", cell["cap"], None, "compartment")
+    n = len(cap)
     if not 1 <= n <= MAX_COMPARTMENTS:
         raise ValueError(
             "cell: cap must be a list of one number per compartment, 1 to "
             f"{MAX_COMPARTMENTS} of them, got {n}"
         )
     arrays = {
-        key: _numbers(f"cell: {key}", cell[key], n, "compartment")
+        key: _floats(f"cell: {key}", cell[key], n, "compartment")
         for key in ("cap", "sa", "g_lk", "vlk")
     }
     _least("cell: cap", arrays["cap"], True)
     _least("cell: sa", arrays["sa"], True)
     _least("cell: g_lk", arrays["g_lk"], False)
     for key in ("parent", "child"):
-        arrays[key] = _numbers(f"cell: {key}", cell[key], n - 1, "edge", True)
-    arrays["g_ax"] = _numbers("cell: g_ax", cell["g_ax"], n - 1, "edge")
+        arrays[key] = _wholes(f"cell: {key}", cell[key], n - 1, "edge", n)
+    arrays["g_ax"] = _floats("cell: g_ax", cell["g_ax"], n - 1, "edge")
     _least("cell: g_ax", arrays["g_ax"], False)
     _tree(arrays["parent"], arrays["child"], n)
     reversals = {
@@ -399,24 +504,49 @@ def _checked(cell: Any, files: Any) -> _Checked:
             f"factor of {rate}, which must be from {_RATE[0]:g} to "
             f"{_RATE[1]:g}"
         )
-    rest = cell["rest_mv"]
-    _checks.only_plain("cell: rest_mv", rest)
-    if rest is not None and np.ndim(rest) == 0:
-        rest = [float(np.asarray(rest))] * n
-    rest_mv = _numbers("cell: rest_mv", rest, n, "compartment")
+    rest_mv = _floats(
+        "cell: rest_mv", cell["rest_mv"], n, "compartment", fill=True
+    )
     return _Checked(arrays, channels, rate, rest_mv)
 
 
-def _stimulus(stim: Any) -> dict[str, Any]:
-    """The stimulus keywords for the Rust side, the arrays as it takes them."""
+def _stimulus(stim: Any, n: int) -> dict[str, Any]:
+    """The stimulus keywords for the Rust side, each taken in as a cell is.
+
+    Args:
+        stim: The caller's stimulus, or None.
+        n: The number of compartments.
+    """
     if stim is None:
         return {"stim_type": "none"}
     _keys(stim, "stim", ("stim_type",), _STIM)
-    out = dict(stim)
-    for name in _ARRAYS & out.keys():
-        _checks.only_plain(f"stim: {name}", out[name])
-        kind = np.int64 if name in _WHOLE_ARRAYS else np.float64
-        out[name] = np.array(out[name], dtype=kind)
+    out: dict[str, Any] = {}
+    for name, value in stim.items():
+        where = f"stim: {name}"
+        if name == "stim_type":
+            if type(value) is not str:
+                raise TypeError(
+                    f"{where} must be text, got {_checks.shown(value)}"
+                )
+            out[name] = value
+        elif name == "whole":
+            if type(value) is not bool:
+                raise TypeError(
+                    f"{where} must be True or False, got {_checks.shown(value)}"
+                )
+            out[name] = value
+        elif value is None and (name in _ARRAYS or name == "diff"):
+            continue  # left out
+        elif name in ("k", "k2"):
+            out[name] = _checks.whole(where, value)
+        elif name == "epsg":
+            out[name] = tuple(_floats(where, value, 3, "EPSG number").tolist())
+        elif name in _WHOLE_ARRAYS:
+            out[name] = _wholes(where, value, None, "event", n)
+        elif name in _ARRAYS:
+            out[name] = _floats(where, value, None, "event")
+        else:
+            out[name] = _finite(where, value)
     return out
 
 
@@ -456,7 +586,7 @@ class General:
         """
         _checks.check_environment()
         checked = _checked(cell, files)
-        self._checked = checked
+        n = len(checked.rest_mv)
         channels = [
             (
                 [
@@ -480,20 +610,32 @@ class General:
             for placed in checked.channels
         ]
         self._rhs = _fast._ext.GeneralRhs(
-            channels=channels, **checked.arrays, **_stimulus(stim)
+            channels=channels, **checked.arrays, **_stimulus(stim, n)
         )
         self._native = _fast.Native(self._rhs, {})
-        self.compartments = len(checked.rest_mv)
+        self.compartments = n
         self.nstates = self._rhs.nstates
         self.places = {
             (at, name): (placed.at, self._rhs.block(at, k)[0])
             for at, placed in enumerate(checked.channels)
             for k, name in enumerate(placed.version.gates)
         }
+        # the start of a run, from the same copy as the Rust side's cell
+        rest = np.empty(self.nstates)
+        rest[:n] = checked.rest_mv
+        for (at, name), (where, start) in self.places.items():
+            gate = checked.channels[at].version.gates[name]
+            rest[start : start + len(where)] = gate.inf(rest[where])
+        rest.setflags(write=False)
+        self._rest = rest
+
+    def _state(self, name: str, y: Any) -> np.ndarray:
+        # its length is the Rust side's to refuse
+        return _floats(name, y, None, "place of the state")
 
     def __call__(self, t: float, y: np.ndarray) -> np.ndarray:
         """Returns dy/dt at time t [ms] for the state y."""
-        return self._rhs(t, y)
+        return self._rhs(_finite("t", t), self._state("y", y))
 
     def described(self) -> dict[str, Any]:
         """Returns the cell as the Rust side holds it, every number.
@@ -507,12 +649,7 @@ class General:
 
     def rest(self) -> np.ndarray:
         """Returns the state a run starts at: rest_mv, its gates settled."""
-        y = np.empty(self.nstates)
-        y[: self.compartments] = self._checked.rest_mv
-        for (at, name), (where, start) in self.places.items():
-            gate = self._checked.channels[at].version.gates[name]
-            y[start : start + len(where)] = gate.inf(y[where])
-        return y
+        return self._rest.copy()
 
     def run(
         self,
@@ -544,17 +681,28 @@ class General:
             voltage of compartment k is y[:, k].
 
         Raises:
-            ValueError: For edges, tolerances or a state that the solver
-                does not take.
+            ValueError: For edges, tolerances, a step or a state that are
+                not as described, by name.
+            TypeError: For a value that is no plain number or list.
             RuntimeError: If the solver fails.
         """
-        edges = [float(edge) for edge in edges]
-        if y0 is None:
-            y0 = self.rest()
+        edges = _floats("edges", edges, None, "edge")
+        if (edges[1:] < edges[:-1]).any():
+            raise ValueError(
+                "edges must be two times or more, none before the one "
+                f"before it, got {_checks.shown(edges)}"
+            )
+        y0 = self._rest if y0 is None else self._state("y0", y0)
         if max_step is None:
-            max_step = 0.1 * (edges[-1] - edges[0]) if len(edges) > 1 else 0.0
+            max_step = 0.1 * float(edges[-1] - edges[0])
         return _fast._plain(
-            self._native.run_segments, edges, y0, rtol, atol, max_step, events
+            self._native.run_segments,
+            edges.tolist(),
+            y0,
+            _number("rtol", rtol, 0.0, math.inf),
+            _number("atol", atol, 0.0, math.inf),
+            _number("max_step", max_step, 0.0, math.inf),
+            events,
         )
 
     def gate(self, y: np.ndarray, channel: int, name: str) -> np.ndarray:

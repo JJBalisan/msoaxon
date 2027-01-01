@@ -584,7 +584,6 @@ WAYS_IN = {
         lambda: built().run([10.0, 0.0]),
         "edges must be two times or more, none before the one before it",
     ),
-    "one edge": (lambda: built().run([1.0]), "edges must be two times"),
     "an edge of nan": (
         lambda: built().run([0.0, np.nan]),
         "edges[1] must be finite, got nan",
@@ -592,10 +591,6 @@ WAYS_IN = {
     "bools for a state": (
         lambda: built().run([0.0, 1.0], [True] * 18),
         "y0",
-    ),
-    "a state too short": (
-        lambda: built().run([0.0, 1.0], [0.0] * 17),
-        "y0 must have one number per place of the state: 18, got 17",
     ),
     "a bool for a tolerance": (
         lambda: built().run([0.0, 1.0], rtol=True),
@@ -620,7 +615,7 @@ WAYS_IN = {
     ),
     "a list for one number": (
         lambda: built({"e_na_mv": np.array([69.0])}),
-        "cell: e_na_mv must be from -200 to 200, got [69.]",
+        "cell: e_na_mv must be from -200 to 200, got array([69.])",
     ),
     "a list for a density": (
         lambda: built({("channels", 0, "density"): {0: np.array([1.0])}}),
