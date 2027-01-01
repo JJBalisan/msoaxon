@@ -196,7 +196,7 @@ together do.
 
 What to know:
 
-- **The cells run through [`msoaxon.batch`](api.md).** `workers` and
+- **The cells run as rows of [`msoaxon.batch`](api.md).** `workers` and
   `executor` mean what they mean there. The result does not depend on
   them: 1 worker and 8 workers give the same bits. In a script that uses
   more than one worker, put the call under `if __name__ == "__main__":`.
@@ -207,5 +207,9 @@ What to know:
 - **msoaxon has no default fibres.** It sets no number of fibres, no rate
   and no strength. The spike times of the fibres are yours: made by hand,
   drawn at random, or read from a file with `trains.load`.
-- In a pool, each task carries the events of the whole population. For a
-  very large population this costs memory.
+- In a pool, each cell's task carries the events of that cell only. What
+  is sent grows with the number of cells.
+- **Units are yours to check**, as for a chain. A link whose fibre fires,
+  and whose events would all start after the end of the run, warns
+  (`msoaxon.StimulusWarning`). A link's `site` is checked when the
+  population is made.

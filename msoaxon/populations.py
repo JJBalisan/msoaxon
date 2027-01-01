@@ -16,21 +16,35 @@ act on each other: a link between cells belongs in a chains.Chain.
 The summed rate of a side is the number of spikes of all its cells, over
 the length of the run: spikes per second, summed over the cells.
 
-How it uses batch. batch gives every row the same keywords, and a seed of
-its own. The rows here need no random numbers, so a row's seed says which
-cell the row is, and the events of all cells go to every row. That is
-simple, and it costs memory in a pool: each task carries the events of the
-whole population.
+How it runs. Each cell is one row of msoaxon.batch: the same check of
+the arguments, the same row, the same pool (map_tasks) and the same
+errors. batch itself gives every row the same keywords, and a row here
+needs the events of its own cell only. So the rows are made here, each
+with its cell's events, and go to the pool that batch uses. What is sent
+to the workers grows with the number of cells, not with its square.
+
+Units are not checked against biology. Times and delays are in ms and
+strengths in nS. As in a chain, a link whose fibre fires and whose events
+would all start after the end of the run warns (msoaxon.StimulusWarning).
 """
 
 import dataclasses
 from collections.abc import Iterable, Mapping
 from concurrent import futures
-from typing import Any
 
-import numpy as np
+from msoaxon import (
+    _batch,
+    _checks,
+    _common,
+    _parallel,
+    chains,
+    models,
+    synaptic,
+    trains,
+)
+from msoaxon._removed import register as _register
 
-from msoaxon import _batch, _checks, _common, chains, models, synaptic, trains
+_register(__name__)  # batch_part saves Rates
 
 
 @dataclasses.dataclass(frozen=True)
@@ -52,27 +66,12 @@ class Rates:
 def _spike_times(
     cell: models.Cell,
     *,
-    seed: int,
-    plan: dict[int, tuple[synaptic.Event, ...]],
+    events: tuple[synaptic.Event, ...],
     t_end: float,
     criterion: float,
 ) -> tuple[float, ...]:
-    """One row of the batch: the spike times of the cell that `seed` names."""
-    return chains._drive(cell, plan[seed], t_end, criterion)[2]
-
-
-def _row_seeds(n: int) -> tuple[int, list[int]]:
-    """A base seed for batch whose n row seeds all differ, and those seeds.
-
-    The row seeds are batch's own: see its docstring. Two rows with one
-    seed are rare (32 bits), and the next base seed is tried then.
-    """
-    for base in range(100):
-        spawned = np.random.SeedSequence(base).spawn(n)
-        seeds = [int(s.generate_state(1)[0]) for s in spawned]
-        if len(set(seeds)) == n:
-            return base, seeds
-    raise ValueError(f"no base seed gives {n} cells seeds that differ")
+    """One row: the spike times of a cell that gets these events."""
+    return chains._drive(cell, events, t_end, criterion)[2]
 
 
 class Population:
@@ -108,8 +107,9 @@ class Population:
         Raises:
             ValueError: If a cell has no side or a side names no cell, a
                 fibre's source is there twice or is a cell's name, a
-                link's source is no fibre or its target no cell, or for a
-                Multi with node=1, which has no spike test.
+                link's source is no fibre or its target no cell, a link's
+                site is not a compartment of its target, or for a Multi
+                with node=1, which has no spike test.
             TypeError: For a cell that is no Multi or Two, a fibre that
                 is no Train, a link that is no Link, or a side that is
                 not text.
@@ -117,6 +117,11 @@ class Population:
         self.cells = dict(cells)
         self.sides = dict(sides)
         self.links = tuple(links)
+        for name, cell in self.cells.items():
+            if not isinstance(cell, models.Multi | models.Two):
+                raise TypeError(
+                    f"cells must be Multi or Two, got {cell!r} for {name!r}"
+                )
         self.fibres = {}
         for fibre in fibres:
             if type(fibre) is not trains.Train:
@@ -127,15 +132,22 @@ class Population:
                 )
             self.fibres[fibre.source] = fibre
         for link in self.links:
-            if type(link) is chains.Link and link.source not in self.fibres:
+            if type(link) is not chains.Link or link.source in self.fibres:
+                continue  # the chain below refuses what is no Link
+            if link.source in self.cells:
                 raise ValueError(
-                    f"the link from {link.source!r} to {link.target!r} does "
-                    "not start at a fibre. A population's cells do not act "
-                    "on each other: use a chains.Chain for that"
+                    f"the link from {link.source!r} to {link.target!r} "
+                    "starts at a cell. A population's cells do not act on "
+                    "each other: use a chains.Chain for that"
                 )
+            raise ValueError(
+                f"the link from {link.source!r} to {link.target!r} starts "
+                f"at no fibre: the fibres are {sorted(self.fibres)}"
+            )
         # a chain of these members checks the cells, their names and the
         # links; it has no link between cells, so it has no order to find
         chains.Chain(self.cells | self.fibres, self.links)
+        self._into = chains._by_target(self.links)
         if set(self.sides) != set(self.cells):
             odd = sorted(set(self.sides) ^ set(self.cells))
             raise ValueError(f"each cell needs one side; see {odd}")
@@ -158,9 +170,7 @@ class Population:
         _checks.finite("Population.inputs", t_end=t_end)
         return {
             name: chains._link_events(
-                [link for link in self.links if link.target == name],
-                self.fibres,
-                float(t_end),
+                self._into.get(name, ()), self.fibres, float(t_end)
             )
             for name in self.cells
         }
@@ -173,7 +183,7 @@ class Population:
         workers: int | None = None,
         executor: futures.Executor | None = None,
     ) -> Rates:
-        """Runs every cell once, through msoaxon.batch.
+        """Runs every cell once, as a row of msoaxon.batch.
 
         The result does not depend on workers or on the executor.
 
@@ -196,22 +206,36 @@ class Population:
             ValueError: If t_end is not above 0.
             RuntimeError: If a cell's run fails; the message names the
                 cell and gives the run's own error.
+
+        Warns:
+            msoaxon.StimulusWarning: For a link whose fibre fires, and
+                whose events would all start after the end of the run.
         """
         _checks.finite("Population.run", t_end=t_end, criterion=criterion)
         if not t_end > 0:
             raise ValueError(f"t_end must be above 0, got {t_end!r}")
         t_end = float(t_end)
-        base, seeds = _row_seeds(len(self.cells))
-        plan = dict(zip(seeds, self.inputs(t_end).values(), strict=True))
-        rows: list[dict[str, Any]] = _batch.batch(
+        same = {"t_end": t_end, "criterion": float(criterion)}
+        # batch's own checks, then its row for each cell and its pool. Not
+        # batch itself: that gives every row the same keywords, so every
+        # task would carry the events of all cells
+        _batch.checked(
+            "Population.run",
             _spike_times,
-            list(self.cells.values()),
-            seed=base,
-            workers=workers,
-            executor=executor,
-            plan=plan,
-            t_end=t_end,
-            criterion=float(criterion),
+            self.cells.values(),
+            0,
+            workers,
+            {"events": (), **same},
+        )
+        tasks = [
+            (_spike_times, self.cells[name], None, {"events": events, **same})
+            for name, events in self.inputs(t_end).items()
+        ]
+        rows = _parallel.map_tasks(
+            _parallel.About(_batch._row, "quantity", _spike_times),
+            tasks,
+            workers,
+            executor,
         )
         spikes = []
         summed = dict.fromkeys(self.sides[name] for name in self.cells)
@@ -222,7 +246,9 @@ class Population:
             side = self.sides[name]
             spikes.append(trains.Train(name, side, row["value"]))
             summed[side] += len(row["value"])
-        seconds = t_end / 1000.0
+        # spikes/s; not n / (t_end / 1000): that divides by 0 for a t_end
+        # of 1e-322 ms
         return Rates(
-            tuple(spikes), {side: n / seconds for side, n in summed.items()}
+            tuple(spikes),
+            {side: 1000.0 * n / t_end for side, n in summed.items()},
         )
