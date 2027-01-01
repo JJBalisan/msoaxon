@@ -189,17 +189,26 @@ impl Model for TwoCptRhs {
 /// also #110).
 pub const H0: f64 = 1e-6;
 
-/// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
+/// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`;
+/// with a `base`, when x[axon_col] - base does (a fixed reference, #621).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spike {
     pub axon_col: usize,
     pub factor: f64,
+    /// The voltage that the rise is measured from; None: the soma's, x[0].
+    pub base: Option<f64>,
 }
 
 impl Spike {
-    /// The event function: x[axon_col] - x[0] - factor.
+    /// The rise that the criterion is compared with: x[axon_col] less the
+    /// soma's voltage, or less `base`.
+    fn rise(&self, x: &[f64]) -> f64 {
+        x[self.axon_col] - self.base.unwrap_or(x[0])
+    }
+
+    /// The event function: the rise - factor.
     fn margin(&self, x: &[f64]) -> f64 {
-        x[self.axon_col] - x[0] - self.factor
+        self.rise(x) - self.factor
     }
 }
 
@@ -271,7 +280,7 @@ impl Run {
     /// spike stop at factor and a settled stop at or below half of it),
     /// peak the largest axon - soma, NaN if any is (numpy's max).
     pub fn decision(&self, n: usize, spike: &Spike, t_end: f64) -> (bool, f64) {
-        let margin = |row: &[f64]| row[spike.axon_col] - row[0];
+        let margin = |row: &[f64]| spike.rise(row);
         let peak = self
             .y
             .chunks_exact(n)
@@ -1777,6 +1786,7 @@ mod tests {
             Spike {
                 axon_col: 2,
                 factor: 20.0,
+                base: None,
             },
             true,
         );
@@ -1880,6 +1890,7 @@ mod tests {
             spike: Some(Spike {
                 axon_col: 10,
                 factor: 0.5 * (d[0] + max),
+                base: None,
             }),
             settled: None,
         };
@@ -1896,6 +1907,7 @@ mod tests {
         let spike = Spike {
             axon_col: 1,
             factor: 20.0,
+            base: None,
         };
         let run = |t_last: f64, rows: &[[f64; 2]]| Run {
             t: (0..rows.len())
@@ -1975,6 +1987,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 1e3, // no run spikes
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2090,6 +2103,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 1.0,
+            base: None,
         };
         let stops = (spike, true);
         let prefix = |_| -> Result<Vec<f64>, RunError> { panic!("no run is made") };
@@ -2171,6 +2185,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor,
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2223,6 +2238,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 0.5 * (d[0] + min),
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2251,6 +2267,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 0.5 * (d[k - 1] + d[k]),
+            base: None,
         };
         Events {
             spike: Some(spike),
@@ -2811,6 +2828,7 @@ mod tests {
             spike: Some(Spike {
                 axon_col: 1,
                 factor,
+                base: None,
             }),
             settled: None,
         };
@@ -2915,7 +2933,11 @@ mod tests {
             let d = diff(&free, axon_col);
             assert!(d[1] > d[0] + 1e-12);
             let ev = |factor: f64| Events {
-                spike: Some(Spike { axon_col, factor }),
+                spike: Some(Spike {
+                    axon_col,
+                    factor,
+                    base: None,
+                }),
                 settled: None,
             };
             let ends = |it: &mut Integrator, edges: &[f64], ev: &Events| {
@@ -2997,7 +3019,11 @@ mod tests {
     /// A spike event with its criterion on the margin of `y` at `axon_col`.
     fn spike_on(y: &[f64], axon_col: usize) -> Events {
         let factor = y[axon_col] - y[0];
-        let spike = Some(Spike { axon_col, factor });
+        let spike = Some(Spike {
+            axon_col,
+            factor,
+            base: None,
+        });
         Events {
             spike,
             settled: None,
@@ -3052,6 +3078,7 @@ mod tests {
                     spike: Some(Spike {
                         axon_col: 1,
                         factor,
+                        base: None,
                     }),
                     settled: None,
                 };
@@ -3142,7 +3169,11 @@ mod tests {
             below: f64::INFINITY,
         };
         Events {
-            spike: Some(Spike { axon_col, factor }),
+            spike: Some(Spike {
+                axon_col,
+                factor,
+                base: None,
+            }),
             settled: Some(settled),
         }
     }
@@ -3396,6 +3427,7 @@ mod tests {
     const NO_SPIKE: Spike = Spike {
         axon_col: 1,
         factor: 1e3,
+        base: None,
     };
 
     #[test]
@@ -3448,6 +3480,7 @@ mod tests {
         let spike = Spike {
             axon_col: 1,
             factor: 4.4,
+            base: None,
         };
         let (t_end, tols, tau) = (9.0, (TOL, TOL, 0.1), 0.004);
         let t_off = 1.0 + 20.0 * tau;
@@ -3486,5 +3519,28 @@ mod tests {
         let (spiked, t_event) = got.unwrap();
         assert!(!spiked && t_off < t_event && t_event < t_end);
         assert!((free(&mut it, t_event) - 0.5 * spike.factor).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_spike_with_a_base_is_measured_from_it() {
+        let soma = Spike {
+            axon_col: 1,
+            factor: 5.0,
+            base: None,
+        };
+        let fixed = Spike {
+            base: Some(-60.0),
+            ..soma
+        };
+        let x = [-50.0, -45.0];
+        assert_eq!(soma.margin(&x), 0.0);
+        assert_eq!(fixed.margin(&x), 10.0);
+        let run = Run {
+            t: vec![0.0, 1.0],
+            y: vec![-60.0, -60.0, -50.0, -45.0],
+            stopped: true,
+        };
+        assert_eq!(run.decision(2, &soma, 2.0), (true, 5.0));
+        assert_eq!(run.decision(2, &fixed, 2.0), (true, 15.0));
     }
 }

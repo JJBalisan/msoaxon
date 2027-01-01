@@ -1428,6 +1428,8 @@ fn probe_err(py: Python<'_>, (at, (a, b, e)): integrate::ProbeError) -> PyErr {
 }
 
 /// A (t, y, stopped) Python tuple's arrays: y reshaped to (n_t, n).
+/// A spike stop from Python: (axon_col, factor, base), as `integrate::Spike`.
+type SpikeArg = (usize, f64, Option<f64>);
 type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
 /// `v` as numpy should hold it: without the spare capacity that growing left,
@@ -1502,7 +1504,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<RunArrays<'py>> {
         let (run, _, n) = self.solve(py, y0, &edges, (rtol, atol, max_step), spike, settled)?;
@@ -1523,7 +1525,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(bool, f64, f64)> {
         let tols = (rtol, atol, max_step);
@@ -1551,7 +1553,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
         prefix_peak: f64,
         guess: f64,
@@ -1587,7 +1589,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: Option<(f64, usize, f64)>,
         max_i: f64,
         zoom: f64,
@@ -1623,7 +1625,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         start: f64,
         epsg_tau: (f64, f64),
@@ -1673,7 +1675,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         epsg_tau: (f64, f64),
         trials: Seq<(f64, f64, f64)>,
@@ -1758,7 +1760,7 @@ impl Integrator {
         rtol: f64,
         atol: f64,
         max_step: f64,
-        spike: (usize, f64),
+        spike: SpikeArg,
         settled: bool,
         tables: Seq<Columns>,
     ) -> PyResult<Bound<'py, PyList>> {
@@ -1889,7 +1891,7 @@ impl Integrator {
         y0: Arr1<'_, f64>,
         edges: &[f64],
         (rtol, atol, max_step): (f64, f64, f64),
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(integrate::Run, integrate::Events, usize)> {
         let (y0, events) = self.checked(y0, edges, (rtol, atol, max_step), spike, settled)?;
@@ -1911,7 +1913,7 @@ impl Integrator {
         y0: Arr1<'_, f64>,
         edges: &[f64],
         tols: (f64, f64, f64),
-        spike: Option<(usize, f64)>,
+        spike: Option<SpikeArg>,
         settled: Option<(f64, usize, f64)>,
     ) -> PyResult<(Vec<f64>, integrate::Events)> {
         let py = y0.py();
@@ -1919,8 +1921,15 @@ impl Integrator {
         if let Some(&edge) = edges.iter().find(|e| !e.is_finite()) {
             return Err(refused(py, "every edge", "finite", edge));
         }
-        if let Some((_, factor)) = spike.filter(|s| s.1.is_nan()) {
+        if let Some((_, factor, _)) = spike.filter(|s| s.1.is_nan()) {
             return Err(refused(py, "the spike factor", "a number", factor));
+        }
+        if let Some(base) = spike.and_then(|s| s.2) {
+            // the settled stop compares with the soma alone
+            if base.is_nan() || settled.is_some() {
+                let wanted = "a number, with no settled stop";
+                return Err(refused(py, "the spike base", wanted, base));
+            }
         }
         if let Some((t_off, _, _)) = settled.filter(|s| s.0.is_nan()) {
             // no time is after it: the run would never stop as settled
@@ -1932,7 +1941,11 @@ impl Integrator {
         let y0 = to_vec(&y0)?;
         let n = self.nv.min(y0.len());
         let events = integrate::Events {
-            spike: spike.map(|(axon_col, factor)| integrate::Spike { axon_col, factor }),
+            spike: spike.map(|(axon_col, factor, base)| integrate::Spike {
+                axon_col,
+                factor,
+                base,
+            }),
             settled: settled.map(|(t_off, axon_col, threshold)| {
                 integrate::Settled::new(t_off, axon_col, threshold)
             }),
