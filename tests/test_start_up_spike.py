@@ -809,7 +809,7 @@ REST = [-68.0] * 4
 def test_one_compartment_must_meet_both_parts_of_the_rule():
     rule = _solve.start_up_spike
     # 25 mV in 0.25 ms is 100 mV/ms: both limits themselves count
-    assert rule(made_up(REST, [-68.0, -43.0, -38.0, -60.0]), 2) == (
+    assert rule(made_up(REST, [-60.0, -35.0, -30.0, -52.0]), 2) == (
         2, 0.5, 30.0, 100.0,
     )  # fmt: skip
     just = np.nextafter(30.0, 0.0)
@@ -825,7 +825,7 @@ def test_one_compartment_must_meet_both_parts_of_the_rule():
 
 def test_the_two_parts_need_not_come_together():
     # it falls, comes back at 160 mV/ms, and later drifts past 30 mV
-    late = [-68.0, -108.0, -68.0, -58.0, -48.0, -38.0, -36.0]
+    late = [-62.0, -102.0, -62.0, -52.0, -42.0, -32.0, -30.0]
     assert _solve.start_up_spike(made_up(late), 1) == (1, 1.5, 32.0, 160.0)
 
 
@@ -860,7 +860,8 @@ def test_the_error_gives_what_was_measured_and_the_rule():
         "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
         "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
         "spike here is a rise of at least 30 mV with an upstroke of at least "
-        "100 mV/ms, whatever the search's criterion), so there is no smallest "
-        "input that fires. v0 is not a resting potential of this cell, or the "
-        "cell is spontaneously active. " + _bisect.REST_HINT
+        "100 mV/ms that reaches -30 mV or more, whatever the search's "
+        "criterion), so there is no smallest input that fires. v0 is not a "
+        "resting potential of this cell, or the cell is spontaneously active. "
+        + _bisect.REST_HINT
     )

@@ -576,12 +576,13 @@ class FiresWithoutInputError(ValueError):
 
     What counts before the input, in the stretch from t = 0 to the first
     onset, is a spike in any one compartment, the soma and the cell's node
-    included: a rise of at least 30 mV above its own starting voltage, and
-    an upstroke of at least 100 mV/ms at any time of the stretch (#476).
-    The search's criterion does not count. A compartment that only drifts
-    is no spike, and the cell is searched as the drift leaves it
-    (msoaxon.NotAtRestWarning says that it drifts); nor is a node that
-    rests above the soma.
+    included: a rise of at least 30 mV above its own starting voltage, an
+    upstroke of at least 100 mV/ms at any time of the stretch, and a
+    voltage of -30 mV or above (#476). The search's criterion does not
+    count. A compartment that only drifts is no spike, and the cell is
+    searched as the drift leaves it (msoaxon.NotAtRestWarning says that it
+    drifts); nor is a node that rests above the soma, nor the return of a
+    cell that starts far below its rest, however fast it is.
 
     Its scope: only the stretch before the input is read. In a
     search over events that is the stretch up to the first event with a
@@ -612,6 +613,17 @@ class FiresWithoutInputError(ValueError):
 # that rises this far above its own start [mV] and this fast [mV/ms]
 START_UP_RISE = 30.0
 START_UP_UPSTROKE = 100.0
+# and that reaches this voltage [mV]. A cell that starts far below its rest
+# returns to it fast and far with no spike: from -140 mV a passive cell
+# rises 69 mV at 112 mV/ms. No such return passes -35 mV, where the h
+# current reverses (constants.E_H): of all currents only sodium's reverses
+# higher. Measured on 1103 starts from -150 to -40 mV (the review of #476
+# on 2 January 2027): the 97 that only return stay at -46.9 mV or below,
+# and the 210 that spike reach 4.8 mV or more. With 100 times the h
+# current a return reaches -35.04 mV. Assumes the default ih_reversal: a
+# cell with a higher one and a large h current can return past the level,
+# and is then refused as before.
+START_UP_LEVEL = -30.0
 
 
 def check_quiet_prefix(
@@ -648,8 +660,10 @@ def check_quiet_prefix(
         f"stood {rise:.4g} mV above its own starting voltage, and it rose "
         f"by up to {upstroke:.4g} mV/ms (a spike here is a rise of at least "
         f"{START_UP_RISE:g} mV with an upstroke of at least "
-        f"{START_UP_UPSTROKE:g} mV/ms, whatever the search's criterion), so "
-        "there is no smallest input that fires. v0 is not a resting "
+        f"{START_UP_UPSTROKE:g} mV/ms that reaches "
+        f"{START_UP_LEVEL:g} mV or more, "
+        "whatever the search's criterion), so there is no smallest input "
+        "that fires. v0 is not a resting "
         "potential of this cell, or the cell is spontaneously active. "
         + REST_HINT
     )

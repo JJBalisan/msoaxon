@@ -76,8 +76,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
   a `PanicException`. `import msoaxon` now loads it (#585).
 - A search refuses a cell for what it does before its input only if a
-  compartment spikes there (a rise of 30 mV and a slope of 100 mV/ms), whatever
-  the criterion. A `Two` is checked for every input, and an event of 0 nS no
+  compartment spikes there (a rise of 30 mV, a slope of 100 mV/ms and a voltage
+  of −30 mV or more), whatever the criterion. A cell that starts far below its
+  rest and only returns to it is searched, as in 2.0. A `Two` is checked for every input, and an event of 0 nS no
   longer makes a drift a spike (#476).
 - `coincident_threshold`'s error for an axon that fires past the node counts
   only what the input adds to a run without it (#476).

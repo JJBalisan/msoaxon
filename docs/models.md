@@ -184,9 +184,10 @@ spike is fired). A search (a threshold, a rheobase, a window) refuses a
 cell that fires so, with `FiresWithoutInputError`. It looks at every
 compartment before the input starts, not only at the cell's `node`, and
 counts as a spike a rise of at least 30 mV above the compartment's own
-starting voltage with an upstroke of at least 100 mV/ms, whatever the
-search's criterion is. A slow drift is searched, with the warning
-above. So is a cell at rest whose axon rests above its soma, such as
+starting voltage with an upstroke of at least 100 mV/ms that reaches
+−30 mV or more, whatever the search's criterion is. A slow drift is
+searched, with the warning above. So is a cell that starts far below its
+rest and only returns to it, such as `Multi(v0=-140.0)`. So is a cell at rest whose axon rests above its soma, such as
 `Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
 rests 11.82 mV above it. `ap_amplitude` measures a
 cell off its rest by `peak_above_rest` from the soma's voltage just before

@@ -190,15 +190,31 @@ result.
 ## From 2.0 to 2.1
 
 A search refuses a cell that spikes before its input
-(`msoaxon.FiresWithoutInputError`). In 2.1 a spike there is a rise of at least
-30 mV with an upstroke of at least 100 mV/ms in one compartment (#476). So:
+(`msoaxon.FiresWithoutInputError`). In 2.1 a spike there is one compartment that rises by at least
+30 mV, with an upstroke of at least 100 mV/ms, and reaches −30 mV or more
+(#476). So:
 
 - changing `criterion` no longer changes whether a cell is refused for what it
   does before its input (the run with no input at all still goes by the
   criterion);
 - some cells that drift before their input, and were refused for it, can now be
   searched. `msoaxon.NotAtRestWarning` still says that they drift;
-- some cells that spike before their input, and were searched, are now refused.
+- some cells that spike before their input, and were searched, are now refused;
+- a cell that starts far below its rest and only returns to it is searched, as
+  in 2.0.
+
+What to do: if a search now raises `FiresWithoutInputError`, start the cell at
+its rest (`v0`, or `rebalance_rest` for a `Multi`). Do not change `criterion`
+for it.
+
+A run may take at most 10 million steps (#664). A `max_step` so small that the
+run would need more is refused with `ValueError` before the run starts, for
+example `msoaxon.run(Two(), "step", 5, 10, 100, 20, max_step=1e-7)`. What to
+do: give a longer `max_step`, or a shorter run.
+
+`batch` refuses a keyword it does not know with `TypeError` before it starts.
+In 2.0 every row ran and held the error. What to do: correct the name of the
+keyword; there are no rows to read.
 
 A `Multi`'s `node` goes up to the cell's own number of compartments, or the
 compartment before the first dendrite (#606).
