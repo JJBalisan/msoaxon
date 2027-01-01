@@ -75,6 +75,7 @@ def _classes() -> dict[str, type]:
     for name in (
         "_channel_file",
         "_general",
+        "_general_cell",
         "_cable",
         "_swc",
         "resonance",
