@@ -742,6 +742,18 @@ What `cylinders` computes:
   half of its parent are in series, each with its own `Ra`. This is what
   NEURON computes when the end of a section is connected to the end of its
   parent, each with one segment.
+- **A side branch is named in `side`.** By default every part leaves the
+  far end of its parent. That is right for a cable that goes on, and for a
+  dendrite that forks at its end. It is not right for a branch that leaves
+  a dendrite which itself goes on, such as an axon on the middle of a
+  dendrite: half of the parent part is then in series with the branch, and
+  the real shape has no such resistance. Give the numbers of these parts
+  as `side=[...]` (1-indexed, as in `parents`). Each then leaves the
+  middle of its parent, with only its own half in series, which is what
+  NEURON computes for a section connected to the middle of a segment.
+  With `side`, a cable cut into shorter parts nears the true cable with
+  the square of their length; without it, only with their length. Leave
+  `side` out to keep the numbers of a cell that you built before.
 - **One part is one compartment.** There is no `nseg`, and a long part is not
   split. Give a long cylinder as several parts in a row. As a rule of thumb,
   keep each part shorter than a tenth of its length constant at 100 Hz,
@@ -795,6 +807,15 @@ is not theirs:
   of compartments than the `morph` it is given. Two cells with the same
   number of compartments cannot be told apart: pass the `morph` that the
   run used.
+
+The `initiation` functions read the order of an axon from the cell's
+connections, from the soma outwards, and not from the numbers. A chain
+numbered from its far end gives the same sites and fractions as the same
+chain numbered from the soma. The compartments labelled `"AIS"` and
+`"node"` must be on one path from the soma. If they are on more than one
+branch, the functions refuse the cell: give the compartments of a side
+branch labels of their own, such as `"branch node"`, and the main path is
+read alone.
 
 The numbers above are examples, not a published cell. `multi.tree`,
 `multi.compartments` and `multi.ROLES` are new in 2.2.0. They are among the

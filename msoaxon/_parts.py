@@ -30,7 +30,9 @@ from scipy import sparse
 
 from msoaxon import (
     _batch,
+    _channel_file,
     _checks,
+    _common,
     _fast,
     _namespaces,
     _parallel,
@@ -41,6 +43,8 @@ from msoaxon import (
 )
 
 _ATOMS = (str, int, bool)  # as they are in JSON
+# floats saved by their bits, each under its own name
+_FLOATS = (float, synaptic.DefaultTEnd, _common._PapersHeight)
 _LIMIT = 64 * 1024 * 1024  # the most bytes of one row, or of one manifest
 _DTYPES = {np.dtype(kind).str for kind in np.typecodes["AllInteger"] + "?efdFD"}
 _NAME = re.compile(r"(0|[1-9][0-9]*)(\.json|-[0-9a-f]{16}\.rows)")
@@ -78,6 +82,7 @@ def _classes() -> dict[str, type]:
         "_general_cell",
         "_cable",
         "_swc",
+        "channels",
         "resonance",
         "somatic",
         "threshold",
@@ -96,12 +101,16 @@ def _classes() -> dict[str, type]:
     }
 
 
+_FOLDERS = ("", "data/", "data/channels/")  # of the files that count
+
+
 def _files() -> str:
     """A digest of msoaxon's modules, data files and compiled part."""
     digest = hashlib.sha256()
     for module in (__file__, _fast._ext.__file__):
         folder = pathlib.Path(os.path.dirname(module))
-        for path in sorted([*folder.glob("[!.]*"), *folder.glob("data/[!.]*")]):
+        found = [folder.glob(f"{sub}[!.]*") for sub in _FOLDERS]
+        for path in sorted(path for paths in found for path in paths):
             if path.suffix in (".py", ".json", ".so", ".pyd"):
                 digest.update(path.name.encode() + path.read_bytes())
     return digest.hexdigest()
@@ -143,7 +152,7 @@ def _pack(value: Any, name: str = "") -> Any:  # noqa: PLR0911, PLR0912
     kind = type(value)
     if value is None or any(kind is c for c in _ATOMS):
         return value
-    if kind is float or kind is synaptic.DefaultTEnd:
+    if any(kind is c for c in _FLOATS):
         return [kind.__name__, struct.pack(">d", value).hex()]
     if kind is complex:
         return ["complex", struct.pack(">dd", value.real, value.imag).hex()]
@@ -164,11 +173,12 @@ def _pack(value: Any, name: str = "") -> Any:  # noqa: PLR0911, PLR0912
         order = "F" if array and flags.fnc else "C"
         bits = (_sha if name else bytes.hex)(value.tobytes(order))
         return ["array" if array else "scalar", code, value.shape, order, bits]
-    if kind is dict:
+    fixed = kind is _channel_file.Fixed  # a mapping of a channel file
+    if kind is dict or fixed:
         pairs = []
         for k, v in value.items():  # the key first: then its text is safe
             pairs.append([_pack(k, name), _pack(v, name and f"{name}[{k!r}]")])
-        return ["dict", pairs]
+        return ["Fixed" if fixed else "dict", pairs]
     items = None
     if kind is tuple or kind is list:
         title, items = kind.__name__, value
@@ -217,15 +227,18 @@ def _unpack(value: Any) -> Any:  # noqa: PLR0911
     if value is None or any(type(value) is c for c in _ATOMS):
         return value
     match value:
-        case ["float" | "DefaultTEnd" as kind, str(bits)]:
+        case ["float" | "DefaultTEnd" | "_PapersHeight" as kind, str(bits)]:
             number = struct.unpack(">d", bytes.fromhex(bits))[0]
+            if kind == "_PapersHeight":  # the default itself, as it was
+                return _common.FACTOR
             return number if kind == "float" else synaptic.DefaultTEnd(number)
         case ["complex", str(bits)]:
             return complex(*struct.unpack(">dd", bytes.fromhex(bits)))
         case ["tuple" | "list" as kind, list(items)]:
             return (tuple if kind == "tuple" else list)(map(_unpack, items))
-        case ["dict", list(items)]:
-            return {_unpack(k): _unpack(v) for k, v in items}
+        case ["dict" | "Fixed" as kind, list(items)]:
+            made = {_unpack(k): _unpack(v) for k, v in items}
+            return made if kind == "dict" else _channel_file.Fixed(made)
         case ["csc_array", list(items)]:
             data, indices, indptr, shape = map(_unpack, items)
             return sparse.csc_array((data, indices, indptr), shape=shape)
@@ -546,8 +559,11 @@ def _described(
     for i, cell in enumerate(cells):
         kind = models._own_kind(cell)
         if kind is None:
+            base = models._class_kind(cell)
+            papers = base is None or base.name in ("multi", "two")
+            own = "Multi or Two" if papers else base.cls.__name__
             raise TypeError(
-                f"cells of batch_part must be Multi or Two itself, "
+                f"cells of batch_part must be {own} itself, "
                 f"not a subclass, got {type(cell).__name__}"
             )
         reason = kind.lack(models._PARTS, "batch_part", cell)

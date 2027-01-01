@@ -24,6 +24,7 @@ MODULES = (
     "trains",
     "chains",
     "populations",
+    "channels",
     "comparison",
 )
 
