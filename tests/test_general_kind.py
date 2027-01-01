@@ -589,3 +589,17 @@ def test_a_resolved_cell_keeps_its_files_when_the_cell_s_change(data):
     assert np.array_equal(before[1], after[1])
     changed = msoaxon.run(cell, *step)
     assert not np.array_equal(before[1][-1], changed[1][-1])
+
+
+def test_a_held_cell_has_its_own_copy_of_the_files(data):
+    # _Held itself, which another caller than _resolve may make
+    cell = _general_cell.Cell(data, cells.FILES, 3)
+    held = _general_cell._Held(cell)
+    before = held.build().run([0.0, 5.0])
+    gate = cell.files["klt"].versions["code"].gates["w"]
+    gate.parts["numerator_ms"] *= 50.0
+    mine = held.files["klt"].versions["code"].gates["w"]
+    assert mine is not gate
+    assert mine.parts["numerator_ms"] * 50.0 == gate.parts["numerator_ms"]
+    after = held.build().run([0.0, 5.0])
+    assert np.array_equal(before[1], after[1])
