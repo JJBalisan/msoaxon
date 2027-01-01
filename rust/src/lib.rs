@@ -1304,7 +1304,7 @@ impl AnyIntegrator {
         stops: (integrate::Spike, bool),
         epsg_tau: (f64, f64),
         trials: &[(f64, f64, f64)],
-        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+        prefix: impl FnMut(f64) -> Result<Option<Vec<f64>>, integrate::RunError>,
     ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
             AnyIntegrator::Multi(it) => {
@@ -1327,7 +1327,7 @@ impl AnyIntegrator {
         t_end: f64,
         tols: (f64, f64, f64),
         stops: (integrate::Spike, bool),
-        prefix: impl FnMut(f64) -> Result<Vec<f64>, integrate::RunError>,
+        prefix: impl FnMut(f64) -> Result<Option<Vec<f64>>, integrate::RunError>,
     ) -> Result<Vec<(bool, f64)>, integrate::RunError> {
         match self {
             AnyIntegrator::Multi(it) => it.event_trials(tables, y0, t_end, tols, stops, prefix),
@@ -1730,7 +1730,7 @@ impl Integrator {
             let none = integrate::Events::default();
             let prefix = |b: f64| {
                 let run = q.run_segments(&y0, &[0.0, b], rtol, atol, max_step, &none)?;
-                last_state(&run, y0.len(), b)
+                usable(&run, y0.len(), b, &stops.0)
             };
             Ok(it.pair_trials(&y0, t_end, tols, stops, epsg_tau, &trials, prefix))
         })?;
@@ -1812,7 +1812,7 @@ impl Integrator {
             let mut it = self.held()?;
             let prefix = |b| {
                 let run = quiet.get().cached_prefix(key, &y0, b, tols)?;
-                last_state(&run, n, b)
+                usable(&run, n, b, &stops.0)
             };
             let tables = tables
                 .0
@@ -2103,6 +2103,22 @@ fn cubic_spline<'py>(
 /// an error over [0, b] if the copy does not fit.
 fn last_state(run: &integrate::Run, n: usize, b: f64) -> Result<Vec<f64>, integrate::RunError> {
     try_copy(&run.y[run.y.len() - n..]).map_err(|_| (0.0, b, integrate::no_memory(n)))
+}
+
+/// A trial's quiet prefix, for its run to start from: `last_state`, or
+/// None where a spike with a base drifted above the criterion in it
+/// (`integrate::Run::drifts`), so that the trial runs from 0 and stops
+/// there, as the run it stands for does.
+fn usable(
+    run: &integrate::Run,
+    n: usize,
+    b: f64,
+    spike: &integrate::Spike,
+) -> Result<Option<Vec<f64>>, integrate::RunError> {
+    if run.drifts(n, spike) {
+        return Ok(None);
+    }
+    last_state(run, n, b).map(Some)
 }
 
 /// `initiation::find_spikes`'s error, or a spline's: MemoryError for what

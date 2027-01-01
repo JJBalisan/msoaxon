@@ -552,8 +552,11 @@ class _Kind:
             False: the soma's voltage at that time, the papers' rule of
             Multi and Two. True: the voltage that the compared
             compartment has at the start of the run, so a cell read at
-            its soma has a spike test too. Its run says so as well
-            (_common.Prepared.from_start).
+            its soma has a spike test too. That is the voltage at
+            t = 0, not the one just before the input: a cell that drifts
+            above the criterion with no input has spiked, in a run and
+            in a search alike (_bisect.check_drift). Its run says so as
+            well (_common.Prepared.from_start).
         lacks: What a protocol needs and the kind's cells cannot do
             (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
             _GNA2) with the reason in words, which the protocol raises

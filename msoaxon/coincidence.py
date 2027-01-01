@@ -292,6 +292,9 @@ def _check_elsewhere(
             node met the criterion in that run: what `error` makes of
             the sentence that says so and of the advice (_give).
     """
+    # This reads the other compartments above the soma, whatever the cell
+    # measures its criterion from (models._Kind.from_start): comparing the
+    # kinds by one rule is #626's work, and until then it stays the papers'.
     run = largest.run(ceiling)
     if run is None:
         return

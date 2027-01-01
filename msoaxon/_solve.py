@@ -406,9 +406,13 @@ def integrate(
         )
         y = prefix[1][:, -1]
         edges = edges[1:]
-        if not decide and _crosses(prefix, stop_event, t_end):
+        if _crosses(prefix, stop_event, t_end) and (
+            not decide or (decide is True and _based(stop_event))
+        ):
             # the cell crosses before its input (a cell that is not at
-            # rest): the prefix has no event, so it ran on past it
+            # rest): the prefix has no event, so it ran on past it. A
+            # deciding run of the papers' rule does not look there; one
+            # with a base does, so that it answers as the run does
             prefix, y, edges = None, np.asarray(y0, dtype=float), [0.0, *edges]
     spike = _spike_stop(stop_event) if decide else None
     early = _prefix_peak(prefix, spike, t_end) if decide else -np.inf
@@ -443,6 +447,10 @@ def integrate(
                 edges = [arm[1], *(e for e in edges if e > arm[1])]
                 y = part[1][:, -1]
                 early = np.max([early, _prefix_peak(part, spike, t_end)])
+        if isinstance(spike, BaseStop):
+            # with a base, a drift above the criterion is a spike too
+            drift = np.max([early, _prefix_peak(before, spike, t_end)])
+            _bisect.check_drift(first, drift, spike.factor, no_input=none)
     if decide in ("search", "pairs"):
         # these runs differ only in the amplitude: one prefix serves them all
         return rhs.search(
@@ -506,6 +514,12 @@ def _unwatched(
         return None
     t, x, _ = silent.run_segments(before, y, *tols, **mine)
     return t, x.T
+
+
+def _based(stop_event: Event | list[Event] | None) -> bool:
+    """Whether a run's spike event measures from a base (BaseStop)."""
+    events = stop_event if isinstance(stop_event, list) else [stop_event]
+    return any(isinstance(event, BaseStop) for event in events)
 
 
 def _crosses(
