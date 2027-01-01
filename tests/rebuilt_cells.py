@@ -2,7 +2,7 @@
 
 of(cell) takes a models.Multi or a models.Two and gives the general cell
 that is the same model: the same compartments, passive numbers and
-densities, its channels from the files of tests/data/channels. Where a
+densities, its channels from the files of msoaxon/data/channels. Where a
 cell has a curve that no file has (a moved midpoint, another reversal
 potential), the file is changed here, in a copy, and read again by the
 loader's own checks (_channel_file.parse): the file format can say it,
@@ -51,7 +51,7 @@ from msoaxon import (
     two,
 )
 
-FOLDER = pathlib.Path(__file__).parent / "data" / "channels"
+FOLDER = pathlib.Path(_channel_file.__file__).parent / "data" / "channels"
 RAW = {
     path.stem: json.loads(path.read_text(encoding="utf-8"))
     for path in sorted(FOLDER.glob("*.json"))
@@ -149,7 +149,7 @@ class _Files:
         """Returns (file name, version) of a file with `change` applied.
 
         Args:
-            name: A file of tests/data/channels.
+            name: A file of msoaxon/data/channels.
             version: One of its versions; None: its default.
             change: None, or a function of (the file's data, the
                 version's data) that changes them in place.
