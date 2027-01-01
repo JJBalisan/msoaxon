@@ -185,10 +185,173 @@ def test_a_shape_of_cones_keeps_its_area_its_lengths_and_its_forks(mso):
     assert np.allclose(split["distance"], merged["distance"], atol=1e-9)
     assert np.array_equal(split["L"], merged["L"])
     assert np.array_equal(split["diam"], merged["diam"])
-    # an edge is that of two cylinders: near the cones' own, not equal
+    # an edge has the resistance of the cones themselves
     exact = _cable.cylinders(merged, Ra=150.0, cm=1.0, gbar_lk=5e-5)
-    off = np.abs(data["g_ax"] / exact["g_ax"] - 1.0)
-    assert 0.0 < off.max() < 0.05 and np.median(off) < 0.002
+    assert np.allclose(data["g_ax"], exact["g_ax"], rtol=1e-9, atol=0.0)
+    assert any(_cable.AXIAL in dict(section) for section in cell.sections)
+
+
+# a cone from the radius 4 to 0.5 um over 5 um, then 200 um of 0.5 um
+STEEP = "1 1 0 0 0 10 -1\n2 3 10 0 0 4.0 1\n3 3 15 0 0 0.5 2\n"
+STEEP += "4 3 215 0 0 0.5 3\n"
+# 100 um of the radius 3 um, a step of 0.5 um, 200 um of 0.5 um
+STAIR = "1 1 0 0 0 10 -1\n2 3 10 0 0 3 1\n3 3 110 0 0 3 2\n"
+STAIR += "4 3 110.5 0 0 0.5 3\n5 3 310.5 0 0 0.5 4\n"
+PASSIVE = {"Ra": 150.0, "cm": 1.0, "g_pas": 5e-3, "e_pas": -68.0, "v0": -68.0}
+
+
+def noisy():
+    """A dendrite of 150 um whose radius jumps by up to 0.25 um each um,
+    and an axon that begins with a cone from 2.5 to 0.5 um over 5 um."""
+    jitter = np.random.default_rng(622).uniform(-0.25, 0.25, 151)
+    lines = ["1 1 0 0 0 10 -1"]
+    for i, off in enumerate(jitter):
+        lines.append(f"{i + 2} 3 {10 + i} 0 0 {1.0 + off:.6f} {i + 1}")
+    lines += ["200 2 0 10 0 2.5 1", "201 2 0 15 0 0.5 200"]
+    lines.append("202 2 0 115 0 0.5 201")
+    return "\n".join(lines) + "\n"
+
+
+def resistances(made, parents):
+    """The steady voltage of the soma and of the last compartment for a
+    current into the soma, in the units of 1 / (g_lk sa)."""
+    g = np.diag(made["g_lk"] * made["sa"])
+    for child, (up, edge) in enumerate(
+        zip(parents, made["g_ax"] * 1e9, strict=True), start=1
+    ):
+        g[up - 1, up - 1] += edge
+        g[child, child] += edge
+        g[up - 1, child] -= edge
+        g[child, up - 1] -= edge
+    unit = np.zeros(len(g))
+    unit[0] = 1.0
+    found = np.linalg.solve(g, unit)
+    return np.array([found[0], found[-1]])
+
+
+@pytest.mark.parametrize(
+    "shape", [STEEP, STAIR, noisy()], ids=["steep", "stair", "noisy"]
+)
+@pytest.mark.parametrize("rule", [{}, {"cut": 0.2}, {"longest": 3.0}])
+def test_the_axial_resistance_is_that_of_the_files_cones(tmp_path, shape, rule):
+    (tmp_path / "cones.swc").write_text(shape)
+    cell = msoaxon.Cell.from_swc(tmp_path / "cones.swc", **rule, **PASSIVE)
+    data, _ = _cell.built(cell)
+    merged = _swc.merge(
+        _swc.read(tmp_path / "cones.swc"),
+        rule.get("longest"),
+        fraction=None if rule.get("longest") else rule.get("cut", 0.05),
+        Ra=150.0,
+        cm=1.0,
+    )
+    exact = _cable.cylinders(merged, Ra=150.0, cm=1.0, gbar_lk=5e-3)
+    assert len(data["g_ax"]) == len(exact["g_ax"]) > 5
+    assert np.allclose(data["g_ax"], exact["g_ax"], rtol=1e-9, atol=0.0)
+    for key in ("sa", "cap", "g_lk"):
+        assert np.allclose(data[key], exact[key], rtol=1e-12, atol=0.0)
+    # far from what the cylinders of the same area would give
+    sections = [
+        {k: v for k, v in dict(section).items() if k != _cable.AXIAL}
+        for section in cell.sections
+    ]
+    _cell.built.cache_clear()
+    plain, _ = _cell.built(msoaxon.Cell(sections=sections, **PASSIVE))
+    assert np.abs(plain["g_ax"] / exact["g_ax"] - 1.0).max() > 0.05
+
+
+def test_a_steep_cone_converges_as_the_cut_falls(tmp_path):
+    (tmp_path / "steep.swc").write_text(STEEP)
+    fine = _swc.merge(_swc.read(tmp_path / "steep.swc"), 0.25)
+    exact = _cable.cylinders(fine, Ra=150.0, cm=1.0, gbar_lk=5e-3)
+    want = resistances(exact, fine["parents"])
+    off = []
+    for cut in (0.05, 0.01, 0.002):
+        _cell.built.cache_clear()
+        cell = msoaxon.Cell.from_swc(tmp_path / "steep.swc", cut=cut, **PASSIVE)
+        data, _ = _cell.built(cell)
+        got = resistances(data, (data["parent"] + 1).tolist())
+        off.append(np.abs(got / want - 1.0))
+    off = np.array(off)  # of the soma and of the far end, for each cut
+    # measured 2.4e-3 and 2.7e-3, 9.6e-5 and 1.1e-4, 1.0e-6 and 6.8e-6;
+    # as cylinders the far end was 9.3e-2 and stayed at 3.8e-3
+    assert (off[0] < 6e-3).all() and (off[1] < 3e-4).all()
+    assert (off[2] < 2e-5).all()
+    assert (off[1:] < off[:-1] / 10.0).all()
+
+
+def test_a_file_of_cylinders_gives_sections_without_the_key(plain):
+    cell = msoaxon.Cell.from_swc(plain, **REST)
+    assert all(_cable.AXIAL not in dict(s) for s in cell.sections)
+
+
+@pytest.mark.parametrize(
+    ("text", "rule", "said"),
+    [
+        (  # a piece of 0.0005 um
+            "1 1 0 0 0 10 -1\n2 3 10 0 0 1 1\n3 3 10.0005 0 0 1 2\n",
+            {},
+            "point 3: L must be from 0.001 to 1e+06 um, got 0.0005",
+        ),
+        (  # 0.002 um long from the radius 500 to 1 um: the area's diameter
+            "1 1 0 0 0 10 -1\n2 3 10 0 0 500 1\n3 3 10.002 0 0 1 2\n",
+            {},
+            "point 3: diam must be from 0.001 to 1e+06 um, got 1.249995",
+        ),
+        (  # a soma of two points, smaller than 0.001 um
+            "1 1 0 0 0 0.0005 -1\n2 1 0.0001 0 0 0.0005 1\n",
+            {},
+            "the soma (point 1): L must be from 0.001 to 1e+06 um, got 0.0003",
+        ),
+        (  # a soma of three points, larger than 1e6 um
+            "1 1 0 0 0 500000 -1\n2 1 0 1000000 0 500000 1\n"
+            "3 1 0 -1000000 0 500000 1\n",
+            {},
+            "the soma (point 1): L must be from 0.001 to 1e+06 um, got 1.41421",
+        ),
+        (  # a path of 2e6 um
+            "1 1 -1000000 0 0 10 -1\n2 3 -999990 0 0 10 1\n"
+            "3 3 1000000 0 0 10 2\n",
+            {"longest": 500000.0},
+            "point 3: its far end is more than 1e+06 um from the soma",
+        ),
+    ],
+    ids=["short", "wide", "small soma", "large soma", "far"],
+)
+def test_a_size_out_of_bounds_is_refused_by_the_file_and_its_point(
+    tmp_path, text, rule, said
+):
+    (tmp_path / "odd.swc").write_text(text)
+    with pytest.raises(ValueError, match=re.escape(said)) as refused:
+        msoaxon.Cell.from_swc(tmp_path / "odd.swc", **rule, **PASSIVE)
+    assert str(refused.value).startswith("odd.swc: ")
+    assert "sections[" not in str(refused.value)
+
+
+def test_ra_and_cm_that_are_no_plain_numbers_are_refused_by_name(plain):
+    make = msoaxon.Cell.from_swc
+    ragged = [[150.0], [150.0, 150.0]]
+    masked = np.ma.masked_array([150.0, 150.0], mask=[False, True])
+    for name in ("Ra", "cm"):
+        with pytest.raises((TypeError, ValueError), match=f"^{name} "):
+            make(plain, **{**REST, name: ragged})
+        with pytest.raises(TypeError, match=f"{name}.*MaskedArray"):
+            make(plain, **{**REST, name: masked})
+        with pytest.raises(TypeError, match=f"{name}.*MaskedArray"):
+            make(plain, longest=10.0, **{**REST, name: masked})
+
+
+def test_a_path_of_bytes_is_refused_and_the_path_is_checked_first(plain):
+    class Bytes:
+        def __fspath__(self):
+            return bytes(plain)
+
+    with pytest.raises(TypeError, match="path must be a str or a path"):
+        msoaxon.Cell.from_swc(Bytes(), **REST)
+    without = {key: value for key, value in REST.items() if key != "Ra"}
+    with pytest.raises(TypeError, match="path must be a str or a path"):
+        msoaxon.Cell.from_swc(7, **without)
+    with pytest.raises(TypeError, match="path must be a str or a path"):
+        msoaxon.Cell.from_swc(b"plain.swc", **without)
 
 
 def test_example_c_of_the_plan_runs(mso, monkeypatch):
