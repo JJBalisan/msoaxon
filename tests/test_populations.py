@@ -113,13 +113,21 @@ def test_a_silent_side_has_a_rate_of_zero():
     assert result.spikes[1] == trains.Train("b", "right")
 
 
-def test_a_run_that_fails_names_its_cell():
+def test_a_run_that_fails_names_its_cell(monkeypatch):
     population = populations.Population(
         {"a": Two(), "b": Multi()},
         {"a": "left", "b": "left"},
         [LEFT],
-        [link("left 1", "a"), link("left 1", "b", site=46)],
+        [link("left 1", "a"), link("left 1", "b")],
     )
+    drive = chains._drive
+
+    def fails_for_a_multi(cell, *more):
+        if isinstance(cell, Multi):
+            raise ValueError("no run")
+        return drive(cell, *more)
+
+    monkeypatch.setattr(chains, "_drive", fails_for_a_multi)
     with pytest.raises(RuntimeError, match="cell 'b' failed: ValueError"):
         population.run(T_END, workers=1)
 
