@@ -335,6 +335,7 @@ def _check_elsewhere(
             _own=own,
         )  # fmt: skip
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not own.failed(e):
             raise
     else:

@@ -8,7 +8,6 @@ cell, the form msoaxon's own functions pass on (_dispatch takes either),
 so each new entry point computes what the old function does.
 """
 
-import contextlib
 import dataclasses
 import decimal
 import fractions
@@ -641,8 +640,10 @@ def _captured(cell: Any, seen: dict[int, list[Any]], *first: Any) -> Any:
     if exact or type(cell) is Two:
         cell = _checks.own_copy(cell)
     for bundle in (*first, cell.__dict__.get("morph") if exact else None):
-        with contextlib.suppress(AttributeError):
+        try:
             multi._take(bundle, seen)
+        except AttributeError:
+            _checks.let_handlers_pass()
     return cell
 
 

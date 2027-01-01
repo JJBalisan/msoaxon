@@ -76,11 +76,12 @@ def from_handler(error: BaseException) -> bool:
         frame = step.tb_frame
         step = step.tb_next
         code = frame.f_code
+        name = frame.f_globals.get("__name__")
         if (
             left
             # a handler takes two arguments or more, or *args
             and (code.co_argcount > 1 or code.co_flags & inspect.CO_VARARGS)
-            and not internal(frame.f_globals.get("__name__") or "")
+            and not (isinstance(name, str) and internal(name))
         ):
             held = frame.f_locals
             names = code.co_varnames
@@ -95,6 +96,7 @@ def from_handler(error: BaseException) -> bool:
                 if (
                     type(there) is types.FrameType
                     and isinstance(number, int)
+                    and type(number) is not bool  # True is 1
                     and any(there is outer for outer in left)
                     and number in signal.valid_signals()
                 ):
