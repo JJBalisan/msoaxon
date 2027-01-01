@@ -50,8 +50,8 @@
 //! (`search_err` imports `msoaxon._bisect`): after the locks are given back.
 
 pub use msoaxon_engine::{
-    consts, core, half_width, initiation, integrate, quiet, searches, segments, spline, two,
-    two_gate_h,
+    channel, consts, core, half_width, initiation, integrate, quiet, searches, segments, spline,
+    two, two_gate_h,
 };
 
 use numpy::ndarray::{ArrayView, Dimension};
@@ -1734,6 +1734,25 @@ fn interp(xs: Arr1<'_, f64>, ys: Arr1<'_, f64>, x: f64) -> PyResult<f64> {
     Ok(table.interp(x))
 }
 
+/// `channel::curves`, for the tests that hold the gates of channel files
+/// to `msoaxon._channel_file` (#615): the steady state of a gate's table,
+/// its time constant [ms] and the slopes of both [per mV] at the voltages
+/// `v`. Private, and no part of the general cell's binding (#618).
+#[pyfunction]
+fn _channel_curves<'py>(
+    py: Python<'py>,
+    table: Arr1<'py, f64>,
+    v: Arr1<'py, f64>,
+) -> PyResult<Bound<'py, PyList>> {
+    let out = channel::curves(&to_vec(&table)?, &to_vec(&v)?).map_err(py_err)?;
+    // four arrays: numpy's crate panics if one cannot be made
+    list(
+        py,
+        out.into_iter()
+            .map(|c| Ok(PyArray1::from_vec(py, c).into_any())),
+    )
+}
+
 /// `coincidence.half_width` (`half_width::half_width`), raising what the
 /// Python function raises.
 #[pyfunction(name = "half_width")]
@@ -2179,6 +2198,7 @@ fn msoaxon_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cubic_spline, m)?)?;
     m.add_function(wrap_pyfunction!(find_spikes, m)?)?;
     m.add_function(wrap_pyfunction!(half_width_py, m)?)?;
+    m.add_function(wrap_pyfunction!(_channel_curves, m)?)?;
     Ok(())
 }
 
