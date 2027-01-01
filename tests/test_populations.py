@@ -1,6 +1,7 @@
 """A population of cells with shared input fibres (#633)."""
 
 import pickle
+import warnings
 
 import pytest
 import test_trains
@@ -9,9 +10,9 @@ import msoaxon
 from msoaxon import Event, Multi, Two, _parallel, chains, populations, trains
 
 T_END = 30.0
-# Test inputs, not measured values. Two fibres of 60 nS that fire together
-# give 120 nS, far above the cells' thresholds of about 48 nS; one alone at
-# 30 nS is far below.
+# Test inputs, not measured values. One input of about 96 nS fires these
+# cells. Two fibres of 60 nS that fire together give 120 nS, above that;
+# one alone at 30 nS is far below.
 LEFT = trains.Train("left 1", "fibres", [5.0, 13.0, 21.0])
 LEFT_2 = trains.Train("left 2", "fibres", [5.0, 13.0])
 RIGHT = trains.Train("right 1", "fibres", [9.0, 21.0])
@@ -324,3 +325,65 @@ def test_fibres_that_all_fire_after_the_run_warn():
     with pytest.warns(msoaxon.StimulusWarning, match="after the end"):
         result = population.run(10.0, workers=1)
     assert result.summed == {"left": 0.0}
+
+
+# The second review.
+
+
+def late_population():
+    late = [trains.Train(f"late {i}", "fibres", [50.0]) for i in range(3)]
+    links = [link(fibre.source, name) for fibre in late for name in "ab"]
+    cells = {"a": Two(), "b": Two()}
+    return populations.Population(
+        cells, dict.fromkeys(cells, "left"), late, links
+    )
+
+
+def stimulus_warnings(call):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            result = call()
+        except ValueError as error:
+            result = error
+    kept = [w for w in caught if w.category is msoaxon.StimulusWarning]
+    return result, [str(w.message) for w in kept]
+
+
+def test_late_fibres_warn_once_in_a_run():
+    population = late_population()
+    result, texts = stimulus_warnings(lambda: population.run(10.0, workers=1))
+    assert result.summed == {"left": 0.0}
+    assert len(texts) == 1
+    assert "at or after the end" in texts[0]
+    events, texts = stimulus_warnings(lambda: population.inputs(10.0))
+    assert events == {"a": (), "b": ()}
+    assert len(texts) == 1
+
+
+@pytest.mark.parametrize("t_end", [0.0, -5.0, float("nan")])
+def test_inputs_need_a_length(t_end):
+    error, texts = stimulus_warnings(lambda: late_population().inputs(t_end))
+    assert isinstance(error, ValueError)
+    assert "t_end" in str(error)
+    assert texts == []
+
+
+@pytest.mark.parametrize("workers", [0, -1, 1.5])
+def test_a_run_checks_its_workers_before_it_warns(workers):
+    error, texts = stimulus_warnings(
+        lambda: late_population().run(10.0, workers=workers)
+    )
+    assert isinstance(error, ValueError)
+    assert "workers" in str(error)
+    assert texts == []
+
+
+def test_a_run_checks_the_mode_before_it_warns(monkeypatch):
+    monkeypatch.setenv("MSOAXON_MODE", "exact")
+    error, texts = stimulus_warnings(
+        lambda: late_population().run(10.0, workers=1)
+    )
+    assert isinstance(error, ValueError)
+    assert "MSOAXON_MODE" in str(error)
+    assert texts == []
