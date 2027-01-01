@@ -2206,7 +2206,7 @@ def test_the_docstrings_say_the_result_holds_for_small_amplitudes(fn):
     assert "no upper limit is checked" in text
 
 
-# --- no limit on the cost of a run, and the docstring says so -----------------
+# --- the cost of a run, and the docstring says so -----------------------------
 
 
 @pytest.mark.parametrize("fn", [msoaxon.run, msoaxon.mso_axon, msoaxon.two_cpt])
@@ -2225,8 +2225,9 @@ def test_the_usage_docs_say_what_a_run_costs():
 
 @CELLS
 def test_a_tiny_max_step_is_not_refused(cell, no_run):
+    # 6 million steps for RUN's 12 ms: over 10 million is refused (#664)
     with pytest.raises(RunReachedError):
-        msoaxon.run(cell, *RUN, max_step=1e-7)
+        msoaxon.run(cell, *RUN, max_step=2e-6)
 
 
 # --- spike_sites: the state must be a run on the morphology -------------------
@@ -2499,8 +2500,10 @@ def test_a_run_too_short_to_step_in_names_t_end():
 
 
 def test_a_max_step_too_short_to_step_with_is_named_with_its_value():
+    # a t_end of 1e-295 ms: 1e5 steps, within the limit of #664
+    call = Two(), "step", 0.0, 10.0, 100.0, 1e-295
     with pytest.raises(ValueError) as e:
-        msoaxon.run(Two(), "step", 0.0, 10.0, 100.0, 1.0, max_step=1e-300)
+        msoaxon.run(*call, max_step=1e-300)
     assert str(e.value) == (
         "max_step=1e-300 ms is too short: the solver cannot step at 0 ms. "
         "Give a longer max_step"

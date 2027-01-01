@@ -89,6 +89,11 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 - `coincidence_window` and `coincidence_window_edges` with an event source
   return Python floats, also where `max_delay` or `delay_tol` is a NumPy number.
   The values are the same (#343).
+- A `max_step` that needs more than 10 million steps for the run's length
+  (`t_end / max_step`) is a `ValueError`, raised before the run starts. Such a
+  run kept every step and filled the memory: `max_step=1e-9` took 4.8 GB in
+  22 s. It holds for `run`, `mso_axon`, `two_cpt` and every function that runs
+  them (#664).
 - The packages give their licence as `GPL-3.0-only` in the field that the
   package index reads (`License-Expression`).
 

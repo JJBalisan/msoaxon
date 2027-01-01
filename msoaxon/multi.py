@@ -3938,7 +3938,8 @@ def mso_axon(
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
             default MaxStep. The cost of a run grows about as
-            t_end / max_step, and nothing limits it.
+            t_end / max_step: more than 10 million is a ValueError,
+            raised before the run starts.
         stop_on_spike: If given (mV, above 0), stop as soon as compartment
             `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
