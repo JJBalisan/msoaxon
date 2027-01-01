@@ -278,17 +278,17 @@ SOMA = {"L": 20.0, "diam": 20.0, "nseg": 1, "role": "soma"}
 TWO = [(0.0, 10.0), (10.0, 20.0)]
 REFUSED = [
     (lambda: _cable.split([]), "sections must be a list"),
-    (lambda: _cable.split([{**SOMA, "nseg": 2}]), "sections[1]: the first"),
-    (lambda: _cable.split([SOMA, SOMA]), "sections[2]: the first section"),
-    (lambda: _cable.split([{**SOMA, "L": 0.0}]), "sections[1]: L must be"),
-    (lambda: _cable.split([{**SOMA, "diam": np.nan}]), "sections[1]: diam"),
+    (lambda: _cable.split([{**SOMA, "nseg": 2}]), "section 1: the first"),
+    (lambda: _cable.split([SOMA, SOMA]), "section 2: the first section"),
+    (lambda: _cable.split([{**SOMA, "L": 0.0}]), "section 1: L must be"),
+    (lambda: _cable.split([{**SOMA, "diam": np.nan}]), "section 1: diam"),
     (lambda: _cable.split([SOMA, {**AXON, "nseg": 0}]), "nseg must be >= 1"),
-    (lambda: _cable.split([SOMA, {**AXON, "nseg": 2.5}]), "sections[2]: nseg"),
+    (lambda: _cable.split([SOMA, {**AXON, "nseg": 2.5}]), "section 2: nseg"),
     (lambda: _cable.split([SOMA, {**AXON, "nseg": 10**6}]), "more compartm"),
     (lambda: _cable.split([SOMA, {**AXON, "nseg": 1}]), "1 to 1, got 2"),
     (
         lambda: _cable.split([SOMA, {**AXON, "nseg": 1, "parent": 1, "at": 2}]),
-        "sections[2]: at must be a compartment of section 1, 1 to 1, got 2",
+        "section 2: at must be a compartment of section 1, 1 to 1, got 2",
     ),
     (lambda: _cable.split([{**SOMA, "length": 1.0}]), "unknown key 'length'"),
     (lambda: _cable.density({"rule": "ramp", "gbar": 1.0}, TWO), "one of"),
@@ -444,24 +444,24 @@ REVIEWED = [
     (
         lambda: _cable.split([{**SOMA, "at": 1}]),
         ValueError,
-        'sections[1]: the first section, and no other, is the "soma", '
+        'section 1: the first section, and no other, is the "soma", '
         "with nseg 1, no parent and no at",
     ),
     (
         lambda: _cable.split([SOMA, {**BRANCH, "role": "banana"}]),
         ValueError,
-        'sections[2]: role must be "soma", "dendrite" or "axon", got '
+        'section 2: role must be "soma", "dendrite" or "axon", got '
         "'banana'",
     ),
     (
         lambda: _cable.split([SOMA, {**BRANCH, "role": 123}]),
         ValueError,
-        'sections[2]: role must be "soma", "dendrite" or "axon", got 123',
+        'section 2: role must be "soma", "dendrite" or "axon", got 123',
     ),
     (
         lambda: _cable.split([SOMA, {**BRANCH, "L": 1e6}]),
         ValueError,
-        "sections[2]: its far end is more than 1e+06 um from the soma",
+        "section 2: its far end is more than 1e+06 um from the soma",
     ),
     (
         lambda: _cable.cylinders(

@@ -215,14 +215,14 @@ REFUSED = {
             c, "step", 5.0, 10.0, 1.0, 20.0, mem=multi.membrane(-68.0)
         ),
         ValueError,
-        "^mem only apply to a Multi: a general cell holds its own",
+        "^mem is only for a Multi: a general cell holds its own",
     ),
     "a morphology": (
         lambda c: msoaxon.run(
             c, "step", 5.0, 10.0, 1.0, 20.0, morph=multi.LUMPED
         ),
         ValueError,
-        "morph only apply to a Multi",
+        "morph is only for a Multi",
     ),
     "a stimulus of a Two": (
         lambda c: msoaxon.run(c, "EPSGpair2", 5.0, 5.1, 30.0, 20.0),

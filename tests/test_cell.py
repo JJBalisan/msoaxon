@@ -242,17 +242,17 @@ def test_a_mapping_of_any_kind_is_taken_at_any_depth():
 REFUSED = [
     ({"sections": []}, ValueError, "sections"),
     ({"sections": "soma"}, TypeError, "sections must be a list of dicts"),
-    ({"sections": [3]}, TypeError, r"sections\[1\] must be a dict"),
+    ({"sections": [3]}, TypeError, r"section 1 must be a dict"),
     (
         {"sections": [{**SOMA, "length": 1.0}]},
         ValueError,
         "unknown key 'length'",
     ),
-    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, r"sections\[2\]"),
+    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, r"section 2"),
     (
         {"sections": [SOMA, {**AXON, "L": -1.0}]},
         ValueError,
-        r"sections\[2\]: L",
+        r"section 2: L",
     ),
     ({"Ra": 0.0}, ValueError, "Ra"),
     ({"cm": -1.0}, ValueError, "cm"),
@@ -270,7 +270,7 @@ REFUSED = [
     ({"ena": 500.0}, ValueError, "ena"),
     ({"ena": None}, ValueError, "ena"),
     ({"channels": {"channel": F["na"]}}, TypeError, "channels must be a list"),
-    ({"channels": [{"gbar": 1.0}]}, ValueError, r"channels\[1\]: channel is"),
+    ({"channels": [{"gbar": 1.0}]}, ValueError, r"channel 1: channel is"),
     ({"channels": [{"channel": F["na"]}]}, ValueError, "needs one of gbar"),
     (
         {"channels": [{"channel": F["na"], "gbar": 1.0, "g": 1.0}]},
@@ -285,12 +285,12 @@ REFUSED = [
     (
         {"channels": [{"channel": F["na"], "gbar": -1.0}]},
         ValueError,
-        r"channels\[1\]: the density of compartment 1 must be 0 or above",
+        r"channel 1: the density of compartment 1 must be 0 or above",
     ),
     (
         {"channels": [{"channel": F["na"], "gbar": 0.0}]},
         ValueError,
-        r"channels\[1\] puts the channel in no compartment",
+        r"channel 1 puts the channel in no compartment",
     ),
     (
         {
@@ -299,7 +299,7 @@ REFUSED = [
             ]
         },
         ValueError,
-        r"channels\[1\]: gbar: rule",
+        r"channel 1: gbar: rule",
     ),
     (
         {"channels": [{"channel": F["na"], "gbar": 1.0, "version": "none"}]},
@@ -323,7 +323,7 @@ REFUSED = [
             ]
         },
         ValueError,
-        r"channels\[2\]: another channel file of this cell is named 'klt'",
+        r"channel 2: another channel file of this cell is named 'klt'",
     ),
 ]
 
@@ -366,7 +366,7 @@ def test_a_name_is_one_of_the_package_s_channels(monkeypatch):
     with pytest.raises(ValueError) as refused:
         small(channels=[{"channel": "kx", "gbar": 1.0}])
     assert str(refused.value) == (
-        "channels[1]: msoaxon ships no channel 'kx': it has "
+        "channel 1: msoaxon ships no channel 'kx': it has "
         f"{', '.join(channels.names())}. Your own file: "
         "msoaxon.channels.load(path)"
     )
@@ -649,15 +649,16 @@ MASKED = [
 @pytest.mark.parametrize("changes", MASKED)
 def test_a_masked_array_is_refused(changes):
     (name,) = changes
+    name = {"sections": "section 1", "channels": "channel 1"}.get(name, name)
     with pytest.raises((TypeError, ValueError), match=f"{name}.*masked"):
         small(**changes)
 
 
 def test_g_takes_no_rule_and_says_what_is_below_nought_in_ns():
     rule = {"rule": "constant", "gbar": 100.0}
-    with pytest.raises(TypeError, match=r"channels\[1\]: g must be one num"):
+    with pytest.raises(TypeError, match=r"channel 1: g must be one num"):
         small(channels=[{"channel": F["klt"], "g": rule}])
-    with pytest.raises(ValueError, match=r"channels\[1\]: g: .*-5\.0 nS"):
+    with pytest.raises(ValueError, match=r"channel 1: g: .*-5\.0 nS"):
         small(channels=[{"channel": F["klt"], "g": -5.0}])
 
 
@@ -688,15 +689,15 @@ def test_a_rule_is_asked_only_where_its_role_is():
     middles = 10.0 + 10.0 * np.arange(5) + 5.0
     want = 10.0 * (-0.001 + 0.0002 * middles)
     assert [density[k] for k in range(1, 6)] == pytest.approx(want)
-    with pytest.raises(ValueError, match=r"channels\[1\]: gbar"):
+    with pytest.raises(ValueError, match=r"channel 1: gbar"):
         small(sections=sections, channels=[{**entry, "role": None}], node=1)
 
 
 def test_a_channel_twice_in_one_compartment_is_refused():
     twice = [{"channel": F["na"], "gbar": 0.2, "role": "axon"}] * 2
     text = (
-        r"channels\[2\]: the channel na is in compartment 2 already, by "
-        r"channels\[1\]\. Give one entry per place"
+        r"channel 2: the channel na is in compartment 2 already, by "
+        r"channel 1\. Give one entry per place"
     )
     with pytest.raises(ValueError, match=text):
         small(channels=twice)
@@ -711,7 +712,7 @@ CELLS_WORDS = [
     ({"cm": -1.0}, "cm must be above 0 in every compartment"),
     (
         {"channels": [{"channel": F["na"], "gbar": 0.4, "version": "nope"}]},
-        r"channels\[1\]: na has no version 'nope'",
+        r"channel 1: na has no version 'nope'",
     ),
     (
         {"channels": [{"channel": F["klt"], "g": 1e-6}] * 65},
