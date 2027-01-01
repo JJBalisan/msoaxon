@@ -1,7 +1,7 @@
 //! The gates of channel files, evaluated from data (#615).
 //!
-//! Private to the engine: the general cell (#616) is its only user, and
-//! [`curves`] is there for the tests against Python alone.
+//! The general cell (`general.rs`) is its only user, and [`curves`] is
+//! there for the tests against Python alone.
 //!
 //! The Python side is `msoaxon/_channel_file.py`, and it is the reference:
 //! a curve here has the float order of its `value`, `Gate.inf` and
@@ -166,6 +166,28 @@ impl Func {
             return Err(bad("a number that its function does not use must be 0"));
         }
         Ok(func)
+    }
+
+    /// The six numbers of the function: what `from_row` reads.
+    fn row(&self) -> [f64; WIDTH] {
+        match *self {
+            Func::Constant { value } => [0.0, value, 0.0, 0.0, 0.0, 0.0],
+            Func::Sigmoid {
+                base,
+                scale,
+                mid,
+                slope,
+                power,
+            } => [1.0, base, scale, mid, slope, power],
+            Func::Exponential { scale, mid, slope } => [2.0, scale, mid, slope, 0.0, 0.0],
+            Func::Linoid { scale, mid, slope } => [3.0, scale, mid, slope, 0.0, 0.0],
+            Func::Gaussian {
+                base,
+                scale,
+                mid,
+                width,
+            } => [4.0, base, scale, mid, width, 0.0],
+        }
     }
 
     /// Its value at each voltage of `v` [mV], into `out`: the kind of
@@ -400,6 +422,37 @@ impl Gate {
             _ => return Err(bad("the factor is above 0, or 0 without a scale")),
         };
         Ok(Gate { kinetics, scale })
+    }
+
+    /// The gate as the table that `from_table` reads: every number of it,
+    /// to the bit.
+    pub(crate) fn table(&self) -> Result<Vec<f64>, CoreError> {
+        let (mode, numerator, base, funcs) = match &self.kinetics {
+            Kinetics::InfTau { inf, tau } => (0.0, 0.0, 0.0, vec![*inf, *tau]),
+            Kinetics::InfRates {
+                inf,
+                numerator,
+                base,
+                first,
+                rest,
+            } => {
+                let mut funcs = vec![*inf, *first];
+                funcs.extend_from_slice(rest);
+                (1.0, *numerator, *base, funcs)
+            }
+            Kinetics::AlphaBeta { alpha, beta } => (2.0, 0.0, 0.0, vec![*alpha, *beta]),
+        };
+        let (scale, factor) = match self.scale {
+            Scale::None => (0.0, 0.0),
+            Scale::Times(k) => (1.0, k),
+            Scale::Over(k) => (2.0, k),
+        };
+        // at most 5 + 9 * 6 numbers
+        let mut table = vec![mode, scale, factor, numerator, base];
+        for func in &funcs {
+            table.extend_from_slice(&func.row());
+        }
+        Ok(table)
     }
 
     /// The steady state and the time constant [ms] at each voltage of `v`,
@@ -868,6 +921,16 @@ pub(crate) mod tests {
         let (c, tau) = (gating(), khurana().fast);
         assert!(rate_b(&c, &tau, f64::NAN, 0.5).is_nan());
         assert!(jac_b(&c, &tau, f64::NAN, 0.5).0.is_nan());
+    }
+
+    #[test]
+    fn a_gate_gives_back_its_table_to_the_bit() {
+        let mut tables = every_kind();
+        tables.extend(today(&gating(), 62.5));
+        for table in &tables {
+            let back = Gate::from_table(table).unwrap().table().unwrap();
+            assert_eq!(&back, table);
+        }
     }
 
     #[test]

@@ -2,8 +2,9 @@
 //! each with its own list of channels, the channels read from data
 //! ([`crate::channel`]).
 //!
-//! Private to the engine. The solver runs it ([`Model`], with its exact
-//! Jacobian, #617), but only the tests build one: Python's binding is #618.
+//! The solver runs it ([`Model`], with its exact Jacobian, #617). Python
+//! builds one through the binding (#618), from `msoaxon/_general.py`; it is
+//! no public interface yet.
 //!
 //! # The state vector
 //!
@@ -39,8 +40,6 @@
 //! here: gates that are held, and a voltage shift or a rate factor per
 //! compartment. A channel with other numbers in some compartments is a
 //! second channel there.
-#![allow(dead_code)] // until the binding builds one (#618)
-
 use crate::channel::{Columns, Gate};
 use crate::core::{
     check_len, copied, index, relax, room, tree_neighbours, zeros, CoreError, EventTable,
@@ -56,33 +55,33 @@ use std::ops::Range;
 const MAX_ITEMS: usize = 8;
 
 /// One channel of a cell, as the caller gives it.
-#[derive(Clone, Debug)]
-pub(crate) struct ChannelSpec {
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChannelSpec {
     /// The gates' tables (see `channel.rs`).
-    pub(crate) gates: Vec<Vec<f64>>,
+    pub gates: Vec<Vec<f64>>,
     /// The open fraction: each term's weight and its (gate, power)s, a
     /// gate by its place in `gates`.
-    pub(crate) open: Vec<(f64, Vec<(usize, u32)>)>,
+    pub open: Vec<(f64, Vec<(usize, u32)>)>,
     /// The reversal potential [mV].
-    pub(crate) e: f64,
+    pub e: f64,
     /// The compartments that have the channel, 0-based and rising, and its
     /// density in each (as `Params`'s `g_na`).
-    pub(crate) at: Vec<i64>,
-    pub(crate) g: Vec<f64>,
+    pub at: Vec<i64>,
+    pub g: Vec<f64>,
 }
 
 /// A cell, as the caller gives it. The arrays are `Params`'s: one number
 /// per compartment, but `g_ax`, `parent` and `child`, one per axial edge.
-#[derive(Clone, Debug)]
-pub(crate) struct CellSpec {
-    pub(crate) channels: Vec<ChannelSpec>,
-    pub(crate) g_lk: Vec<f64>,
-    pub(crate) vlk: Vec<f64>,
-    pub(crate) cap: Vec<f64>,
-    pub(crate) sa: Vec<f64>,
-    pub(crate) g_ax: Vec<f64>,
-    pub(crate) parent: Vec<i64>,
-    pub(crate) child: Vec<i64>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellSpec {
+    pub channels: Vec<ChannelSpec>,
+    pub g_lk: Vec<f64>,
+    pub vlk: Vec<f64>,
+    pub cap: Vec<f64>,
+    pub sa: Vec<f64>,
+    pub g_ax: Vec<f64>,
+    pub parent: Vec<i64>,
+    pub child: Vec<i64>,
 }
 
 /// One channel, checked.
@@ -299,7 +298,7 @@ impl Places {
 
 /// The right-hand side of a general cell: f(t, x) -> dx/dt.
 #[derive(Clone, Debug)]
-pub(crate) struct GeneralRhs {
+pub struct GeneralRhs {
     n: usize,
     nstates: usize,
     channels: Vec<Channel>,
@@ -321,7 +320,7 @@ pub(crate) struct GeneralRhs {
 impl GeneralRhs {
     /// Builds the right-hand side of one run, or says what is wrong with
     /// the cell: nothing of a wrong cell is left to panic later.
-    pub(crate) fn new(cell: CellSpec, spec: &StimSpec) -> Result<Self, CoreError> {
+    pub fn new(cell: CellSpec, spec: &StimSpec) -> Result<Self, CoreError> {
         let CellSpec {
             channels,
             g_lk,
@@ -381,6 +380,45 @@ impl GeneralRhs {
             places,
             sizes,
             work: RefCell::new(work),
+        })
+    }
+
+    /// The cell as it was given: every number that the right-hand side
+    /// holds, to the bit, for the caller to compare with what it sent.
+    pub fn described(&self) -> Result<CellSpec, CoreError> {
+        let ends = |ends: &[usize]| {
+            let mut out = room(ends.len())?;
+            out.extend(ends.iter().map(|&i| i as i64));
+            Ok::<_, CoreError>(out)
+        };
+        let mut channels = room(self.channels.len())?;
+        for ch in &self.channels {
+            let mut gates = room(ch.gates.len())?;
+            for gate in &ch.gates {
+                gates.push(gate.table()?);
+            }
+            // a channel's own, at most 8 terms of 8 powers
+            let open = ch.open.iter().map(|(weight, factors)| {
+                let pairs = factors.iter().map(|&(gate, power)| (gate, power as u32));
+                (*weight, pairs.collect())
+            });
+            channels.push(ChannelSpec {
+                gates,
+                open: open.collect(),
+                e: ch.e,
+                at: ends(&ch.at)?,
+                g: copied(&ch.g)?,
+            });
+        }
+        Ok(CellSpec {
+            channels,
+            g_lk: copied(&self.g_lk)?,
+            vlk: copied(&self.vlk)?,
+            cap: copied(&self.cap)?,
+            sa: copied(&self.sa)?,
+            g_ax: copied(&self.g_ax)?,
+            parent: ends(&self.parent)?,
+            child: ends(&self.child)?,
         })
     }
 
@@ -560,18 +598,18 @@ impl GeneralRhs {
     }
 
     /// The number of compartments.
-    pub(crate) fn n(&self) -> usize {
+    pub fn n(&self) -> usize {
         self.n
     }
 
     /// The number of states: the voltages and every gate that exists.
-    pub(crate) fn nstates(&self) -> usize {
+    pub fn nstates(&self) -> usize {
         self.nstates
     }
 
     /// Where `gate` of `channel` is in the state, one place per compartment
     /// of the channel's list; None if the cell has no such gate.
-    pub(crate) fn block(&self, channel: usize, gate: usize) -> Option<Range<usize>> {
+    pub fn block(&self, channel: usize, gate: usize) -> Option<Range<usize>> {
         let ch = self.channels.get(channel)?;
         if gate >= ch.gates.len() {
             return None;
@@ -970,6 +1008,18 @@ mod tests {
             assert_eq!(general.block(0, gate), None, "{gate}");
         }
         assert_eq!(general.block(usize::MAX, 0), None);
+    }
+
+    #[test]
+    fn a_cell_is_described_as_it_was_given() {
+        for (params, h, everywhere) in [
+            (model_params(), None, true),
+            (m_for_klt(), Some(khurana()), false),
+        ] {
+            let (cell, _) = general(&params, h, everywhere);
+            let rhs = GeneralRhs::new(cell.clone(), &spec()).unwrap();
+            assert_eq!(rhs.described().unwrap(), cell);
+        }
     }
 
     #[test]
