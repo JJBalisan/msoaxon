@@ -7,7 +7,10 @@ model and puts the numbers in one table:
     threshold_pa    somatic.rheobase_current: the smallest 100 ms step
                     into the soma that makes a spike
     spiked          somatic.step_response at the protocol's step_pa:
-                    1 for a spike, 0 for none
+                    1 for a spike that comes after the step starts, 0
+                    for none. A spike before the step is not counted: a
+                    cell that fires with no input has 1 only if the step
+                    adds a spike
     window_ms       coincidence.coincidence_window at the protocol's
                     margin: the two-input window
 
@@ -22,8 +25,22 @@ A spike is read by two rules (RULES), and every row says which:
              no paper, so its rows of this rule hold that reason.
     common   the same for every model: `node` rises 23.5 mV above the
              voltage it had at the start of the run. It is a Cell's own
-             rule. No height fits every cell: a passive cell passes it
-             with a large enough step.
+             rule.
+
+A passive cell passes that height with a large enough step, and so does
+one that only rectifies. So a threshold by the common rule is checked:
+the peak rise at ABOVE (1.1) times the threshold is compared with the
+rise at half that step. A voltage that follows its input grows at most
+as the step does, 2 times; a spike grows far more. Below SPIKE_GROWTH
+(3.5 times) the row has no number but the reason "the voltage follows
+the step: no spike", and so have `spiked` and the window of that model
+by the common rule, which need the threshold first. Measured (1 Jan
+2027): passive Cells 2.000 exactly, a passive Multi 1.94, a Multi and
+two Cells with KLT and no sodium 1.50 to 1.59; with a spike a Multi
+5.65 (default 5.69), a Two 5.78, the Cells rebuilt from them the same,
+a small Cell 33.9. The limit is 1.75 times the largest of the first
+and 0.62 of the smallest of the second. At 1.02 times the threshold
+the spikes still give 4.3 and more.
 
 A Multi and a Two cannot be searched by the common rule yet (#634), so
 their threshold by it is found here: the package's plain search
@@ -65,6 +82,11 @@ from msoaxon import (
 RULES = ("paper", "common")
 PAPER_MV = float(_common.FACTOR)  # [mV] above the soma
 COMMON_MV = _general_cell.SPIKE_MV  # [mV] above the start of the run
+# the check of a threshold by the common rule (see the module): the step
+# as a multiple of the threshold, and the least that the peak rise grows
+# from half that step to it if there is a spike
+ABOVE = 1.1
+SPIKE_GROWTH = 3.5
 SCALE = "area or none: the same for this input"
 CSV_COLUMNS = (
     *("model", "inputs", "quantity", "value"),
@@ -229,13 +251,31 @@ def _reason(error: BaseException) -> str:
     return f"{type(error).__name__}: {first[0]}".rstrip(": ")
 
 
-def _rises(cell: Any, amp: float) -> bool:
-    """Whether a Multi or a Two spikes by the common rule with a step."""
+def _rise(cell: Any, amp: float) -> float:
+    """How far a step lifts the read compartment above its start [mV]."""
     _, x = _dispatch.run(
         cell, "step", somatic.START, somatic.STOP, amp, somatic.T_END
     )
     own = x[:, _dispatch.axon_column(cell)]
-    return bool(own.max() - own[0] >= COMMON_MV)
+    return float(own.max() - own[0])
+
+
+def _rises(cell: Any, amp: float) -> bool:
+    """Whether a Multi or a Two spikes by the common rule with a step."""
+    return _rise(cell, amp) >= COMMON_MV
+
+
+def _follows(cell: Any, threshold: float) -> str | None:
+    """The reason if the voltage only follows the step at a threshold."""
+    step = ABOVE * threshold
+    grows = _rise(cell, step) / _rise(cell, step / 2.0)
+    if grows >= SPIKE_GROWTH:
+        return None
+    return (
+        f"the voltage follows the step: no spike. Its peak grows "
+        f"{grows:.2f} times as the step doubles, and a spike makes it "
+        f"grow more than {SPIKE_GROWTH:g} times"
+    )
 
 
 def _threshold(cell: Any, searched: bool) -> float:
@@ -284,6 +324,7 @@ def _measured(
         ("input_resistance_mohm", "none", lambda: response("rin_steady")),
         ("time_constant_ms", "none", lambda: response("tau")),
     ]
+    found: dict[str, tuple[float, str | None]] = {}
     for rule in p.spike_rules:
 
         def own(rule: str = rule) -> bool:
@@ -293,16 +334,40 @@ def _measured(
                 raise _NoRuleError(_NO_PAPER)
             return common == (rule == "common")
 
-        def threshold(own: Callable[[], bool] = own) -> float | str:
-            found = _threshold(cell, own())
-            if math.isinf(found):
+        def searched(
+            rule: str = rule, own: Callable[[], bool] = own
+        ) -> tuple[float, str | None]:
+            """The threshold, once, and why it is no spike's, if so."""
+            if rule not in found:
+                value, follows = _threshold(cell, own()), None
+                if rule == "common" and math.isfinite(value):
+                    follows = _follows(cell, value)
+                found[rule] = (value, follows)
+            return found[rule]
+
+        def threshold(
+            searched: Callable[[], tuple[float, str | None]] = searched,
+        ) -> float | str:
+            value, follows = searched()
+            if math.isinf(value):
                 return "no step up to 1e+06 pA makes a spike by this rule"
-            return found
+            return follows or value
+
+        def checked(
+            how: Callable[[Any, bool, Protocol], float | str],
+            rule: str = rule,
+            own: Callable[[], bool] = own,
+            searched: Callable[[], tuple[float, str | None]] = searched,
+        ) -> float | str:
+            """A measure; by the common rule only if a spike is one."""
+            by_own = own()
+            follows = searched()[1] if rule == "common" else None
+            return follows or how(cell, by_own, p)
 
         out += [
             ("threshold_pa", rule, threshold),
-            ("spiked", rule, lambda own=own: _spiked(cell, own(), p)),
-            ("window_ms", rule, lambda own=own: _window(cell, own(), p)),
+            ("spiked", rule, lambda checked=checked: checked(_spiked)),
+            ("window_ms", rule, lambda checked=checked: checked(_window)),
         ]
     return out
 

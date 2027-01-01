@@ -137,10 +137,77 @@ def test_a_cell_s_own_rule_is_the_common_one(table):
         assert none.value is None and "no paper" in none.reason
 
 
-def test_the_common_rule_counts_a_passive_rise_as_a_spike(table):
+def _growth(cell, column):
+    """The peak rise at 1.1 thresholds over that at half the step."""
+
+    def rise(amp):
+        _, x = msoaxon.run(cell, "step", 5.0, 105.0, amp, 110.0)
+        return x[:, column].max() - x[0, column]
+
+    threshold = _bisect.smallest_firing(
+        lambda amp: rise(amp) >= 23.5, 2000.0, 1e6, 1e-4
+    )
+    return rise(1.1 * threshold) / rise(0.55 * threshold), threshold
+
+
+KLT_ONLY = msoaxon.Cell(
+    sections=[made.SOMA, made.AXON],
+    **{"Ra": 150.0, "cm": 1.0, "g_pas": 5e-5, "e_pas": REST, "v0": REST},
+    channels=[{"channel": made.F["klt"], "gbar": 0.015}],
+    **{"ek": -90.0, "node": 4},
+)
+# (cell, its read column): the voltage follows the step, or it spikes
+FOLLOW = {
+    "passive": (PASSIVE, 0),
+    "quiet": (MODELS["quiet"], 2),
+    "klt only": (KLT_ONLY, 3),
+}
+SPIKE = {
+    "multi": (MODELS["multi"], 2),
+    "two": (MODELS["two"], 1),
+    "cell": (MODELS["cell"], 3),
+}
+
+
+def test_the_limit_of_a_spike_is_in_the_middle_of_a_clear_gap():
+    """From direct runs: at most 2 times without a spike, over 5 with."""
+    follow = [_growth(*given)[0] for given in FOLLOW.values()]
+    spike = [_growth(*given)[0] for given in SPIKE.values()]
+    assert max(follow) == pytest.approx(2.0, abs=1e-6)  # the passive cell
+    assert min(follow) > 1.4 and min(spike) > 5.5
+    # the limit is 1.5 times and more from either side
+    assert 1.5 * max(follow) < comparison.SPIKE_GROWTH < min(spike) / 1.5
+
+
+@pytest.mark.parametrize("name", FOLLOW)
+def test_a_voltage_that_follows_the_step_has_no_threshold(table, name):
     """No height fits every cell: 23.5 mV over 79.6 MOhm is 295 pA."""
-    got = table.row("passive", "threshold_pa", "common").value
-    assert got == pytest.approx(23.5 / MOHM * 1e3, rel=2e-4)
+    cell, column = FOLLOW[name]
+    growth, passed = _growth(cell, column)
+    if name == "passive":
+        assert passed == pytest.approx(23.5 / MOHM * 1e3, rel=2e-4)
+    got = table if name in MODELS else msoaxon.compare({name: cell})
+    words = "the voltage follows the step: no spike"
+    rows = [got.row(name, "threshold_pa", "common")]
+    rows.append(got.row(name, "spiked", "common"))
+    if name != "quiet":  # a Multi's window by this rule waits for #634
+        rows.append(got.row(name, "window_ms", "common"))
+    for row in rows:
+        assert row.value is None and row.reason.startswith(words), row
+        assert f"grows {growth:.2f} times" in row.reason
+
+
+def test_spiked_is_a_spike_that_the_step_adds():
+    """A cell that fires with no input: 1 only with a spike after 5 ms."""
+    early = msoaxon.Multi(v0=-63.0, node=10, model_type="active-sodium")
+    assert not somatic.step_response(early, 0.0).spiked
+    assert somatic.step_response(early, COMMON.step_pa).spiked
+    only = comparison.Protocol(spike_rules=("paper",))
+    got = msoaxon.compare({"early": early}, only)
+    assert got.row("early", "spiked", "paper").value == 1.0
+    weak = comparison.Protocol(spike_rules=("paper",), step_pa=1.0)
+    got = msoaxon.compare({"early": early}, weak)
+    assert got.row("early", "spiked", "paper").value == 0.0
 
 
 def test_a_model_without_a_threshold_gives_the_reason(table):
