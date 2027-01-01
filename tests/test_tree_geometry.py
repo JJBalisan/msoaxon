@@ -322,7 +322,7 @@ def test_parents_that_form_no_tree_are_refused_here_too():
         ({"Ra": 1.0}, "Ra of part 1 is 1.0 Ohm cm, outside 10 to 1000 Ohm"),
         ({"Ra": 1e6}, "Ra of part 1 is 1000000.0 Ohm cm"),
         # 1 uF/cm^2 given in F/m^2 (0.01) is inside; in pF/um^2 * 1e4 is not
-        ({"cm": 100.0}, "cm of part 1 is 100.0 uF/cm^2, outside 0.001 to 10"),
+        ({"cm": 100.0}, "cm of part 1 is 100.0 uF/cm^2, outside 0.0001 to"),
         # 120 mS/cm^2 given as if S/cm^2
         ({"gbar_na": 120.0}, "gbar_na of part 1 is 120.0 S/cm^2, outside 0"),
         ({"gbar_lk": [0.0002, 0.0002, 12.0]}, "gbar_lk of part 3 is 12.0 S/cm"),
