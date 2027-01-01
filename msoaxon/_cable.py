@@ -147,7 +147,10 @@ def _ends(distance: Any) -> tuple[np.ndarray, np.ndarray]:
 
 
 def density(
-    rule: dict[str, Any], distance: Any, take: str = "mean"
+    rule: dict[str, Any],
+    distance: Any,
+    take: str = "mean",
+    only: np.ndarray | None = None,
 ) -> np.ndarray:
     """Returns the density of each compartment by a rule [S/cm^2].
 
@@ -156,6 +159,8 @@ def density(
         distance: The distances [um] of the two ends of each compartment,
             as split() gives them: distance[i] = (near, far).
         take: "mean" (see the top of this file) or "centre".
+        only: Which compartments the rule is for, as an array of bools;
+            None: all. The others get 0 and are not checked.
 
     Raises:
         ValueError: For a rule or distances that are not as described, a
@@ -196,6 +201,8 @@ def density(
     # a compartment without a length has the value at its place
     has = (hi > lo) if take == "mean" else (mid >= begin) & (mid <= end)
     has |= (far == near) & (near >= begin) & (near <= end)
+    if only is not None:
+        has &= only
     if not has.any():
         raise ValueError(
             "the rule gives no compartment a density: none is between "
@@ -330,24 +337,18 @@ def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
         **values: Ra, cm and the gbar_* of multi.cylinders().
 
     Returns:
-        What multi.cylinders() returns. The edge of a side branch has
-        the conductance of the branch's own first half alone [S]. With
+        What multi.cylinders() returns, the side branches given to it
+        as its `side`. With
         "axial" in the parts (_swc.read()), every edge is made of the
         far half of the parent and the near half of the part as given
         there [1/um], times Ra.
     """
     names = ("parents", "L", "diam")
-    made = multi.cylinders(**{key: parts[key] for key in names}, **values)
+    side = [i + 1 for i in parts["side"]]
+    made = multi.cylinders(
+        **{key: parts[key] for key in names}, **values, side=side
+    )
     ra = np.broadcast_to(values["Ra"], len(parts["L"]))  # checked above
-    for i in parts["side"]:
-        area = math.pi * (parts["diam"][i] * 1e-4) ** 2 / 4  # [cm^2]
-        with np.errstate(over="ignore"):
-            made["g_ax"][i - 1] = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
-        if not np.isfinite(made["g_ax"][i - 1]):
-            raise ValueError(
-                f"g_ax of the side branch at part {i + 1} is not finite: "
-                f"its Ra is {ra[i]}"
-            )
     if "axial" in parts:  # pieces that taper (_swc): their own halves
         half = np.asarray(parts["axial"]) * ra[:, None] * 1e4  # [Ohm]
         up = np.array(parts["parents"], dtype=int) - 1

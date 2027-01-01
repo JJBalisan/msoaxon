@@ -747,11 +747,13 @@ def _height(cell: AnyCell, criterion: Any) -> Any:
 
     A criterion that is _common.FACTOR itself is the default of a
     protocol: no caller's 10.0 is that object. Every protocol asks here.
+    What comes back is never that object: a Multi's and a Two's height
+    is the plain float 10.0, which means 10 mV to a Cell too.
     """
     if criterion is not _common.FACTOR:
         return criterion
     own = _of(cell).height_mv
-    return criterion if own is None else own
+    return float(criterion) if own is None else own
 
 
 class _ConstantChangedError(Exception):
@@ -1364,7 +1366,7 @@ def _scalar(value: object) -> str | None:
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if kind is float or kind is np.float64:
+    if kind is float or kind is np.float64 or kind is _common._PapersHeight:
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None

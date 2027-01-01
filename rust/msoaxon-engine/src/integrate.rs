@@ -3614,12 +3614,12 @@ mod tests {
             it.pair_respond(&y0, (t0, 4.0), tols, (spike, false), pair, peak)
                 .map(|found| found.0)
         };
-        assert_eq!(fired(far, 1.0, 49.0).unwrap(), false);
-        assert_eq!(fired(far, 1.0, 50.0).unwrap(), true);
-        assert_eq!(fired(papers, 1.0, 60.0).unwrap(), false);
+        assert!(!fired(far, 1.0, 49.0).unwrap());
+        assert!(fired(far, 1.0, 50.0).unwrap());
+        assert!(!fired(papers, 1.0, 60.0).unwrap());
         // and it may run from 0 though its prefix is quiet: then the run
         // itself watches the drift. The papers' rule refuses that start
-        assert_eq!(fired(far, 0.0, f64::NEG_INFINITY).unwrap(), false);
+        assert!(!fired(far, 0.0, f64::NEG_INFINITY).unwrap());
         assert!(fired(papers, 0.0, f64::NEG_INFINITY).is_err());
     }
 }

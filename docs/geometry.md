@@ -742,6 +742,18 @@ What `cylinders` computes:
   half of its parent are in series, each with its own `Ra`. This is what
   NEURON computes when the end of a section is connected to the end of its
   parent, each with one segment.
+- **A side branch is named in `side`.** By default every part leaves the
+  far end of its parent. That is right for a cable that goes on, and for a
+  dendrite that forks at its end. It is not right for a branch that leaves
+  a dendrite which itself goes on, such as an axon on the middle of a
+  dendrite: half of the parent part is then in series with the branch, and
+  the real shape has no such resistance. Give the numbers of these parts
+  as `side=[...]` (1-indexed, as in `parents`). Each then leaves the
+  middle of its parent, with only its own half in series, which is what
+  NEURON computes for a section connected to the middle of a segment.
+  With `side`, a cable cut into shorter parts nears the true cable with
+  the square of their length; without it, only with their length. Leave
+  `side` out to keep the numbers of a cell that you built before.
 - **One part is one compartment.** There is no `nseg`, and a long part is not
   split. Give a long cylinder as several parts in a row. As a rule of thumb,
   keep each part shorter than a tenth of its length constant at 100 Hz,
