@@ -22,7 +22,7 @@ import pytest
 
 from msoaxon import _channel_file, constants, multi
 
-FOLDER = pathlib.Path(__file__).parent / "data" / "channels"
+FOLDER = pathlib.Path(__file__).parents[1] / "msoaxon" / "data" / "channels"
 # [mV]: the grid of #613, then every zero point of a linoid (-30, -60, -59)
 # and two midpoints, each with neighbours an ulp or more away
 GRID = np.round(np.arange(-120.0, 60.0005, 0.001), 3)

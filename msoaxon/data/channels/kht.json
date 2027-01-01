@@ -4,6 +4,7 @@
   "name": "kht",
   "ion": "k",
   "source": "Rothman & Manis 2003: their slow variable p, alone, as msoAxon.m has it.",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
   "notes": "Rothman & Manis have 0.85 n^2 + 0.15 p; Lehnert et al. 2014 describe theirs as without a slow variable, and msoAxon.m keeps p alone with weight 1. Measured at 22 C.",
   "default": "code",
   "versions": {

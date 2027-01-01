@@ -7,6 +7,7 @@ models do not read these files yet. A file is strict JSON, one channel:
     name, ion         ion is na or k (the cell has the reversal potential),
                       or nonspecific, which needs reversal_mv
     source, notes     where the numbers are from; notes may be left out
+    licence           under which the file may be used; may be left out
     versions          one or more, by name: where a paper and its code
                       disagree, both are kept; `default` names the one a
                       cell takes and `why` says why (needed with several)
@@ -435,6 +436,15 @@ def _limits(gate: "Gate", where: str) -> None:
         )
 
 
+def _frozen(x: Any) -> Any:
+    """Plain data that can be hashed: dicts and lists as tuples."""
+    if isinstance(x, Mapping):
+        return tuple(sorted((key, _frozen(value)) for key, value in x.items()))
+    if isinstance(x, list | tuple):
+        return tuple(_frozen(value) for value in x)
+    return x
+
+
 @dataclasses.dataclass(frozen=True)
 class Gate:
     """One gate: its mode, that mode's checked fields and its tau_scale."""
@@ -498,6 +508,7 @@ class Channel:
     reversal_mv: float | None
     source: str
     notes: str
+    licence: str
     default: str
     why: str
     versions: Mapping[str, Version]
@@ -505,6 +516,25 @@ class Channel:
     def version(self, name: str | None = None) -> Version:
         """Returns the named version, or the default one."""
         return self.versions[self.default if name is None else name]
+
+    def __hash__(self) -> int:
+        return hash(_frozen(dataclasses.astuple(self)))
+
+    def __repr__(self) -> str:
+        shown = {
+            "name": self.name,
+            "ion": self.ion,
+            "versions": list(self.versions),
+            "default": self.default,
+            "source": self.source,
+            "licence": self.licence,
+        }
+        return f"Channel({', '.join(f'{k}={v!r}' for k, v in shown.items())})"
+
+
+# public as msoaxon.channels.Channel and ChannelFileError: a pickle and a
+# traceback name them so
+Channel.__module__ = ChannelFileError.__module__ = "msoaxon.channels"
 
 
 def _gate(obj: Any, where: str) -> Gate:
@@ -574,7 +604,8 @@ def _version(obj: Any, where: str) -> Version:
 
 def _channel(data: Any) -> Channel:
     needed = ("format", "version", "name", "ion", "source", "default")
-    _fields(data, "", (*needed, "versions"), ("notes", "why", "reversal_mv"))
+    optional = ("notes", "why", "reversal_mv", "licence")
+    _fields(data, "", (*needed, "versions"), optional)
     if data["format"] != FORMAT:
         raise ChannelFileError(
             f"format: must be {FORMAT!r}, got {_show(data['format'])}"
@@ -609,6 +640,7 @@ def _channel(data: Any) -> Channel:
         else None,
         source=_text(data, "source", ""),
         notes=_text(data, "notes", "") if "notes" in data else "",
+        licence=_text(data, "licence", "") if "licence" in data else "",
         default=default,
         why=_text(data, "why", "") if "why" in data else "",
         versions={
@@ -662,6 +694,42 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def read(raw: bytes, name: str) -> Channel:
+    """Checks the bytes of a channel file.
+
+    Args:
+        raw: The file's bytes (see load).
+        name: The file's name, for the messages.
+
+    Returns:
+        The channel.
+
+    Raises:
+        ChannelFileError: If they are not such a file, or as parse.
+    """
+    try:
+        if len(raw) > MAX_BYTES:
+            raise ChannelFileError(f": larger than {MAX_BYTES} bytes")
+        data = json.loads(
+            raw.decode("utf-8"),
+            parse_constant=_constant,
+            parse_int=_whole,
+            object_pairs_hook=_pairs,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        _checks.let_handlers_pass()
+        raise ChannelFileError(
+            f"{name}: is not JSON in UTF-8: {error}"
+        ) from None
+    except RecursionError:  # of the decoder, at about a thousand levels
+        _checks.let_handlers_pass()
+        raise ChannelFileError(f"{name}: is nested too deeply") from None
+    except ChannelFileError as error:
+        _checks.let_handlers_pass()
+        raise ChannelFileError(f"{name}{error}") from None
+    return parse(data, name)
+
+
 def load(path: str | pathlib.Path) -> Channel:
     """Reads and checks a channel file.
 
@@ -680,24 +748,4 @@ def load(path: str | pathlib.Path) -> Channel:
     path = pathlib.Path(path)
     with path.open("rb") as file:
         raw = file.read(MAX_BYTES + 1)
-    try:
-        if len(raw) > MAX_BYTES:
-            raise ChannelFileError(f": larger than {MAX_BYTES} bytes")
-        data = json.loads(
-            raw.decode("utf-8"),
-            parse_constant=_constant,
-            parse_int=_whole,
-            object_pairs_hook=_pairs,
-        )
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        _checks.let_handlers_pass()
-        raise ChannelFileError(
-            f"{path.name}: is not JSON in UTF-8: {error}"
-        ) from None
-    except RecursionError:  # of the decoder, at about a thousand levels
-        _checks.let_handlers_pass()
-        raise ChannelFileError(f"{path.name}: is nested too deeply") from None
-    except ChannelFileError as error:
-        _checks.let_handlers_pass()
-        raise ChannelFileError(f"{path.name}{error}") from None
-    return parse(data, path.name)
+    return read(raw, path.name)

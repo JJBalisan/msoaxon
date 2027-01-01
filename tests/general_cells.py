@@ -2,7 +2,7 @@
 
 today's channel files, a small cell, and a cell of multi.mso_axon written
 as a general cell: the same compartments, passive numbers and densities,
-its channels from the files of tests/data/channels.
+its channels from the files of msoaxon/data/channels.
 """
 
 import pathlib
@@ -19,7 +19,7 @@ from msoaxon import (
     synaptic,
 )
 
-FOLDER = pathlib.Path(__file__).parent / "data" / "channels"
+FOLDER = pathlib.Path(__file__).parents[1] / "msoaxon" / "data" / "channels"
 FILES = {
     path.stem: _channel_file.load(path)
     for path in sorted(FOLDER.glob("*.json"))
