@@ -473,6 +473,20 @@ def test_what_may_run_a_callers_code_keeps_the_default(name, asked):
     assert asked(CALLERS[name]) is False
 
 
+def test_a_part_of_a_batch_is_limited_for_msoaxons_own_work_only(
+    asked, tmp_path
+):
+    """batch_part sends its tasks one at a time, to the same kind of pool."""
+    cells = [Two(), REBALANCED]
+
+    def part(quantity, name):
+        folder = tmp_path / name
+        return msoaxon.batch_part(quantity, cells, folder, 0, 1, workers=2)
+
+    assert asked(lambda: part(somatic.rheobase_current, "own")) is True
+    assert asked(lambda: part(my_quantity, "mine")) is False
+
+
 def test_a_callers_wrapper_under_msoaxons_name_keeps_the_default(
     asked, monkeypatch
 ):
