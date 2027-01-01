@@ -185,6 +185,14 @@ Many cells with shared input fibres, and the summed rate of each side. See
 ```{public-api} msoaxon.populations
 ```
 
+## msoaxon.channels
+
+Ion channels as files: the seven that msoaxon ships, and your own. A file
+holds one channel's gates and open fraction, its paper and its licence.
+
+```{public-api} msoaxon.channels
+```
+
 ## Builders
 
 These make the settings of a cell or the input of a search. The keywords of

@@ -419,6 +419,13 @@ def test_files_that_are_not_the_packages_do_not_count(copied):
     assert "different code (package)" in run("0").stderr
 
 
+def test_an_edit_of_a_channel_file_is_another_batch(copied):
+    folder, run = copied
+    assert run("0").returncode == 0
+    edit(folder / "msoaxon/data/channels/klt.json", "{", "{ ")
+    assert "different code (package)" in run("0").stderr
+
+
 def test_every_module_and_data_file_is_in_a_folder_that_counts():
     root = pathlib.Path(m.__file__).parent
     files = [
@@ -427,7 +434,8 @@ def test_every_module_and_data_file_is_in_a_folder_that_counts():
         for path in root.rglob(f"*.{suffix}")
     ]
     folders = {f.parent for f in files if not str(f).startswith(".")}
-    assert folders == {pathlib.Path(), pathlib.Path("data")}
+    data = pathlib.Path("data")
+    assert folders == {pathlib.Path(), data, data / "channels"}
 
 
 def test_a_package_without_its_source_is_refused(copied):
