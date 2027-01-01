@@ -245,7 +245,6 @@ def test_batch_refuses_stop_on_spike_before_the_first_run(
         msoaxon.batch(quantity, [Two(), Two()], workers=1, **kw)
     text = str(error.value)
     assert "unexpected keyword argument 'stop_on_spike'" in text
-    assert "stop_on_spike= was removed in msoaxon 2.0" in text
     assert str(direct.value).startswith(text)
 
 

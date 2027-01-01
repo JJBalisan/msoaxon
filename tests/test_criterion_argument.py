@@ -13,7 +13,6 @@ import pytest
 
 from msoaxon import coincidence, spiking, threshold
 
-GUIDE = "docs/migration-2.0.md"
 X = np.array([[0.0, 2.0], [0.0, 0.0], [0.0, 3.0]])
 SOMA, AXON = [0.0, 0.0, 0.0, 0.0], [0.0, 11.0, -1.0, 12.0]
 # function -> the position of the criterion among its arguments
@@ -67,18 +66,6 @@ def test_a_call_by_position_gives_what_it_gave():
         [],
         [],
     )
-
-
-@pytest.mark.parametrize("fn", CALLS, ids=IDS)
-def test_the_old_keyword_raises_an_error_that_gives_the_new_one(fn):
-    with pytest.raises(TypeError) as caught:
-        call(fn, 1.5, "factor")
-    text = str(caught.value)
-    assert text.startswith(
-        f"{fn.__name__}() got an unexpected keyword argument 'factor'. "
-        "factor= was renamed in msoaxon 2.0; use criterion= (see "
-    )
-    assert GUIDE in text and "criterion" in text.split("keywords are")[1]
 
 
 @pytest.mark.parametrize("fn", CALLS, ids=IDS)

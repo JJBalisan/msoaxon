@@ -10,10 +10,11 @@ import difflib
 import functools
 import inspect
 import re
-from collections.abc import Callable, Iterable
+import types
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, TypeVar
 
-from msoaxon import _checks, _removed
+from msoaxon import _checks
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -74,6 +75,60 @@ def describe(name: str, valid: Iterable[str]) -> str:
     return f"{guess}The keywords are: {', '.join(ordered)}."
 
 
+# What a function takes through its **, where that is known before the
+# call: the function -> (every keyword it takes, in the order an error
+# lists them; names that something else refuses, in its own words; the
+# function's name in an error). The modules that define such functions
+# fill it, once, as they are imported.
+_THROUGH: dict[Any, tuple[list[str], tuple[str, ...], str]] = {}
+
+
+def through(
+    fn: Callable[..., Any],
+    names: list[str],
+    elsewhere: Iterable[str] = (),
+    name: str | None = None,
+) -> None:
+    """Notes what fn, which has a **, takes by keyword (for unknown)."""
+    _THROUGH[fn] = (list(names), tuple(elsewhere), name or fn.__name__)
+
+
+def unknown(
+    fn: Callable[..., Any], given: Mapping[Any, Any]
+) -> TypeError | None:
+    """The refusal of the first keyword of `given` that fn does not take.
+
+    Whatever the keyword is: it is looked up in fn's own signature, or for
+    a function with a ** in what that was noted to take (through). So a
+    function can refuse before it starts any work what a run would refuse
+    only inside it. The keys are read as _checks.refused reads them: no
+    method of a caller's key runs.
+
+    Returns:
+        A TypeError worded as the call's own refusal is (explain), or
+        None: if every keyword is taken, and where that cannot be known
+        here (a ** that is not noted, a key that is no plain str).
+    """
+    names = _checks.taken(fn)
+    listed = name = None
+    if names is None:
+        noted = _THROUGH.get(fn) if type(fn) is types.FunctionType else None
+        if noted is None:
+            return None
+        listed, name = noted[0], noted[2]
+        names = frozenset((*listed, *noted[1]))
+    found = _checks.refused(given, names)
+    if found is None:
+        return None
+    if listed is None:
+        listed = keywords(fn)
+    return TypeError(
+        f"{name or fn.__name__}() got an unexpected keyword argument "
+        f"{found!r}. "
+        f"{describe(found, listed)}"
+    )
+
+
 def _wrappers(fn: Callable[..., Any]) -> set[Any]:
     """Returns the code objects of the wrappers around fn's own function."""
     codes: set[Any] = set()
@@ -122,11 +177,9 @@ def explain(
 
     Returns:
         A TypeError that says what the error said and which keywords fn
-        takes: closest first, or, if 2.0.0 removed or renamed the refused
-        one (_removed.keyword), after what replaces it and in fn's order.
-        None if error is not a refusal of a keyword by fn's own call (a
-        call of something else of the same name from a body or a callback,
-        see _binding), which then stays as it was.
+        takes, closest first. None if error is not a refusal of a keyword
+        by fn's own call (a call of something else of the same name from a
+        body or a callback, see _binding), which then stays as it was.
     """
     text = str(error)
     if " The keywords are: " in text:
@@ -141,17 +194,10 @@ def explain(
     if not _binding(error, fn):
         return None
     given = found["name"]
-    valid = keywords(fn, skip)
-    removed = _removed.keyword(fn, given)
-    if removed is None:
-        said = describe(given, valid)
-    else:
-        # what to give is known: a guess beside it, or a list with the
-        # guess first, would contradict it
-        said = f"{removed} The keywords are: {', '.join(valid)}."
     where = name or found["fn"].removesuffix(".__init__")
     return TypeError(
-        f"{where}() got an unexpected keyword argument {given!r}. {said}"
+        f"{where}() got an unexpected keyword argument {given!r}. "
+        f"{describe(given, keywords(fn, skip))}"
     )
 
 
@@ -202,23 +248,13 @@ def checked(fn: F) -> F:
     It also refuses True or False for a number of fn, before fn runs
     (_checks.plain_arguments, #431). Which arguments are numbers is read here,
     once.
-
-    A call in the order of 1.14.0 is told the new order
-    (_removed.old_order).
     """
     numbers = _checks.numeric_arguments(fn)
     names = _checks.taken(fn)
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        try:
-            _checks.plain_arguments(numbers, args, kwargs)
-        except _checks.NotPlainError:
-            _checks.let_handlers_pass()
-            turned = _removed.old_order(fn, args, kwargs)
-            if turned is None:
-                raise
-            raise _checks.NotPlainError(turned) from None
+        _checks.plain_arguments(numbers, args, kwargs)
         args, kwargs = _checks.doubles(numbers, args, kwargs)
         try:
             return fn(*args, **kwargs)
@@ -228,11 +264,6 @@ def checked(fn: F) -> F:
             better = None
             if given is not None:
                 better = explain(error, fn, given=given)
-            else:
-                # with the cell by name: Python's "multiple values". The
-                # error's own text is not asked (it may be a caller's)
-                turned = _removed.old_order(fn, args, kwargs)
-                better = None if turned is None else TypeError(turned)
             if better is None:
                 _checks.name_caller(error, numbers)
                 raise

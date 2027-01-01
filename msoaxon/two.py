@@ -38,7 +38,7 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
-    _removed,
+    _namespaces,
     _solve,
     _watch,
     constants as C,
@@ -46,7 +46,7 @@ from msoaxon import (
     synaptic,
 )
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -55,7 +55,7 @@ __getattr__ = _removed.hook(__name__)
 # model: the preset keeps TwoCpt.m's channels otherwise (somatic Na, h,
 # gNa2 119 nS, E_K -90 and E_Na 69 mV, against their axon-only Na, no h,
 # E_K -106 and E_Na 55 mV), so its results are TwoCpt.m at Goldwyn's passive
-# targets, not Goldwyn's model's (PYTHON.md, "Lineage"; #162).
+# targets, not Goldwyn's model's (docs/literature.md, "Lineage"; #162).
 GOLDWYN_2019 = {"r1": 8.5, "tau_est": 0.34, "v0": -58.0, "gKHT": 0.0}
 
 # Soma input resistance of TwoCpt.m [MOhm]: the default of r1 below.
@@ -493,8 +493,8 @@ def _channels(
         h1 = h2 = 0.0
 
     # 'Active-sodium' (capital A) is how TwoCpt.m spells it, so 'active-sodium'
-    # gets no Na in this model. Kept as-is; see PYTHON.md, "Quirks kept on
-    # purpose".
+    # gets no Na in this model. Kept as-is; see docs/validation.md,
+    # "Quirks kept on purpose".
     if model_type in _common.TWO_NA_MODEL_TYPES:
         na1 = C.NA_FRAC[0] if na1 is None else na1
         if gNa2 is None:
@@ -1210,7 +1210,6 @@ def get_params(
 
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
 # can be checked against the table above.
-@_checks.renamed
 def applied_current(  # noqa: PLR0911
     t: float, V1: float, stim: str, s: _common.Stimulus
 ) -> float:
@@ -1412,7 +1411,7 @@ def warn_rest(
     _warn_if_unstable(P, node, v0)
 
 
-@_checks.no_mode
+@_checks.model
 def two_cpt(
     stim: str,
     start: float,
@@ -1711,7 +1710,7 @@ def two_cpt(
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
     _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(x0))
-    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
+    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past _checks.model
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
     until = arm = multi._first_input(stim, _decide, s, t_end, _until)

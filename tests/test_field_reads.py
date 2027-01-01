@@ -179,7 +179,6 @@ READS = {
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
     ),
-    "_dispatch.py::_removed_keyword": (TEXT, ["cell.params"]),
     "_dispatch.py::_warn_if_proximal_ais": (
         BUNDLE,
         ["mem.morph", "shape.labels"],

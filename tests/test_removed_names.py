@@ -1,9 +1,10 @@
 """The names 2.0.0 has removed (#323) are gone, and nothing reaches them.
 
-Each removed name raises AttributeError, and what replaces it works and
-warns nothing, called from outside msoaxon; no script calls a removed name.
-msoaxon._removed.REMOVED (GONE here) lists them, and the error names the
-replacement.
+Each removed name fails as any unknown name does: Python's own
+AttributeError, ImportError or TypeError, with no word of what replaced it
+(the migration guide has that). What replaces it works and warns nothing,
+called from outside msoaxon; no script calls a removed name. GONE lists
+them here, with the new name of each.
 """
 
 import ast
@@ -29,14 +30,77 @@ from msoaxon import (
     _common,
     _dispatch,
     _pages,
-    _removed,
     coincidence as co,
     initiation,
     multi,
     somatic,
     synaptic,
 )
-from msoaxon._removed import REMOVED as GONE
+
+# old name, as "module.name" -> its new name, as a user calls it
+GONE = {
+    "_dispatch.run_model": "msoaxon.run",
+    "resonance.sample_times": "resonance.impedance_times",
+    "resonance.impedance": "resonance.soma_impedance",
+    "resonance.sine_threshold": "resonance.sine_threshold_current",
+    "resonance.epsg_train": "resonance.epsg_train_events",
+    "resonance.epsg_train_threshold": (
+        "resonance.epsg_train_threshold_conductance"
+    ),
+    "resonance.scan": "resonance.best_frequency",
+    "resonance.subthreshold": "resonance.subthreshold_resonance_scan",
+    "resonance.spike_resonance": "resonance.spike_resonance_scan",
+    "resonance.epsg_resonance": "resonance.epsg_resonance_scan",
+    "threshold.binary_search": "threshold.halving_threshold",
+    "somatic.fires": "somatic.step_fires",
+    "somatic.response": "somatic.step_response",
+    "somatic.rheobase": "somatic.rheobase_current",
+    "somatic.spike_amplitude": "somatic.ap_amplitude",
+    "measure.passive_step": "measure.passive_response",
+    "measure.soma_on_grid": "measure.soma_voltage",
+    "measure.curve_summary": "measure.tuning_summary",
+    "measure.train_rin": "measure.train_resistance",
+    "initiation.find_spikes": "initiation.spike_sites",
+    "initiation.group_fractions": "initiation.site_fractions",
+    "initiation.sustained_input": "initiation.initiation_fractions",
+    "coincidence.threshold": "coincidence.coincident_threshold",
+    "coincidence.calibrate_gna2": "coincidence.calibrated_gna2",
+    "coincidence.threshold_curve": "coincidence.coincident_threshold_curve",
+    "coincidence.half_width": "coincidence.threshold_curve_width",
+    "coincidence.window": "coincidence.coincidence_window",
+    "coincidence.best_delay": "coincidence.lowest_threshold",
+    "coincidence.window_edges": "coincidence.coincidence_window_edges",
+    "coincidence.trial_spikes": "coincidence.spiking_trials",
+    "coincidence.probability_trials": "coincidence.spike_probability",
+    "coincidence.spike_height": "coincidence.axon_spike_height",
+    "coincidence.resolve_criterion": "coincidence.spike_criterion",
+    "coincidence.bilateral_probability": (
+        "coincidence.bilateral_spike_probability"
+    ),
+    "coincidence.fibre_window_trials": "coincidence.fibre_window",
+    "coincidence.itd_sweep": "coincidence.itd_tuning",
+    "coincidence.prepulse_thresholds": (
+        "coincidence.prepulse_coincident_thresholds"
+    ),
+}
+# other names 1.x's modules had, without a new function
+HELPERS = [
+    "multi.axial_current",
+    "multi.external_current",
+    "multi.bilateral_current",
+    "multi.events_current",
+    "two.event_currents",
+    "synaptic.event_currents",
+    "constants.h_open",
+    "initiation.LAG",
+    "initiation.PEAK_FRAC",
+    "initiation.PAD",
+    "initiation.STAND_OUT",
+    "initiation.SPACING",
+    "multi.Applied",
+    "multi.warn_if_unknown",
+    "msoaxon.DriftWarning",
+]
 
 SCRIPTS = pathlib.Path(__file__).parents[1] / "scripts"
 TWO, GC = Two(), Two(v0=-65.0, params={"gC": 56.4})
@@ -137,7 +201,7 @@ REPLACED = {
 }
 
 
-# the modules with a hook for the names they had
+# the modules that had such names
 STAR = (
     "_dispatch",
     "coincidence",
@@ -159,12 +223,6 @@ def resolve(name):
     if module != "msoaxon":
         module = f"msoaxon.{module}"
     return getattr(__import__(module, fromlist=[attr]), attr)
-
-
-def test_the_removed_names_are_all_listed():
-    # resonance 9, threshold 1, coincidence 15, somatic 4, measure 4,
-    # initiation 3, and msoaxon.run's old name
-    assert len(GONE) == 37
 
 
 GUIDE = pathlib.Path(__file__).parents[1] / "docs" / "migration-2.0.md"
@@ -206,8 +264,6 @@ def test_a_named_page_has_an_address_for_each_kind_of_version():
     assert _pages.named("quickstart.md") == (
         _pages.named("quickstart.md", version)
     )
-    guide = f"the migration guide, {_pages.named('migration-2.0.md')}"
-    assert guide == _removed.GUIDE
     # only a release is held to the README's pinned links
     if _pages.released() is not None:
         readme = (root / "README.md").read_text(encoding="utf-8")
@@ -223,8 +279,7 @@ def test_a_page_that_a_message_names_exists(page):
 
 
 def guide_rows() -> list[str]:
-    """The table rows of the migration guide, the one the error names."""
-    assert "docs/migration-2.0.md" in _removed.GUIDE
+    """The table rows of the migration guide."""
     text = GUIDE.read_text(encoding="utf-8")
     return [line for line in text.splitlines() if line.startswith("| `")]
 
@@ -240,11 +295,6 @@ def test_the_migration_guide_has_a_row_for_each_removed_name(old_name):
     assert any(new in row.split(" | ", 1)[1] for row in rows), old_name
 
 
-def test_each_module_with_a_removed_name_has_a_hook():
-    old = {k.split(".")[0] for k in (*GONE, *_removed.GONE)} - {"msoaxon"}
-    assert old == set(STAR)
-
-
 def test_every_removed_name_has_a_replacement_call():
     assert set(REPLACED) == set(GONE.values()) - {"msoaxon.run"}
 
@@ -257,43 +307,46 @@ def test_a_removed_names_replacement_does_not_warn(new_name):
         REPLACED[new_name](resolve(new_name))
 
 
-@pytest.mark.parametrize("old_name", GONE)
-def test_a_removed_name_is_gone_and_says_what_replaces_it(old_name):
-    module, name = old_name.rsplit(".", 1)
-    mod = __import__(f"msoaxon.{module}", fromlist=[name])
-    text = (
-        f"{old_name} was renamed in msoaxon 2.0; use {GONE[old_name]} "
-        f"(see the migration guide, {_pages.named('migration-2.0.md')})"
-    )
-    with pytest.raises(AttributeError) as error:
-        getattr(mod, name)
-    assert str(error.value) == text
-    assert not isinstance(error.value, ImportError)
-    with pytest.raises(ImportError) as error:
-        exec(f"from msoaxon.{module} import {name}", {})  # noqa: S102
-    assert str(error.value) == text
-    assert not hasattr(mod, name)
-    assert name not in dir(mod)
-    resolve(GONE[old_name])  # what replaces it
-
-
-@pytest.mark.parametrize("old_name", _removed.GONE)
-def test_a_removed_helper_says_what_became_of_it(old_name):
-    module, name = old_name.rsplit(".", 1)
-    path = "msoaxon" if module == "msoaxon" else f"msoaxon.{module}"
+def gone_as_any_unknown_name(path, name):
+    """A name a module lacks: Python's own two errors, and no hint."""
     mod = importlib.import_module(path)
-    text = f"^{re.escape(f'{old_name} {_removed.GONE[old_name]}')}"
-    with pytest.raises(AttributeError, match=text) as error:
+    text = f"module {path!r} has no attribute {name!r}"
+    with pytest.raises(AttributeError, match=f"^{re.escape(text)}$") as error:
         getattr(mod, name)
     assert not isinstance(error.value, ImportError)
-    with pytest.raises(ImportError, match=text):
+    with pytest.raises(
+        ImportError, match=f"^cannot import name {name!r} from {path!r}"
+    ):
         exec(f"from {path} import {name}", {})  # noqa: S102
     assert not hasattr(mod, name)
     assert name not in dir(mod)
+    assert "__getattr__" not in vars(mod)
 
 
-@pytest.mark.parametrize("old_name", _removed.FIELDS)
-def test_a_removed_field_says_what_replaces_it(old_name):
+@pytest.mark.parametrize("old_name", GONE)
+def test_a_removed_name_is_gone_as_any_unknown_name(old_name):
+    module, name = old_name.rsplit(".", 1)
+    gone_as_any_unknown_name(f"msoaxon.{module}", name)
+    resolve(GONE[old_name])  # what replaces it
+
+
+@pytest.mark.parametrize("old_name", HELPERS)
+def test_a_removed_helper_is_gone_as_any_unknown_name(old_name):
+    module, name = old_name.rsplit(".", 1)
+    path = "msoaxon" if module == "msoaxon" else f"msoaxon.{module}"
+    gone_as_any_unknown_name(path, name)
+
+
+@pytest.mark.parametrize(
+    "old_name",
+    [
+        "Membrane.key",
+        "Membrane.morph_key",
+        "Morphology.applied",
+        "Stimulus.t_end_local",
+    ],
+)
+def test_a_removed_field_is_gone_as_any_unknown_one(old_name):
     owner, name = old_name.split(".")
     thing = {
         "Membrane": multi.membrane(-68.0),
@@ -302,22 +355,22 @@ def test_a_removed_field_says_what_replaces_it(old_name):
             "ramp", 5.0, 8.0, 60.0, 20.0, synaptic.SynParams()
         ),
     }[owner]
-    text = f"{old_name} {_removed.FIELDS[old_name]} (see {_removed.GUIDE})"
-    with pytest.raises(AttributeError, match=f"^{re.escape(text)}$"):
-        getattr(thing, name)
+    for missing in (name, "nothing"):
+        text = f"^'{owner}' object has no attribute {missing!r}$"
+        with pytest.raises(AttributeError, match=text):
+            getattr(thing, missing)
     assert not hasattr(thing, name)
+    assert not hasattr(type(thing), name)
     # a copy is made, and pickled, without its fields at first
     assert not hasattr(copy.deepcopy(thing), name)
-    (new,) = re.findall(rf"use {owner}\.(\w+)", text) or ("",)
-    assert not new or hasattr(thing, new)
     with pytest.raises(
-        AttributeError, match=f"^'{owner}' object has no attribute 'nothing'$"
+        TypeError, match=f"unexpected keyword argument '{name}'"
     ):
-        thing.nothing  # noqa: B018
+        dataclasses.replace(thing, **{name: 1.0})
 
 
 @pytest.mark.repository("docs/migration-2.0.md")
-@pytest.mark.parametrize("old_name", _removed.GONE)
+@pytest.mark.parametrize("old_name", HELPERS)
 def test_the_migration_guide_names_each_removed_helper(old_name):
     assert f"`{old_name}" in GUIDE.read_text(encoding="utf-8")
 
@@ -326,15 +379,8 @@ def test_the_migration_guide_names_each_removed_helper(old_name):
     "name", ["find_spikes", "group_fractions", "sustained_input"]
 )
 def test_the_initiation_names_are_gone_from_the_package_too(name):
-    new = GONE[f"initiation.{name}"]
-    text = f"msoaxon.{name} was renamed in msoaxon 2.0; use {new} "
-    with pytest.raises(AttributeError, match=f"^{re.escape(text)}"):
-        getattr(msoaxon, name)
-    with pytest.raises(ImportError, match=f"^{re.escape(text)}"):
-        exec(f"from msoaxon import {name}", {})  # noqa: S102
-    assert not hasattr(msoaxon, name)
+    gone_as_any_unknown_name("msoaxon", name)
     assert name not in msoaxon.__all__
-    assert name not in dir(msoaxon)
 
 
 @pytest.mark.parametrize(
@@ -453,18 +499,6 @@ def test_the_benchmarks_counter_counts_without_a_mismatch(monkeypatch):
     assert stats["mismatches"] == 0
 
 
-@pytest.mark.parametrize("module", STAR)
-def test_the_hook_adds_nothing_to_a_star_import(module):
-    # `from msoaxon.x import *` gives the names it gave before the hook:
-    # neither the hook nor what typing it needs
-    names: dict[str, object] = {}
-    exec(f"from msoaxon.{module} import *", names)  # noqa: S102
-    assert "NoReturn" not in names
-    hook = vars(importlib.import_module(f"msoaxon.{module}"))["__getattr__"]
-    assert not [n for n, v in names.items() if v is hook]
-    assert hook.__module__ == "msoaxon._removed"
-
-
 def test_a_replacement_warns_nothing_in_a_pools_worker():
     new = resolve("threshold.halving_threshold")
     with msoaxon.process_pool(1) as pool:  # one worker, so it has the filter
@@ -500,11 +534,6 @@ def test_the_pages_do_not_say_an_old_name_still_works():
 
 # --- a removed field of a run's stimulus, by every way to it (#438) -----------
 
-T_END_LOCAL = (
-    "Stimulus.t_end_local was removed in msoaxon 2.0; nothing replaces it: "
-    f"msoaxon-core computes it (see {_removed.GUIDE})"
-)
-
 
 def ramp():
     return _common.stimulus("ramp", 5.0, 8.0, 60.0, 20.0, synaptic.SynParams())
@@ -522,37 +551,18 @@ def as_before_the_removal():
     [lambda s: pickle.loads(pickle.dumps(s)), copy.copy, copy.deepcopy],  # noqa: S301
     ids=["pickle", "copy", "deepcopy"],
 )
-def test_an_old_stimulus_loads_without_the_removed_field(load):
+def test_an_old_stimulus_loads_with_the_fields_that_stay(load):
+    # the removed field stays on the object, where nothing reads it
     new = load(as_before_the_removal())
-    assert "t_end_local" not in vars(new) and "t_end_local" not in dir(new)
-    with pytest.raises(AttributeError, match=f"^{re.escape(T_END_LOCAL)}$"):
-        new.t_end_local  # noqa: B018
-    assert not hasattr(new, "t_end_local")
-    # the fields that stay are what they were
     now = ramp()
-    assert list(vars(new)) == list(vars(now))
+    assert [k for k in vars(new) if k != "t_end_local"] == list(vars(now))
     assert (new.start, new.stop, new.I, new.t_end, new.slope, new.t_top) == (
         (now.start, now.stop, now.I, now.t_end, now.slope, now.t_top)
     )
-
-
-def test_the_class_says_what_became_of_the_field():
-    with pytest.raises(AttributeError, match=f"^{re.escape(T_END_LOCAL)}$"):
-        _common.Stimulus.t_end_local  # noqa: B018
     assert not hasattr(_common.Stimulus, "t_end_local")
-    assert "t_end_local" not in dir(_common.Stimulus)
     assert "t_end_local" not in {
         f.name for f in dataclasses.fields(_common.Stimulus)
     }
-    with pytest.raises(
-        AttributeError, match="^type object 'Stimulus' has no attribute 'no'$"
-    ):
-        _common.Stimulus.no  # noqa: B018
-
-
-def test_the_constructor_refuses_the_field_by_name():
-    with pytest.raises(TypeError, match=f"^{re.escape(T_END_LOCAL)}$"):
-        _common.Stimulus(**vars(ramp()), t_end_local=13.0)
 
 
 def test_no_field_takes_the_removed_fields_position():
@@ -563,17 +573,11 @@ def test_no_field_takes_the_removed_fields_position():
     made = _common.Stimulus(*values[:13], two_pi_f=1.5, events=None)
     assert (made.t_top, made.two_pi_f, made.events) == (now.t_top, 1.5, None)
     for more in ([13.0], [13.0, 100.0], [13.0, 100.0, None]):
-        text = (
-            f"Stimulus() takes 13 arguments by position, got {13 + len(more)}:"
-            f" the 14th was t_end_local, and {T_END_LOCAL}. Give the fields "
-            "after it by name"
-        )
-        with pytest.raises(TypeError, match=f"^{re.escape(text)}$"):
+        with pytest.raises(TypeError, match="positional arguments but"):
             _common.Stimulus(*values[:13], *more)
 
 
 def test_the_constructors_signature_is_its_fields():
-    """The metaclass's __call__ takes anything; the signature must not."""
     sig = inspect.signature(_common.Stimulus)
     fields = dataclasses.fields(_common.Stimulus)
     assert list(sig.parameters) == [f.name for f in fields]

@@ -49,14 +49,14 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
-    _removed,
+    _namespaces,
     _solve,
     _watch,
     constants as C,
     synaptic,
 )
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
 
 N = C.N_CPT
 
@@ -315,10 +315,6 @@ class _Bundle:
     def __post_init__(self) -> None:
         """Takes read-only copies of the arrays."""
         _freeze(self)
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what became of a field 1.x had (msoaxon._removed)."""
-        _removed.field(self, name)
 
     def __getstate__(self) -> Any:
         """Returns what a copy or a pickle keeps: not _contents' result."""
@@ -700,8 +696,8 @@ def _own_array(name: str, value: Any) -> np.ndarray:
 
     Raises:
         TypeError: If an index array does not hold integers, or another one
-            does not hold float64: 1.x computed with float32 or integer
-            densities in their own type, and 2.0 would in double (#322).
+            does not hold float64: float32 or integer densities would
+            be computed with in double, not in their own type (#322).
     """
     a = _array_of(name, value)
     return _fixed(a, np.int64) if name in _INDICES else _fixed(a)
@@ -3860,7 +3856,7 @@ def _membrane_for(mem: Any, shape: Any, morph: Any) -> Any:
     return mem
 
 
-@_checks.no_mode
+@_checks.model
 def mso_axon(
     stim: str,
     start: float,
@@ -4075,7 +4071,7 @@ def mso_axon(
     # the whole input is what the arguments say, as one at the soma is
     site = 1 if whole else input_node
     _common.warn_stimulus("multi", stim, start, stop, syn, site, share)
-    # frame 1 is no_mode's wrapper, 2 the caller
+    # frame 1 is _checks.model's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):
         _warn_not_at_rest(v0, mem, morph)

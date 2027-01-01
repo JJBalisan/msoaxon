@@ -237,14 +237,15 @@ jobs:
   #     one that does not exist yet is made WITHOUT protection on first use;
   #  2. `preflight` checks BOTH packages whole before either is uploaded, so
   #     a crate without its msoaxon is unlikely (not impossible: PyPI can
-  #     still refuse msoaxon after the crate is out; docs/rust.md);
+  #     still refuse msoaxon after the crate is out; docs/releasing.md);
   #  3. each upload job's environment requires a reviewer: it waits for the
   #     maintainer's approval before its first step;
   #  4. its first step reads the environment's rules and fails unless the one
   #     required reviewer is the repository's owner and administrators cannot
   #     bypass it, so an environment left unprotected uploads nothing.
   # Both upload exactly the files `preflight` hashed. The steps to set it up
-  # and what to do after a partial upload are in docs/rust.md ("On PyPI").
+  # and what to do after a partial upload are in docs/releasing.md ("On
+  # PyPI").
   preflight:
     if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
     needs: [build, macos, sdist, release]

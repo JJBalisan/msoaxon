@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from msoaxon import _checks, _removed, _watch
+from msoaxon import _checks, _namespaces, _watch
 
 N_CPT = 45  # 1 soma, 2 AIS, 21 internodes, 21 nodes
 V_REST_REF = -68.0  # resting potential used to compute the fractions [mV]
@@ -855,4 +855,4 @@ for _a in [v for v in list(globals().values()) if isinstance(v, np.ndarray)]:
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

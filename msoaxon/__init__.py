@@ -28,9 +28,7 @@ https://github.com/JJBalisan/msoaxon, in the folder docs: at the tag of a
 released version, and on the branch main for a development version.
 """
 
-from typing import NoReturn as _NoReturn
-
-from msoaxon import _removed, _watch
+from msoaxon import _watch
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
@@ -78,12 +76,3 @@ __all__ = [
     "run",
     "two_cpt",
 ]
-
-
-def __getattr__(name: str) -> _NoReturn:
-    """Says what became of a name 1.x had here.
-
-    DriftWarning, whose filter 1.x told users to add, and the initiation
-    names it exported (msoaxon._removed).
-    """
-    _removed.attribute(__name__, name)

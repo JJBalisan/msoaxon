@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks, _removed, _watch
+from msoaxon import _checks, _namespaces, _watch
 
 EPSG_TAU = (
     0.1,
@@ -266,7 +266,7 @@ class Inhibition:
         """Refuses True or False as one of its numbers (#431).
 
         Of an Inhibition itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is Inhibition:
             _checks.plain_fields(self)
@@ -306,7 +306,7 @@ class Fixed:
 
         An Event itself is checked here as it is now (it may have been
         changed since it was made). An event of a class of the caller's
-        is used as in 1.x; Fixed.of() converts it.
+        is used unchecked; Fixed.of() converts it.
 
         Raises:
             ValueError: If amp is not finite.
@@ -360,7 +360,7 @@ class PairSource:
         """Refuses True or False as one of its numbers (#431).
 
         Of a PairSource itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is PairSource:
             _checks.plain_fields(self)
@@ -372,7 +372,7 @@ class PairSource:
         The pre-pulses and the time constants of a PairSource itself are
         checked again here, and its Inhibition if that is an Inhibition
         itself: a field may have changed since the source was made. An
-        object of a class of the caller's is used as in 1.x;
+        object of a class of the caller's is used unchecked;
         PairSource.of() converts it.
 
         Raises:
@@ -1098,7 +1098,6 @@ class DefaultTEnd(float):
 
 
 @_checks.input_class
-@_removed.renamed_inputs
 @dataclasses.dataclass
 class SynParams:
     """Stand-in for the MATLAB `Syn` struct.
@@ -1137,6 +1136,33 @@ class SynParams:
     events: tuple[Event, ...] = ()  # the "Events" stimulus (see Event)
 
     of = _checks.of
+
+    # no attributes (_checks.OLD_FIELDS), also of a derived class's object:
+    # one set there would never be read
+    freq = _checks.NoAttribute()
+    f = _checks.NoAttribute()
+
+    def __setstate__(self, state: Any) -> None:
+        """Loads a pickle or a copy, also one that msoaxon 1.x wrote.
+
+        There syn_freq was freq and sine_freq was f: left under those
+        names, the two would load as the defaults, in silence.
+        """
+        # (fields, slots) for a derived class that has __slots__
+        fields, slots = state if type(state) is tuple else (state, None)
+        fields = dict(fields or {})
+        for after, before in _checks.OLD_FIELDS["SynParams"].items():
+            if before in fields:
+                value = fields.pop(before)
+                if after in fields and fields[after] != value:
+                    raise ValueError(
+                        f"Conflicting values for {before!r} and {after!r} "
+                        "in a SynParams pickle."
+                    )
+                fields.setdefault(after, value)
+        vars(self).update(fields)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
 
     def __post_init__(self) -> None:
         """Checks the EPSG kinetics (check_epsg_tau).
@@ -1254,9 +1280,9 @@ def _own_copy(syn: SynParams) -> SynParams:
     return _checks.own_copy(syn)
 
 
-def _field_1x(syn: Any, name: str) -> Any:
-    """Reads a field of a syn of a class of the caller's: as in 1.x."""
-    return _checks.field_1x(SynParams, syn, name)
+def _field(syn: Any, name: str) -> Any:
+    """Reads a field of a syn of a class of the caller's (_checks.field)."""
+    return _checks.field(SynParams, syn, name)
 
 
 def _epsg_tau_1x(epsg_tau: Any) -> None:
@@ -1432,7 +1458,7 @@ def _one_blas_thread() -> Iterator[Callable[[], bool]]:
 
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
-    given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
+    given = {f"syn.{k}": _field(syn, k) for k in ("t_end", "syn_freq", "gE")}
     _checks.number_1x(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
@@ -1586,4 +1612,4 @@ def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

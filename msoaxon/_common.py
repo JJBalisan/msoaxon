@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _bisect, _checks, _removed, _solve, constants as C, synaptic
+from msoaxon import _bisect, _checks, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -142,7 +142,7 @@ MULTI_MODEL_TYPES = tuple(
     name for name in MODEL_TYPES if name != "Active-sodium"
 )
 # those in which a Two has axonal Na: not 'active-sodium', as TwoCpt.m spells
-# its own 'Active-sodium' (PYTHON.md, "Quirks kept on purpose")
+# its own 'Active-sodium' (docs/validation.md, "Quirks kept on purpose")
 TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 
 # The analysis defaults (coincidence, threshold and somatic import them under
@@ -150,7 +150,7 @@ TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 # and the spike criterion, a compartment's rise above the soma [mV] (somatic
 # keeps its own longer run). The rise is node minus soma at the same instant,
 # so at a rebalanced rest other than -68 mV it includes the compartments'
-# resting offset (PYTHON.md, "Spike criterion"; #135).
+# resting offset (docs/spike-criterion.md, "Spike criterion"; #135).
 START = 5.0
 T_END = 20.0
 FACTOR = 10.0
@@ -399,8 +399,7 @@ def check_stimulus(
         except ValueError as error:
             _checks.let_handlers_pass()
             raise _checks.fault(ValueError, str(error), "amp", where) from None
-    # (the fields of a syn of a class of the caller's: as in 1.x)
-    read = getattr if own else synaptic._field_1x
+    read = getattr if own else synaptic._field
     (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": read(syn, name) for name in fields}
     )
@@ -1203,11 +1202,14 @@ def short_input_is_error() -> bool:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Stimulus(metaclass=_removed.Fields):
+class Stimulus:
     """The stimulus settings of one run (what TwoCpt.m stored on P).
 
     eq=False keeps identity equality and hashing, so the ndarray fields
     never reach a generated __eq__.
+
+    A pickle of an older msoaxon may hold one attribute more, t_end_local.
+    It loads, and the attribute stays on the object: nothing reads it.
 
     Attributes:
         start: Stimulus start [ms].
@@ -1255,19 +1257,9 @@ class Stimulus(metaclass=_removed.Fields):
     inv_peak: float | None = None
     slope: float | None = None
     t_top: float | None = None
-    # by name only: t_end_local was the 14th until 2.0.0, and an old call
-    # by position must not give its value to two_pi_f (_removed.POSITIONAL)
-    _: dataclasses.KW_ONLY
+    _: dataclasses.KW_ONLY  # the two below are given by name
     two_pi_f: float | None = None
     events: dict[str, np.ndarray] | None = None
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what became of a removed field (msoaxon._removed)."""
-        _removed.field(self, name)
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Loads a pickle or copy, without a field that was removed."""
-        _removed.kept(self, state)
 
 
 def stimulus(
