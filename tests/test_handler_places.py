@@ -713,6 +713,18 @@ def _trains_tour():
         trains.load(path)
 
 
+def _swc_tour():
+    """Makes a cell from an SWC file: a soma and one piece of an axon."""
+    msoaxon._cell.built.cache_clear()  # a cell that was built is kept
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "cell.swc")
+        rows = ("1 1 0 0 0 10 -1", "2 2 10 0 0 1 1", "3 2 60 0 0 1 2")
+        path.write_text("\n".join(rows), encoding="utf-8")
+        msoaxon.Cell.from_swc(
+            path, Ra=150.0, cm=1.0, g_pas=5e-5, e_pas=-68.0, v0=-68.0
+        )
+
+
 def _version_tour():
     """Asks a git that is not there about a folder with a .git in it.
 
@@ -792,6 +804,7 @@ TOURS |= {
     ),
     # _cell._dense, which names the entry that a rule is in
     "a cell of sections": _cell_tour,
+    "a cell from an SWC file": _swc_tour,
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),
