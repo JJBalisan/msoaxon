@@ -64,8 +64,8 @@ def test_a_train_at_one_rate_reaches_the_steady_level(freq_hz, u):
     assert steady < G
 
 
-@pytest.mark.parametrize(("pause_ms", "published"), [(25.0, 0.63), (75.0, 0.95)])
-def test_the_recovery_brughera_2021_states(pause_ms, published):
+@pytest.mark.parametrize(("pause_ms", "stated"), [(25.0, 0.63), (75.0, 0.95)])
+def test_the_recovery_brughera_2021_states(pause_ms, stated):
     # Brughera et al 2021, Methods, "Model SBCs": "This 25-ms time
     # constant of exponential recovery yields 63% recovery at 25 ms, and
     # 95% recovery at 75 ms." With their u of the inputs to a bushy cell.
@@ -76,7 +76,7 @@ def test_the_recovery_brughera_2021_states(pause_ms, published):
     lost = first * u  # what the first event took
     recovered = 1 - (first - second) / lost
     # the model gives 0.6321 and 0.9502: 0.34 % and 0.02 % from the paper
-    assert recovered == pytest.approx(published, rel=0.05)
+    assert recovered == pytest.approx(stated, rel=0.05)
     assert recovered == pytest.approx(-math.expm1(-pause_ms / 25.0), rel=1e-12)
 
 
@@ -87,9 +87,9 @@ def test_a_pause_brings_the_input_back():
     after = {}
     for pause_ms in (25.0, 100.0, 2000.0):
         times = [*train, train[-1] + pause_ms]
-        after[pause_ms] = peaks(
-            trains.tiring_events(times, G, U, RECOVERY_MS)
-        )[-1]
+        after[pause_ms] = peaks(trains.tiring_events(times, G, U, RECOVERY_MS))[
+            -1
+        ]
     assert tired < after[25.0] < after[100.0] < after[2000.0] <= G
     assert after[2000.0] == pytest.approx(G, rel=1e-12)
     # one recovery time constant closes 1 - 1/e of the gap to the full

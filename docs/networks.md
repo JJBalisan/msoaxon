@@ -80,6 +80,72 @@ starts with `=`, `+`, `-` or `@` as a formula. msoaxon does not change such
 a name. Take care before you open a CSV file from someone else in a
 spreadsheet.
 
+## Inputs that tire
+
+A synapse that is used often gets weaker for a while. This is short-term
+depression. `trains.tiring_events` turns the spike times of one input into
+events whose peaks follow it:
+
+- The first event has the full peak `g`.
+- Each event uses the part `u` of the strength that is there.
+- Between events the strength comes back, with the time constant
+  `recovery_ms`.
+
+```python
+import msoaxon
+from msoaxon import Two, trains
+
+fibre = trains.Train("fibre", "input", [5.0, 7.5, 10.0, 12.5, 15.0, 65.0])
+events = trains.tiring_events(fibre.times_ms, g=120.0, u=0.15, recovery_ms=25.0)
+print([round(event.g, 1) for event in events])
+
+syn = msoaxon.SynParams(t_end=70.0, events=events)
+t, x = msoaxon.run(Two(), "Events", 0, 0, 1.0, 70, syn=syn)
+print([round(s, 1) for s in trains.crossing_times(t, x, site=2)])
+```
+
+```text
+[120.0, 103.7, 91.2, 81.6, 74.1, 112.3]
+[5.3, 7.8, 10.4, 65.3]
+```
+
+The fourth and the fifth event are too weak to make a spike. After a rest
+of 50 ms the input is nearly back, and the cell fires again. Without
+tiring, the same six events of 120 nS give six spikes. The 120 nS is made
+up to show this. It is not a measured value.
+
+The rule is the synapse with one exponential recovery of Rudnicki and
+Hemmert 2017 ([doi:10.3389/fncom.2017.00016](https://doi.org/10.3389/fncom.2017.00016),
+equation 2). Events that are `dt` ms apart settle at the peak
+`g * (1 - e) / (1 - (1 - u) * e)`, with `e = exp(-dt / recovery_ms)`.
+
+`u` and `recovery_ms` have no default. These are published values:
+
+| Where | `u` | `recovery_ms` | Source |
+|---|---|---|---|
+| Inputs of a model MSO neuron, 36 nS when rested | 0.15 | 25 | Brughera et al 2021, Table 1 |
+| Inputs of a model bushy cell | 0.5 | 25 | Brughera et al 2021, Table 1 |
+| Inputs of a model bushy cell | several | 90 | Rudnicki and Hemmert 2017 |
+
+Brughera et al 2021 is
+[doi:10.1007/s10162-021-00797-0](https://doi.org/10.1007/s10162-021-00797-0).
+
+What to know:
+
+- **One call is one input.** Fibres do not tire each other. Call
+  `tiring_events` once for each fibre and join the results.
+- **The result is plain events.** Every place that takes events takes
+  them: the "Events" stimulus, and a chain's own events
+  (`Chain(cells, links, inputs={"first": events})`). The run does not know
+  that the input tired.
+- **A link does not tire.** A `Link` gives every spike the same
+  `strength`. To let a fibre tire in a chain, give its events to the cell
+  as `inputs`, and leave out the link.
+- **The order of the times does not matter.** The input tires in the order
+  of time. Each event keeps its place in the result.
+- **Only this one rule is here.** There is no second, slow recovery, no
+  facilitation and no chance in the release.
+
 ## A chain of cells
 
 A `Chain` runs cells that drive each other in one direction. Its members

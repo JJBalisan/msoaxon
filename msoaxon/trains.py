@@ -26,6 +26,7 @@ as a formula.
 import csv
 import dataclasses
 import io
+import math
 import os
 import pathlib
 import re
@@ -35,7 +36,7 @@ from typing import Any
 import numpy as np
 from scipy import optimize
 
-from msoaxon import _checks, _common, _parts, spiking
+from msoaxon import _checks, _common, _parts, spiking, synaptic
 from msoaxon._namespaces import register as _register
 
 _register(__name__)  # batch_part saves a Train
@@ -208,6 +209,111 @@ def crossing_times(
     return tuple(
         _crossing(t, rise, i)
         for i in spiking.spike_indices(soma, axon, criterion)
+    )
+
+
+def _tiring_times(values: Any) -> np.ndarray:
+    """Returns the times of tiring_events [ms]: finite and 0 or more."""
+    _checks.only_plain("times_ms", values, "tiring_events")
+    array = np.asarray(values, dtype=float)
+    if array.ndim != 1:
+        raise ValueError(
+            f"times_ms must be one-dimensional, got shape {array.shape}"
+        )
+    _checks.all_finite("times_ms", array, "tiring_events")
+    if np.any(array < 0):
+        raise ValueError(
+            f"times_ms must be 0 or more, got {float(array[array < 0][0])!r}"
+        )
+    return array
+
+
+def tiring_events(
+    times_ms: Any,
+    g: float,
+    u: float,
+    recovery_ms: float,
+    node: int = 1,
+    tau: tuple[float, float] = synaptic.EPSG_TAU,
+    e_rev: float = 0.0,
+) -> tuple[synaptic.Event, ...]:
+    """Returns the events of one input that tires: short-term depression.
+
+    An input that is used often gets weaker, and comes back when it
+    rests. The rule is the synapse with one exponential recovery of
+    Rudnicki and Hemmert 2017 (their equation 2,
+    https://doi.org/10.3389/fncom.2017.00016): the input holds a share
+    of its full strength, 1 when it is rested. Each event has the peak
+    g times the share, and then uses the part u of the share. Between
+    events, what is missing from 1 shrinks with the time constant
+    recovery_ms. So the first event has the peak g, and events dt ms
+    apart settle at g * (1 - e) / (1 - (1 - u) * e), with
+    e = exp(-dt / recovery_ms).
+
+    The times are those of ONE input, such as one fibre's Train.times_ms.
+    Fibres do not tire each other: call this once for each, and join
+    the events. The events are plain msoaxon.Event objects, for the
+    "Events" stimulus, a Chain's `inputs` and every other place that
+    takes events; nothing in the run knows that they tired.
+
+    u and recovery_ms have no default. Brughera et al 2021
+    (https://doi.org/10.1007/s10162-021-00797-0, Table 1) use this rule
+    with u = 0.15 and 25 ms for the inputs of their model MSO neuron
+    (36 nS when rested), and u = 0.5 and 25 ms for the inputs of their
+    model bushy cells. Rudnicki and Hemmert use 90 ms and several u.
+
+    Args:
+        times_ms: The onsets of the input's events [ms], each 0 or more,
+            in any order.
+        g: The peak conductance of a rested input [nS], 0 or more.
+        u: The part of its strength that the input uses at each event,
+            from 0 (it never tires) to 1 (no unit).
+        recovery_ms: The time constant with which the input comes back
+            [ms], above 0.
+        node: The compartment the events enter, 1-indexed, as Event.node.
+        tau: The (rise, decay) time constants of each event [ms].
+        e_rev: The reversal potential of each event [mV].
+
+    Returns:
+        One Event for each time, in the order of times_ms. The input
+        tires in the order of time, whatever the order given; events at
+        one time tire each other in the order given, with no recovery
+        between them.
+
+    Raises:
+        ValueError: If a time is negative or not finite, times_ms is not
+            one-dimensional, g is negative, u is not from 0 to 1,
+            recovery_ms is not above 0, one of them or e_rev is not
+            finite, node is not a whole number, or tau is not
+            0 < rise < decay.
+        TypeError: For True, False or text in the place of a number.
+    """
+    where = "tiring_events"
+    times = _tiring_times(times_ms)
+    _checks.finite(where, g=g, u=u, recovery_ms=recovery_ms, e_rev=e_rev)
+    g, u, recovery_ms = float(g), float(u), float(recovery_ms)
+    if g < 0:
+        raise ValueError(f"g must be 0 or more, got {g!r}")
+    if not 0 <= u <= 1:
+        raise ValueError(f"u must be from 0 to 1, got {u!r}")
+    if recovery_ms <= 0:
+        raise ValueError(f"recovery_ms must be above 0, got {recovery_ms!r}")
+    node = _checks.whole("node", node, where)
+    tau = synaptic._pair("tau", tau)
+    _checks.check_tau("tau", tau)
+    e_rev = float(e_rev)
+    peaks = [0.0] * len(times)
+    share, last = 1.0, 0.0  # the share of g that is there, and the last time
+    for i in np.argsort(times, kind="stable").tolist():
+        t = float(times[i])
+        # what is missing from 1 shrinks; nothing is missing at the start
+        share = 1.0 - (1.0 - share) * math.exp((last - t) / recovery_ms)
+        peaks[i] = g * share
+        share *= 1.0 - u
+        last = t
+    return tuple(
+        synaptic.Event(float(t), node, peak, tau, e_rev)
+        for t, peak in zip(times.tolist(), peaks, strict=True)
     )
 
 
