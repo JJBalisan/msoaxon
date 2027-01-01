@@ -1,10 +1,12 @@
 """A population of cells with shared input fibres (#633)."""
 
+import pickle
+
 import pytest
 import test_trains
 
 import msoaxon
-from msoaxon import Event, Multi, Two, chains, populations, trains
+from msoaxon import Event, Multi, Two, _parallel, chains, populations, trains
 
 T_END = 30.0
 # Test inputs, not measured values. Two fibres of 60 nS that fire together
@@ -210,3 +212,126 @@ def seed_of(cell, seed):
 @pytest.mark.repository("docs/")
 def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
     test_trains.check_examples("A population of cells", tmp_path, monkeypatch)
+
+
+# The findings of the review of #633.
+
+
+def test_a_train_among_the_cells_is_refused_at_once():
+    with pytest.raises(TypeError, match="Multi or Two"):
+        populations.Population(
+            {"a": Two(), "x": trains.Train("x", "y", [1.0])},
+            {"a": "left", "x": "left"},
+            [],
+            [],
+        )
+
+
+def given(cell, value=None):
+    return value
+
+
+def test_rates_are_saved_in_a_batch_part(tmp_path):
+    rates = populations.Population(
+        {"a": Two()}, {"a": "left"}, [LEFT], [link("left 1", "a", 120.0)]
+    ).run(10.0, workers=1)
+    assert rates.summed == {"left": 100.0}
+    msoaxon.batch_part(given, [Two()], tmp_path, 0, 1, workers=1, value=rates)
+    (row,) = msoaxon.join_batch(tmp_path)
+    assert type(row["value"]) is populations.Rates
+    assert row["value"] == rates
+
+
+def sent(population, monkeypatch, t_end=T_END):
+    """The tasks that a run of the population sends to its workers."""
+    seen = []
+
+    def keep(fn, tasks, workers=None, executor=None):
+        seen.extend(tasks)
+        return [fn(task) for task in seen]
+
+    monkeypatch.setattr(_parallel, "map_tasks", keep)
+    return population.run(t_end), seen
+
+
+def test_a_task_carries_the_events_of_its_own_cell_only(monkeypatch):
+    population = eight_cells()
+    before = population.run(T_END, workers=1)
+    result, tasks = sent(population, monkeypatch)
+    assert result == before
+    own = population.inputs(T_END)
+    assert len(tasks) == 8
+    for (name, events), task in zip(own.items(), tasks, strict=True):
+        assert task[1] is population.cells[name]
+        held = [
+            v
+            for v in task[3].values()
+            if isinstance(v, tuple | list | dict) and len(v)
+        ]
+        assert held == [events]
+
+
+def test_what_is_sent_grows_with_the_cells_and_not_with_their_square(
+    monkeypatch,
+):
+    def size(n):
+        cells = {f"c{i}": Two(model_type="passive") for i in range(n)}
+        fibres = [trains.Train(f"f{i}", "in", [1.0, 2.0]) for i in range(n)]
+        links = [link(f"f{i}", f"c{i}", 1.0) for i in range(n)]
+        population = populations.Population(
+            cells, dict.fromkeys(cells, "left"), fibres, links
+        )
+        return sum(
+            len(pickle.dumps(t)) for t in sent(population, monkeypatch)[1]
+        )
+
+    small, large = size(4), size(40)
+    assert large < 12 * small  # ten times the cells; their square is 100
+
+
+def test_a_very_short_run_has_a_rate_and_no_error():
+    population = populations.Population({"a": Two()}, {"a": "left"}, [], [])
+    assert population.run(1e-322, workers=1).summed == {"left": 0.0}
+
+
+def test_a_link_from_an_unknown_source_is_not_called_a_link_between_cells():
+    with pytest.raises(ValueError, match="'left 9'") as caught:
+        populations.Population(
+            {"a": Two()}, {"a": "left"}, [LEFT], [link("left 9", "a")]
+        )
+    assert "act on each other" not in str(caught.value)
+    assert "no fibre" in str(caught.value)
+
+
+def test_a_site_that_a_cell_does_not_have_is_refused_at_once():
+    silent = trains.Train("s", "fibres")
+    with pytest.raises(ValueError, match="site"):
+        populations.Population(
+            {"a": Two()}, {"a": "left"}, [silent], [link("s", "a", site=46)]
+        )
+
+
+def test_the_criterion_of_a_run_is_the_one_given():
+    population = populations.Population(
+        {"a": Multi()}, {"a": "left"}, [LEFT], [link("left 1", "a", 120.0)]
+    )
+    events = population.inputs(T_END)["a"]
+    syn = msoaxon.SynParams(t_end=T_END, events=events)
+    t, x = msoaxon.run(Multi(), "Events", 0.0, 0.0, 1.0, T_END, syn=syn)
+    usual = trains.crossing_times(t, x, 3)
+    high = trains.crossing_times(t, x, 3, criterion=25.0)
+    assert len(usual) == 3
+    assert high != usual  # the crossings of 25 mV come later, or not at all
+    result = population.run(T_END, criterion=25.0, workers=1)
+    assert result.spikes == (trains.Train("a", "left", high),)
+    assert population.run(T_END, workers=1).spikes[0].times_ms == usual
+
+
+def test_fibres_that_all_fire_after_the_run_warn():
+    late = trains.Train("late", "fibres", [5000.0])  # 5 ms, given in µs
+    population = populations.Population(
+        {"a": Two()}, {"a": "left"}, [late], [link("late", "a")]
+    )
+    with pytest.warns(msoaxon.StimulusWarning, match="after the end"):
+        result = population.run(10.0, workers=1)
+    assert result.summed == {"left": 0.0}
