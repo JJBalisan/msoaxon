@@ -11,6 +11,8 @@
 pub mod channel;
 pub mod consts;
 pub mod core;
+// the general cell's equations (#616): private, and not yet run
+mod general;
 pub mod half_width;
 pub mod initiation;
 pub mod integrate;

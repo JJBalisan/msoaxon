@@ -469,7 +469,6 @@ impl Gate {
     }
 
     /// (x_inf(V) - x) / tau(V) for each voltage of `v` and gate of `x`.
-    #[allow(dead_code)] // the general cell's equations are its user (#616)
     pub(crate) fn rates(&self, v: &[f64], x: &[f64], c: &mut Columns, out: &mut [f64]) {
         self.curves(v, c);
         let curves = c.inf.iter().zip(&c.tau);
