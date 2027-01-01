@@ -362,10 +362,11 @@ def _density(where: str, density: Any, n: int) -> tuple[np.ndarray, np.ndarray]:
 def _own(version: Any, where: str) -> _channel_file.Version:
     """A version of a file, checked again, in a copy of this module's.
 
-    A loaded file can be changed: its gates are plain dicts. So a version
-    goes through its file's own checks once more, as the object that the
-    file had, and the cell computes with what comes out of them. A change
-    of the file after that changes nothing of the cell.
+    A loaded file refuses a change, but dict's own methods still reach
+    its mappings, and a version can be made by hand. So a version goes
+    through its file's own checks once more, as the object that the file
+    had, and the cell computes with what comes out of them. A change of
+    the file after that changes nothing of the cell.
 
     Raises:
         _channel_file.ChannelFileError: With `where` and the field, for a

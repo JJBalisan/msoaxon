@@ -17,10 +17,12 @@ fraction, the paper the numbers are from and the licence of the file.
 
 A file that is not as the format says is refused with a ChannelFileError,
 which is a ValueError. Its message names the file and the place in it, as
-"kx.json: versions.fit.gates.n.inf.slope_mv: must be from ...".
+"kx.json: versions.fit.gates.n.inf.slope_mv: must be between ...".
 
 A Channel is plain data: two are equal when their content is, they can be
-keys of a dict, and they can be pickled.
+keys of a dict, and they can be pickled. It cannot be changed, and neither
+can a mapping inside it: each is a dict that refuses a change. For another
+channel, load another file or use dataclasses.replace.
 """
 
 import os
@@ -35,7 +37,7 @@ ChannelFileError = _channel_file.ChannelFileError
 __all__ = ["Channel", "ChannelFileError", "get", "load", "names"]
 
 
-def load(path: str | os.PathLike) -> Channel:
+def load(path: str | os.PathLike[str]) -> Channel:
     """Reads and checks a channel file of your own.
 
     Args:

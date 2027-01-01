@@ -1,7 +1,7 @@
 """Channel files: one ion channel's gates and open fraction, as data (#612).
 
-Private: no name here is public before the general cell is (#622), and the
-models do not read these files yet. A file is strict JSON, one channel:
+Private, but for Channel and ChannelFileError, which msoaxon.channels
+hands out (#622). A file is strict JSON, one channel:
 
     format, version   "msoaxon-channel" and 1
     name, ion         ion is na or k (the cell has the reversal potential),
@@ -89,6 +89,7 @@ Left out, each for the reason given:
 
 import dataclasses
 import json
+import os
 import pathlib
 import re
 from collections.abc import Mapping, Sequence
@@ -436,12 +437,38 @@ def _limits(gate: "Gate", where: str) -> None:
         )
 
 
-def _frozen(x: Any) -> Any:
-    """Plain data that can be hashed: dicts and lists as tuples."""
+class Fixed(dict):
+    """A dict that cannot be changed: each mapping inside a Channel.
+
+    It is a dict for a reader: equal to the dict of the same items, and
+    as fast. Its hash is that of its items, in any order. Only dict's own
+    methods, called on the class, get past it (dict.__setitem__).
+    """
+
+    __slots__ = ()
+
+    def _refuse(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise TypeError(
+            "a channel cannot be changed: load another file, or make "
+            "another with dataclasses.replace"
+        )
+
+    __setitem__ = __delitem__ = __ior__ = _refuse
+    clear = pop = popitem = setdefault = update = _refuse
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def __reduce__(self) -> tuple:
+        return type(self), (dict(self),)
+
+
+def _fixed(x: Any) -> Any:
+    """Returns x with each mapping as a Fixed and each list as a tuple."""
     if isinstance(x, Mapping):
-        return tuple(sorted((key, _frozen(value)) for key, value in x.items()))
+        return Fixed({key: _fixed(item) for key, item in x.items()})
     if isinstance(x, list | tuple):
-        return tuple(_frozen(value) for value in x)
+        return tuple(_fixed(item) for item in x)
     return x
 
 
@@ -452,6 +479,11 @@ class Gate:
     mode: str
     parts: Mapping[str, Any]
     scale: Mapping[str, Any] | None
+
+    def __post_init__(self) -> None:
+        """Keeps the fields as the gate's own, which cannot be changed."""
+        object.__setattr__(self, "parts", _fixed(self.parts))
+        object.__setattr__(self, "scale", _fixed(self.scale))
 
     def _rates(self, v: np.ndarray | float) -> tuple:
         p = self.parts
@@ -488,6 +520,11 @@ class Version:
     terms: tuple[tuple[float, tuple[tuple[str, int], ...]], ...]
     note: str
 
+    def __post_init__(self) -> None:
+        """Keeps the gates and terms as its own, which cannot be changed."""
+        object.__setattr__(self, "gates", _fixed(self.gates))
+        object.__setattr__(self, "terms", _fixed(self.terms))
+
     def open(self, gates: Mapping[str, Any]) -> np.ndarray | float:
         """Returns the open fraction for the gates' values, by name."""
         total = None
@@ -501,7 +538,13 @@ class Version:
 
 @dataclasses.dataclass(frozen=True)
 class Channel:
-    """A channel file's content, checked."""
+    """A channel file's content, checked.
+
+    It cannot be changed, and neither can what is inside it: each mapping
+    is a Fixed and each list a tuple, down to a gate's functions. So it
+    has one hash for as long as it lives, and so have a Version and a
+    Gate.
+    """
 
     name: str
     ion: str
@@ -517,8 +560,9 @@ class Channel:
         """Returns the named version, or the default one."""
         return self.versions[self.default if name is None else name]
 
-    def __hash__(self) -> int:
-        return hash(_frozen(dataclasses.astuple(self)))
+    def __post_init__(self) -> None:
+        """Keeps the versions as its own, which cannot be changed."""
+        object.__setattr__(self, "versions", _fixed(self.versions))
 
     def __repr__(self) -> str:
         shown = {
@@ -730,7 +774,7 @@ def read(raw: bytes, name: str) -> Channel:
     return parse(data, name)
 
 
-def load(path: str | pathlib.Path) -> Channel:
+def load(path: str | os.PathLike[str]) -> Channel:
     """Reads and checks a channel file.
 
     Args:
