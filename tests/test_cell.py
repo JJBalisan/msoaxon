@@ -1,0 +1,484 @@
+"""msoaxon.Cell: a cell from its sections, as a Multi goes (#622).
+
+Each result is compared with the same compartments written by hand for
+_general.General, or with a number worked out here. A protocol that is
+given no criterion takes a Cell's own, 23.5 mV; a Multi and a Two keep
+10 mV.
+"""
+
+import copy
+import dataclasses
+import inspect
+import math
+import pickle
+import sys
+import types
+
+import general_cells as cells
+import numpy as np
+import pytest
+import test_spike_base as base
+
+import msoaxon
+from msoaxon import (
+    _cell,
+    _common,
+    _general_cell,
+    chains,
+    coincidence,
+    models,
+    populations,
+    somatic,
+    trains,
+)
+
+pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+
+F = cells.FILES
+SOMA = {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}
+AXON = {"role": "axon", "L": 30.0, "diam": 1.0, "nseg": 3, "parent": 1}
+DEND = {"role": "dendrite", "L": 50.0, "diam": 2.0, "nseg": 5, "parent": 1}
+GIVEN = {
+    "sections": [SOMA, AXON],
+    "Ra": 150.0,
+    "cm": 1.0,
+    "g_pas": 5e-5,
+    "e_pas": -68.0,
+    "channels": [
+        {"channel": F["na"], "gbar": 0.4, "role": "axon"},
+        {"channel": F["na"], "gbar": 0.02, "role": "soma"},
+        {"channel": F["klt"], "gbar": 0.015},
+    ],
+    "ena": 69.0,
+    "ek": -90.0,
+    "v0": -68.0,
+    "node": 4,
+}
+STEP = ("step", 5.0, 10.0, 300.0, 20.0)
+
+
+def small(**changes):
+    return msoaxon.Cell(**{**GIVEN, **changes})
+
+
+@pytest.fixture(autouse=True)
+def _built_anew():
+    _cell.built.cache_clear()
+    yield
+    _cell.built.cache_clear()
+
+
+def half_ohm(length, diam):
+    """The axial resistance of half a cylinder [Ohm], Ra 150 Ohm cm."""
+    return 150.0 * (length * 1e-4 / 2) / (math.pi * (diam * 1e-4) ** 2 / 4)
+
+
+def by_hand(**changes):
+    """GIVEN's compartments as _general.General takes them."""
+    soma, axon = half_ohm(20.0, 20.0), half_ohm(10.0, 1.0)
+    data = {
+        "cap": [0.01] * 4,  # 1 uF/cm^2
+        "sa": [math.pi * 400.0] + [math.pi * 10.0] * 3,
+        "g_lk": [5e-4] * 4,  # 5e-5 S/cm^2
+        "vlk": [-68.0] * 4,
+        "parent": [0, 1, 2],
+        "child": [1, 2, 3],
+        "g_ax": [1 / (soma + axon), 1 / (2 * axon), 1 / (2 * axon)],
+        "channels": [
+            {"channel": "na", "density": {1: 4.0, 2: 4.0, 3: 4.0}},
+            {"channel": "na", "density": {0: 0.2}},
+            {"channel": "klt", "density": dict.fromkeys(range(4), 0.15)},
+        ],
+        "e_na_mv": 69.0,
+        "e_k_mv": -90.0,
+        "rest_mv": -68.0,
+    }
+    return _general_cell.Cell({**data, **changes}, F, 4)
+
+
+def test_the_class_is_the_package_s_and_a_cell_of_models():
+    assert "Cell" in msoaxon.__all__
+    assert msoaxon.Cell.__module__ == "msoaxon"
+    cell = small()
+    assert isinstance(cell, models.Cell)
+    for old in (msoaxon.Multi(), msoaxon.Two()):
+        assert isinstance(old, models.Cell)
+
+
+def test_a_cell_runs_as_the_compartments_it_describes():
+    t, x = msoaxon.run(small(), *STEP)
+    want = msoaxon.run(by_hand(), *STEP)
+    assert np.array_equal(t, want[0])
+    assert np.allclose(x, want[1], rtol=1e-9, atol=1e-9)
+    assert (x[:, 3] - x[0, 3]).max() > 80.0  # it fires
+
+
+def test_its_numbers_are_in_the_units_it_names():
+    data, files = _cell.built(small(celsius=25.0))
+    want = by_hand().data
+    for key in ("cap", "sa", "g_lk", "vlk", "g_ax"):
+        assert np.allclose(data[key], want[key], rtol=1e-12), key
+    assert data["parent"].tolist() == [0, 1, 2]
+    assert data["child"].tolist() == [1, 2, 3]
+    for mine, theirs in zip(data["channels"], want["channels"], strict=True):
+        assert mine["channel"] == theirs["channel"]
+        assert mine["density"] == pytest.approx(theirs["density"])
+    assert (data["e_na_mv"], data["e_k_mv"]) == (69.0, -90.0)
+    assert (data["rest_mv"], data["temperature_c"]) == (-68.0, 25.0)
+    assert files == {"na": F["na"], "klt": F["klt"]}
+
+
+def test_a_colder_cell_is_slower_as_the_same_compartments_are():
+    t, x = msoaxon.run(small(celsius=25.0), *STEP)
+    want = msoaxon.run(by_hand(temperature_c=25.0), *STEP)[1]
+    assert np.allclose(x, want, rtol=1e-9, atol=1e-9)
+    warm = msoaxon.run(small(), *STEP)
+    assert t[x[:, 3].argmax()] > warm[0][warm[1][:, 3].argmax()] + 0.05
+
+
+def test_one_number_per_compartment_is_taken_for_each_passive_value():
+    cell = small(
+        Ra=[150.0] * 4,
+        cm=(1.0, 1.0, 1.0, 1.0),
+        g_pas=np.full(4, 5e-5),
+        e_pas=[-68.0] * 4,
+    )
+    assert np.array_equal(
+        msoaxon.run(cell, *STEP)[1], msoaxon.run(small(), *STEP)[1]
+    )
+    lower = small(e_pas=[-68.0, -70.0, -70.0, -70.0])
+    assert _cell.built(lower)[0]["vlk"].tolist() == [-68.0, -70.0, -70.0, -70.0]
+
+
+def test_g_is_the_whole_conductance_of_each_compartment_in_ns():
+    area = math.pi * 10.0  # of one compartment of the axon [um^2]
+    channels = [
+        {"channel": F["na"], "g": 4.0 * area, "role": "axon"},
+        {"channel": F["klt"], "g": [30.0, 6.0, 0.0, 6.0]},
+    ]
+    placed = _cell.built(small(channels=channels))[0]["channels"]
+    assert placed[0]["density"] == pytest.approx({1: 4.0, 2: 4.0, 3: 4.0})
+    assert placed[1]["density"] == pytest.approx(
+        {0: 30.0 / (math.pi * 400.0), 1: 6.0 / area, 3: 6.0 / area}
+    )
+
+
+def test_a_rule_gives_the_mean_over_a_compartment_or_its_middle():
+    # the dendrite's compartments begin 10 um from the soma's middle and
+    # are 10 um long: the step at 36 um is inside the third
+    rule = {"rule": "step", "gbar": 1e-3, "gbar_far": 3e-3, "at": 36.0}
+    found = {}
+    for take in ("mean", "centre"):
+        entry = {"channel": F["ih"], "role": "dendrite"}
+        entry["gbar"] = rule if take == "mean" else {**rule, "take": take}
+        cell = small(sections=[SOMA, DEND, AXON], channels=[entry], node=1)
+        found[take] = _cell.built(cell)[0]["channels"][0]["density"]
+    assert sorted(found["mean"]) == [1, 2, 3, 4, 5]  # the dendrite only
+    mean = [0.01, 0.01, 0.6 * 0.01 + 0.4 * 0.03, 0.03, 0.03]
+    assert list(found["mean"].values()) == pytest.approx(mean)
+    centre = [0.01, 0.01, 0.01, 0.03, 0.03]
+    assert list(found["centre"].values()) == pytest.approx(centre)
+
+
+def test_a_version_of_a_file_is_the_cell_s_choice():
+    scott = [{"channel": F["na"], "gbar": 0.4, "version": "scott_2010"}]
+    placed = _cell.built(small(channels=scott))[0]["channels"]
+    assert placed[0]["version"] == "scott_2010"
+    assert "version" not in _cell.built(small())[0]["channels"][0]
+
+
+def test_equal_cells_are_equal_and_hash_alike():
+    a = small()
+    b = small(sections=(dict(SOMA), dict(AXON)), Ra=np.float64(150.0))
+    assert a == b
+    assert hash(a) == hash(b)
+    assert len({a, b, small(node=3)}) == 2
+    assert a != small(v0=-67.0)
+    assert a != small(channels=GIVEN["channels"][:2])
+
+
+def test_a_cell_survives_a_pickle_a_copy_and_its_repr():
+    cell = small()
+    again = pickle.loads(pickle.dumps(cell))  # noqa: S301
+    assert again == cell
+    assert hash(again) == hash(cell)
+    assert copy.deepcopy(cell) == cell
+    assert repr(cell).startswith("Cell(sections=(")
+    passive = small(channels=[], ena=None, ek=None)
+    assert eval(repr(passive), {"Cell": msoaxon.Cell}) == passive  # noqa: S307
+    assert dataclasses.replace(cell, node=2).node == 2
+
+
+def test_a_cell_keeps_its_own_copy_of_what_it_was_given():
+    soma, entry = dict(SOMA), {"channel": F["klt"], "gbar": [0.015] * 4}
+    sections, passive = [soma, dict(AXON)], [5e-5] * 4
+    cell = small(sections=sections, channels=[entry], g_pas=passive)
+    want = msoaxon.run(cell, *STEP)[1]
+    soma["L"] = 40.0
+    sections.pop()
+    entry["gbar"][0] = 1.0
+    passive[0] = 1.0
+    assert np.array_equal(msoaxon.run(cell, *STEP)[1], want)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cell.node = 2
+
+
+def test_a_mapping_of_any_kind_is_taken_at_any_depth():
+    rule = types.MappingProxyType({"rule": "constant", "gbar": 0.015})
+    entry = types.MappingProxyType({"channel": F["klt"], "gbar": rule})
+    sections = [types.MappingProxyType(SOMA), types.MappingProxyType(AXON)]
+    cell = small(sections=sections, channels=[entry])
+    assert cell == small(channels=[{"channel": F["klt"], "gbar": dict(rule)}])
+    assert _cell.built(cell)[0]["channels"][0]["density"] == pytest.approx(
+        dict.fromkeys(range(4), 0.15)
+    )
+
+
+REFUSED = [
+    ({"sections": []}, ValueError, "sections"),
+    ({"sections": "soma"}, TypeError, "sections must be a list of dicts"),
+    ({"sections": [3]}, TypeError, r"sections\[1\] must be a dict"),
+    (
+        {"sections": [{**SOMA, "length": 1.0}]},
+        ValueError,
+        "unknown key 'length'",
+    ),
+    ({"sections": [SOMA, {**AXON, "nseg": 0}]}, ValueError, r"sections\[2\]"),
+    (
+        {"sections": [SOMA, {**AXON, "L": -1.0}]},
+        ValueError,
+        r"sections\[2\]: L",
+    ),
+    ({"Ra": 0.0}, ValueError, "Ra"),
+    ({"cm": -1.0}, ValueError, "cm"),
+    ({"cm": "1"}, TypeError, "cm"),
+    ({"g_pas": 0.0}, ValueError, "g_pas must be above 0 in every compartment"),
+    ({"g_pas": [5e-5, 5e-5]}, ValueError, "g_pas must have one number per"),
+    ({"e_pas": [-68.0] * 3}, ValueError, "e_pas must have one number per"),
+    ({"e_pas": math.nan}, ValueError, "e_pas"),
+    ({"v0": 60.0}, ValueError, "v0"),
+    ({"v0": True}, TypeError, "v0"),
+    ({"node": 5}, ValueError, "node must be a compartment of the cell, 1 to 4"),
+    ({"node": 1.5}, ValueError, "node"),
+    ({"tol": 0.0}, ValueError, "tol"),
+    ({"celsius": 80.0}, ValueError, "celsius"),
+    ({"ena": 500.0}, ValueError, "ena"),
+    ({"ena": None}, ValueError, "ena"),
+    ({"channels": {"channel": F["na"]}}, TypeError, "channels must be a list"),
+    ({"channels": [{"gbar": 1.0}]}, ValueError, r"channels\[1\]: channel is"),
+    ({"channels": [{"channel": F["na"]}]}, ValueError, "needs one of gbar"),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 1.0, "g": 1.0}]},
+        ValueError,
+        "needs one of gbar",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 1.0, "role": "hillock"}]},
+        ValueError,
+        "no section has the role 'hillock'. The cell's roles are axon, soma",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": -1.0}]},
+        ValueError,
+        r"channels\[1\]: the density of compartment 1 must be 0 or above",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 0.0}]},
+        ValueError,
+        r"channels\[1\] puts the channel in no compartment",
+    ),
+    (
+        {
+            "channels": [
+                {"channel": F["na"], "gbar": {"rule": "ramp", "gbar": 1}}
+            ]
+        },
+        ValueError,
+        r"channels\[1\]: gbar: rule",
+    ),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 1.0, "version": "none"}]},
+        ValueError,
+        "none",
+    ),
+    ({"channels": [{"channel": 3, "gbar": 1.0}]}, TypeError, "channel must be"),
+    (
+        {"channels": [{"channel": F["na"], "gbar": 1.0, "density": 1.0}]},
+        ValueError,
+        "unknown key 'density'. The keys are channel, g, gbar, role, version",
+    ),
+    (
+        {
+            "channels": [
+                {"channel": F["klt"], "gbar": 1.0},
+                {
+                    "channel": dataclasses.replace(F["kht"], name="klt"),
+                    "gbar": 1.0,
+                },
+            ]
+        },
+        ValueError,
+        r"channels\[2\]: another channel file of this cell is named 'klt'",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changes", "error", "text"), REFUSED)
+def test_a_cell_that_is_not_as_described_is_refused_when_it_is_made(
+    changes, error, text
+):
+    with pytest.raises(error, match=text):
+        small(**changes)
+
+
+def test_every_argument_is_a_keyword():
+    with pytest.raises(TypeError):
+        msoaxon.Cell([SOMA], 150.0, 1.0, 5e-5, -68.0, -68.0)
+    params = inspect.signature(msoaxon.Cell).parameters.values()
+    assert {p.kind for p in params} == {inspect.Parameter.KEYWORD_ONLY}
+
+
+def test_a_name_is_one_of_the_package_s_channels(monkeypatch):
+    named = [
+        {**entry, "channel": entry["channel"].name}
+        for entry in GIVEN["channels"]
+    ]
+    monkeypatch.setitem(sys.modules, "msoaxon.channels", None)  # not there
+    with pytest.raises(ValueError, match="no channel files of its own"):
+        small(channels=named)
+    there = types.SimpleNamespace(get=F.__getitem__)
+    monkeypatch.setitem(sys.modules, "msoaxon.channels", there)
+    _cell.built.cache_clear()
+    cell = small(channels=named)
+    assert np.array_equal(
+        msoaxon.run(cell, *STEP)[1], msoaxon.run(small(), *STEP)[1]
+    )
+
+
+def test_batch_part_saves_a_cell(tmp_path):
+    both = [small(), small(node=3)]
+    for k in range(2):
+        msoaxon.batch_part(
+            somatic.rheobase_current, both, tmp_path / "parts", k, 2, workers=1
+        )
+    rows = msoaxon.join_batch(tmp_path / "parts")
+    assert [row["error"] for row in rows] == [None, None]
+    assert [row["node"] for row in rows] == [4, 3]
+    want = [somatic.rheobase_current(cell) for cell in both]
+    assert [row["value"] for row in rows] == want
+    with pytest.raises(ValueError):  # other cells than the folder's
+        msoaxon.batch_part(
+            somatic.rheobase_current,
+            [small(v0=-67.0), both[1]],
+            *(tmp_path / "parts", 0, 2),
+            workers=1,
+        )
+
+
+# --- the criterion of a protocol that is given none -------------------------
+
+
+@pytest.fixture
+def heights(monkeypatch):
+    """The criteria [mV] that reach a run's stop or a count of crossings."""
+    seen = []
+    stops, crossings = _common._stops, trains.crossing_times
+
+    def stop(column, stop_on_spike, *rest):
+        seen.append(stop_on_spike)
+        return stops(column, stop_on_spike, *rest)
+
+    def count(*args, criterion=_common.FACTOR, **kw):
+        seen.append(criterion)
+        return crossings(*args, criterion=criterion, **kw)
+
+    monkeypatch.setattr(_common, "_stops", stop)
+    monkeypatch.setattr(trains, "crossing_times", count)
+    # the walk's calls give HALF: as the default, they give none
+    monkeypatch.setattr(base, "HALF", _common.FACTOR)
+    return seen
+
+
+# these find a height of the cell from a search at the default, or give
+# the criterion back
+RELATIVE = ("coincidence.axon_spike_height", "coincidence.spike_criterion")
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+@pytest.mark.parametrize("name", [*base.WALK, *base.LATER])
+def test_a_protocol_that_is_given_no_criterion_takes_the_cell_s(heights, name):
+    cell = _general_cell.Cell(cells.small(), F, 1)
+    found = {**base.WALK, **base.LATER}[name](cell)
+    given = {height for height in heights if height is not None}
+    if name in RELATIVE:
+        assert 23.5 in given | {found}
+    else:
+        assert given == {23.5}, name
+
+
+@pytest.mark.parametrize("name", ["somatic.rheobase_current", "chains.Chain"])
+@pytest.mark.parametrize("cell", [msoaxon.Multi(), msoaxon.Two()])
+def test_a_multi_and_a_two_keep_the_papers_ten_mv(heights, name, cell):
+    base.WALK[name](cell)
+    assert {height for height in heights if height is not None} == {10.0}
+
+
+def test_a_criterion_of_ten_that_the_caller_gave_is_ten(heights):
+    somatic.rheobase_current(small(), criterion=10.0)
+    assert {height for height in heights if height is not None} == {10.0}
+
+
+def test_a_cell_s_default_is_the_criterion_of_23_5_mv():
+    cell = small()
+    found = somatic.rheobase_current(cell)
+    assert found == somatic.rheobase_current(cell, criterion=23.5)
+    assert found != somatic.rheobase_current(cell, criterion=10.0)
+    pair = coincidence.coincident_threshold(cell, 0.1)
+    assert pair == coincidence.coincident_threshold(cell, 0.1, criterion=23.5)
+
+
+def test_the_default_of_a_signature_is_still_the_number_ten():
+    for fn in (somatic.rheobase_current, coincidence.coincident_threshold):
+        default = inspect.signature(fn).parameters["criterion"].default
+        assert default == 10.0
+        assert repr(default) == "10.0"
+        assert isinstance(default, float)
+    assert somatic.FACTOR is coincidence.FACTOR is _common.FACTOR
+    again = pickle.loads(pickle.dumps(_common.FACTOR))  # noqa: S301
+    assert again is _common.FACTOR
+    assert copy.deepcopy([_common.FACTOR])[0] is _common.FACTOR
+    assert type(_common.FACTOR * 1.0) is float
+
+
+def test_a_pool_worker_takes_the_cell_s_default_too():
+    # a cell that drifts 18 mV with no input: a spike by 10 mV, none by 23.5
+    low = _general_cell.Cell(cells.small(rest_mv=-76.0), F, 3)
+    links = [chains.Link("a", name, delay=1.0, strength=1.0) for name in "cd"]
+    found = {}
+    for given in ({}, {"criterion": 23.5}, {"criterion": 10.0}):
+        rates = populations.Population(
+            {"c": low, "d": low},
+            {"c": "left", "d": "right"},
+            [base.FIBRES],
+            links,
+        ).run(20.0, workers=2, **given)
+        found[given.get("criterion")] = [
+            len(train.times_ms) for train in rates.spikes
+        ]
+    assert found[None] == found[23.5] == [0, 0]
+    assert found[10.0] == [1, 1]
+
+
+def test_the_private_cell_takes_a_nested_mapping_of_any_kind():
+    data = cells.small()
+    data["channels"] = [
+        types.MappingProxyType(
+            {**entry, "density": types.MappingProxyType(entry["density"])}
+        )
+        for entry in data["channels"]
+    ]
+    cell = _general_cell.Cell(types.MappingProxyType(data), F, 3)
+    want = _general_cell.Cell(cells.small(), F, 3)
+    assert np.array_equal(
+        msoaxon.run(cell, *STEP)[1], msoaxon.run(want, *STEP)[1]
+    )
