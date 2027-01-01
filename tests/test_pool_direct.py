@@ -260,6 +260,96 @@ def test_an_interrupt_anywhere_in_the_call_leaves_queued_tasks_unstarted(
     assert {0, 1} <= started <= set(range(12))
 
 
+FROM_A_HANDLER = """
+    import faulthandler
+    import linecache
+    import multiprocessing
+    import os
+    import signal
+    import sys
+    import time
+    from concurrent import futures
+    from concurrent.futures.process import BrokenProcessPool
+
+    import msoaxon
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    ERROR = KIND("raised by a signal handler")
+
+
+    def task(i):
+        open(os.path.join(HERE, f"start-{i}"), "w").close()
+        while i > 1 and not os.path.exists(os.path.join(HERE, "go")):
+            time.sleep(0.01)
+        return i
+
+
+    def handler(signum, frame):
+        raise ERROR
+
+
+    def lines(frame, event, arg):
+        here = linecache.getline(frame.f_code.co_filename, frame.f_lineno)
+        if event == "line" and WHEN:
+            sys.settrace(None)
+            signal.raise_signal(signal.SIGINT)
+        return lines
+
+
+    def calls(frame, event, arg):
+        ours = ("process.py", "_parallel.py")
+        return lines if frame.f_code.co_filename.endswith(ours) else None
+
+
+    if __name__ == "__main__":
+        faulthandler.dump_traceback_later(120, exit=True)
+        real = futures.ProcessPoolExecutor.shutdown
+
+        def shutdown(self, *args, **kw):
+            open(os.path.join(HERE, "go"), "w").close()
+            real(self, *args, **kw)
+
+        futures.ProcessPoolExecutor.shutdown = shutdown
+        signal.signal(signal.SIGINT, handler)
+        sys.settrace(calls)
+        try:
+            msoaxon.map_tasks(task, range(TASKS), 2, chunksize=2)
+        except BaseException as e:
+            print(e is ERROR, e.__cause__, e)
+        finally:
+            sys.settrace(None)
+        print(len(multiprocessing.active_children()), "left")
+"""
+
+
+@pytest.mark.parametrize(
+    ("kind", "when", "tasks"),
+    [
+        # no worker is ready yet: a broken pool of msoaxon's own is then
+        # told of the main guard
+        ("BrokenProcessPool", 'frame.f_code.co_name == "submit"', 16),
+        (
+            "BrokenProcessPool",
+            'os.path.exists(os.path.join(HERE, "start-1"))',
+            16,
+        ),
+        # the pool's shutdown reads these as the pipe of a broken pool
+        ("OSError", '"super().shutdown(" in here', 2),
+    ],
+    ids=["as the first task is sent", "among the results", "in the shutdown"],
+)
+def test_a_handlers_error_of_the_pools_kind_passes_and_the_pool_ends(
+    tmp_path, kind, when, tasks
+):
+    """The error is the handler's own object; no worker or task stays."""
+    code = FROM_A_HANDLER.replace("KIND", kind).replace("WHEN", when)
+    done = run(tmp_path, code.replace("TASKS", str(tasks)))
+    said = "True None raised by a signal handler"
+    assert done.stdout.splitlines() == [said, "0 left"], done.stderr
+    started = {int(p.name[6:]) for p in tmp_path.glob("start-*")}
+    assert started <= set(range(12))
+
+
 KILLED_AFTER_AN_ERROR = """
     import faulthandler
     import multiprocessing
