@@ -1,0 +1,713 @@
+"""A signal handler's error goes back as it is from every catch (#646).
+
+A handler can raise an error of any class with any text while msoaxon
+works, also one of msoaxon's own that it saved. Every `except` of msoaxon/
+that reads, changes, replaces or swallows an error by its class or its text
+would take such an error for its own. So each begins with
+`_checks.let_handlers_pass()`, or is listed in EXEMPT with the reason.
+
+Three kinds of test: the rule itself (_checks.from_handler), the source (no
+catch without the call or a reason), and each catch with a real handler
+that raises in its `try`.
+"""
+
+import ast
+import contextlib
+import dataclasses
+import functools
+import importlib.metadata
+import inspect
+import pathlib
+import signal
+import sys
+import tempfile
+import threading
+import types
+import warnings
+
+import numpy as np
+import pytest
+
+import msoaxon
+from msoaxon import (
+    _bisect,
+    _checks,
+    _common,
+    _dispatch,
+    _fast,
+    _solve,
+    _watch,
+    coincidence,
+    constants,
+    initiation,
+    measure,
+    models,
+    multi,
+    plotting,
+    resonance,
+    somatic,
+    spiking,
+    synaptic,
+    threshold,
+    two,
+)
+
+HOME = pathlib.Path(msoaxon.__file__).parent
+POOL = "another lane's file (#372, #607): not changed here, see the report"
+MARK = "asks nothing of the error but a mark that only msoaxon sets"
+
+# catches without the call: "file:function:classes" -> why
+EXEMPT = {
+    "_batch.py:_row:Exception": (
+        "batch's contract, with a test: any Exception of a row becomes "
+        "the row's text (test_batch_gets_a_callers_runtime_error...)"
+    ),
+    "_parallel.py:_runs:ProcessLookupError": POOL,
+    "_parallel.py:_runs:OSError": POOL,
+    "_parallel.py:_map:(RuntimeError, ConnectionError, EOFError)": POOL,
+    "_parallel.py:_map_tasks:BaseException": POOL,
+    "_parallel.py:_Pool.submit:Exception": POOL,
+    "_parallel.py:_Pool.shutdown:(OSError, TypeError)": POOL,
+    "_parallel.py:_Deferred._run:KeyboardInterrupt": POOL,
+    "_parallel.py:_sendable:Exception": POOL,
+    "_parallel.py:_as_they_end:Exception": POOL,
+}
+
+
+class Site:
+    """One `except` clause of msoaxon/."""
+
+    def __init__(self, path, names, handler, attempt):
+        self.file = path.name
+        self.path = str(path)
+        self.kind = ast.unparse(handler.type) if handler.type else "all"
+        self.key = f"{self.file}:{'.'.join(names)}:{self.kind}"
+        self.line = attempt.body[0].lineno  # the first line of its `try`
+        first = handler.body[0]
+        self.guarded = (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Call)
+            and ast.unparse(first.value).removeprefix("_checks.")
+            == "let_handlers_pass()"
+        )
+
+    def error(self):
+        """An error of the first class that this clause catches."""
+        module = sys.modules[f"msoaxon.{self.file.removesuffix('.py')}"]
+        kind = eval(self.kind, vars(module))  # noqa: S307  (msoaxon's source)
+        while isinstance(kind, tuple):
+            kind = kind[0]
+        return kind("raised by a signal handler")
+
+
+def _sites():
+    found, keys = [], {}
+    for path in sorted(HOME.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+
+        def walk(node, names, path=path):
+            for child in ast.iter_child_nodes(node):
+                inner = names
+                if isinstance(
+                    child,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+                ):
+                    inner = [*names, child.name]
+                if isinstance(child, ast.Try):
+                    for handler in child.handlers:
+                        site = Site(path, names[-2:], handler, child)
+                        n = keys[site.key] = keys.get(site.key, 0) + 1
+                        if n > 1:
+                            site.key += f"#{n}"
+                        found.append(site)
+                walk(child, inner)
+
+        walk(tree, [])
+    return {site.key: site for site in found}
+
+
+SITES = _sites()
+
+
+# --- the source -------------------------------------------------------------
+
+
+def test_every_catch_lets_a_handlers_error_pass_or_says_why_not():
+    bare = sorted(
+        key
+        for key, site in SITES.items()
+        if not site.guarded and key not in EXEMPT
+    )
+    assert not bare, (
+        "begin each with _checks.let_handlers_pass(), or list it in EXEMPT "
+        f"with the reason: {bare}"
+    )
+
+
+def test_the_list_of_exempt_catches_names_only_what_is_there():
+    stale = sorted(
+        key for key in EXEMPT if key not in SITES or SITES[key].guarded
+    )
+    assert not stale
+
+
+# --- the rule ---------------------------------------------------------------
+
+
+def _raise(signum, frame, *more):  # noqa: ARG001
+    raise KeyError("from a handler")
+
+
+class _Object:
+    def __call__(self, signum, frame):
+        _raise(signum, frame)
+
+    def method(self, signum, frame):
+        _raise(signum, frame)
+
+    partial_method = functools.partialmethod(method)
+
+
+class _Static:
+    @staticmethod
+    def __call__(signum, frame):
+        _raise(signum, frame)
+
+
+class _Class:
+    @classmethod
+    def __call__(cls, signum, frame):
+        _raise(signum, frame)
+
+
+class _Partial(functools.partial):
+    pass
+
+
+def _logged(fn):
+    """A decorator of the caller's: every function it wraps shares its code."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kw):
+        return fn(*args, **kw)
+
+    return wrapper
+
+
+def _any(*args):
+    _raise(*args)
+
+
+HANDLERS = {
+    "function": _raise,
+    "lambda": lambda signum, frame: _raise(signum, frame, "more"),
+    "any arguments": _any,
+    "method": _Object().method,
+    "object": _Object(),
+    "partial": functools.partial(_raise),
+    "partial of a partial": functools.partial(functools.partial(_raise)),
+    "partial with more": functools.partial(_any, "more", 2),
+    "a subclass of partial": _Partial(_raise),
+    "partialmethod": _Object().partial_method,
+    "method of a partial": types.MethodType(
+        functools.partial(lambda self, *a: _raise(*a)), _Object()
+    ),
+    "static __call__": _Static(),
+    "class __call__": _Class(),
+    "decorated": _logged(_raise),
+}
+
+
+@pytest.fixture
+def handler(request):
+    """Sets a SIGINT handler for the test: the one named, or the param."""
+    old = signal.getsignal(signal.SIGINT)
+
+    def install(how):
+        signal.signal(signal.SIGINT, how)
+
+    try:
+        yield install
+    finally:
+        signal.signal(signal.SIGINT, old)
+
+
+@pytest.mark.parametrize("kind", HANDLERS)
+def test_a_handlers_error_is_known_however_the_handler_is_made(kind, handler):
+    handler(HANDLERS[kind])
+    with pytest.raises(KeyError) as caught:
+        signal.raise_signal(signal.SIGINT)
+    assert _checks.from_handler(caught.value)
+    try:  # raised again by the caller: it still came out of a handler
+        raise caught.value
+    except KeyError as again:
+        assert _checks.from_handler(again)
+
+
+def _raised(call):
+    with pytest.raises(KeyError) as caught:
+        call()
+    return caught.value
+
+
+def test_what_shares_a_wrapper_with_a_handler_is_no_handlers(handler):
+    """The false yes of the first rule: it went by the code object."""
+
+    @_logged
+    def source():
+        raise KeyError("the caller's own")
+
+    handler(_logged(_raise))
+    assert not _checks.from_handler(_raised(source))
+    handler(_Object())
+    assert not _checks.from_handler(_raised(lambda: _Object()(None, None)))
+    handler(functools.partial(_any, 1))
+    assert not _checks.from_handler(_raised(functools.partial(_any, 2)))
+    # the handler's own function, called by the caller with other things
+    handler(_raise)
+    assert not _checks.from_handler(_raised(lambda: _raise("amp", 2.0)))
+    assert not _checks.from_handler(_raised(lambda: _raise(2, "a frame")))
+    # with a number and a frame, but the frame is not one the error left
+    other = sys._getframe(1)
+    assert not _checks.from_handler(_raised(lambda: _raise(2, other)))
+
+
+def test_no_handler_runs_outside_the_main_thread(handler):
+    handler(_raise)
+    found = []
+
+    def work():
+        try:
+            _raise(int(signal.SIGINT), sys._getframe())
+        except KeyError as error:
+            found.append(_checks.from_handler(error))
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()
+    assert found == [False]
+
+
+def test_the_stated_limits_of_the_rule(handler):
+    """A false no, as the docstring says: the error is then read as before."""
+
+    def forgets(signum, frame):
+        del frame
+        raise KeyError(signum)
+
+    handler(forgets)
+    with pytest.raises(KeyError) as caught:
+        signal.raise_signal(signal.SIGINT)
+    assert not _checks.from_handler(caught.value)
+
+
+# --- each catch, with a real handler ----------------------------------------
+
+TWO = msoaxon.Two()
+SILENT = msoaxon.Two(model_type="active-H", node=9)
+MULTI = msoaxon.Multi()
+EVENT = synaptic.Event(5.0, 1, 40.0)
+
+
+def _source(delay, amp):
+    return (synaptic.Event(5.0, g=amp), synaptic.Event(5.0 + delay, g=amp))
+
+
+def _refused(call, *kinds):
+    """Runs a call that msoaxon refuses: the tour is the way to the refusal."""
+    with contextlib.suppress(*(kinds or (TypeError, ValueError))):
+        call()
+
+
+# Calls that between them enter the `try` of the catches. Each is run once
+# to see which it enters, and once more for each of those.
+TOURS = {
+    "run": lambda: msoaxon.run(TWO, "step", 5.0, 10.0, 300.0, 12.0),
+    "run multi": lambda: msoaxon.run(MULTI, "step", 1.0, 2.0, 300.0, 3.0),
+    "run events": lambda: msoaxon.run(
+        TWO,
+        "Events",
+        5.0,
+        10.0,
+        1.0,
+        12.0,
+        syn=synaptic.SynParams(events=(EVENT,)),
+    ),
+    "run synaptic": lambda: msoaxon.run(
+        TWO,
+        "Synaptic",
+        0.0,
+        2.0,
+        1.0,
+        2.0,
+        syn=synaptic.SynParams(t_end=2.0, random_in=646),
+    ),
+    "run fails": lambda: _refused(
+        lambda: msoaxon.run(TWO, "step", 5.0, 10.0, 1e30, 12.0),
+        RuntimeError,
+    ),
+    "run too short": lambda: _refused(
+        lambda: msoaxon.run(MULTI, "step", 0.0, 10.0, 100.0, 1e-20)
+    ),
+    "run bad keyword": lambda: _refused(
+        lambda: msoaxon.run(TWO, "step", 5.0, 10.0, 300.0, 12.0, nodes=3)
+    ),
+    "run bad amp": lambda: _refused(
+        lambda: msoaxon.run(TWO, "step", 5.0, 10.0, "much", 12.0)
+    ),
+    "cells": lambda: (
+        msoaxon.Two(v0=-65, node=5, params={"gNa2": 100.0}),
+        msoaxon.run(
+            msoaxon.Multi(
+                morph=multi.with_axon(), membrane={"rebalance_rest": True}
+            ),
+            "step",
+            1.0,
+            2.0,
+            300,
+            3.0,
+        ),
+        _refused(lambda: type("Mine", (msoaxon.Two,), {})(nodes=3)),
+        msoaxon.Multi(v0=-65.0, membrane={"rebalance_rest": True}),
+        _refused(lambda: msoaxon.Two(v0="low")),
+        _refused(lambda: msoaxon.Two(nodes=3)),
+        _refused(lambda: msoaxon.Multi(membrane={"gl": [[]]})),
+    ),
+    "rheobase": lambda: somatic.rheobase_current(TWO),
+    "rheobase no ceiling": lambda: somatic.rheobase_current(
+        SILENT, ceiling=np.inf
+    ),
+    "rheobase fails": lambda: _refused(
+        lambda: somatic.rheobase_current(SILENT, ceiling=1e40), RuntimeError
+    ),
+    "threshold": lambda: coincidence.coincident_threshold(TWO, rel_tol=0.1),
+    "threshold of a source": lambda: coincidence.coincident_threshold(
+        TWO, events=_source, rel_tol=0.1
+    ),
+    "threshold of events": lambda: coincidence.coincident_threshold(
+        TWO, events=(EVENT,), rel_tol=0.1
+    ),
+    "threshold no ceiling": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf, events=_source
+    ),
+    "threshold elsewhere": lambda: _refused(
+        lambda: coincidence.coincident_threshold(
+            MULTI, input_node=4, rel_tol=0.1
+        )
+    ),
+    "threshold that fires alone": lambda: (
+        _refused(
+            lambda: coincidence.coincident_threshold(
+                msoaxon.Multi(v0=-60.0), rel_tol=0.1
+            )
+        ),
+        _refused(lambda: somatic.rheobase_current(msoaxon.Multi(v0=-60.0))),
+    ),
+    "height": lambda: coincidence.axon_spike_height(msoaxon.Two(v0=-67.5)),
+    "height of a source": lambda: coincidence._source_height(
+        models._Resolved("two", -67.25, 3, {}), synaptic.PairSource()
+    ),
+    "gna2": lambda: coincidence.calibrated_gna2(
+        msoaxon.Two(node=5),
+        45.0,
+        rel_tol=1e-2,
+        samples=3,
+        bracket=(20.0, 400.0),
+    ),
+    "window": lambda: coincidence.coincidence_window(TWO, 0.2, threshold=50.0),
+    "trials": lambda: coincidence.spike_probability(
+        TWO, [0.1], 50.0, n_trials=2, workers=1
+    ),
+    "trials at two nodes": lambda: coincidence.spike_probability(
+        msoaxon.Multi(model_type="passive"),
+        [-0.1],
+        50.0,
+        n_trials=2,
+        workers=1,
+        input_node=1,
+        input_node2=2,
+    ),
+    "event trials": lambda: coincidence.spiking_trials(
+        TWO, [(EVENT,)], workers=1
+    ),
+    "drive": lambda: (
+        coincidence.fibre_window(TWO, [0.1], n_trials=1, repeats=1, workers=1),
+        coincidence.bilateral_spike_probability(
+            TWO, [0.1], n_trials=1, workers=1
+        ),
+        coincidence.itd_tuning(TWO, [0.0], n_trials=1, workers=1),
+    ),
+    "halving": lambda: threshold.halving_threshold(
+        "step", 1, 3, 10.0, 4096.0, workers=1
+    ),
+    "train": lambda: resonance.epsg_train_threshold_conductance(SILENT, 300.0),
+    "scan": lambda: _refused(
+        lambda: resonance.epsg_resonance_scan(
+            SILENT, freqs=[300.0], workers=1, ceilings=1.0
+        )
+    ),
+    "batch": lambda: (
+        msoaxon.batch(somatic.rheobase_current, [TWO], workers=1),
+        _refused(lambda: msoaxon.batch(somatic.rheobase_current, [TWO], x=1)),
+    ),
+    "interp": lambda: (
+        synaptic.interp_g([0.0, 1.0], [0.0, 1.0], 0.5),
+        _refused(lambda: synaptic.interp_g([0.0, 1.0], [0.0], 0.5)),
+    ),
+    "inputs": lambda: (
+        synaptic.SynParams(t_end=2.0, epsg_tau=(0.2, 0.3)),
+        synaptic.SynParams.of(
+            types.SimpleNamespace(
+                **{
+                    **dataclasses.asdict(synaptic.SynParams()),
+                    "events": [
+                        types.SimpleNamespace(**dataclasses.asdict(EVENT))
+                    ],
+                }
+            )
+        ),
+        synaptic.fibre_events(2, 1),
+        synaptic.bilateral_events(0.1, 1),
+        _refused(lambda: synaptic.SynParams(t_end=[[1.0]])),
+        _refused(lambda: synaptic.SynParams(events=[[EVENT, [EVENT]]])),
+    ),
+    "numbers": lambda: (
+        _checks.number("x", 10**400),
+        _checks.number_1x(x=1.0),
+        _checks.all_finite("x", [1.0, 2.0]),
+        _checks.as_arrays([1.0, 2.0], [[1.0], [1.0, 2.0]]),
+        _checks.default_rng(np.random.RandomState(0)),
+        _checks.only_plain("x", 0.1),
+        _refused(lambda: _checks.only_plain("x", "0.1")),
+        _refused(lambda: _checks.only_plain("x", "1e-400")),
+        _bisect._shown(1.0, ".4g"),
+        spiking._floats("x", [1.0], 1),
+        initiation._lead(0.5),
+        two.applied_current(
+            0.0,
+            -60.0,
+            "step",
+            _common.stimulus("step", 1.0, 2.0, 1.0, 3.0, synaptic.SynParams()),
+        ),
+    ),
+    "constants": lambda: (
+        constants.h_axon_curve((-60.0, 8.0)),
+        constants.gate_fits(8.0, constants.IH_TAU_DORSAL_BAUMANN_2013),
+        constants.two_gate_h(
+            constants.IH_TWO_GATE_KHURANA_2011,
+            constants.IH_TAU_DORSAL_BAUMANN_2013,
+        ),
+    ),
+    "measure": lambda: (
+        measure.soma_voltage(
+            *msoaxon.run(TWO, "step", 1.0, 2.0, 1.0, 3.0), -68.0, 0.0, 3.0
+        ),
+        measure.passive_response(TWO),
+    ),
+    "membrane": lambda: multi.membrane(v0=-65.0),
+    "old fields": lambda: (
+        _refused(
+            lambda: synaptic.synaptic(
+                types.SimpleNamespace(
+                    t_end=2.0, gE=1.0, random_in=0, freq=350.0
+                )
+            )
+        ),
+        _refused(lambda: type("Mine", (synaptic.SynParams,), {})(freq=350.0)),
+    ),
+    "trials that fire alone": lambda: _refused(
+        lambda: coincidence.spike_probability(
+            msoaxon.Multi(v0=-60.0),
+            [0.1],
+            50.0,
+            n_trials=2,
+            workers=1,
+            criterion=coincidence.Relative(0.5),
+        )
+    ),
+    "the package": lambda: (
+        plotting.version(),
+        _fast._import_ext(),
+        _fast._installed("msoaxon", importlib.metadata.version),
+        synaptic._loaded(pathlib.Path(np.__file__)),
+    ),
+}
+
+
+def _constant_tour():
+    """Sets a constant to an equal number, looks for changes, puts it back."""
+    (module, name), base = next(
+        (key, value)
+        for key, value in _watch._baseline.items()
+        if type(value) is float
+    )
+    with _watch.unlocked():
+        setattr(sys.modules[module], name, base + 0.0)
+        try:
+            _watch.delta()
+        finally:
+            setattr(sys.modules[module], name, base)
+
+
+def _halving_tour():
+    """A halving search whose runs are Python's: there is no search in Rust."""
+    real = _dispatch.search
+    _dispatch.search = lambda *args, **kw: None
+    try:
+        threshold.halving_threshold("step", 1, 3, 10.0, 4096.0, workers=1)
+    finally:
+        _dispatch.search = real
+
+
+def _parts_tour():
+    with tempfile.TemporaryDirectory() as folder:
+        for _ in range(2):  # the second reads what the first saved
+            msoaxon.batch_part(
+                somatic.rheobase_current, [TWO], folder, 0, 1, workers=1
+            )
+
+
+TOURS |= {
+    "a constant set": _constant_tour,
+    "halving in Python": _halving_tour,
+    "parts": _parts_tour,
+    "the name of a call": lambda: coincidence._call_of(
+        "coincident_threshold",
+        inspect.signature(coincidence.coincident_threshold),
+        (TWO,),
+        {"rel_tol": 0.1},
+    ),
+}
+# the slow ones last: a catch is tried with the first tour that enters it
+for _slow in ("rheobase no ceiling", "rheobase fails"):
+    TOURS[_slow] = TOURS.pop(_slow)
+
+# catches that no tour enters: "file:function:classes" -> why
+NOT_ENTERED: dict[str, str] = {}
+if sys.platform == "win32":
+    NOT_ENTERED["synaptic.py:_loaded:OSError"] = (
+        "Windows asks for a loaded library without a try"
+    )
+
+
+class _Watch:
+    """Calls `hit` as a line of msoaxon's own code begins (sys.settrace)."""
+
+    def __init__(self, hit):
+        self.hit = hit
+
+    def __enter__(self):
+        self.old = sys.gettrace()
+        sys.settrace(self._calls)
+
+    def __exit__(self, *exc):
+        sys.settrace(self.old)
+
+    def _calls(self, frame, event, arg):  # noqa: ARG002
+        if frame.f_code.co_filename.startswith(str(HOME)):
+            return self._lines
+        return None
+
+    def _lines(self, frame, event, arg):  # noqa: ARG002
+        if event == "line":
+            self.hit(frame.f_code.co_filename, frame.f_lineno)
+        return self._lines
+
+
+def _fresh():
+    """Forgets what an earlier call kept, so that a tour runs in full."""
+    _solve.clear_quiet_cache()
+    coincidence._HEIGHTS.clear()
+    synaptic._table.cache_clear()
+
+
+def _tour(name):
+    _fresh()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        TOURS[name]()
+
+
+@pytest.fixture(scope="module")
+def entered():
+    """Which tour enters the `try` of which catch: key -> tour."""
+    tries = {(site.path, site.line): [] for site in SITES.values()}
+    for site in SITES.values():
+        tries[site.path, site.line].append(site.key)
+    found = {}
+    for name in TOURS:
+        seen = set()
+        with _Watch(lambda file, line, seen=seen: seen.add((file, line))):
+            _tour(name)
+        for place in seen & tries.keys():
+            for key in tries[place]:
+                found.setdefault(key, name)
+    return found
+
+
+PLACES = [key for key, site in SITES.items() if key not in EXEMPT]
+
+
+def test_the_tours_enter_every_catch_but_the_listed_ones(entered):
+    missed = sorted(set(PLACES) - entered.keys())
+    assert missed == sorted(NOT_ENTERED)
+
+
+def _in_the_try(key, error, entered, handler):
+    """Runs the tour of a catch; a handler raises `error` in its `try`."""
+    site, fired = SITES[key], []
+
+    def raises(signum, frame):  # noqa: ARG001
+        raise error
+
+    def hit(file, line):
+        if not fired and (file, line) == (site.path, site.line):
+            fired.append(line)
+            signal.raise_signal(signal.SIGINT)
+
+    handler(raises)
+    before = dict(vars(error)), error.args
+    with pytest.raises(type(error)) as caught, _Watch(hit):
+        _tour(entered[key])
+    assert fired
+    assert caught.value is error
+    assert (dict(vars(error)), error.args) == before
+    assert error.__cause__ is None
+    assert not getattr(error, "__notes__", None)
+
+
+@pytest.mark.parametrize("key", PLACES)
+def test_a_handlers_error_in_the_try_of_a_catch_comes_back_as_it_is(
+    key, entered, handler
+):
+    if key in NOT_ENTERED:
+        pytest.skip(NOT_ENTERED[key])
+    _in_the_try(key, SITES[key].error(), entered, handler)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "_fast.py:_solver:_ext.SolverError",
+        "_fast.py:_plain:_ext.SolverError",
+        "_common.py:integrate:(RuntimeError, ValueError)",
+    ],
+)
+def test_a_handlers_solver_error_with_the_mark_is_not_the_solvers(
+    key, entered, handler
+):
+    """One from msoaxon_core itself, which no public error holds (#646).
+
+    A search with no ceiling took it for its own end and returned inf.
+    """
+    error = _fast._ext.SolverError("raised by a signal handler")
+    error.from_solver = True
+    _in_the_try(key, error, entered, handler)
+
+
+def test_a_handlers_too_short_error_keeps_its_mark(entered, handler):
+    """spiking_trials hands out the mark; a run then took the error's text."""
+    error = ValueError("raised by a signal handler")
+    error.too_short_at = "0"
+    key = "_common.py:integrate:(RuntimeError, ValueError)"
+    _in_the_try(key, error, entered, handler)
