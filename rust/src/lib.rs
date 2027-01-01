@@ -2107,6 +2107,11 @@ fn smallest_crossing(
 /// `searches::halving` over a Python fires(x).
 #[pyfunction]
 fn halving(py: Python<'_>, fires: &Bound<'_, PyAny>, max_i: f64, zoom: f64) -> PyResult<f64> {
+    if max_i.is_nan() {
+        // as Integrator::halving: no comparison with it holds, so the search
+        // would call `fires` not once and give 0 as the answer
+        return Err(refused(py, "max_i", "a number", max_i));
+    }
     let fires = |x: f64| fires.call1((x,))?.is_truthy();
     searches::halving(fires, max_i, zoom).map_err(|e| search_err(py, e))
 }
