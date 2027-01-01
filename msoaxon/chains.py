@@ -43,7 +43,6 @@ from msoaxon import (
     _checks,
     _common,
     _dispatch,
-    constants,
     models,
     multi,
     synaptic,
@@ -231,8 +230,9 @@ def _compartments(cell: models.Cell) -> int:
     A Two takes an event at 1 to 45 (two_cpt: 1 is the soma, any other
     the axon compartment), a Multi at a compartment of its morphology.
     """
-    if isinstance(cell, models.Two):
-        return constants.N_CPT
+    kind = models._class_kind(cell)
+    if kind is not None and kind.event_nodes is not None:
+        return kind.event_nodes
     # the keywords of the cell's run: also a morphology of its class
     given = models._resolve(cell).kw
     morph = multi._read_once(given.get("morph") or multi.LUMPED)
@@ -249,7 +249,7 @@ def _by_target(links: Iterable[Link]) -> dict[str, list[Link]]:
 
 def _is_cell(node: Any) -> bool:
     """Whether a chain's member is a cell: today, always an MSO cell."""
-    return isinstance(node, models.Multi | models.Two)
+    return models._class_kind(node) is not None
 
 
 class Chain:

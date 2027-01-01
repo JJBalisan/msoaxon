@@ -700,10 +700,19 @@ def check_spike_site(cell: models.AnyCell) -> None:
     Two with node=1 is refused by its own checks, and a plain run with
     node=1 is fine: it tests nothing.
 
+    This is the one place that says whether a cell has a spike test;
+    axon_column says where it is.
+
     Raises:
-        ValueError: For a 45-compartment cell whose node is 1.
+        ValueError: For a 45-compartment cell whose node is 1, and for a
+            cell of a kind that has no compartment to compare, with the
+            kind's reason.
     """
-    if models._of(cell).column is None and _node(cell) == 1:
+    kind = models._of(cell)
+    reason = kind.lack(models._SPIKE_TEST, cell=cell)
+    if reason is not None:
+        raise ValueError(reason)
+    if kind.column is None and _node(cell) == 1:
         raise ValueError(
             "Multi(node=1) has no spike test: a spike is compartment `node` "
             "rising above the soma by the criterion, and node 1 is the soma "
@@ -1164,11 +1173,6 @@ def event_trials(
     return trials
 
 
-# what a public function takes for the run itself and hands on among the
-# cell's keywords (models._enter): a message shows them as the call's
-RUN_OPTIONS = ("max_step",)
-
-
 def describe(
     cell: models.AnyCell,
     *,
@@ -1195,53 +1199,18 @@ def describe(
         keywords are its params, which do not take them (#460).
     """
     model, v0, node, kw = models._resolve(cell)
-    kw = dict(kw)
-    run = {k: kw.pop(k) for k in RUN_OPTIONS if model != "multi" and k in kw}
+    kind = models._KINDS[model]
     if given is not None:
         cell = given
-    cls = models.Multi if model == "multi" else models.Two
-    fields = {f.name: f.default for f in dataclasses.fields(cls)}
     parts = [f"v0={models._code(v0)}", f"node={models._code(node)}"]
-    own: dict[str, object] = {}
-    if model == "multi":
-        parts += _differing(fields, kw, "model_type")
-        morph, mem = kw.pop("morph", None), kw.pop("mem", None)
-        if isinstance(cell, models.Multi):
-            morph = cell.morph
-        if morph is not None:
-            parts.append(f"morph={models._code(morph)}")
-        if isinstance(cell, models.Multi):  # as the user gave it
-            if cell.membrane is not None:
-                parts.append(f"membrane={models._code(dict(cell.membrane))}")
-        elif mem is not None:  # a resolved cell: what is not at its default
-            knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
-            if knobs:
-                parts.append(f"membrane={models._code(knobs)}")
-        parts += _differing(fields, kw, "tol")
-    else:
-        parts += _differing(fields, kw, "model_type")
-        tol = _differing(fields, kw, "tol")
-        if isinstance(cell, models.Two):  # as the user gave it
-            if cell.params is not None:
-                parts.append(f"params={models._code(dict(cell.params))}")
-        elif kw:
-            parts.append(f"params={models._code(kw)}")
-        parts += tol
-        kw = run
-    own.update(kw)
-    text = f"{cls.__name__}({', '.join(parts)})"
-    more = {**own, **settings}
+    more, own = kind.described(cell, dict(kw))
+    text = f"{kind.cls.__name__}({', '.join(parts + more)})"
     return ", ".join(
-        [text, *(f"{k}={models._code(v)}" for k, v in more.items())]
+        [
+            text,
+            *(f"{k}={models._code(v)}" for k, v in {**own, **settings}.items()),
+        ]
     )
-
-
-def _differing(
-    fields: dict[str, Any], kw: dict[str, Any], name: str
-) -> list[str]:
-    """Pops name from kw: ["name=value"] if it is not the class's default."""
-    value = kw.pop(name, fields[name])
-    return [] if value == fields[name] else [f"{name}={models._code(value)}"]
 
 
 def unbounded(

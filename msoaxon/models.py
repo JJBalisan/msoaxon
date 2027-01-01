@@ -548,6 +548,10 @@ class _Kind:
             warned of when it was resolved.
         silent_events: Whether a search's probe at zero runs with the
             protocol's events at no conductance (_dispatch.Stretch).
+        lacks: What a protocol needs and the kind's cells cannot do
+            (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
+            _GNA2) with the reason in words, which the protocol raises
+            before any run (lack).
     """
 
     name: str
@@ -558,6 +562,46 @@ class _Kind:
     event_nodes: int | None = None
     rest_warning: Callable[..., None] | None = None
     silent_events = False
+    lacks: Mapping[str, str] = {}
+
+    def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
+        """Returns why the kind's cells lack an ability, or None if not.
+
+        The reason may name the protocol that asks ({fn}) and the cell
+        as the caller gave it ({cell!r}).
+        """
+        reason = self.lacks.get(ability)
+        return None if reason is None else reason.format(fn=fn, cell=cell)
+
+    def site(self, node: int) -> int:
+        """Returns the compartment that an input at `node` enters."""
+        return node
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:  # noqa: ARG002
+        """Whether a run of the cell starts at rest, so stays at v0.
+
+        False where the kind does not say: the voltage just before an
+        input is then read from the run, which is right for every cell.
+        """
+        return False
+
+    def described(
+        self,
+        cell: Any,  # noqa: ARG002
+        kw: dict[str, Any],
+    ) -> tuple[list[str], dict[str, Any]]:
+        """Returns what _dispatch.describe shows after v0 and node.
+
+        Args:
+            cell: The cell as given, or its _Resolved.
+            kw: The resolved cell's keywords, a copy to take from.
+
+        Returns:
+            The cell's further fields as "name=value", and the keywords
+            to show after the cell. Where the kind does not say: none of
+            the first, and every keyword.
+        """
+        return [], kw
 
     def resolve(
         self,
@@ -580,6 +624,25 @@ class _Kind:
             ValueError: For one that was given and is not the kind's.
         """
         raise NotImplementedError
+
+
+# what a public function takes for the run itself and hands on among the
+# cell's keywords (_enter): a message shows them as the call's
+_RUN_OPTIONS = ("max_step",)
+
+# what a protocol can need of a kind (_Kind.lacks)
+_SPIKE_TEST = "spike test"  # a compartment to compare with the soma
+_AXON = "axon"  # an axon of several compartments, in a Morphology
+_SECOND_SITE = "second site"  # a second site of the plain pair
+_GNA2 = "gNa2"  # an axonal sodium conductance to calibrate
+
+
+def _differing(
+    fields: dict[str, Any], kw: dict[str, Any], name: str
+) -> list[str]:
+    """Pops name from kw: ["name=value"] if it is not the class's default."""
+    value = kw.pop(name, fields[name])
+    return [] if value == fields[name] else [f"{name}={_code(value)}"]
 
 
 def _own_kind(cell: Any) -> _Kind | None:
@@ -884,6 +947,32 @@ class _MultiKind(_Kind):
     run = staticmethod(multi.mso_axon)
     bundles = True
     silent_events = True
+    lacks = {_GNA2: "{fn} needs a Two, got {cell!r}"}
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:
+        """At -68 mV or with rebalance_rest (multi.starts_at_rest)."""
+        return multi.starts_at_rest(v0, kw.get("mem"))
+
+    def described(
+        self, cell: Any, kw: dict[str, Any]
+    ) -> tuple[list[str], dict[str, Any]]:
+        """A Multi's fields as given; a resolved cell's as not at default."""
+        fields = {f.name: f.default for f in dataclasses.fields(Multi)}
+        parts = _differing(fields, kw, "model_type")
+        morph, mem = kw.pop("morph", None), kw.pop("mem", None)
+        if isinstance(cell, Multi):
+            morph = cell.morph
+        if morph is not None:
+            parts.append(f"morph={_code(morph)}")
+        if isinstance(cell, Multi):  # as the user gave it
+            if cell.membrane is not None:
+                parts.append(f"membrane={_code(dict(cell.membrane))}")
+        elif mem is not None:  # a resolved cell: what is not at its default
+            knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
+            if knobs:
+                parts.append(f"membrane={_code(knobs)}")
+        parts += _differing(fields, kw, "tol")
+        return parts, kw
 
     def keywords(
         self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
@@ -971,6 +1060,33 @@ class _TwoKind(_Kind):
     column = 1  # the axon compartment, whatever the node
     event_nodes = constants.N_CPT
     rest_warning = staticmethod(two.warn_rest)
+    lacks = {
+        _AXON: "{fn} needs a Multi, got {cell!r}",
+        _SECOND_SITE: "input_node2 only apply to the multi-compartment model",
+    }
+
+    def site(self, node: int) -> int:
+        """1 is the soma, any other the one axon compartment."""
+        return node if node == 1 else 2
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:  # noqa: ARG002
+        """Every Two starts at rest (two.initial_state)."""
+        return True
+
+    def described(
+        self, cell: Any, kw: dict[str, Any]
+    ) -> tuple[list[str], dict[str, Any]]:
+        """A Two's params as given; a run's own keywords after the cell."""
+        run = {k: kw.pop(k) for k in _RUN_OPTIONS if k in kw}
+        fields = {f.name: f.default for f in dataclasses.fields(Two)}
+        parts = _differing(fields, kw, "model_type")
+        tol = _differing(fields, kw, "tol")
+        if isinstance(cell, Two):  # as the user gave it
+            if cell.params is not None:
+                parts.append(f"params={_code(dict(cell.params))}")
+        elif kw:
+            parts.append(f"params={_code(kw)}")
+        return parts + tol, run
 
     def keywords(
         self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any

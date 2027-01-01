@@ -820,8 +820,11 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    if model != "multi":
-        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+    reason = models._KINDS[model].lack(
+        models._AXON, "initiation_fractions", cell
+    )
+    if reason is not None:
+        raise TypeError(reason)
     lead = _lead(lead)  # before the run
     kw = dict(kw)
     morph = kw.pop("morph", None)
