@@ -584,13 +584,14 @@ class _Kind:
     height_mv: float | None = None
     lacks: Mapping[str, str] = {}
 
-    def of(self, cell: "_Resolved") -> "_Kind":
+    def of(self, kw: Mapping[str, Any]) -> "_Kind":
         """The kind of a resolved cell whose `model` is this kind's name.
 
         Itself, but for a name that two kinds share: a msoaxon.Cell runs
         as a general cell, and batch's `model` column says "general".
+        `kw` is the resolved cell's, or a run's keywords, which hold it.
         """
-        del cell
+        del kw
         return self
 
     def rest_advice(self, cell: Any) -> str | None:
@@ -751,6 +752,9 @@ def _by_name(model: Any) -> _Kind:
     return kind
 
 
+NO_CELL = "cell must be a Multi, a Two or a Cell"  # for what is none
+
+
 def _of(cell: AnyCell) -> _Kind:
     """Returns the kind of a cell in either form, building nothing.
 
@@ -759,10 +763,10 @@ def _of(cell: AnyCell) -> _Kind:
         ValueError: For a _Resolved of a model that is no kind's name.
     """
     if isinstance(cell, _Resolved):
-        return _by_name(cell.model).of(cell)
+        return _by_name(cell.model).of(cell.kw)
     kind = _class_kind(cell)
     if kind is None:
-        raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+        raise TypeError(f"{NO_CELL}, got {cell!r}")
     return kind
 
 
@@ -1030,7 +1034,7 @@ def _resolve(
         return cell
     kind = _class_kind(cell)
     if kind is None:
-        raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+        raise TypeError(f"{NO_CELL}, got {cell!r}")
     seen = {} if seen is None else seen
     return kind.resolve(_own_cell(cell, seen, taken), mem, seen, uncalibrated)
 

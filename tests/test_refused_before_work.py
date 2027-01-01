@@ -231,7 +231,9 @@ def test_run_refuses_what_no_model_takes_before_the_run(cell, name, no_run):
 
 
 def test_run_names_the_wrong_cell_before_a_wrong_keyword():
-    with pytest.raises(TypeError, match="^cell must be a Multi or a Two"):
+    with pytest.raises(
+        TypeError, match="^cell must be a Multi, a Two or a Cell"
+    ):
         msoaxon.run("two", *RUN, mode="exact")
 
 
