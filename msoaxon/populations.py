@@ -23,16 +23,18 @@ simple, and it costs memory in a pool: each task carries the events of the
 whole population.
 """
 
+import dataclasses
 from collections.abc import Iterable, Mapping
 from concurrent import futures
-from typing import Any, NamedTuple
+from typing import Any
 
 import numpy as np
 
 from msoaxon import _batch, _checks, _common, chains, models, synaptic, trains
 
 
-class Rates(NamedTuple):
+@dataclasses.dataclass(frozen=True)
+class Rates:
     """What a population fired.
 
     Attributes:
