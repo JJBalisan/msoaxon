@@ -1,6 +1,6 @@
-"""Inputs that tire: short-term depression of one input's events (#636).
+"""Short-term depression of one input's events: inputs that tire (#636).
 
-trains.tiring_events is the synapse with one exponential recovery of
+trains.depressing_events is the synapse with one exponential recovery of
 Rudnicki and Hemmert 2017 (their equation 2,
 https://doi.org/10.3389/fncom.2017.00016), which Brughera et al 2021 use
 for the inputs of their model MSO neuron
@@ -41,7 +41,7 @@ def peaks(events):
 
 def test_the_events_are_the_paper_s_equation():
     times = [5.0, 7.5, 8.0, 30.0, 31.0, 200.0]
-    events = trains.tiring_events(times, G, U, RECOVERY_MS)
+    events = trains.depressing_events(times, G, U, RECOVERY_MS)
     assert [event.t for event in events] == times
     assert peaks(events) == pytest.approx(
         paper(times, G, U, RECOVERY_MS), rel=1e-13
@@ -57,7 +57,7 @@ def test_a_train_at_one_rate_reaches_the_steady_level(freq_hz, u):
     decay = math.exp(-dt / RECOVERY_MS)
     steady = G * (1 - decay) / (1 - (1 - u) * decay)
     times = 5.0 + dt * np.arange(400)
-    got = peaks(trains.tiring_events(times, G, u, RECOVERY_MS))
+    got = peaks(trains.depressing_events(times, G, u, RECOVERY_MS))
     assert got[0] == G
     assert all(a > b for a, b in zip(got[:5], got[1:6], strict=True))
     assert got[-1] == pytest.approx(steady, rel=1e-12)
@@ -71,7 +71,7 @@ def test_the_recovery_brughera_2021_states(pause_ms, stated):
     # 95% recovery at 75 ms." With their u of the inputs to a bushy cell.
     u = 0.5
     first, second = peaks(
-        trains.tiring_events([5.0, 5.0 + pause_ms], G, u, recovery_ms=25.0)
+        trains.depressing_events([5.0, 5.0 + pause_ms], G, u, recovery_ms=25.0)
     )
     lost = first * u  # what the first event took
     recovered = 1 - (first - second) / lost
@@ -82,14 +82,14 @@ def test_the_recovery_brughera_2021_states(pause_ms, stated):
 
 def test_a_pause_brings_the_input_back():
     train = list(5.0 + 2.0 * np.arange(200))
-    tired = peaks(trains.tiring_events(train, G, U, RECOVERY_MS))[-1]
+    tired = peaks(trains.depressing_events(train, G, U, RECOVERY_MS))[-1]
     assert tired < 0.5 * G
     after = {}
     for pause_ms in (25.0, 100.0, 2000.0):
         times = [*train, train[-1] + pause_ms]
-        after[pause_ms] = peaks(trains.tiring_events(times, G, U, RECOVERY_MS))[
-            -1
-        ]
+        after[pause_ms] = peaks(
+            trains.depressing_events(times, G, U, RECOVERY_MS)
+        )[-1]
     assert tired < after[25.0] < after[100.0] < after[2000.0] <= G
     assert after[2000.0] == pytest.approx(G, rel=1e-12)
     # one recovery time constant closes 1 - 1/e of the gap to the full
@@ -99,9 +99,9 @@ def test_a_pause_brings_the_input_back():
 
 
 def test_a_train_of_one_event_is_unchanged():
-    (event,) = trains.tiring_events([5.0], G, U, RECOVERY_MS)
+    (event,) = trains.depressing_events([5.0], G, U, RECOVERY_MS)
     assert event == synaptic.Event(5.0, 1, G)
-    (event,) = trains.tiring_events(
+    (event,) = trains.depressing_events(
         [7.0], 3.0, 1.0, 0.1, node=2, tau=(0.3, 1.5), e_rev=-80.0
     )
     assert event == synaptic.Event(7.0, 2, 3.0, (0.3, 1.5), -80.0)
@@ -109,12 +109,12 @@ def test_a_train_of_one_event_is_unchanged():
 
 def test_an_input_that_uses_nothing_does_not_tire():
     times = [5.0, 5.1, 5.2, 9.0]
-    events = trains.tiring_events(times, G, 0.0, RECOVERY_MS)
+    events = trains.depressing_events(times, G, 0.0, RECOVERY_MS)
     assert events == tuple(synaptic.Event(t, 1, G) for t in times)
 
 
 def test_an_input_that_uses_all_starts_again_from_nothing():
-    got = peaks(trains.tiring_events([5.0, 5.0, 30.0], G, 1.0, 25.0))
+    got = peaks(trains.depressing_events([5.0, 5.0, 30.0], G, 1.0, 25.0))
     assert got == pytest.approx([G, 0.0, G * (1 - 1 / math.e)], rel=1e-12)
 
 
@@ -125,11 +125,11 @@ def test_events_out_of_order_keep_their_place():
     by_time = dict(
         zip(
             in_order,
-            peaks(trains.tiring_events(in_order, G, U, RECOVERY_MS)),
+            peaks(trains.depressing_events(in_order, G, U, RECOVERY_MS)),
             strict=True,
         )
     )
-    events = trains.tiring_events(times, G, U, RECOVERY_MS)
+    events = trains.depressing_events(times, G, U, RECOVERY_MS)
     assert [event.t for event in events] == times
     assert peaks(events) == [by_time[t] for t in times]
     assert peaks(events)[times.index(in_order[0])] == G
@@ -138,7 +138,9 @@ def test_events_out_of_order_keep_their_place():
 def test_events_at_one_time_tire_each_other():
     # no time to recover: the second has 1 - u of the first, as the
     # equation says for dt = 0, and the first given is the first
-    got = peaks(trains.tiring_events([5.0, 9.0, 5.0, 5.0], G, U, RECOVERY_MS))
+    got = peaks(
+        trains.depressing_events([5.0, 9.0, 5.0, 5.0], G, U, RECOVERY_MS)
+    )
     assert got[0] == G
     assert got[2] == pytest.approx(G * (1 - U), rel=1e-15)
     assert got[3] == pytest.approx(G * (1 - U) ** 2, rel=1e-15)
@@ -149,17 +151,17 @@ def test_events_at_one_time_tire_each_other():
 
 @pytest.mark.parametrize("times", [[], (), np.array([])])
 def test_no_time_gives_no_event(times):
-    assert trains.tiring_events(times, G, U, RECOVERY_MS) == ()
+    assert trains.depressing_events(times, G, U, RECOVERY_MS) == ()
 
 
 def test_an_input_of_0_ns_stays_at_0():
-    events = trains.tiring_events([5.0, 6.0, 7.0], 0.0, U, RECOVERY_MS)
+    events = trains.depressing_events([5.0, 6.0, 7.0], 0.0, U, RECOVERY_MS)
     assert peaks(events) == [0.0, 0.0, 0.0]
     assert all(type(event.g) is float for event in events)
 
 
 def test_the_result_is_plain_events():
-    events = trains.tiring_events(
+    events = trains.depressing_events(
         np.array([5, 6], dtype=np.int64), np.float32(2.0), U, RECOVERY_MS
     )
     for event in events:
@@ -167,7 +169,9 @@ def test_the_result_is_plain_events():
         assert type(event.t) is float and type(event.g) is float
         assert event.tau is synaptic.EPSG_TAU
     train = trains.Train("fibre", "input", [5.0, 6.0])
-    assert trains.tiring_events(train.times_ms, 2.0, U, RECOVERY_MS) == events
+    assert (
+        trains.depressing_events(train.times_ms, 2.0, U, RECOVERY_MS) == events
+    )
 
 
 @pytest.mark.parametrize(
@@ -203,29 +207,29 @@ def test_what_is_refused(change, error, match):
         "recovery_ms": RECOVERY_MS,
     } | change
     with pytest.raises(error, match=match):
-        trains.tiring_events(**given)
+        trains.depressing_events(**given)
 
 
 def test_u_and_the_recovery_have_no_default():
     with pytest.raises(TypeError):
-        trains.tiring_events([5.0], G)
+        trains.depressing_events([5.0], G)
     with pytest.raises(TypeError):
-        trains.tiring_events([5.0], G, U)
+        trains.depressing_events([5.0], G, U)
 
 
 def test_a_run_takes_the_events_as_any_others():
     # the engine sees events only: the same events written by hand give
     # the same bits, and the tired input gives another run than the fresh
     times = [5.0, 7.0, 9.0, 11.0]
-    tiring = trains.tiring_events(times, 120.0, 0.5, RECOVERY_MS)
-    by_hand = tuple(synaptic.Event(e.t, e.node, e.g) for e in tiring)
+    depressed = trains.depressing_events(times, 120.0, 0.5, RECOVERY_MS)
+    by_hand = tuple(synaptic.Event(e.t, e.node, e.g) for e in depressed)
     fresh = tuple(synaptic.Event(t, 1, 120.0) for t in times)
 
     def run(events):
         syn = msoaxon.SynParams(t_end=20.0, events=events)
         return msoaxon.run(Two(), "Events", 0, 0, 1.0, 20, syn=syn)
 
-    t, x = run(tiring)
+    t, x = run(depressed)
     t_hand, x_hand = run(by_hand)
     assert np.array_equal(t, t_hand) and np.array_equal(x, x_hand)
     spikes = len(trains.crossing_times(t, x, site=2))
@@ -235,4 +239,6 @@ def test_a_run_takes_the_events_as_any_others():
 
 @pytest.mark.repository("docs/")
 def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
-    check_examples("Inputs that tire", tmp_path, monkeypatch)
+    check_examples(
+        "Short-term depression: inputs that tire", tmp_path, monkeypatch
+    )

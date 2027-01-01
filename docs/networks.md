@@ -80,11 +80,11 @@ starts with `=`, `+`, `-` or `@` as a formula. msoaxon does not change such
 a name. Take care before you open a CSV file from someone else in a
 spreadsheet.
 
-## Inputs that tire
+## Short-term depression: inputs that tire
 
-A synapse that is used often gets weaker for a while. This is short-term
-depression. `trains.tiring_events` turns the spike times of one input into
-events whose peaks follow it:
+Short-term depression means that an input that is used often gets weaker
+for a while. `trains.depressing_events` turns the spike times of one input
+into events whose peaks follow it:
 
 - The first event has the full peak `g`.
 - Each event uses the part `u` of the strength that is there.
@@ -96,7 +96,9 @@ import msoaxon
 from msoaxon import Two, trains
 
 fibre = trains.Train("fibre", "input", [5.0, 7.5, 10.0, 12.5, 15.0, 65.0])
-events = trains.tiring_events(fibre.times_ms, g=120.0, u=0.15, recovery_ms=25.0)
+events = trains.depressing_events(
+    fibre.times_ms, g=120.0, u=0.15, recovery_ms=25.0
+)
 print([round(event.g, 1) for event in events])
 
 syn = msoaxon.SynParams(t_end=70.0, events=events)
@@ -111,7 +113,7 @@ print([round(s, 1) for s in trains.crossing_times(t, x, site=2)])
 
 The fourth and the fifth event are too weak to make a spike. After a rest
 of 50 ms the input is nearly back, and the cell fires again. Without
-tiring, the same six events of 120 nS give six spikes. The 120 nS is made
+depression, the same six events of 120 nS give six spikes. The 120 nS is made
 up to show this. It is not a measured value.
 
 The rule is the synapse with one exponential recovery of Rudnicki and
@@ -133,7 +135,7 @@ Brughera et al 2021 is
 What to know:
 
 - **One call is one input.** Fibres do not tire each other. Call
-  `tiring_events` once for each fibre and join the results.
+  `depressing_events` once for each fibre and join the results.
 - **The result is plain events.** Every place that takes events takes
   them: the "Events" stimulus, and a chain's own events
   (`Chain(cells, links, inputs={"first": events})`). The run does not know

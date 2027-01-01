@@ -212,15 +212,15 @@ def crossing_times(
     )
 
 
-def _tiring_times(values: Any) -> np.ndarray:
-    """Returns the times of tiring_events [ms]: finite and 0 or more."""
-    _checks.only_plain("times_ms", values, "tiring_events")
+def _depressing_times(values: Any) -> np.ndarray:
+    """Returns the times of depressing_events [ms]: finite and 0 or more."""
+    _checks.only_plain("times_ms", values, "depressing_events")
     array = np.asarray(values, dtype=float)
     if array.ndim != 1:
         raise ValueError(
             f"times_ms must be one-dimensional, got shape {array.shape}"
         )
-    _checks.all_finite("times_ms", array, "tiring_events")
+    _checks.all_finite("times_ms", array, "depressing_events")
     if np.any(array < 0):
         raise ValueError(
             f"times_ms must be 0 or more, got {float(array[array < 0][0])!r}"
@@ -228,7 +228,7 @@ def _tiring_times(values: Any) -> np.ndarray:
     return array
 
 
-def tiring_events(
+def depressing_events(
     times_ms: Any,
     g: float,
     u: float,
@@ -237,7 +237,7 @@ def tiring_events(
     tau: tuple[float, float] = synaptic.EPSG_TAU,
     e_rev: float = 0.0,
 ) -> tuple[synaptic.Event, ...]:
-    """Returns the events of one input that tires: short-term depression.
+    """Returns the events of one input with short-term depression.
 
     An input that is used often gets weaker, and comes back when it
     rests. The rule is the synapse with one exponential recovery of
@@ -288,8 +288,8 @@ def tiring_events(
             0 < rise < decay.
         TypeError: For True, False or text in the place of a number.
     """
-    where = "tiring_events"
-    times = _tiring_times(times_ms)
+    where = "depressing_events"
+    times = _depressing_times(times_ms)
     _checks.finite(where, g=g, u=u, recovery_ms=recovery_ms, e_rev=e_rev)
     g, u, recovery_ms = float(g), float(u), float(recovery_ms)
     if g < 0:
