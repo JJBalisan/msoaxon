@@ -173,7 +173,8 @@ def test_the_deposits_citation_file(ready, tmp_path):
         {"given-names": "Julius John", "family-names": "Balisanyuka-Smith"}
     ]
     assert package["repository-code"] == own["repository-code"]
-    assert papers == own["references"]
+    # the package's own, then the deposit's (tested below)
+    assert papers[: len(own["references"])] == own["references"]
 
 
 # Read on 1 Jan 2027 from PubMed (PMID 20147532 and 40244473) and from
