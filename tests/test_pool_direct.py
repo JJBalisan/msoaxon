@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import weakref
 from concurrent import futures
@@ -536,3 +537,47 @@ def test_a_cause_that_only_has_the_name_of_a_workers_error_is_not_one(
         monkeypatch.setattr(pool, "map", fail)
         with pytest.raises(BrokenProcessPool, match="usual cause"):
             _parallel.map_tasks(abs, [1, 2], executor=pool)
+
+
+class _Result:
+    """A result that a weak reference can follow."""
+
+
+def test_an_ended_tasks_result_is_not_kept_until_the_call_ends():
+    with futures.ThreadPoolExecutor(1) as pool, _parallel._ended(pool):
+        future = pool.submit(_Result)
+        kept = weakref.ref(future.result())
+        pool.submit(int).result()  # the first one's callbacks have run
+        del future
+        gc.collect()
+        assert kept() is None
+
+
+def test_ctrl_c_while_the_queued_tasks_are_cancelled_still_ends_the_pool(
+    monkeypatch,
+):
+    """And what the first round had not cancelled does not start."""
+    pool = futures.ThreadPoolExecutor(1)
+    go, started = threading.Event(), []
+    real, calls = futures.Future.cancel, []
+
+    def cancel(self):
+        calls.append(self)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        if len(calls) == 5:
+            go.set()  # after the four queued or running ones, once more
+        return real(self)
+
+    monkeypatch.setattr(futures.Future, "cancel", cancel)
+    with pytest.raises(KeyboardInterrupt), _parallel._ended(pool):
+        running = pool.submit(go.wait, 60)
+        while not running.running():
+            time.sleep(0.01)
+        for i in range(3):
+            pool.submit(started.append, i)
+        raise ValueError("a task's error")
+    assert not started
+    assert "submit" not in vars(pool)
+    with pytest.raises(RuntimeError, match="after shutdown"):
+        pool.submit(int)

@@ -884,33 +884,42 @@ def _ended(pool: futures.Executor) -> Iterator[None]:
 
     After Ctrl-C or a task's error, what is still queued does not start, and
     the workers have ended when it is raised again (#349). The futures are
-    kept and cancelled here: map() keeps its own where a caller cannot
-    always reach them, and with cancel_futures the standard library (3.11
-    to 3.14) forgets a task that cannot be sent just then, and waits for it
-    without end.
+    kept until they end, and cancelled here: map() keeps its own where a
+    caller cannot always reach them, and with cancel_futures the standard
+    library (3.11 to 3.14) forgets a task that cannot be sent just then, and
+    waits for it without end.
     """
-    sent: list[futures.Future[Any]] = []
+    sent: set[futures.Future[Any]] = set()
     submit = pool.submit
 
     def note(*args: Any, **kw: Any) -> futures.Future[Any]:
-        sent.append(submit(*args, **kw))
-        return sent[-1]
+        future = submit(*args, **kw)
+        sent.add(future)
+        future.add_done_callback(sent.discard)  # its result can be large
+        return future
+
+    def cancel() -> None:
+        for future in list(sent):
+            future.cancel()
 
     pool.submit = note  # type: ignore[method-assign]
     try:
         yield
     finally:
-        for future in sent:
-            future.cancel()
         del pool.submit  # type: ignore[method-assign]
         workers = list((getattr(pool, "_processes", None) or {}).values())
-        pool.shutdown(wait=True)
-        for worker in workers:
-            # 3.11: when a worker is killed, the pool's thread dies of the
-            # first cancelled task in its table, and ends no other worker
-            if worker.is_alive():
-                worker.terminate()
-                worker.join()
+        try:
+            cancel()
+        finally:
+            cancel()  # those that Ctrl-C in the first round left
+            pool.shutdown(wait=True)
+            for worker in workers:
+                # 3.11: when a worker is killed, the pool's thread dies of
+                # the first cancelled task in its table, and ends no other
+                # worker
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join()
 
 
 def _server_died(error: RuntimeError, pool: futures.Executor) -> bool:
