@@ -2211,13 +2211,13 @@ def compartments(morph: Morphology | None, role: str) -> np.ndarray:
     return np.arange(1, (places[0] if places.size else n) + 1)
 
 
-def _tree_parents(parents: Any, n: int) -> np.ndarray:
+def _tree_parents(parents: Any, n: int, where: str = "tree") -> np.ndarray:
     """Returns tree()'s parents 0-based, checked: they form one tree.
 
     Each part after the soma hangs on one part. So the parts form a tree
     exactly when every part leads to the soma: one that does not is in a
     loop, or hangs on one. `parents` are plain whole numbers (tree()'s
-    wrapper).
+    wrapper). `where` is the function to name in a message.
 
     Raises:
         ValueError: For another count than n - 1, a number that is not
@@ -2231,7 +2231,7 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
             "parents must have one number for each part after the soma, "
             f"{n - 1}, got shape {given.shape}",
             "parents",
-            "tree",
+            where,
         )
     whole = np.isfinite(given) & (given == np.trunc(given))
     for parent in given[~whole]:
@@ -2239,7 +2239,7 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
             ValueError,
             f"parents must be whole numbers, got {float(parent)!r}",
             "parents",
-            "tree",
+            where,
         )
     up = [0, 0, *(int(parent) for parent in given)]  # up[part]
     for part in range(2, n + 1):
@@ -2250,7 +2250,7 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
                 f"hangs on part {up[part]}, which the cell does not have "
                 "(an orphan)",
                 "parents",
-                "tree",
+                where,
             )
     leads = {1}  # the parts known to lead to the soma
     for start in range(2, n + 1):
@@ -2265,7 +2265,7 @@ def _tree_parents(parents: Any, n: int) -> np.ndarray:
                 "parents must lead every part to the soma, part 1: parts "
                 f"{' -> '.join(map(str, loop))} hang on each other (a loop)",
                 "parents",
-                "tree",
+                where,
             )
         leads.update(path)
     return np.array(up[2:], dtype=np.int64) - 1
@@ -2327,7 +2327,8 @@ def tree(
 
     The values are those of a Morphology, in its units. Nothing is
     computed from a geometry here: give the area of each part and the
-    conductance of each edge.
+    conductance of each edge, or make them from lengths and diameters
+    with cylinders().
 
     Args:
         roles: What each part is: "soma" (the first part, and only that
@@ -2426,6 +2427,166 @@ def tree(
         lateral=lateral,
         medial=medial,
     )
+
+
+# Outside these, cylinders() warns: no part of a neuron is so small or so
+# large, so the value is probably in another unit (um as cm, mS/cm^2 as
+# S/cm^2). Each is at least 5 times beyond the cells that msoaxon builds.
+_PLAUSIBLE = {
+    "L": (0.1, 5000.0, "um"),
+    "diam": (0.05, 300.0, "um"),
+    "Ra": (10.0, 1000.0, "Ohm cm"),
+    "cm": (0.001, 10.0, "uF/cm^2"),
+    "gbar": (0.0, 2.0, "S/cm^2"),
+}
+
+
+def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
+    """Returns one of cylinders()' values as a double for each part.
+
+    One number stands for every part, but for L and diam, which say how
+    many parts there are. `value` is plain numbers (cylinders()' wrapper).
+    A value far from any neuron's gets a warning (_PLAUSIBLE).
+
+    Raises:
+        ValueError: For another count, a number that is not finite, one
+            below 0, and 0 unless `zero` allows it.
+    """
+    a = np.asarray(value, dtype=float)
+    one = a.ndim == 0 and name not in ("L", "diam")
+    if a.shape != (n,) and not one:
+        also = "" if name in ("L", "diam") else ", or be one number for all"
+        raise _checks.fault(
+            ValueError,
+            f"{name} must have one number for each part, {n}{also}, got "
+            f"shape {a.shape}",
+            name,
+            "cylinders",
+        )
+    a = np.full(n, float(a)) if one else a
+    low, high, unit = _PLAUSIBLE[name.partition("_")[0]]
+    wrong = ~np.isfinite(a) | (a < 0) if zero else ~(np.isfinite(a) & (a > 0))
+    for bad in a[wrong]:
+        raise _checks.fault(
+            ValueError,
+            f"{name} must be finite and {'>= 0' if zero else '> 0'}, got "
+            f"{float(bad)!r} [{unit}]",
+            name,
+            "cylinders",
+        )
+    for i in np.flatnonzero((a < low) | (a > high))[:1]:
+        _common.warn_outside(
+            f"{name} of part {i + 1} is {float(a[i])!r} {unit}, outside "
+            f"{low:g} to {high:g} {unit}, where the parts of neurons are: "
+            f"is it in {unit}? ({name} of cylinders())",
+            UserWarning,
+        )
+    return a
+
+
+@_checks.numbers_first
+def cylinders(
+    *,
+    parents: Sequence[int],
+    L: np.ndarray | Sequence[float],
+    diam: np.ndarray | Sequence[float],
+    Ra: float | np.ndarray | Sequence[float],
+    cm: float | np.ndarray | Sequence[float],
+    gbar_na: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_kht: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_klt: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_h: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_lk: float | np.ndarray | Sequence[float] = 0.0,
+) -> dict[str, np.ndarray]:
+    """Turns the geometry of a tree of cylinders into what tree() takes.
+
+    Each part is a cylinder and one compartment. A long part is not split
+    (there is no nseg): give it as several parts. As a rule of thumb, keep
+    each part shorter than a tenth of its length constant at 100 Hz,
+    1e5 * sqrt(diam / (4 * pi * 100 * Ra * cm)) um (NEURON's d_lambda
+    rule).
+
+    The names and units are NEURON's. What is computed, for a part of
+    length L and diameter diam:
+
+    - Area [um^2]: pi * diam * L, the side of the cylinder without its
+      ends, as in NEURON. The soma is a cylinder too: a sphere has the
+      area of a cylinder with L = diam.
+    - Axial conductance of a part to its parent [S], from centre to
+      centre, half of each part in series, as NEURON connects the end of
+      a section to the end of its parent: 1 / (r(part) + r(parent)),
+      with r = Ra * (L / 2) / (pi * diam^2 / 4) [Ohm], the lengths in cm
+      (1 um = 1e-4 cm). Each half has the Ra of its own part.
+    - Capacitance [ms nS/um^2]: cm * 0.01 (1 uF/cm^2 = 0.01 ms nS/um^2).
+    - Channel densities [nS/um^2]: gbar * 10 (1 S/cm^2 = 10 nS/um^2).
+
+    Use the result as tree(roles=..., **cylinders(...)).
+
+    Args:
+        parents: For each part after the first, the number of the part it
+            hangs on (1-indexed), as for tree().
+        L: Length of each part [um].
+        diam: Diameter of each part [um].
+        Ra: Axial resistivity [Ohm cm]: one number, or one for each part.
+        cm: Specific capacitance [uF/cm^2]: one number, or one for each
+            part.
+        gbar_na: Na density [S/cm^2]: one number, or one for each part;
+            0 is none. So for the other densities.
+        gbar_kht: KHT density [S/cm^2].
+        gbar_klt: KLT density [S/cm^2].
+        gbar_h: h density [S/cm^2].
+        gbar_lk: Leak density [S/cm^2].
+
+    Returns:
+        The keywords of tree() but for roles, labels and key: "parents",
+        "g_ax", "sa", "cap", "g_na", "g_kht", "g_klt", "g_h" and "g_lk",
+        each a new array in the units of a Morphology.
+
+    Raises:
+        TypeError: For values that are not plain numbers.
+        ValueError: For parents that do not form a tree (as tree()), a
+            count of values that is not that of the parts, a value that
+            is not finite, L, diam, Ra or cm that is not > 0, and a
+            density below 0.
+
+    Warns:
+        UserWarning: For a value far from any neuron's, which is
+            probably in another unit: L outside 0.1 to 5000 um, diam
+            outside 0.05 to 300 um, Ra outside 10 to 1000 Ohm cm, cm
+            outside 0.001 to 10 uF/cm^2, a density above 2 S/cm^2.
+    """
+    if np.ndim(L) != 1:
+        raise _checks.fault(
+            ValueError,
+            f"L must have one number for each part, got shape {np.shape(L)}",
+            "L",
+            "cylinders",
+        )
+    n = len(L)
+    up = _tree_parents(parents, n, "cylinders")
+    L, diam, Ra, cm = (
+        _per_cylinder(name, value, n, zero=False)
+        for name, value in (("L", L), ("diam", diam), ("Ra", Ra), ("cm", cm))
+    )
+    # half of each cylinder along its axis [Ohm], lengths in cm
+    half = Ra * (L * 1e-4 / 2) / (np.pi * (diam * 1e-4) ** 2 / 4)
+    found = {
+        "parents": up + 1,
+        "g_ax": 1 / (half[1:] + half[up]),
+        "sa": np.pi * diam * L,
+        "cap": cm * 0.01,
+    }
+    for name, gbar in (
+        ("na", gbar_na),
+        ("kht", gbar_kht),
+        ("klt", gbar_klt),
+        ("h", gbar_h),
+        ("lk", gbar_lk),
+    ):
+        found[f"g_{name}"] = 10.0 * _per_cylinder(
+            f"gbar_{name}", gbar, n, zero=True
+        )
+    return found
 
 
 def _klt_to_leak(
