@@ -7,7 +7,16 @@ import pytest
 import test_trains
 
 import msoaxon
-from msoaxon import Event, Multi, Two, _parallel, chains, populations, trains
+from msoaxon import (
+    Event,
+    Multi,
+    Two,
+    _parallel,
+    chains,
+    populations,
+    synaptic,
+    trains,
+)
 
 T_END = 30.0
 # Test inputs, not measured values. One input of about 96 nS fires these
@@ -62,6 +71,24 @@ def test_one_cell_equals_a_single_run():
     result = population.run(T_END, workers=1)
     assert result.spikes == (trains.Train("a", "left", single),)
     assert result.summed == {"left": 1000.0 * 2 / T_END}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_an_inhibitory_link_holds_its_cell(workers):
+    """Two fibres fire a cell; an IPSG 0.5 ms before them holds it."""
+    early = trains.Train("early", "fibres", [4.5])
+    fibres = [trains.Train(n, "fibres", [5.0]) for n in ("one", "two")]
+    ipsp = {"tau": synaptic.IPSG_TAU, "e_rev": synaptic.IPSG_E_REV}
+    links = [link(n, cell, 52.0) for cell in "ab" for n in ("one", "two")]
+    population = populations.Population(
+        {"a": Two(), "b": Two()},
+        {"a": "left", "b": "left"},
+        [early, *fibres],
+        [*links, link("early", "b", 40.0, **ipsp)],
+    )
+    assert population.inputs(T_END)["b"][-1] == synaptic.ipsg(5.0, g=40.0)
+    fired, held = population.run(T_END, workers=workers).spikes
+    assert (len(fired.times_ms), len(held.times_ms)) == (1, 0)
 
 
 def test_one_and_eight_workers_give_the_same_bits():

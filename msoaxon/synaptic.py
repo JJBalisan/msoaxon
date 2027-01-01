@@ -1222,8 +1222,8 @@ class SynParams:
             raise TypeError(text)
 
 
-def _check_pair(tau: Any, name: str) -> None:
-    """Raises for an epsg_tau of plain numbers that is not two of them.
+def _check_pair(tau: Any, name: str, where: str = "SynParams") -> None:
+    """Raises for time constants of plain numbers that are not two of them.
 
     A NotPlainError is a TypeError and a ValueError: which of them it was
     depended on the stimulus.
@@ -1238,7 +1238,7 @@ def _check_pair(tau: Any, name: str) -> None:
             f"{name} must be two numbers (rise, decay), "
             f"got {_checks.shown(tau)}",
             name,
-            "SynParams",
+            where,
         )
 
 

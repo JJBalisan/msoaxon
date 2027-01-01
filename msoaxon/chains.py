@@ -85,7 +85,8 @@ class Link:
             0 < rise < decay, an e_rev that is not finite, or a name that
             trains.Train would refuse.
         TypeError: For True or False as a number, another value than True
-            or False as hypothesis, or a name that is not text.
+            or False as hypothesis, a tau that is not two numbers, or a
+            name that is not text.
     """
 
     source: str
@@ -103,7 +104,10 @@ class Link:
         trains._name("target", self.target)
         delay, strength, e_rev = self.delay, self.strength, self.e_rev
         _checks.finite("Link", delay=delay, strength=strength, e_rev=e_rev)
-        rise, decay = synaptic._pair("tau", self.tau)
+        tau = self.tau
+        _checks.only_plain("tau", tau, "Link")
+        synaptic._check_pair(tau, "tau", "Link")
+        rise, decay = (float(x) for x in tau)
         _checks.check_tau("tau", (rise, decay))
         if delay < 0 or strength < 0:
             raise ValueError(
@@ -120,7 +124,7 @@ class Link:
         object.__setattr__(self, "delay", float(delay))
         object.__setattr__(self, "strength", float(strength))
         object.__setattr__(self, "site", site)
-        object.__setattr__(self, "tau", (float(rise), float(decay)))
+        object.__setattr__(self, "tau", (rise, decay))
         object.__setattr__(self, "e_rev", float(e_rev))
 
 

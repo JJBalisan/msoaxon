@@ -176,9 +176,7 @@ def test_a_link_has_no_default_delay_or_strength():
         ({"target": 3}, TypeError),
         ({"tau": (1.5, 0.28)}, ValueError),
         ({"tau": (0.0, 1.5)}, ValueError),
-        ({"tau": (0.28,)}, ValueError),
         ({"tau": (0.28, float("nan"))}, ValueError),
-        ({"tau": 1.5}, (TypeError, ValueError)),
         ({"tau": (0.28, True)}, TypeError),
         ({"e_rev": float("inf")}, ValueError),
         ({"e_rev": True}, TypeError),
@@ -190,6 +188,43 @@ def test_a_link_checks_what_it_holds(fields, error):
             **{"source": "a", "target": "b", "delay": 1.0, "strength": 1.0}
             | fields
         )
+
+
+@pytest.mark.parametrize(
+    "tau",
+    [
+        None,
+        1.5,
+        np.array(0.28),
+        (),
+        (0.28,),
+        (0.1, 0.2, 0.3),
+        np.array([[0.1, 0.2], [0.3, 0.4]]),
+        np.array([[0.1], [0.2]]),
+        ([0.1], [0.2]),
+        (np.array([0.1]), np.array([0.2])),
+    ],
+)
+def test_a_link_says_that_tau_is_two_numbers(tau):
+    with pytest.raises(TypeError, match=r"^tau must be two numbers \(rise, "):
+        link("a", "b", tau=tau)
+
+
+def test_a_link_says_which_time_constants_it_refuses():
+    with pytest.raises(ValueError, match="^tau must be 0 < rise < decay, got"):
+        link("a", "b", tau=(1.5, 0.28))
+
+
+@pytest.mark.parametrize(
+    "tau", [[0.28, 1.5], np.array([0.28, 1.5]), (np.float64(0.28), 1.5)]
+)
+def test_an_inhibitory_link_keeps_plain_numbers(tau):
+    made = link("a", "b", tau=tau, e_rev=np.float64(-80.0))
+    assert type(made.tau) is tuple
+    assert [type(x) for x in (*made.tau, made.e_rev)] == [float] * 3
+    plain = link("a", "b", tau=(0.28, 1.5), e_rev=-80.0)
+    assert made == plain
+    assert hash(made) == hash(plain)
 
 
 def test_a_link_keeps_plain_numbers():
