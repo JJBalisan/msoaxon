@@ -625,6 +625,9 @@ class Prepared:
         on_at_start: Whether this stimulus already acts at its start time.
             The stretch before it is then solved for this run alone: shared,
             its last step would end on other equations.
+        from_start: Whether a spike is measured from the compared
+            compartment's voltage at the start of the run, and not from
+            the soma's (models._Kind.from_start).
     """
 
     rhs: Any
@@ -637,6 +640,7 @@ class Prepared:
     atol: float
     max_step: float
     on_at_start: bool = False
+    from_start: bool = False
 
 
 def run_prepared(
@@ -693,7 +697,15 @@ def run_prepared(
         max_step=prepared.max_step,
         quiet=quiet,
         stop_event=_stops(
-            prepared.column, stop_on_spike, stop_when_settled, given[0], s
+            prepared.column,
+            stop_on_spike,
+            stop_when_settled,
+            given[0],
+            s,
+            # the one place that gives a run its base (#621)
+            float(prepared.y0[prepared.column])
+            if prepared.from_start
+            else None,
         ),
         decide=decide,
         n_volt=prepared.n_volt,
@@ -1477,13 +1489,22 @@ def _stops(
     stop_when_settled: bool,
     stim_type: str,
     s: Stimulus,
+    base: float | None = None,
 ) -> list[_solve.Event] | None:
-    """Returns what stops a run: nothing, the spike stop, or both stops."""
+    """Returns what stops a run: nothing, the spike stop, or both stops.
+
+    `base`: the voltage a spike is measured from [mV]; None: the soma's.
+    """
     if stop_on_spike is None:
         if stop_when_settled:
             raise ValueError("stop_when_settled needs stop_on_spike")
         return None
-    events = [_solve.spike_event(axon_col, stop_on_spike)]
+    events = [_solve.spike_event(axon_col, stop_on_spike, base)]
+    if stop_when_settled and base is not None:
+        raise ValueError(
+            "stop_when_settled compares the axon with the soma: it is not "
+            "for a cell whose spikes are measured from its start voltage"
+        )
     if stop_when_settled:
         t_off = _solve.input_end(
             stim_type,

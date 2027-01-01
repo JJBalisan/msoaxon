@@ -727,7 +727,7 @@ def check_spike_site(cell: models.AnyCell) -> None:
     reason = kind.lack(models._SPIKE_TEST, cell=cell)
     if reason is not None:
         raise ValueError(reason)
-    if kind.column is None and _node(cell) == 1:
+    if kind.column is None and _node(cell) == 1 and not kind.from_start:
         raise ValueError(
             "Multi(node=1) has no spike test: a spike is compartment `node` "
             "rising above the soma by the criterion, and node 1 is the soma "
@@ -909,7 +909,9 @@ def _margin_run(
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
-        out = _solve.spike_decision(*out, axon_column(cell), factor, t_end)
+        col = axon_column(cell)
+        base = out[1][0, col] if models._of(cell).from_start else None
+        out = _solve.spike_decision(*out, col, factor, t_end, base)
     return out.spiked, out.peak
 
 

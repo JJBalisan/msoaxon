@@ -548,6 +548,12 @@ class _Kind:
             warned of when it was resolved.
         silent_events: Whether a search's probe at zero runs with the
             protocol's events at no conductance (_dispatch.Stretch).
+        from_start: What a spike criterion in mV is measured from (#621).
+            False: the soma's voltage at that time, the papers' rule of
+            Multi and Two. True: the voltage that the compared
+            compartment has at the start of the run, so a cell read at
+            its soma has a spike test too. Its run says so as well
+            (_common.Prepared.from_start).
         lacks: What a protocol needs and the kind's cells cannot do
             (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
             _GNA2) with the reason in words, which the protocol raises
@@ -561,6 +567,7 @@ class _Kind:
     column: int | None = None
     rest_warning: Callable[..., None] | None = None
     silent_events = False
+    from_start = False
     lacks: Mapping[str, str] = {}
 
     def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:

@@ -177,10 +177,15 @@ def pre_stimulus_is_quiet(cuts: list[float], start: float, stop: float) -> bool:
 
 @_checks.own
 class SpikeStop(NamedTuple):
-    """Stops a run where the axon rises `factor` mV above the soma."""
+    """Stops a run where the axon rises `factor` mV above the soma.
+
+    Or above `base`, for a cell whose kind measures from the voltage its
+    read compartment starts at (models._Kind.from_start, #621).
+    """
 
     axon_col: int  # the state column of the compared compartment
-    factor: float  # axon - soma [mV]
+    factor: float  # axon - soma [mV], or axon - base
+    base: float | None = None  # [mV]; None: the soma's voltage
 
 
 @_checks.own
@@ -195,7 +200,9 @@ class SettledStop(NamedTuple):
 Event = SpikeStop | SettledStop
 
 
-def spike_event(axon_col: int, factor: float) -> SpikeStop:
+def spike_event(
+    axon_col: int, factor: float, base: float | None = None
+) -> SpikeStop:
     """Returns a stop where the axon rises `factor` mV above the soma.
 
     The continuous-time version of count_spikes' first detection.
@@ -203,8 +210,9 @@ def spike_event(axon_col: int, factor: float) -> SpikeStop:
     Args:
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
+        base: The voltage to measure from in place of the soma's [mV].
     """
-    return SpikeStop(axon_col, factor)
+    return SpikeStop(axon_col, factor, base)
 
 
 def settled_event(t_off: float, axon_col: int, factor: float) -> SettledStop:
@@ -508,7 +516,9 @@ def _prefix_peak(
     if prefix is None:
         return -np.inf
     t, y = prefix
-    return spike_decision(t, y.T, spike.axon_col, spike.factor, t_end).peak
+    return spike_decision(
+        t, y.T, spike.axon_col, spike.factor, t_end, spike.base
+    ).peak
 
 
 @_checks.own
@@ -585,8 +595,13 @@ def _spike_stop(stop_event: Event | list[Event] | None) -> SpikeStop:
     raise ValueError("decide=True needs a spike_event in stop_event")
 
 
-def spike_decision(
-    t: np.ndarray, y: np.ndarray, axon_col: int, factor: float, t_end: float
+def spike_decision(  # noqa: PLR0913
+    t: np.ndarray,
+    y: np.ndarray,
+    axon_col: int,
+    factor: float,
+    t_end: float,
+    base: float | None = None,
 ) -> Decision:
     """Reads a run that stops on spikes.
 
@@ -600,7 +615,8 @@ def spike_decision(
         axon_col: The state column of the compared compartment.
         factor: The spike criterion: axon - soma [mV].
         t_end: End of the run [ms].
+        base: The voltage to measure from in place of the soma's [mV].
     """
-    margin = y[:, axon_col] - y[:, 0]
+    margin = y[:, axon_col] - (y[:, 0] if base is None else base)
     spiked = bool(t[-1] < t_end and margin[-1] > SPIKE_TEST_FRACTION * factor)
     return Decision(spiked, float(margin.max()), float(t[-1]))
