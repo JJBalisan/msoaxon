@@ -1212,8 +1212,9 @@ mod solver_tests {
             // `MultiRhs`'s slope of the M current's gate loses digits
             // beside its removable point (V = -30 mV): 0.0004 mV from it,
             // it is 2.5e-12 off a value of 60 digits, and the general
-            // cell's is right to 16 digits.
-            let limit = if name.contains("M in") { 1e-11 } else { 1e-12 };
+            // cell's is right to 16 digits. Another system's `expm1` can
+            // be off by a few units more, 4e-12 each.
+            let limit = if name.contains("M in") { 5e-11 } else { 1e-12 };
             assert!(worst.max(at_hard) <= limit, "{name}");
         }
     }
