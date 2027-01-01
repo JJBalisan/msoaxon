@@ -36,9 +36,21 @@ Every parameter is needed but `power` (1). Voltages, slopes and widths have
 their unit in the name; base, scale and value have the unit of the field the
 function is in (none for inf and terms, ms for tau_ms, 1 / ms for the two
 rates). Midpoints have their own sign and slopes either sign, so (V + 46) /
--11 is mid_mv -46, slope_mv -11. An unknown or missing field, a number
-outside its bounds, a steady state outside 0 to 1 or a time constant outside
-1e-9 to 1e12 ms at any whole mV from -200 to +100 is refused, by name.
+-11 is mid_mv -46, slope_mv -11. An unknown or missing field or a number
+outside its bounds is refused, by name.
+
+A file's curves are for -200 to +100 mV. A gate is refused unless, at every
+voltage of that range, its steady state is from 0 to 1 and its time constant
+from 1e-9 to 1e12 ms. That is decided from the lowest and the highest value
+of each function there, which are at the two ends or at a Gaussian's mid_mv
+(see _range), and not from a grid of voltages. The rule is simple, and it
+refuses two kinds of gate that would do no harm:
+- One with a term of `terms`, or a rate, that is negative somewhere in the
+  range, even if the sum stays above 0.
+- One whose terms or rates are each very small somewhere, but never at the
+  same voltage, as exp(d / 3) + exp(-d / 3): the sum is taken to be as small
+  as all their lowest values together. Give one a gentler slope, or add a
+  constant.
 
 Names are NEURON's only for the same quantity in the same unit (the
 owner's decision, #608): `ion` is na or k as in a mod file's USEION. `q10`
@@ -86,10 +98,11 @@ IONS = ("na", "k", "nonspecific")
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _LONG = 15  # digits: a longer whole number is read as a float
 _MAX_EXP = 650.0  # where exponents stop growing, as constants._MAX_EXP
-# where a gate's curves are checked [mV], and what a time constant may be
-# [ms]: the range and the limits of constants.two_gate_h
-_V_CHECK = np.arange(-200.0, 101.0)
+# the voltages a file's curves are for [mV], and what a time constant may
+# be there [ms]: the range and the limits of constants.two_gate_h
+_V_ENDS = (-200.0, 100.0)
 _TAU_MS = (1e-9, 1e12)
+_SPAN = "from -200 to 100 mV"
 
 # Bounds, both included. A slope's are of its size: it has either sign.
 _MV = (-200.0, 200.0)
@@ -282,6 +295,89 @@ def value(f: Mapping[str, Any], v: np.ndarray | float) -> np.ndarray | float:
     return f["base"] + f["scale"] * np.exp(-(d * d) / f["width_mv2"])
 
 
+def _scaled(s: Mapping[str, Any] | None, tau: Any) -> Any:
+    """Returns a time constant times the factor of a tau_scale, if any."""
+    if s is None:
+        return tau
+    if s["kind"] == "over":
+        return tau / s["value"]
+    if s["kind"] == "times":
+        return s["value"] * tau
+    return s["q10"] ** ((s["measured_c"] - s["target_c"]) / 10.0) * tau
+
+
+def _range(f: Mapping[str, Any]) -> tuple[float, float]:
+    """Returns the lowest and the highest value of a function on _V_ENDS.
+
+    They are at an end of the range, or at a Gaussian's mid_mv, because
+    between those points no function turns round. With x = d / slope_mv:
+    exp(x) rises with x, so an exponential and 1 + exp(x) do, and so does
+    the sigmoid's (1 + exp(x)) ** -power, downwards, for any power above 0.
+    The linoid's x / (1 - exp(-x)) rises as well: its slope has the sign of
+    exp(x) - 1 - x, which is above 0 but at x = 0. A slope_mv or a scale
+    below 0 turns a rise into a fall and no more. The Gaussian's exp(-d * d
+    / width_mv2) rises up to d = 0 and falls after it, and mid_mv is inside
+    the range. So three points give the range at every voltage, with no
+    grid that a narrow peak or a pole could hide in.
+    """
+    peak = [f["mid_mv"]] if f["function"] == "gaussian" else []
+    y = value(f, np.array([*_V_ENDS, *peak]))
+    return float(y.min()), float(y.max())
+
+
+def _limits(gate: "Gate", where: str) -> None:
+    """Refuses a gate that can leave its limits anywhere on _V_ENDS.
+
+    The limits follow from the range of each function (_range), so they
+    hold at every voltage: a steady state from 0 to 1 and a time constant
+    within _TAU_MS. Where rates are added (terms, alpha and beta), none may
+    be negative, and the sum is taken to be as small as the lowest values of
+    all of them together, and as large as the highest. That is the truth
+    when all rise or all fall, and too careful otherwise.
+    """
+    p = gate.parts
+    inf = f"{where}.inf: must stay between 0 and 1 {_SPAN}"
+    tau = (
+        f"{where}.tau_ms: must stay between {_TAU_MS[0]:g} and "
+        f"{_TAU_MS[1]:g} ms {_SPAN}"
+    )
+    hint = ""
+    if gate.mode != "alpha_beta":
+        low, high = _range(p["inf"])
+        if not 0.0 <= low <= high <= 1.0:
+            raise ChannelFileError(f"{inf}, but is {low:g} to {high:g} there")
+    if gate.mode == "inf_tau":
+        low, high = _range(p["tau_ms"])
+    else:
+        rule, top, base, rates = inf, 1.0, 0.0, ("alpha_per_ms", "beta_per_ms")
+        if gate.mode == "inf_rates":
+            rule, top, base = tau, p["numerator_ms"], p["base_ms"]
+            rates = range(len(p["terms"]))
+        least = most = 0.0
+        for key in rates:
+            low, high = _range(p[key] if rule is inf else p["terms"][key])
+            if low < 0.0:
+                name = key if rule is inf else f"terms[{key}]"
+                raise ChannelFileError(
+                    f"{rule}: {name} goes down to {low:g} there, and must "
+                    "not be negative"
+                )
+            least, most = least + low, most + high
+        low = top / most + base if most > 0.0 else np.inf
+        high = top / least + base if least > 0.0 else np.inf
+        hint = (
+            f": the lowest values of its rates there add up to {least:g} "
+            "only. Raise the lowest value of one of them, with a gentler "
+            "slope or a constant"
+        )
+    low, high = _scaled(gate.scale, low), _scaled(gate.scale, high)
+    if not _TAU_MS[0] <= low <= high <= _TAU_MS[1]:
+        hint *= high > _TAU_MS[1]
+        raise ChannelFileError(
+            f"{tau}, but can be {low:g} to {high:g} ms there{hint}"
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class Gate:
     """One gate: its mode, that mode's checked fields and its tau_scale."""
@@ -314,14 +410,7 @@ class Gate:
         else:
             alpha, beta = self._rates(v)
             tau = 1.0 / (alpha + beta)
-        s = self.scale
-        if s is None:
-            return tau
-        if s["kind"] == "over":
-            return tau / s["value"]
-        if s["kind"] == "times":
-            return s["value"] * tau
-        return s["q10"] ** ((s["measured_c"] - s["target_c"]) / 10.0) * tau
+        return _scaled(self.scale, tau)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -384,18 +473,7 @@ def _gate(obj: Any, where: str) -> Gate:
     if "tau_scale" in obj:
         scale = _tagged(obj["tau_scale"], f"{where}.tau_scale", "kind", _SCALES)
     gate = Gate(mode, parts, scale)
-    with np.errstate(all="ignore"):
-        curves = (("inf", gate.inf(_V_CHECK), (0.0, 1.0), ""),) + (
-            ("tau_ms", gate.tau_ms(_V_CHECK), _TAU_MS, " ms"),
-        )
-    for name, y, (low, high), unit in curves:
-        bad = ~((y >= low) & (y <= high))
-        if bad.any():
-            raise ChannelFileError(
-                f"{where}.{name}: must stay between {low:g} and {high:g}{unit}"
-                f" from -200 to 100 mV, got {float(y[bad][0])!r} at "
-                f"{_V_CHECK[bad][0]:g} mV"
-            )
+    _limits(gate, where)
     return gate
 
 
