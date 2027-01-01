@@ -113,13 +113,16 @@ def step_fires(
 ) -> bool:
     """Returns whether a 100 ms somatic step makes the cell's node spike.
 
-    One run. The compartment compared with the soma is cell.node.
+    One run. The compartment compared with the soma is cell.node. In a
+    msoaxon.Cell the node is compared with its own voltage at the start.
 
     Args:
-        cell: The model (models.Multi or models.Two). Its v0, node and
-            options set the run.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. Its v0, node
+            and options set the run.
         amp: Step amplitude [pA].
-        criterion: The spike criterion: axon - soma [mV], or a
+        criterion: The spike criterion [mV]: for a Multi and a Two axon -
+            soma, 10 if left out; for a msoaxon.Cell its node above the
+            voltage it had at the start of the run, 23.5 if left out. Or a
             coincidence.Relative fraction of the spike height.
         events: Drive the cell with an event list instead of the step
             (an event tuple, or a source called with delay 0: see
@@ -201,7 +204,7 @@ def step_response(
     """Runs a 100 ms somatic step like step_fires(), and says how close it came.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         amp: Step amplitude [pA].
         criterion: The spike criterion (see step_fires()).
         events: An event list to run instead of the step (see
@@ -248,7 +251,7 @@ def rheobase_current(
     halving down from `guess` (descent 2), makes exactly bisection's runs.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         criterion: The spike criterion (see step_fires()).
         rel_tol: The relative tolerance.
         guess: The first amplitude tried [pA]; one above the ceiling
@@ -565,7 +568,7 @@ def ap_amplitude(
       - it is at least D2_MIN, a real convex takeoff.
 
     Args:
-        cell: The model (models.Multi or models.Two). The finely sampled
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. The finely sampled
             second run keeps its own max_step of 0.005 ms.
         amp: Step amplitude [pA].
         criterion: The spike criterion (see step_fires()); it also sets
