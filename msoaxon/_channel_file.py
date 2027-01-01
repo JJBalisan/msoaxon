@@ -41,18 +41,21 @@ outside its bounds is refused, by name.
 
 A file's curves are for -200 to +100 mV. A gate is refused unless, at every
 voltage of that range, its steady state is from 0 to 1 and its time constant
-from 1e-9 to 1e12 ms. That is decided from the lowest and the highest value
-of each function there, which are at the two ends or at a Gaussian's mid_mv
-(see _range), and not from a grid of voltages. The rule is simple, and it
-refuses two kinds of gate that would do no harm:
+from 1e-9 to 1e12 ms. That is decided on pieces of the range: it is cut
+every 50 mV and at each mid_mv of the gate, and on a piece every function
+rises or falls all the way, so its lowest and highest value there are at
+the piece's two ends (see _pieces). It is a bound at every voltage, not a
+sample of voltages. The rule refuses two kinds of gate that would do no
+harm:
 - One with a term of `terms`, or a rate, that is negative somewhere in the
   range, even if the sum stays above 0.
-- One whose terms or rates are each very small somewhere, but never at the
-  same voltage, as exp(d / 3) + exp(-d / 3): the sum is taken to be as small
-  as all their lowest values together. Give one a gentler slope, or add a
-  constant.
-Beyond the range nothing is promised: exponents stop growing at 650 there,
-so that nothing overflows.
+- One whose terms or rates are each very small somewhere on the same piece,
+  though not at the same voltage: on a piece the sum is taken to be as small
+  as their lowest values there together. Rates that fall off from their own
+  mid_mv are cut there and load. Two exponentials steeper than about 1 mV
+  that cross in the middle of a piece, far from both midpoints, do not:
+  give one of them the crossing as its mid_mv.
+Beyond the range nothing is promised.
 
 Names are NEURON's only for the same quantity in the same unit (the
 owner's decision, #608): `ion` is na or k as in a mod file's USEION. `q10`
@@ -87,7 +90,7 @@ import dataclasses
 import json
 import pathlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -105,6 +108,14 @@ _MAX_EXP = 650.0  # where exponents stop growing, as constants._MAX_EXP
 _V_ENDS = (-200.0, 100.0)
 _TAU_MS = (1e-9, 1e12)
 _SPAN = "from -200 to 100 mV"
+# Where the range is cut for a gate's limits, besides at each mid_mv: six
+# pieces of 50 mV. One piece is enough for every published gate tried, as
+# most rates fall off from their mid_mv; the cuts are for exponentials,
+# whose mid_mv may be written anywhere.
+_CUTS = tuple(np.linspace(*_V_ENDS, 7))
+# A linoid's quotient rounds up to 5 ulp (6e-16 of its value) away from a
+# rise or fall all the way: its range is taken this much wider, of its size.
+_LINOID_ROOM = 2e-15
 
 # Bounds, both included. A slope's are of its size: it has either sign.
 _MV = (-200.0, 200.0)
@@ -162,7 +173,10 @@ def _show(x: Any) -> str:
     """Returns x for a message: short, whatever it is."""
     if isinstance(x, int) and abs(x) >= 10**_LONG:
         return f"a whole number of more than {_LONG} digits"
-    text = repr(x)
+    try:
+        text = repr(x)
+    except ValueError:  # a huge whole number inside it, not from JSON
+        return f"a {type(x).__name__} that cannot be shown"
     return text if len(text) <= 60 else f"{text[:57]}..."
 
 
@@ -317,34 +331,58 @@ def _scaled(s: Mapping[str, Any] | None, tau: Any) -> Any:
     return s["q10"] ** ((s["measured_c"] - s["target_c"]) / 10.0) * tau
 
 
-def _range(f: Mapping[str, Any]) -> tuple[float, float]:
-    """Returns the lowest and the highest value of a function on _V_ENDS.
+def _pieces(
+    fs: Sequence[Mapping[str, Any]],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Returns the lowest and highest value of functions on pieces of _V_ENDS.
 
-    They are at an end of the range, or at a Gaussian's mid_mv, because
-    between those points no function turns round. With x = d / slope_mv:
-    exp(x) rises with x, so an exponential and 1 + exp(x) do, and so does
-    the sigmoid's (1 + exp(x)) ** -power, downwards, for any power above 0.
-    The linoid's x / (1 - exp(-x)) rises as well: its slope has the sign of
-    exp(x) - 1 - x, which is above 0 but at x = 0. A slope_mv or a scale
-    below 0 turns a rise into a fall and no more. The Gaussian's exp(-d * d
-    / width_mv2) rises up to d = 0 and falls after it, and mid_mv is inside
-    the range. So three points give the range at every voltage, with no
-    grid that a narrow peak or a pole could hide in.
+    The range is cut at _CUTS and at the mid_mv of each function. Between
+    two cuts no function turns round, so its lowest and highest value on
+    that piece are at the piece's ends. With x = d / slope_mv: exp(x) rises
+    with x, so an exponential and 1 + exp(x) do, and so does the sigmoid's
+    (1 + exp(x)) ** -power, downwards, for any power above 0. The linoid's
+    x / (1 - exp(-x)) rises as well: its slope has the sign of exp(x) - 1 -
+    x, which is above 0 but at x = 0. A scale below 0 turns a rise into a
+    fall. So does a slope_mv below 0, but for a linoid, whose sign it turns
+    instead. The Gaussian's exp(-d * d / width_mv2) rises up to d = 0 and
+    falls after it, and its mid_mv is a cut. No voltage is left out: a
+    narrow peak or a pole has no place to hide in.
+
+    That is of the formulas. As computed, a value can be a last digit
+    outside the range given here, which is why a linoid's has _LINOID_ROOM.
+
+    Args:
+        fs: The functions.
+
+    Returns:
+        The cuts, rising, and two arrays of one row per function and one
+        column per piece: the lowest and the highest value.
     """
-    peak = [f["mid_mv"]] if f["function"] == "gaussian" else []
-    y = value(f, np.array([*_V_ENDS, *peak]))
-    return float(y.min()), float(y.max())
+    mids = [f["mid_mv"] for f in fs if "mid_mv" in f]
+    cuts = np.unique([*_CUTS, *mids])
+    y = np.array([value(f, cuts) for f in fs])
+    low = np.minimum(y[:, :-1], y[:, 1:])
+    high = np.maximum(y[:, :-1], y[:, 1:])
+    wider = np.array([[f["function"] == "linoid"] for f in fs]) * _LINOID_ROOM
+    return cuts, low - wider * np.abs(low), high + wider * np.abs(high)
+
+
+def _range(f: Mapping[str, Any]) -> tuple[float, float]:
+    """Returns the lowest and the highest value of a function on _V_ENDS."""
+    _, low, high = _pieces([f])
+    return float(low.min()), float(high.max())
 
 
 def _limits(gate: "Gate", where: str) -> None:
     """Refuses a gate that can leave its limits anywhere on _V_ENDS.
 
-    The limits follow from the range of each function (_range), so they
-    hold at every voltage: a steady state from 0 to 1 and a time constant
-    within _TAU_MS. Where rates are added (terms, alpha and beta), none may
-    be negative, and the sum is taken to be as small as the lowest values of
-    all of them together, and as large as the highest. That is the truth
-    when all rise or all fall, and too careful otherwise.
+    The limits follow from the range of each function on each piece
+    (_pieces), so they hold at every voltage: a steady state from 0 to 1
+    and a time constant within _TAU_MS. Where rates are added (terms, alpha
+    and beta), none may be negative, and on a piece their sum is taken to
+    be as small as their lowest values there together, and as large as the
+    highest. That is exact on a piece where all rise or all fall, and
+    careful otherwise.
     """
     p = gate.parts
     inf = f"{where}.inf: must stay between 0 and 1 {_SPAN}"
@@ -360,26 +398,31 @@ def _limits(gate: "Gate", where: str) -> None:
     if gate.mode == "inf_tau":
         low, high = _range(p["tau_ms"])
     else:
-        rule, top, base, rates = inf, 1.0, 0.0, ("alpha_per_ms", "beta_per_ms")
         if gate.mode == "inf_rates":
             rule, top, base = tau, p["numerator_ms"], p["base_ms"]
-            rates = range(len(p["terms"]))
-        least = most = 0.0
-        for key in rates:
-            low, high = _range(p[key] if rule is inf else p["terms"][key])
+            rates = {f"terms[{i}]": f for i, f in enumerate(p["terms"])}
+        else:
+            rule, top, base = inf, 1.0, 0.0
+            rates = {key: p[key] for key in ("alpha_per_ms", "beta_per_ms")}
+        _, lows, highs = _pieces(list(rates.values()))
+        for name, low in zip(rates, lows.min(axis=1), strict=True):
             if low < 0.0:
-                name = key if rule is inf else f"terms[{key}]"
                 raise ChannelFileError(
                     f"{rule}: {name} goes down to {low:g} there, and must "
                     "not be negative"
                 )
-            least, most = least + low, most + high
+        # added in the order of Gate.tau_ms, piece by piece
+        least, most = float(sum(lows).min()), float(sum(highs).max())
         low = top / most + base if most > 0.0 else np.inf
         high = top / least + base if least > 0.0 else np.inf
+        alone = _scaled(gate.scale, base)
         hint = (
-            f": the lowest values of its rates there add up to {least:g} "
-            "only. Raise the lowest value of one of them, with a gentler "
-            "slope or a constant"
+            f": base_ms with its tau_scale is {alone:g} ms"
+            if alone > _TAU_MS[1]
+            else f": on one piece of the range (it is cut every 50 mV and at "
+            f"each mid_mv) the lowest values of its rates add up to "
+            f"{least:g} only. Cut the range where they cross: give one of "
+            "them that mid_mv"
         )
     low, high = _scaled(gate.scale, low), _scaled(gate.scale, high)
     if not _TAU_MS[0] <= low <= high <= _TAU_MS[1]:
@@ -514,7 +557,8 @@ def _version(obj: Any, where: str) -> Version:
                     f"to {MAX_ITEMS}, got {_show(power)}"
                 )
         terms.append((weight, tuple(powers.items())))
-    if sum(weight for weight, _ in terms) > 1.0 + 1e-9:
+    # 1e-15: the rounding of a sum of up to MAX_ITEMS weights
+    if sum(weight for weight, _ in terms) > 1.0 + 1e-15:
         raise ChannelFileError(f"{at}: the weights must not sum to more than 1")
     for name in gates:
         if not any(name in dict(powers) for _, powers in terms):
