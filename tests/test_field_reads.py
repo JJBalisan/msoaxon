@@ -235,6 +235,7 @@ READS = {
         OTHER,  # the watcher's Thread.start method
         ["threading.Thread(target=_exit_with_parent, daemon=True).start"],
     ),
+    "chains.py::_compartments": (BUNDLE, ["morph.n"]),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
     "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
     "coincidence.py::_check_elsewhere": (

@@ -68,6 +68,7 @@ literature
 spike-criterion
 spike-and-resonance
 events
+networks
 geometry
 cluster
 provenance
