@@ -42,11 +42,11 @@ outside its bounds is refused, by name.
 A file's curves are for -200 to +100 mV. A gate is refused unless, at every
 voltage of that range, its steady state is from 0 to 1 and its time constant
 from 1e-9 to 1e12 ms. That is decided on pieces of the range: it is cut
-every 50 mV and at each mid_mv of the gate, and on a piece every function
-rises or falls all the way, so its lowest and highest value there are at
-the piece's two ends (see _pieces). It is a bound at every voltage, not a
-sample of voltages. The rule refuses two kinds of gate that would do no
-harm:
+every 50 mV and at the mid_mv of each function concerned (one function, or
+the rates that are added), and on a piece every function rises or falls
+all the way, so its lowest and highest value there are at the piece's two
+ends (see _pieces). It is a bound at every voltage, not a sample of
+voltages. The rule refuses two kinds of gate that would do no harm:
 - One with a term of `terms`, or a rate, that is negative somewhere in the
   range, even if the sum stays above 0.
 - One whose terms or rates are each very small somewhere on the same piece,
@@ -419,10 +419,10 @@ def _limits(gate: "Gate", where: str) -> None:
         hint = (
             f": base_ms with its tau_scale is {alone:g} ms"
             if alone > _TAU_MS[1]
-            else f": on one piece of the range (it is cut every 50 mV and at "
-            f"each mid_mv) the lowest values of its rates add up to "
-            f"{least:g} only. Cut the range where they cross: give one of "
-            "them that mid_mv"
+            else ": on one piece of the range (it is cut every 50 mV and at "
+            "each mid_mv of its rates) the lowest values of its rates add up "
+            f"to {least:g} only. Cut the range where they cross: give one "
+            "of them that mid_mv"
         )
     low, high = _scaled(gate.scale, low), _scaled(gate.scale, high)
     if not _TAU_MS[0] <= low <= high <= _TAU_MS[1]:
