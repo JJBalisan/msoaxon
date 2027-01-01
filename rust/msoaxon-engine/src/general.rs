@@ -48,7 +48,7 @@ use crate::core::{
 use crate::integrate::{self, Model};
 use diffsol::FaerSparseLU;
 use std::cell::RefCell;
-use std::ops::Range;
+use std::ops::{Deref, DerefMut, Range};
 
 /// The most gates of a channel and terms of its open fraction, and the
 /// highest power of a gate (`_channel_file.MAX_ITEMS`).
@@ -296,9 +296,11 @@ impl Places {
     }
 }
 
-/// The right-hand side of a general cell: f(t, x) -> dx/dt.
+/// A general cell as it was built: all of its right-hand side but the work
+/// space of a call. Nothing in it changes during a call, so threads may
+/// share one; each call brings its own work space.
 #[derive(Clone, Debug)]
-pub struct GeneralRhs {
+pub struct Built {
     n: usize,
     nstates: usize,
     channels: Vec<Channel>,
@@ -311,13 +313,87 @@ pub struct GeneralRhs {
     child: Vec<usize>,
     stim: Stim,
     places: Places,
-    /// The sizes of `work`, for a copy's.
+    /// The sizes of a work space.
     sizes: [usize; 3],
+}
+
+/// The right-hand side of a general cell for a solver: f(t, x) -> dx/dt.
+/// A [`Built`] and one work space, kept between the solver's calls.
+#[derive(Clone, Debug)]
+pub struct GeneralRhs {
+    cell: Built,
     /// Borrowed for the length of one call, by that call alone.
     work: RefCell<Work>,
 }
 
+impl Deref for GeneralRhs {
+    type Target = Built;
+    fn deref(&self) -> &Built {
+        &self.cell
+    }
+}
+
+impl DerefMut for GeneralRhs {
+    fn deref_mut(&mut self) -> &mut Built {
+        &mut self.cell
+    }
+}
+
 impl GeneralRhs {
+    /// Builds the right-hand side of one run: [`Built::new`].
+    pub fn new(cell: CellSpec, spec: &StimSpec) -> Result<Self, CoreError> {
+        Built::new(cell, spec)?.into_rhs()
+    }
+
+    /// A copy, or `no_memory`'s error where `clone` would end the process.
+    /// The work space is made anew.
+    fn try_clone(&self) -> Result<Self, CoreError> {
+        self.cell.rhs()
+    }
+
+    /// Writes dx/dt for state `x` at time `t` into `out` (both
+    /// [`nstates`](Built::nstates) long).
+    pub(crate) fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        self.cell.eval_in(&mut self.work.borrow_mut(), t, x, out);
+    }
+
+    /// Writes dV/dt, the leading [`n`](Built::n) entries of
+    /// [`eval`](Self::eval), into `dv`.
+    pub(crate) fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+        self.cell.eval_v_in(&mut self.work.borrow_mut(), t, x, dv);
+    }
+
+    /// Writes the Jacobian's values at (t, x): [`Built::jacobian_in`].
+    fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
+        self.cell
+            .jacobian_in(&mut self.work.borrow_mut(), t, x, out);
+    }
+}
+
+impl Built {
+    /// A work space for one call, or for a solver's calls.
+    fn work(&self) -> Result<Work, CoreError> {
+        Work::new(self.n, self.stim.sums_events(), self.sizes)
+    }
+
+    fn into_rhs(self) -> Result<GeneralRhs, CoreError> {
+        let work = RefCell::new(self.work()?);
+        Ok(GeneralRhs { cell: self, work })
+    }
+
+    /// A solver's right-hand side of a copy of this cell.
+    pub fn rhs(&self) -> Result<GeneralRhs, CoreError> {
+        self.try_clone()?.into_rhs()
+    }
+
+    /// Writes dx/dt for state `x` at time `t` into `out`, with a work
+    /// space of this call's own, or `no_memory`'s error if it does not
+    /// fit: for a caller that is not a solver, as `MultiRhs::try_eval`.
+    pub fn try_eval(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<(), CoreError> {
+        self.eval_in(&mut self.work()?, t, x, out);
+        Ok(())
+    }
+
     /// Builds the right-hand side of one run, or says what is wrong with
     /// the cell: nothing of a wrong cell is left to panic later.
     pub fn new(cell: CellSpec, spec: &StimSpec) -> Result<Self, CoreError> {
@@ -363,9 +439,8 @@ impl GeneralRhs {
         }
         let stim = Stim::new(spec, n)?;
         let sizes = [longest, most, slopes];
-        let work = Work::new(n, stim.sums_events(), sizes)?;
         let places = Places::new(n, nstates, &parent, &child, &built)?;
-        Ok(GeneralRhs {
+        Ok(Built {
             n,
             nstates,
             channels: built,
@@ -379,7 +454,6 @@ impl GeneralRhs {
             stim,
             places,
             sizes,
-            work: RefCell::new(work),
         })
     }
 
@@ -423,8 +497,7 @@ impl GeneralRhs {
     }
 
     /// A copy, or `no_memory`'s error where `clone` would end the process:
-    /// every list of the caller's size is asked for with a check. The work
-    /// space is made anew.
+    /// every list of the caller's size is asked for with a check.
     fn try_clone(&self) -> Result<Self, CoreError> {
         let lists = |lists: &[Vec<usize>]| {
             let mut out = room(lists.len())?;
@@ -448,7 +521,7 @@ impl GeneralRhs {
             });
         }
         let places = &self.places;
-        Ok(GeneralRhs {
+        Ok(Built {
             n: self.n,
             nstates: self.nstates,
             channels,
@@ -469,7 +542,6 @@ impl GeneralRhs {
                 first: places.first,
             },
             sizes: self.sizes,
-            work: RefCell::new(Work::new(self.n, self.stim.sums_events(), self.sizes)?),
         })
     }
 
@@ -502,7 +574,7 @@ impl GeneralRhs {
     /// [`pattern`](Self::pattern): exact derivatives of
     /// [`eval`](Self::eval)'s expressions, a column of compartments at a
     /// time. A power of a gate is by multiplication here, as in `MultiRhs`.
-    fn jacobian(&self, t: f64, x: &[f64], out: &mut [f64]) {
+    fn jacobian_in(&self, work: &mut Work, t: f64, x: &[f64], out: &mut [f64]) {
         let n = self.n;
         let v = &x[..n];
         let places = &self.places;
@@ -520,7 +592,7 @@ impl GeneralRhs {
             d_open,
             columns,
             ..
-        } = &mut *self.work.borrow_mut();
+        } = work;
         // the conductance of each compartment: the leak's, then the channels'
         total.copy_from_slice(&self.g_lk);
         for ch in &self.channels {
@@ -621,14 +693,14 @@ impl GeneralRhs {
 
     /// Writes dx/dt for state `x` at time `t` into `out` (both
     /// [`nstates`](Self::nstates) long).
-    pub(crate) fn eval(&self, t: f64, x: &[f64], out: &mut [f64]) {
-        self.eval_v(t, x, &mut out[..self.n]);
-        self.gate_rates(x, out);
+    fn eval_in(&self, work: &mut Work, t: f64, x: &[f64], out: &mut [f64]) {
+        self.eval_v_in(work, t, x, &mut out[..self.n]);
+        self.gate_rates(work, x, out);
     }
 
     /// The gates' rates, every entry of [`eval`](Self::eval) after dV/dt.
-    fn gate_rates(&self, x: &[f64], out: &mut [f64]) {
-        let Work { v, columns, .. } = &mut *self.work.borrow_mut();
+    fn gate_rates(&self, work: &mut Work, x: &[f64], out: &mut [f64]) {
+        let Work { v, columns, .. } = work;
         for ch in &self.channels {
             let len = ch.at.len();
             let v = &mut v[..len];
@@ -644,9 +716,8 @@ impl GeneralRhs {
 
     /// Writes dV/dt, the leading [`n`](Self::n) entries of
     /// [`eval`](Self::eval), into `dv`.
-    pub(crate) fn eval_v(&self, t: f64, x: &[f64], dv: &mut [f64]) {
+    fn eval_v_in(&self, work: &mut Work, t: f64, x: &[f64], dv: &mut [f64]) {
         let v = &x[..self.n];
-        let work = &mut *self.work.borrow_mut();
         let (total, axial) = (&mut work.total[..], &mut work.axial[..]);
         total.fill(0.0);
         axial.fill(0.0);
@@ -733,7 +804,7 @@ impl Model for GeneralRhs {
         GeneralRhs::jacobian(self, t, x, out);
     }
     fn pattern(&self) -> Result<(Vec<usize>, Vec<usize>), CoreError> {
-        GeneralRhs::pattern(self)
+        self.cell.pattern()
     }
     fn set_amp(&mut self, amp: f64) -> Result<(), CoreError> {
         self.stim.set_amp(amp)

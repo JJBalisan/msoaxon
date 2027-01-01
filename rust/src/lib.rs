@@ -326,6 +326,13 @@ impl<T> Deref for Seq<T> {
     }
 }
 
+/// An empty list with room for `n` entries, or `no_room`'s error.
+fn sized<T>(n: usize) -> PyResult<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| no_room::<T>(n))?;
+    Ok(v)
+}
+
 /// Python's `MemoryError` for a sequence of `n` entries of `T`.
 fn no_room<T>(n: usize) -> PyErr {
     let mib = n as f64 * std::mem::size_of::<T>() as f64 / f64::from(1 << 20);
@@ -642,7 +649,17 @@ fn call<'py, R: integrate::Model>(
     t: f64,
     x: Arr1<'py, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    let n = rhs.nstates();
+    call_with(rhs.nstates(), |t, x, out| rhs.try_eval(t, x, out), py, t, x)
+}
+
+/// `call` for any `eval` of `n` states.
+fn call_with<'py>(
+    n: usize,
+    eval: impl Fn(f64, &[f64], &mut [f64]) -> Result<(), core::CoreError>,
+    py: Python<'py>,
+    t: f64,
+    x: Arr1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
     // all of it while x is borrowed: Rust's code only, and the room for the
     // answer, a copy and the model's work space each asked for with a check
     let out = x.read(|x| -> Result<Vec<f64>, String> {
@@ -652,8 +669,8 @@ fn call<'py, R: integrate::Model>(
         let mut out: Vec<f64> = integrate::room(n)?;
         out.resize(n, 0.0);
         match x.as_slice() {
-            Some(xs) => rhs.try_eval(t, xs, &mut out),
-            None => rhs.try_eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
+            Some(xs) => eval(t, xs, &mut out),
+            None => eval(t, &integrate::gather(n, x.iter().copied())?, &mut out),
         }
         .map_err(core::CoreError::into_message)?;
         Ok(out)
@@ -981,8 +998,8 @@ impl TwoCptRhs {
 /// (weight, [(gate, power)]) terms, its reversal potential [mV], the
 /// compartments that have it (0-based, rising) and its density in each.
 type ChannelArgs<'py> = (
-    Vec<Arr1<'py, f64>>,
-    Vec<(f64, Vec<(usize, u32)>)>,
+    Seq<Arr1<'py, f64>>,
+    Seq<(f64, Seq<(usize, u32)>)>,
     f64,
     Arr1<'py, i64>,
     Arr1<'py, f64>,
@@ -992,11 +1009,9 @@ type ChannelArgs<'py> = (
 /// (`msoaxon/_general.py`; no public interface yet).
 #[pyclass(frozen, module = "msoaxon_core")]
 struct GeneralRhs {
-    /// Behind a lock: it keeps its work space between calls, so it is
-    /// `Send` but not `Sync`, and pyo3 requires a class that is shareable.
-    inner: Shared<general::GeneralRhs>,
-    /// Its numbers of compartments and of states.
-    sizes: (usize, usize),
+    /// The cell without a work space: each call makes its own, as
+    /// `MultiRhs` does, so threads share it without a lock.
+    inner: general::Built,
     /// Whether it has no stimulus (`Integrator::quiet`).
     quiet: bool,
 }
@@ -1020,7 +1035,7 @@ impl GeneralRhs {
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        channels: Vec<ChannelArgs<'_>>,
+        channels: Seq<ChannelArgs<'_>>,
         g_lk: Arr1<'_, f64>,
         vlk: Arr1<'_, f64>,
         cap: Arr1<'_, f64>,
@@ -1050,21 +1065,25 @@ impl GeneralRhs {
         whole: bool,
     ) -> PyResult<Self> {
         let events = event_table(ev_t, ev_k, ev_g, ev_rise, ev_decay, ev_inv_peak, ev_e_rev)?;
-        let mut specs = Vec::new();
-        specs
-            .try_reserve_exact(channels.len())
-            .map_err(|_| no_room::<general::ChannelSpec>(channels.len()))?;
-        for (gates, open, e, at, g) in &channels {
-            let mut tables = Vec::new();
-            for gate in gates {
+        // the room for each list is asked for with a check (#435)
+        let mut specs = sized::<general::ChannelSpec>(channels.len())?;
+        for (gates, open, e, at, g) in channels.0 {
+            let mut tables = sized(gates.len())?;
+            for gate in gates.iter() {
                 tables.push(to_vec(gate)?);
             }
+            let mut terms = sized(open.len())?;
+            terms.extend(
+                open.0
+                    .into_iter()
+                    .map(|(weight, factors)| (weight, factors.0)),
+            );
             specs.push(general::ChannelSpec {
                 gates: tables,
-                open: open.clone(),
-                e: *e,
-                at: to_vec(at)?,
-                g: to_vec(g)?,
+                open: terms,
+                e,
+                at: to_vec(&at)?,
+                g: to_vec(&g)?,
             });
         }
         let cell = general::CellSpec {
@@ -1093,11 +1112,9 @@ impl GeneralRhs {
             events,
             whole,
         };
-        let inner = general::GeneralRhs::new(cell, &spec).map_err(py_err)?;
         Ok(GeneralRhs {
             quiet: stim_type == "none",
-            sizes: (inner.n(), inner.nstates()),
-            inner: Shared::new(inner),
+            inner: general::Built::new(cell, &spec).map_err(py_err)?,
         })
     }
 
@@ -1108,34 +1125,34 @@ impl GeneralRhs {
         t: f64,
         x: Arr1<'py, f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        call(&*self.inner.lock(true)?, py, t, x)
+        let eval = |t, x: &[f64], out: &mut [f64]| self.inner.try_eval(t, x, out);
+        call_with(self.inner.nstates(), eval, py, t, x)
     }
 
     /// The number of compartments.
     #[getter]
     fn n(&self) -> usize {
-        self.sizes.0
+        self.inner.n()
     }
 
     /// The length of the state.
     #[getter]
     fn nstates(&self) -> usize {
-        self.sizes.1
+        self.inner.nstates()
     }
 
     /// Where `gate` of `channel` is in the state, as (first, one past the
     /// last): one place per compartment of the channel's list, in the
     /// list's order. None if the cell has no such gate.
-    fn block(&self, channel: usize, gate: usize) -> PyResult<Option<(usize, usize)>> {
-        let block = self.inner.lock(true)?.block(channel, gate);
-        Ok(block.map(|b| (b.start, b.end)))
+    fn block(&self, channel: usize, gate: usize) -> Option<(usize, usize)> {
+        self.inner.block(channel, gate).map(|b| (b.start, b.end))
     }
 
     /// The cell as the right-hand side holds it, every number to the bit:
     /// a dict of the constructor's cell keywords, `channels` a list of
     /// (gates, open, e, at, g). The stimulus is not in it.
     fn described<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let cell = self.inner.lock(true)?.described().map_err(py_err)?;
+        let cell = self.inner.described().map_err(py_err)?;
         let out = PyDict::new(py);
         let channels = PyList::empty(py);
         for ch in cell.channels {
@@ -1169,14 +1186,12 @@ impl GeneralRhs {
     /// Returns a BDF integrator over this right-hand side (`Integrator`).
     fn integrator(&self) -> PyResult<Integrator> {
         Ok(Integrator {
-            nv: self.sizes.0,
+            nv: self.inner.n(),
             quiet: self.quiet,
             inner: Shared::new(AnyIntegrator::General(
-                integrate::Integrator::new(
-                    integrate::Model::try_clone(&*self.inner.lock(true)?).map_err(py_err)?,
-                )
-                .map_err(py_err)?
-                .with_stop(interrupted),
+                integrate::Integrator::new(self.inner.rhs().map_err(py_err)?)
+                    .map_err(py_err)?
+                    .with_stop(interrupted),
             )),
         })
     }
