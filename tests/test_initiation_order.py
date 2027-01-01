@@ -23,7 +23,12 @@ BACKWARD = np.r_[0, N - 1 : 0 : -1]  # the last node is compartment 2
 MIXED = np.r_[0, 1 + np.random.default_rng(666).permutation(N - 1)]
 ORDERS = {"backward": BACKWARD, "mixed": MIXED}
 SLOW = multi.with_axon(internode_length=150)  # the default lead is short
-# sustained input that starts spikes in the AIS and at nodes 1 and 2
+# Sustained input that starts spikes in the AIS and at nodes 1 and 2.
+# How far the sites are from tipping: a cell in another order takes other
+# solver steps, and its rises then differ by up to 4e-5 ms as observed
+# (backward and mixed). The site of each of the 10 spikes leads the next
+# compartment by 3.3e-3 ms or more, 80 times that. SAME_TIME is between.
+SAME_TIME = 5e-4  # ms
 MIXED_STARTS = {"freq": 450.0, "g_e": 2e7, "t_end": 60.0}
 STEP = ("step", 1.0, 2.0, 6000.0, 6.0)
 
@@ -95,11 +100,10 @@ def test_a_chain_in_another_order_has_the_spikes_of_the_forward_one(order):
     assert len(sites) >= 5
     other_sites, other_times, other_every = read(multi.LUMPED, order)
     assert other_sites == sites
-    # the same equations, summed in another order: the last bits differ
-    assert np.abs(other_times - times).max() < 1e-6
+    assert np.abs(other_times - times).max() < SAME_TIME
     both = np.isfinite(every)
     assert np.array_equal(np.isfinite(other_every), both)
-    assert np.abs(other_every[both] - every[both]).max() < 1e-6
+    assert np.abs(other_every[both] - every[both]).max() < SAME_TIME
 
 
 @pytest.mark.parametrize("order", ORDERS.values(), ids=ORDERS)
@@ -112,12 +116,16 @@ def test_a_chain_in_another_order_has_the_fractions_of_the_forward_one(order):
 
 @pytest.mark.parametrize("order", ORDERS.values(), ids=ORDERS)
 def test_a_short_lead_is_told_in_another_order_as_in_the_forward_one(order):
-    # the doubts go by the compartments up and down the axon of a site
-    forward, texts = fractions(SLOW, FORWARD)
-    assert len(texts) == 1 and "lead" in texts[0]
-    assert fractions(SLOW, order) == (forward, texts)
+    # The doubts go by the compartments up and down the axon of a site.
+    # Far from tipping: leads of 0.3 to 0.5 ms give these fractions and
+    # this warning, and 1.495 to 1.505 ms those of 1.5 ms (the default
+    # lead, 0.6 ms, is 0.0006 ms from a change and is not used here).
+    forward, texts = fractions(SLOW, FORWARD, lead=0.45)
+    assert forward.n_spikes == 25 and forward.other == 1.0
+    assert len(texts) == 1 and "lead=0.45 ms" in texts[0]
+    assert fractions(SLOW, order, lead=0.45) == (forward, texts)
     longer = fractions(SLOW, FORWARD, lead=1.5)
-    assert longer[0] != forward
+    assert longer == (msoaxon.Fractions(25, 1.0, 0.0, 0.0, 0.0), [])
     assert fractions(SLOW, order, lead=1.5) == longer
 
 
