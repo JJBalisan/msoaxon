@@ -153,22 +153,43 @@ def test_batch_refuses_an_unknown_keyword_of_a_quantity_with_stars(
     assert not list(tmp_path.iterdir())
 
 
+STEP = {"stim": "step", "start": 1.0, "stop": 2.0, "amp": 100.0, "t_end": 3.0}
+
+
 def test_batch_gives_the_row_the_error_where_the_cell_decides():
-    # what msoaxon.run takes depends on the cell: known only in the run
+    # r1 is the two-compartment model's: only the cell says who takes it
     rows = msoaxon.batch(
-        msoaxon.run,
-        [Two()],
-        workers=1,
-        stim="step",
-        start=1.0,
-        stop=2.0,
-        amp=100.0,
-        t_end=3.0,
-        bogus=1.0,
+        msoaxon.run, [Two(), Multi()], workers=1, **STEP, r1=8.5
     )
-    assert rows[0]["error"].startswith(
-        "TypeError: msoaxon.run() got an unexpected keyword argument 'bogus'"
+    assert "error" not in rows[0]
+    assert rows[1]["error"].startswith(
+        "TypeError: msoaxon.run() got an unexpected keyword argument 'r1'"
     )
+
+
+@pytest.fixture
+def no_run(monkeypatch):
+    def refuse(*args, **kw):
+        raise AssertionError("a run started")
+
+    monkeypatch.setattr(_dispatch, "_run", refuse)
+
+
+@pytest.mark.parametrize("name", ["bogus", "mode", "model_kw", "model"])
+@pytest.mark.parametrize("cells", [[Two(), Multi()], []], ids=["cells", "none"])
+def test_batch_refuses_what_no_run_takes_before_any_row(
+    name, cells, no_run, no_work, tmp_path
+):
+    text = f"msoaxon.run() got an unexpected keyword argument {name!r}. "
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch(msoaxon.run, cells, workers=2, **STEP, **{name: 1.0})
+    assert str(caught.value).startswith(text + "The keywords are: ")
+    with pytest.raises(TypeError) as caught:
+        msoaxon.batch_part(
+            msoaxon.run, cells, tmp_path, 0, 1, **STEP, **{name: 1.0}
+        )
+    assert str(caught.value).startswith(text)
+    assert not list(tmp_path.iterdir())
 
 
 # --- msoaxon.run names itself, also for a cell of a derived class ----------
@@ -198,6 +219,17 @@ def test_run_names_itself_for_what_the_cell_sets(cell, kw):
     assert repr(name) in text and "_simulate" not in text
     if name == "model":
         assert "unexpected keyword argument 'model'. The keywords are: " in text
+
+
+@pytest.mark.parametrize("cell", [Two(), Multi(), MyTwo(), MyMulti()])
+@pytest.mark.parametrize("name", ["bogus", "mode", "model_kw", "model"])
+def test_run_refuses_what_no_model_takes_before_the_run(cell, name, no_run):
+    with pytest.raises(TypeError) as caught:
+        msoaxon.run(cell, *RUN, **{name: 1.0})
+    assert str(caught.value).startswith(
+        f"msoaxon.run() got an unexpected keyword argument {name!r}. "
+        "The keywords are: "
+    )
 
 
 # --- a derived SynParams cannot hold a frequency that nothing reads ---------

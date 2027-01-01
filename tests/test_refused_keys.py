@@ -210,5 +210,5 @@ def test_the_check_says_nothing_where_it_cannot_know():
             return 0
 
     assert _keywords.unknown(theirs, {WRONG: 1}) is None
-    assert _keywords.unknown(msoaxon.run, {WRONG: 1}) is None
+    assert _keywords.unknown(msoaxon.run, {"r1": 1}) is None  # the cell's
     assert _keywords.unknown(Called(), {WRONG: 1}) is None
