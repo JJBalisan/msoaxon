@@ -17,9 +17,13 @@ import msoaxon
 from msoaxon import (
     _dispatch,
     _solve,
+    coincidence,
     constants,
+    initiation,
+    measure,
     models,
     multi,
+    resonance,
     somatic,
     synaptic,
     two,
@@ -166,3 +170,138 @@ def test_what_reaches_a_worker_names_the_kind(wrapped):
     resolved = models._resolve(wrapped)
     assert resolved == models._resolve(wrapped.inner)._replace(model="wrapped")
     assert pickle.loads(pickle.dumps(resolved)) == resolved  # noqa: S301
+
+
+# What a kind lacks, a protocol says in words before any run (#620)
+
+RUNS = []
+
+
+def counted(*args, **kw):
+    RUNS.append(args[0])
+    return two.two_cpt(*args, **kw)
+
+
+class NoAxonKind(WrappedKind):
+    """Nothing to compare with the soma, no axon, no gNa2."""
+
+    run = staticmethod(counted)
+    lacks = {
+        models._SPIKE_TEST: "a Wrapped has no spike test: it has no axon",
+        models._AXON: "{fn} needs an axon, and {cell!r} has none",
+        models._GNA2: "{fn} needs a gNa2, and a Wrapped has none",
+    }
+
+    def rests(self, v0, kw):
+        return True
+
+
+class OneSiteKind(WrappedKind):
+    """One input site of the plain pair."""
+
+    run = staticmethod(counted)
+    lacks = {models._SECOND_SITE: "a Wrapped has one input site"}
+
+    def keywords(self, mem, morph, input_node2, input_scaling):
+        if input_node2 is not None:
+            raise ValueError(self.lack(models._SECOND_SITE))
+        return super().keywords(mem, morph, input_node2, input_scaling)
+
+
+@pytest.fixture
+def kind_of(monkeypatch):
+    def put(kind):
+        monkeypatch.setitem(models._KINDS, "wrapped", kind())
+        RUNS.clear()
+        return Wrapped(models.Two(v0=-60.0, node=5, params={"r1": 9.0}))
+
+    return put
+
+
+REL = coincidence.Relative(0.5)
+PAIR = synaptic.PairSource()
+THRESHOLDS = {
+    "pair": lambda c: coincidence.coincident_threshold(c, 0.1),
+    "relative": lambda c: coincidence.coincident_threshold(
+        c, 0.0, criterion=REL
+    ),
+    "window": lambda c: coincidence.coincidence_window(c, 0.2),
+    "height": coincidence.axon_spike_height,
+    "criterion": lambda c: coincidence.spike_criterion(c, REL),
+    "trials": lambda c: coincidence.spiking_trials(c, [EVENTS], workers=1),
+    "fires": lambda c: somatic.step_fires(c, 3000.0),
+    "rheobase": somatic.rheobase_current,
+    "amplitude": lambda c: somatic.ap_amplitude(c, 3000.0),
+    "sine": lambda c: resonance.sine_threshold_current(c, 300.0, dur=20.0),
+}
+
+
+@pytest.mark.parametrize("name", THRESHOLDS)
+def test_a_kind_with_no_spike_test_gives_its_reason_before_any_run(
+    kind_of, name
+):
+    cell = kind_of(NoAxonKind)
+    with pytest.raises(ValueError, match="^a Wrapped has no spike test: it"):
+        THRESHOLDS[name](cell)
+    assert RUNS == []
+
+
+def test_a_kind_with_no_axon_has_no_initiation_site(kind_of):
+    cell = kind_of(NoAxonKind)
+    with pytest.raises(TypeError) as e:
+        initiation.initiation_fractions(cell)
+    assert str(e.value) == (
+        f"initiation_fractions needs an axon, and {cell!r} has none"
+    )
+    assert RUNS == []
+
+
+def test_a_kind_with_no_gna2_has_none_to_calibrate(kind_of):
+    cell = kind_of(NoAxonKind)
+    with pytest.raises(TypeError, match="^calibrated_gna2 needs a gNa2, and"):
+        coincidence.calibrated_gna2(cell, 30.0)
+    assert RUNS == []
+
+
+def test_what_reads_the_soma_alone_still_answers(kind_of):
+    cell = kind_of(NoAxonKind)
+    for fn in (
+        lambda c: measure.passive_response(c, n_grid=2001),
+        lambda c: resonance.soma_impedance(c, 300.0, cycles=3),
+        lambda c: measure.train_resistance(c, n=3),
+    ):
+        assert fn(cell) == fn(cell.inner)
+    assert RUNS
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {},
+        {"criterion": REL},
+        {"criterion": REL, "events": PAIR},
+    ],
+)
+def test_a_kind_with_one_input_site_refuses_a_second_before_any_run(
+    kind_of, more
+):
+    cell = kind_of(OneSiteKind)
+    with pytest.raises(ValueError, match="^a Wrapped has one input site$"):
+        coincidence.coincident_threshold(cell, 0.0, input_node2=2, **more)
+    assert RUNS == []
+
+
+def test_a_kind_with_one_input_site_answers_at_that_site(kind_of):
+    cell = kind_of(OneSiteKind)
+    for more in ({}, {"criterion": REL, "events": PAIR}):
+        assert coincidence.coincident_threshold(
+            cell, 0.0, **more
+        ) == coincidence.coincident_threshold(cell.inner, 0.0, **more)
+    assert RUNS
+
+
+def test_a_kind_that_says_no_more_is_named_by_its_class(wrapped):
+    assert _dispatch.describe(wrapped, x=1) == (
+        "Wrapped(v0=-60.0, node=5), model_type='active-full', tol=1e-08, "
+        "r1=9.0, x=1"
+    )
