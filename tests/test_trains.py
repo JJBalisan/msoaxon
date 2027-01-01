@@ -9,7 +9,6 @@ import pathlib
 import pickle
 import re
 import struct
-import zipfile
 
 import numpy as np
 import pytest
@@ -99,9 +98,8 @@ def some_trains():
     )
 
 
-@pytest.mark.parametrize("ending", ["csv", "npz"])
-def test_a_file_gives_back_the_same_trains(tmp_path, ending):
-    path = tmp_path / f"spikes.{ending}"
+def test_a_file_gives_back_the_same_trains(tmp_path):
+    path = tmp_path / "spikes.csv"
     trains.save(path, some_trains())
     assert trains.load(path) == some_trains()
     assert trains.load(str(path))[0].times_ms[2] == 0.1 + 0.2 + 13.0
@@ -123,19 +121,6 @@ def test_the_csv_file_says_its_unit(tmp_path):
 def test_a_csv_file_without_units_is_refused(tmp_path, header):
     path = tmp_path / "spikes.csv"
     path.write_text(f"{header}\ncell,MSO,5.0\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="no times with a unit"):
-        trains.load(path)
-
-
-def test_an_npz_file_without_units_is_refused(tmp_path):
-    path = tmp_path / "spikes.npz"
-    np.savez(
-        path,
-        source=np.array(["cell"]),
-        population=np.array(["MSO"]),
-        count=np.array([1]),
-        time=np.array([5.0]),
-    )
     with pytest.raises(ValueError, match="no times with a unit"):
         trains.load(path)
 
@@ -169,78 +154,11 @@ def test_a_csv_file_with_a_bad_row_is_refused(tmp_path, rows, why):
     assert why in str(info.value)
 
 
-def npz(path, **changed):
-    arrays = {
-        "source": np.array(["a", "b"]),
-        "population": np.array(["MSO", "MSO"]),
-        "count": np.array([2, 1]),
-        "time_ms": np.array([1.0, 2.0, 1.5]),
-    } | changed
-    np.savez(path, **{k: v for k, v in arrays.items() if v is not None})
-    return path
-
-
-def test_a_plain_npz_file_is_read(tmp_path):
-    assert trains.load(npz(tmp_path / "s.npz")) == (
-        trains.Train("a", "MSO", (1.0, 2.0)),
-        trains.Train("b", "MSO", (1.5,)),
-    )
-
-
-@pytest.mark.parametrize(
-    "changed",
-    [
-        {"count": np.array([2, 2])},
-        {"count": np.array([4, -1])},
-        {"count": np.array([2.0, 1.0])},
-        {"count": np.array([[2, 1]])},
-        {"count": None},
-        {"extra": np.array([1])},
-        {"source": np.array(["a"])},
-        {"source": np.array([b"a", b"b"])},
-        {"population": np.array([1, 2])},
-        {"time_ms": np.array([1.0, 2.0, 1.5], dtype=np.float32)},
-        {"time_ms": np.array([1, 2, 1])},
-        {"time_ms": np.array([2.0, 1.0, 1.5])},
-        {"time_ms": np.array([1.0, np.nan, 1.5])},
-        {"time_ms": np.array([[1.0, 2.0, 1.5]])},
-        {"source": np.array(["a", "a"])},
-    ],
-)
-def test_an_npz_file_of_another_layout_is_refused(tmp_path, changed):
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(npz(tmp_path / "s.npz", **changed))
-
-
-class Loaded:
-    """Unpickling this sets `ran`."""
-
-    ran = False
-
-    def __reduce__(self):
-        return (setattr, (Loaded, "ran", True))
-
-
 def test_pickled_data_is_never_loaded(tmp_path):
-    path = tmp_path / "s.npz"
-    np.savez(
-        path,
-        source=np.array([Loaded()], dtype=object),
-        population=np.array(["MSO"]),
-        count=np.array([0]),
-        time_ms=np.array([]),
-        allow_pickle=True,
-    )
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(path)
-    assert not Loaded.ran
     plain = tmp_path / "s.csv"
     plain.write_bytes(pickle.dumps(some_trains()))
     with pytest.raises(ValueError, match="no file of spike times"):
         trains.load(plain)
-    (tmp_path / "t.npz").write_bytes(pickle.dumps(some_trains()))
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(tmp_path / "t.npz")
 
 
 def test_a_file_that_is_too_large_is_refused(tmp_path, monkeypatch):
@@ -249,19 +167,6 @@ def test_a_file_that_is_too_large_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(trains, "MAX_BYTES", path.stat().st_size - 1)
     with pytest.raises(ValueError, match="more than"):
         trains.load(path)
-    # an .npz file that is small on disk and large when unpacked
-    packed = tmp_path / "spikes.npz"
-    monkeypatch.setattr(trains, "MAX_BYTES", 64 * 2**20)
-    trains.save(packed, [trains.Train("a", "MSO", np.arange(1.0, 5001.0))])
-    with zipfile.ZipFile(packed) as old:
-        members = {name: old.read(name) for name in old.namelist()}
-    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as new:
-        for name, data in members.items():
-            new.writestr(name, data)
-    assert trains.load(packed)[0].times_ms[-1] == 5000.0
-    monkeypatch.setattr(trains, "MAX_BYTES", packed.stat().st_size + 1000)
-    with pytest.raises(ValueError, match="larger than"):
-        trains.load(packed)
 
 
 def test_too_many_trains_or_spikes_are_refused(tmp_path, monkeypatch):
@@ -271,7 +176,7 @@ def test_too_many_trains_or_spikes_are_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(trains, "MAX_TRAINS", 3)
     monkeypatch.setattr(trains, "MAX_SPIKES", 4)
     with pytest.raises(ValueError, match="at most 4 spikes"):
-        trains.save(tmp_path / "s.npz", some_trains())
+        trains.save(tmp_path / "s.csv", some_trains())
 
 
 @pytest.mark.parametrize("name", ["spikes.txt", "spikes", "spikes.npy"])
@@ -347,99 +252,8 @@ def test_the_page_s_example_prints_what_the_page_shows(tmp_path, monkeypatch):
 # --- the review of 1 January 2027 -------------------------------------------
 
 
-def npy(array):
-    out = io.BytesIO()
-    np.save(out, array)
-    return out.getvalue()
-
-
-def header(descr, shape, payload=b""):
-    """A .npy file whose header says `shape`, whatever data follows."""
-    text = (
-        f"{{'descr': {descr!r}, 'fortran_order': False, 'shape': {shape!r}, }}"
-    )
-    text = text.encode("latin1")
-    text += b" " * (64 - (10 + len(text) + 1) % 64) + b"\n"
-    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(text)) + text + payload
-
-
-def packed(path, **members):
-    """An .npz file of the four arrays, each as given or as bytes."""
-    arrays = {
-        "source": np.array(["a"]),
-        "population": np.array(["MSO"]),
-        "count": np.array([0], dtype=np.int64),
-        "time_ms": np.array([], dtype=np.float64),
-    } | members
-    with zipfile.ZipFile(path, "w") as file:
-        for name, value in arrays.items():
-            data = value if isinstance(value, bytes) else npy(value)
-            file.writestr(name if "." in name else f"{name}.npy", data)
-    return path
-
-
-def names(n):
-    return np.array([chr(ord("a") + i) for i in range(n)])
-
-
-@pytest.mark.parametrize(
-    ("count", "times"),
-    [
-        (np.array([2**62] * 4, dtype=np.int64), []),
-        (np.array([2, 2**62, 2**62, 2**63 - 2, 2], dtype=np.int64), [1.0, 2.0]),
-        (np.array([2**63, 2**63, 2], dtype=np.uint64), [1.0, 2.0]),
-    ],
-)
-def test_counts_that_overflow_are_refused(tmp_path, count, times):
-    n = len(count)
-    path = packed(
-        tmp_path / "s.npz",
-        source=names(n),
-        population=np.array(["MSO"] * n),
-        count=count,
-        time_ms=np.array(times, dtype=np.float64),
-    )
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(path)
-
-
-@pytest.mark.parametrize(
-    ("member", "data"),
-    [
-        ("time_ms", header("<f8", (50_000_000,))),
-        ("time_ms", header("<f8", (10**14,))),
-        ("source", header("<U0", (1,))),
-        ("source", header("<U1", (10**12,))),
-        ("count", header("<i8", (10**12,))),
-        ("time_ms", header("<f8", (2,), b"\0" * 8)),  # half of the data
-        ("time_ms", header("<f8", (1,), b"\0" * 16)),  # twice the data
-        ("time_ms", header("<f8", (1, 1), b"\0" * 8)),
-        ("time_ms", header("|O", (1,), pickle.dumps([1.0]))),
-        ("time_ms", pickle.dumps([1.0])),  # no array at all
-        ("time_ms", b"1.0,2.0\n"),
-        ("time_ms", b""),
-    ],
-)
-def test_a_header_is_checked_before_its_data_is_read(
-    tmp_path, monkeypatch, member, data
-):
-    def refuse(*args, **kwargs):
-        raise AssertionError("an array was made of a file that is refused")
-
-    path = packed(tmp_path / "s.npz", **{member: data})
-    monkeypatch.setattr(np.lib.format, "read_array", refuse)
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(path)
-
-
-def test_a_member_must_be_named_as_numpy_names_it(tmp_path):
-    path = packed(tmp_path / "s.npz", **{"time_ms.": npy(np.array([]))})
-    with pytest.raises(ValueError, match="no file of spike times"):
-        trains.load(path)
-
-
 def test_no_train_is_made_of_a_file_with_too_many(tmp_path, monkeypatch):
-    path = tmp_path / "s.npz"
+    path = tmp_path / "s.csv"
     trains.save(path, [trains.Train(name, "MSO") for name in "abc"])
     monkeypatch.setattr(trains, "MAX_TRAINS", 2)
     made = []
@@ -449,9 +263,8 @@ def test_no_train_is_made_of_a_file_with_too_many(tmp_path, monkeypatch):
     assert made == []
 
 
-@pytest.mark.parametrize("ending", ["csv", "npz"])
-def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch, ending):
-    path = tmp_path / f"spikes.{ending}"
+def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch):
+    path = tmp_path / "spikes.csv"
     trains.save(path, some_trains())
     before = path.read_bytes()
 
@@ -472,7 +285,6 @@ def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch, ending):
     # a failure in the middle of the data, and one at the very end
     for target, name, fake in (
         (trains.csv, "writer", Writer),
-        (zipfile.ZipFile, "open", full),
         (os, "replace", full),
     ):
         path.write_bytes(before)
@@ -511,9 +323,8 @@ def test_a_file_at_the_limits_that_save_wrote_is_read(tmp_path, monkeypatch):
         trains.Train("b", "MSO"),
         trains.Train("c", "MSO"),
     )
-    for ending in ("csv", "npz"):
-        trains.save(tmp_path / f"s.{ending}", full)
-        assert trains.load(tmp_path / f"s.{ending}") == full
+    trains.save(tmp_path / "s.csv", full)
+    assert trains.load(tmp_path / "s.csv") == full
     path = tmp_path / "more.csv"
     path.write_text(
         "source,population,time_ms\n" + "a,MSO,1.0\n" * 4, encoding="utf-8"
@@ -544,10 +355,9 @@ def test_a_time_is_written_as_save_writes_it(tmp_path, time):
 @pytest.mark.parametrize("time", [0.0, -0.0, 5e-324, 1e-300, 0.1 + 0.2, 1e9])
 def test_every_time_that_save_writes_is_read(tmp_path, time):
     train = trains.Train("cell", "MSO", [time])
-    for ending in ("csv", "npz"):
-        trains.save(tmp_path / f"s.{ending}", [train])
-        (back,) = trains.load(tmp_path / f"s.{ending}")[0].times_ms
-        assert struct.pack("<d", back) == struct.pack("<d", time)
+    trains.save(tmp_path / "s.csv", [train])
+    (back,) = trains.load(tmp_path / "s.csv")[0].times_ms
+    assert struct.pack("<d", back) == struct.pack("<d", time)
 
 
 def given(cell, value=None):
