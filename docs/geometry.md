@@ -752,10 +752,12 @@ What `cylinders` computes:
   keep each part shorter than a tenth of its length constant at 100 Hz,
   which is 10⁵ · √(`diam` / (4π · 100 · `Ra` · `cm`)) µm (NEURON's `d_lambda`
   rule). For the dendrite above that is 399 µm, so its parts are 40 µm.
-- **A density that is left out is 0.** The channels are the five that a
-  `Morphology` has: Na, KHT, KLT, h and leak.
-- **A wrong unit is the main danger.** A value that is not finite, a size of
-  0 or below, and a density below 0 are refused. A value far from any
+- **A channel density that is left out is 0.** The channels are the five
+  that a `Morphology` has: Na, KHT, KLT, h and leak. The leak must be given
+  and above 0: it holds the rest of the cell.
+- **A wrong unit is the main danger.** `cylinders` refuses what `tree`
+  refuses, in the same words: a value that is not finite, a size or a leak
+  of 0 or below, and another density below 0. A value far from any
   neuron's gets a `UserWarning` that asks for its unit: for example `L`
   below 0.1 µm (a length in cm), or a density above 2 S/cm² (mS/cm² taken
   as S/cm²). The values are still made.

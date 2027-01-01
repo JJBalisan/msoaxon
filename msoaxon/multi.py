@@ -2240,7 +2240,7 @@ def _tree_parents(parents: Any, n: int, where: str = "tree") -> np.ndarray:
             whole, an orphan part (its parent is no part of the cell) and
             a loop.
     """
-    given = _doubles("parents", parents, "tree")
+    given = _doubles("parents", parents, where)
     if given.shape != (n - 1,):
         raise _checks.fault(
             ValueError,
@@ -2524,10 +2524,11 @@ def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
     A value far from any neuron's gets a warning (_PLAUSIBLE).
 
     Raises:
-        ValueError: For another count, a number that is not finite, one
-            below 0, and 0 unless `zero` allows it.
+        ValueError: For another count, and for a number that tree()
+            refuses too (_in_bounds): one that is not finite, one below
+            0, and 0 unless `zero` allows it.
     """
-    a = np.asarray(value, dtype=float)
+    a = _doubles(name, value, "cylinders")
     one = a.ndim == 0 and name not in ("L", "diam")
     if a.shape != (n,) and not one:
         also = "" if name in ("L", "diam") else ", or be one number for all"
@@ -2539,16 +2540,8 @@ def _per_cylinder(name: str, value: Any, n: int, zero: bool) -> np.ndarray:
             "cylinders",
         )
     a = np.full(n, float(a)) if one else a
+    _in_bounds(name, a, zero, "cylinders")
     low, high, unit = _PLAUSIBLE[name.partition("_")[0]]
-    wrong = ~np.isfinite(a) | (a < 0) if zero else ~(np.isfinite(a) & (a > 0))
-    for bad in a[wrong]:
-        raise _checks.fault(
-            ValueError,
-            f"{name} must be finite and {'>= 0' if zero else '> 0'}, got "
-            f"{float(bad)!r} [{unit}]",
-            name,
-            "cylinders",
-        )
     for i in np.flatnonzero((a < low) | (a > high))[:1]:
         _common.warn_outside(
             f"{name} of part {i + 1} is {float(a[i])!r} {unit}, outside "
@@ -2571,7 +2564,7 @@ def cylinders(
     gbar_kht: float | np.ndarray | Sequence[float] = 0.0,
     gbar_klt: float | np.ndarray | Sequence[float] = 0.0,
     gbar_h: float | np.ndarray | Sequence[float] = 0.0,
-    gbar_lk: float | np.ndarray | Sequence[float] = 0.0,
+    gbar_lk: float | np.ndarray | Sequence[float],
 ) -> dict[str, np.ndarray]:
     """Turns the geometry of a tree of cylinders into what tree() takes.
 
@@ -2606,11 +2599,12 @@ def cylinders(
         cm: Specific capacitance [uF/cm^2]: one number, or one for each
             part.
         gbar_na: Na density [S/cm^2]: one number, or one for each part;
-            0 is none. So for the other densities.
+            0 is none. So for the densities of KHT, KLT and h.
         gbar_kht: KHT density [S/cm^2].
         gbar_klt: KLT density [S/cm^2].
         gbar_h: h density [S/cm^2].
-        gbar_lk: Leak density [S/cm^2].
+        gbar_lk: Leak density [S/cm^2]: one number, or one for each part;
+            above 0, since the rest of a cell is held by its leak.
 
     Returns:
         The keywords of tree() but for roles, labels and key: "parents",
@@ -2621,8 +2615,9 @@ def cylinders(
         TypeError: For values that are not plain numbers.
         ValueError: For parents that do not form a tree (as tree()), a
             count of values that is not that of the parts, a value that
-            is not finite, L, diam, Ra or cm that is not > 0, and a
-            density below 0.
+            is not finite, L, diam, Ra, cm or gbar_lk that is not
+            > 0, and another density below 0: what tree() refuses, in
+            the same words.
 
     Warns:
         UserWarning: For a value far from any neuron's, which is
@@ -2659,7 +2654,7 @@ def cylinders(
         ("lk", gbar_lk),
     ):
         found[f"g_{name}"] = 10.0 * _per_cylinder(
-            f"gbar_{name}", gbar, n, zero=True
+            f"gbar_{name}", gbar, n, zero=name != "lk"
         )
     return found
 
