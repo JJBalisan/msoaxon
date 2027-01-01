@@ -20,6 +20,7 @@ import re
 import secrets
 import struct
 import sys
+import time
 import types
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent import futures
@@ -313,10 +314,50 @@ def _seal(secret: bytes, data: bytes) -> bytes:
     return hashlib.blake2b(data, digest_size=_SEAL, key=secret).digest()
 
 
+# On Windows a file cannot be opened in the moment in which another
+# process gives it its name or removes a name of it. _open tries again,
+# _OPEN_TRIES times with _OPEN_NAP_S between: a second in all.
+_OPEN_TRIES = 100
+_OPEN_NAP_S = 0.01
+
+
 def _open(path: pathlib.Path) -> Any:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path} is no file of a batch part")
+    for _ in range(_OPEN_TRIES if sys.platform == "win32" else 0):
+        try:
+            return path.open("rb")
+        except PermissionError:
+            _checks.let_handlers_pass()
+            time.sleep(_OPEN_NAP_S)
     return path.open("rb")
+
+
+def _place(draft: pathlib.Path, path: pathlib.Path) -> None:
+    """Gives a finished draft the manifest's name, if none is there yet.
+
+    In one step, so a reader finds the whole manifest or none. A manifest
+    that is there is never replaced: on Windows, replacing a file that
+    another process reads fails for one of the two. There os.rename
+    refuses a name that is taken. Elsewhere it would replace it, so the
+    draft is linked under the name instead, which is refused in the same
+    way. The caller removes the draft.
+
+    On a disk without hard links (not Windows) the draft replaces what is
+    there, as before: that is safe where a reader keeps the file it opened.
+    """
+    try:
+        if sys.platform == "win32":
+            os.rename(draft, path)
+        else:
+            os.link(draft, path)
+    except FileExistsError:
+        _checks.let_handlers_pass()  # another first run's: it is read next
+    except OSError:
+        _checks.let_handlers_pass()
+        if sys.platform == "win32":
+            raise
+        os.replace(draft, path)
 
 
 def _damaged(path: pathlib.Path) -> ValueError:
@@ -363,8 +404,9 @@ class _Part:
     def publish(self) -> "_Part":
         """Writes the manifest, whole or not at all, and returns the one there.
 
-        Two first runs can both write it. If their arguments differ, the rows
-        of one no longer fit it: an error when they are read, not a mixture.
+        Two first runs can both write it: the first one's stays (_place).
+        If their arguments differ, the rows of the other do not fit it: an
+        error here, not a mixture.
         """
         path = self.folder / f"{self.says['part']}.json"
         data = _sha(self.body).encode() + b"\n"
@@ -376,7 +418,7 @@ class _Part:
             try:
                 with draft.open("xb") as f:
                     f.write(data + self.body)
-                os.replace(draft, path)
+                _place(draft, path)
             finally:
                 draft.unlink(missing_ok=True)
         there = _Part.read(self.folder, self.says["part"])
