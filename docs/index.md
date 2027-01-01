@@ -36,6 +36,7 @@ Which page answers your question?
 | understand `inf`, `nan` or an error | [The Python port, "When there is no result"](port.md#when-there-is-no-result) |
 | drive the cell with lists of synaptic events, inhibition or deprivation | [Events](events.md) |
 | vary the axon's geometry, or add dendrites | [Axon geometry and dendrites](geometry.md) |
+| run a very large batch on a cluster, with Slurm or Dask | [A batch on a cluster](cluster.md) |
 | make a published table again, or see which run gave it | [Provenance of the published tables](provenance.md) |
 | move a script of msoaxon 1.14.0 to 2.0 | [Migration guide](migration-2.0.md) |
 | see what changed between versions | [Changelog](changelog.md) |
@@ -68,6 +69,7 @@ spike-criterion
 spike-and-resonance
 events
 geometry
+cluster
 provenance
 api
 migration-2.0
