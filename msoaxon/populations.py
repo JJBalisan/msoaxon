@@ -120,7 +120,8 @@ class Population:
         for name, cell in self.cells.items():
             if models._class_kind(cell) is None:
                 raise TypeError(
-                    f"cells must be Multi or Two, got {cell!r} for {name!r}"
+                    f"cells must be Multi, Two or Cell, got {cell!r} "
+                    f"for {name!r}"
                 )
         self.fibres = {}
         for fibre in fibres:

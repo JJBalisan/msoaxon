@@ -76,7 +76,7 @@ def checked(
     cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
         if models._class_kind(cell) is None:
-            raise TypeError(f"cells must be Multi or Two, got {cell!r}")
+            raise TypeError(f"cells must be Multi, Two or Cell, got {cell!r}")
     seed = _checks.check_seed("seed", seed, where, generator=False)
     _checks.only_plain("workers", workers, where, whole=True, single=True)
     if isinstance(workers, float | np.floating):

@@ -303,7 +303,8 @@ class Chain:
                 _dispatch.check_spike_site(node)
             elif type(node) is not trains.Train:
                 raise TypeError(
-                    f"{name!r} must be a Multi, a Two or a Train, got {node!r}"
+                    f"{name!r} must be a Multi, a Two, a Cell or a Train, "
+                    f"got {node!r}"
                 )
         self.inputs = {
             name: tuple(events) for name, events in (inputs or {}).items()
@@ -342,8 +343,8 @@ class Chain:
                 f"the link from {link.source!r} to {link.target!r} joins two "
                 "cells. In the models and abstracts read for #608, no "
                 "published evidence of functional synapses between mature "
-                "MSO cells was found, and msoaxon knows of none between "
-                "other cells. So it is a hypothesis: say so with "
+                "MSO cells was found, and msoaxon does not know which "
+                "neurons a Cell stands for. So it is a hypothesis: say so with "
                 "hypothesis=True"
             )
         if link.target not in sizes:

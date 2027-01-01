@@ -374,7 +374,8 @@ def sine_threshold_current(
     """Finds the smallest rectified-sine train that fires [pA].
 
     Searches. The sine is on for `dur` ms from START and the run lasts
-    TAIL ms longer; a spike is cell.node rising FACTOR mV above the soma.
+    TAIL ms longer; a spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
     Near resonance the cell can fire in several ranges of the current;
     this is the lower edge of the lowest one found that is at least 0.1%
     wide. Narrower ranges can exist below it and are left out on purpose,
@@ -1032,7 +1033,8 @@ def spike_resonance_scan(
     """Finds the sine frequency with the lowest firing threshold.
 
     Scans (many searches, in parallel) sine_threshold_current over
-    frequency; the spike is cell.node rising FACTOR mV above the soma.
+    frequency; the spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
 
     Args:
         cell: A Multi, a Two or a msoaxon.Cell.
@@ -1085,7 +1087,8 @@ def epsg_resonance_scan(
     """Finds the EPSG-train rate with the lowest firing threshold.
 
     Scans (many searches, in parallel) epsg_train_threshold_conductance
-    over rate; the spike is cell.node rising FACTOR mV above the soma.
+    over rate; the spike is cell.node rising FACTOR mV above the soma
+    (in a msoaxon.Cell 23.5 mV above its start).
 
     Args:
         cell: A Multi, a Two or a msoaxon.Cell.
