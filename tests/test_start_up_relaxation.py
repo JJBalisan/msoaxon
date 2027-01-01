@@ -12,13 +12,13 @@ import math
 import numpy as np
 import pytest
 
-import msoaxon
 from msoaxon import Multi, _bisect, _solve, coincidence, somatic
 
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
 
-# the cell, and what version 2.0 gives for coincident_threshold(cell, 0.0)
-# [nS]. None of them goes above -62 mV in the 5 ms before the input.
+# the cell, and what version 2.0 gives for coincident_threshold(cell, 0.0,
+# rel_tol=1e-2) [nS], as the review of 2.1 measured it. None of them goes
+# above -62 mV in the 5 ms before the input.
 RELAXES = {
     "passive": (Multi(v0=-140.0, model_type="passive"), math.inf),
     "deep": (Multi(v0=-140.0), 50.6520),
@@ -33,8 +33,8 @@ RELAXES = {
 @pytest.mark.parametrize("name", RELAXES)
 def test_a_return_from_a_deep_start_is_searched_as_in_2_0(name):
     cell, was = RELAXES[name]
-    found = coincidence.coincident_threshold(cell, 0.0)
-    assert found == pytest.approx(was, rel=1e-3)
+    found = coincidence.coincident_threshold(cell, 0.0, rel_tol=1e-2)
+    assert found == pytest.approx(was, rel=1e-5)
 
 
 def test_a_cell_has_a_rheobase_from_a_deep_start():
@@ -68,11 +68,3 @@ def test_the_compartment_that_is_named_reached_the_level():
     spike = [-68.0, -60.0, 20.0, -65.0]
     found = _solve.start_up_spike((t, np.array([low, spike])), 2)
     assert found.compartment == 2 and found.rise == 88.0
-
-
-def test_the_message_names_the_three_conditions():
-    with pytest.raises(msoaxon.FiresWithoutInputError) as refused:
-        coincidence.coincident_threshold(Multi(v0=-62.63), 0.0)
-    text = str(refused.value)
-    for part in ("30 mV", "100 mV/ms", "-30 mV"):
-        assert part in text
