@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 import importlib.resources
+import json
 import pickle
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import zipfile
 
 import pytest
 
-from msoaxon import _channel_file, channels
+from msoaxon import _channel_file, _parts, channels
 
 NAMES = ("ih", "ih_khurana_2011", "kht", "kht_nabel_2019", "klt", "kv7", "na")
 
@@ -179,6 +180,20 @@ def test_a_pickled_channel_is_the_same_in_a_new_process(tmp_path):
         check=False,
     )
     assert done.stdout == "refused\n", done.stderr
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_channel_that_a_batch_saved_comes_back_as_it_was(name):
+    channel = channels.get(name)
+    saved = json.loads(json.dumps(_parts._pack(channel)))
+    back = _parts._unpack(saved)
+    assert back == channel and hash(back) == hash(channel)
+    assert type(back.versions) is type(channel.versions)
+    for mapping in inside(back):
+        with pytest.raises(TypeError, match="cannot be changed"):
+            mapping["new"] = 1.0
+    # a plain dict stays one
+    assert type(_parts._unpack(_parts._pack({"a": 1.0}))) is dict
 
 
 def test_the_files_are_read_from_a_zip_as_from_a_folder(tmp_path, monkeypatch):
