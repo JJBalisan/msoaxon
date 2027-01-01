@@ -71,8 +71,16 @@ def _digest(value: Any) -> str:
 @functools.cache
 def _classes() -> dict[str, type]:
     """The package's own named tuples and dataclasses, by their full names."""
-    # what the package's import leaves out: these three import the others
-    for name in ("resonance", "somatic", "threshold"):
+    # what the package's import leaves out: these import the others
+    for name in (
+        "_channel_file",
+        "resonance",
+        "somatic",
+        "threshold",
+        "trains",
+        "chains",
+        "populations",
+    ):
         importlib.import_module(f"msoaxon.{name}")
     return {
         f"{c.__module__}.{c.__qualname__}": c
@@ -319,6 +327,21 @@ def _open(path: pathlib.Path) -> Any:
     return path.open("rb")
 
 
+def _written(path: pathlib.Path, data: bytes) -> None:
+    """Writes data to path, whole or not at all.
+
+    First to a draft beside it, which then takes its place: a file that
+    was there is replaced only by the complete new one.
+    """
+    draft = path.with_name(f".{secrets.token_hex(8)}.tmp")
+    try:
+        with draft.open("xb") as f:
+            f.write(data)
+        os.replace(draft, path)
+    finally:
+        draft.unlink(missing_ok=True)
+
+
 def _damaged(path: pathlib.Path) -> ValueError:
     return ValueError(
         f"{path} is damaged, or belongs to another batch or part. Move it "
@@ -372,13 +395,7 @@ class _Part:
             raise ValueError("too many morphologies in a part: use more parts")
         self.folder.mkdir(parents=True, exist_ok=True)
         if not path.exists() and not path.is_symlink():
-            draft = self.folder / f".{secrets.token_hex(8)}.tmp"
-            try:
-                with draft.open("xb") as f:
-                    f.write(data + self.body)
-                os.replace(draft, path)
-            finally:
-                draft.unlink(missing_ok=True)
+            _written(path, data + self.body)
         there = _Part.read(self.folder, self.says["part"])
         _same(self.says, there.says, path)
         return there
@@ -397,6 +414,7 @@ class _Part:
                         row["morph"] = self.shapes[row["morph"]]
                     failed = row["error"] is not None
                 except _UNREADABLE as e:
+                    _checks.let_handlers_pass()
                     raise _damaged(path) from e
                 if old and failed:
                     continue
@@ -446,6 +464,7 @@ def _save(
     try:
         payload = _json(_pack(row))
     except (TypeError, ValueError, RecursionError) as e:
+        _checks.let_handlers_pass()
         raise TypeError(f"the result of row {i}: {e}") from e
     if len(payload) > _LIMIT:
         raise ValueError(f"the result of row {i} is over 64 MiB when saved")
@@ -495,6 +514,7 @@ def _row(task: tuple[int, tuple, Any, str]) -> tuple[int, dict[str, Any]]:
     try:
         row = _batch._row(given, (Warning,))
     except Warning as e:
+        _checks.let_handlers_pass()
         raise ValueError(
             f"row {i} was not saved: a warning filter makes this warning an "
             f"error. Remove the filter. {type(e).__name__}: {e}"

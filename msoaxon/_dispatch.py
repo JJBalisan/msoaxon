@@ -282,6 +282,7 @@ def _simulate(
                 **kw,
             )
         except TypeError as error:
+            _checks.let_handlers_pass()
             _unknown_keyword(error, multi.mso_axon)
             raise
     if model != "two":
@@ -324,6 +325,7 @@ def _simulate(
             **kw,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         _unknown_keyword(error, two.two_cpt)
         raise
 
@@ -647,6 +649,7 @@ def run(
             **kw,
         )
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         # "(max_step of msoaxon.run())", not "of two_cpt()"
         _checks.name_caller(error, _RUN_NUMBERS)
         raise
@@ -774,7 +777,8 @@ class Stretch:
     with every event of the protocol added at a conductance of zero
     (`inert`, through response()): such an event adds an exact zero to
     the equations, and the list's onsets and decays are those of the
-    protocol whether or not the source lists its silent events.
+    protocol whether or not the source lists its silent events. A Two's
+    run is as its source lists it: with no event at all it is refused.
 
     Attributes:
         until: The protocol's stretch [ms], once a probe has set it.
@@ -815,11 +819,12 @@ class Stretch:
                 self.inert = tuple(
                     self._inert(e, i)
                     if type(e) is synaptic.Event
-                    else dataclasses.replace(e, g=0.0)
+                    else self._inert_1x(e)
                     for i, e in enumerate(events)
                 )
                 self.until = own
         except (AttributeError, TypeError, ValueError) as error:
+            _checks.let_handlers_pass()
             if isinstance(error, _checks.NotPlainError) or _checks.is_bool(
                 error
             ):
@@ -842,6 +847,17 @@ class Stretch:
         """An Event itself without its conductance, read once and checked."""
         t, node, _, tau, e_rev = synaptic._event_read(e, f"events[{i}]", "")
         return synaptic.Event(t, node, 0.0, tau, e_rev)
+
+    @staticmethod
+    def _inert_1x(e: Any) -> synaptic.Event:
+        """The same of an event of a class of the caller's, as a plain Event.
+
+        Its class may have a constructor of its own (#476), and its numbers
+        may be any that float() takes, as in 1.x.
+        """
+        rise, decay = e.tau
+        tau = float(rise), float(decay)
+        return synaptic.Event(float(e.t), int(e.node), 0.0, tau, float(e.e_rev))
 
 
 def _margin_run(
@@ -921,13 +937,13 @@ def response(
             ignore it).
         syn: Synaptic waveform settings (SynParams), or None.
         factor: The spike criterion: axon - soma [mV].
-        check_quiet: For a search's probe: raise if the cell fires before
-            this run's first onset (#280). The run has the peak of that
-            stretch at hand, so the check costs nothing. A float (from a
-            Stretch): the end of the stretch to check [ms], whatever
-            this run's own events are (a Multi's "Events" run; else as
-            True). A Kept, for the probe at zero: that run also has the
-            protocol's events, at no conductance (Stretch).
+        check_quiet: For a search's probe: raise if the cell spikes before
+            this run's first onset (#280, _solve.start_up_spike). The run
+            has that stretch at hand, so the check costs next to nothing.
+            A float (from a Stretch): the end of the stretch to check [ms],
+            whatever this run's own events are (an "Events" run; else as
+            True). A Kept, for the probe at zero: a Multi's run also has
+            the protocol's events, at no conductance (Stretch).
         **kw: Further _run keywords. Those of the arguments above that
             the call leaves out, the cell's keywords may give (_bind).
 
@@ -937,8 +953,8 @@ def response(
         axon - soma of the run [mV].
 
     Raises:
-        _bisect.FiresWithoutInputError: With check_quiet, if axon - soma
-            reaches `factor` before the first onset.
+        _bisect.FiresWithoutInputError: With check_quiet, if a
+            compartment spikes before the first onset.
     """
     cell, a = _bind(
         cell,
@@ -954,12 +970,13 @@ def response(
     # A stretch that is no time of the run (before 0 ms, nan) came from an
     # onset outside it: the run refuses such events itself, by their
     # index. Handed on, mso_axon would refuse the private _until by that
-    # name first (#505); so it is not, and the run is checked as a Two's
+    # name first (#505); so it is not, and the run finds its own stretch
     held = fixed and 0 <= float(quiet) < float("inf")
-    if held and stim == "Events" and models._kind(cell) == "multi":
+    if held and stim == "Events":
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())
-        if inert and syn is not None:
+        # a Two's list with no event is refused, as in 1.x
+        if inert and syn is not None and models._kind(cell) == "multi":
             syn = dataclasses.replace(syn, events=(*syn.events, *inert))
     return _margin_run(
         cell,
@@ -1001,7 +1018,7 @@ def search(
     Every search whose first onset stays put calls this first, because it
     also checks the cell once: in the stretch before the
     input starts, which the probes share and no probe's spike test sees,
-    axon - soma must stay below `factor` (#280). Only that stretch is run
+    no compartment may spike (#280, #476). Only that stretch is run
     here, and it is cached for the probes. A search whose first onset may
     move asks response() to check each probe instead. `decide` is
     "search", or "pairs" for the Search without the check, for trials.
@@ -1115,7 +1132,8 @@ def event_trials(
     """spikes() of "Events" runs at I = 1, one per event list, in one call.
 
     f(event_lists): each list's (spiked, t_last) in Rust
-    (_fast.Native.event_trials), every list checked first. Under a
+    (_fast.Native.event_trials), every list checked first, and then run
+    with its events that have a conductance (synaptic._is_input). Under a
     _run stand-in, None. `place`: the first list's place in the caller's
     event_lists, for the name of a bad event; None: "events". (An event of
     `first` itself is refused as one of "events", by the run made of it.)
@@ -1147,7 +1165,11 @@ def event_trials(
         for i, ev in enumerate(event_lists):
             name = "events" if place is None else f"event_lists[{place + i}]"
             synaptic.check_events(tuple(ev), n_max, t_end, name=name)
-        arrays = [synaptic.event_arrays(tuple(ev)) for ev in event_lists]
+        # each trial without its events of zero conductance (#649)
+        arrays = [
+            synaptic._input_alone(synaptic.event_arrays(tuple(ev)))
+            for ev in event_lists
+        ]
         return run(
             STOP_WHEN_SETTLED,
             [tuple(a[name] for name in _EVENT_COLUMNS) for a in arrays],
@@ -1327,6 +1349,7 @@ def unbounded(
     try:
         found = find(ceiling)
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not probes.own.failed(e):
             raise
         if ceiling != np.inf:

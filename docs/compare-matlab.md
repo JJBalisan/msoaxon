@@ -22,7 +22,7 @@ was at `1287c5b`. The line and test counts are of that commit.
 
 These comparisons use somatic input for the two-compartment model.
 They do not establish agreement for axonal conductance. For that input
-msoaxon now uses the axon voltage and `TwoCptODE.m` uses the soma voltage.
+msoaxon uses the axon voltage and `TwoCptODE.m` uses the soma voltage.
 
 The numbers on this page are from one run of the hand-started
 `compare-matlab` workflow,
@@ -332,7 +332,7 @@ Written by hand from the code of both: the 2020 files at tag
 | Many runs | One after another | `batch`, `map_tasks` and the searches use a pool of processes (`workers`) |
 | Solver | MATLAB's `ode15s` | A BDF integrator in Rust (diffsol), built into the package's extension `msoaxon-core` |
 | Tests | None | A test suite (its size is in the run's page) |
-| Licence of the code | GPL-3.0, as the repository's | GPL-3.0 |
+| Licence of the code | GPL-3.0-only, as the repository's | GPL-3.0-only |
 
 ## What must be installed, and what it costs
 
@@ -354,9 +354,7 @@ disk are in MB (10^6 bytes), memory in MiB (2^20 bytes).
 ## Limits of this comparison
 
 - One machine, one operating system (Linux), one run. GitHub's machines are
-  shared, which the ranges show; another processor gives other times. The
-  three machines of the first measurement, for msoaxon 1.13.0, were not
-  used again.
+  shared, which the ranges show; another processor gives other times.
 - The times compare two whole stacks: MATLAB's `ode15s` running MATLAB code,
   and a BDF integrator in Rust running compiled right-hand sides. They do
   not say how fast `ode15s` would be with compiled right-hand sides.

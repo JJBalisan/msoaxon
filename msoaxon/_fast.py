@@ -74,6 +74,7 @@ def _import_ext(
     try:
         ext = import_module("msoaxon_core")
     except ImportError as e:
+        _checks.let_handlers_pass()
         if isinstance(e, ModuleNotFoundError) and e.name == "msoaxon_core":
             raise _import_error(_missing(version)) from e
         raise _import_error(
@@ -113,6 +114,7 @@ def _installed(package: str, version: Callable[[str], str]) -> str | None:
     try:
         return version(package)
     except importlib.metadata.PackageNotFoundError:
+        _checks.let_handlers_pass()
         return None
 
 
@@ -172,6 +174,7 @@ def _solver(
     try:
         return call(*args, **kw)
     except _ext.SolverError as e:
+        _checks.let_handlers_pass()
         if own is not None:
             own.claim(e)
         raise
@@ -188,6 +191,7 @@ def _plain(call: Callable[..., _Got], /, *args: object, **kw: object) -> _Got:
     try:
         return call(*args, **kw)
     except _ext.SolverError as e:
+        _checks.let_handlers_pass()
         if not _bisect.raised_by_solver(e):
             raise  # a signal handler's
         plain = RuntimeError(*e.args)
@@ -772,6 +776,7 @@ class Native:
             try:
                 self._integrator = self._rhs.integrator()
             except _ext.SolverBuildError as e:
+                _checks.let_handlers_pass()
                 if _bisect.marked(e, _ext.SolverBuildError) is not True:
                     raise  # a signal handler's
                 a, b = float(first[0]), float(first[-1])  # as Rust prints them
@@ -877,6 +882,7 @@ class NativeSearch:
                 own.quiet = True
             return found
         except RuntimeError as e:
+            _checks.let_handlers_pass()
             # Rust makes that run right after the one at the guess
             first = min(max(guess, _bisect.LEAST), _bisect.MOST)
             if (

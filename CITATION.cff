@@ -7,10 +7,11 @@ abstract: >-
   compartments (after Lehnert et al. 2014) and one with two (after Goldwyn et
   al. 2019), and the tools to compare their spiking thresholds.
 authors:
-  - given-names: JJ
+  - given-names: Julius John
     family-names: Balisanyuka-Smith
+    orcid: "https://orcid.org/0000-0002-9423-9244"
 repository-code: https://github.com/JJBalisan/msoaxon
-license: GPL-3.0
+license: GPL-3.0-only
 version: 1.14.0
 date-released: 2026-12-21
 references:

@@ -315,9 +315,13 @@ def test_the_pages_of_python_md_are_on_the_site_in_its_order():
         "rust",
         "validation",
         "literature",
+        "spike-criterion",
         "spike-and-resonance",
         "events",
         "geometry",
+        "provenance",
+        "input-checks",
+        "releasing",
     ]
     assert sorted(pages) == sorted(n for n in names if n in pages)
     assert not (ROOT / "docs" / "python.md").exists()

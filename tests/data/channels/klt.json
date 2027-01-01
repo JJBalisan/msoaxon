@@ -1,0 +1,76 @@
+{
+  "format": "msoaxon-channel",
+  "version": 1,
+  "name": "klt",
+  "ion": "k",
+  "source": "Mathews et al. 2010, as msoAxon.m has it (constants.winf, tauw, zinf, tauz).",
+  "notes": "27% of the channels do not inactivate: z never falls below 0.27. The two-compartment model holds z at rest.",
+  "default": "code",
+  "versions": {
+    "code": {
+      "gates": {
+        "w": {
+          "mode": "inf_rates",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -57.34,
+            "slope_mv": -11.7
+          },
+          "numerator_ms": 21.5,
+          "base_ms": 0.35,
+          "terms": [
+            {
+              "function": "exponential",
+              "scale": 6.0,
+              "mid_mv": -60.0,
+              "slope_mv": 7.0
+            },
+            {
+              "function": "exponential",
+              "scale": 24.0,
+              "mid_mv": -60.0,
+              "slope_mv": -50.6
+            }
+          ]
+        },
+        "z": {
+          "mode": "inf_rates",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.27,
+            "scale": 0.73,
+            "mid_mv": -67.0,
+            "slope_mv": 6.16
+          },
+          "numerator_ms": 170.0,
+          "base_ms": 10.7,
+          "terms": [
+            {
+              "function": "exponential",
+              "scale": 5.0,
+              "mid_mv": -60.0,
+              "slope_mv": 10.0
+            },
+            {
+              "function": "exponential",
+              "scale": 1.0,
+              "mid_mv": -70.0,
+              "slope_mv": -8.0
+            }
+          ]
+        }
+      },
+      "open": [
+        {
+          "weight": 1.0,
+          "powers": {
+            "w": 4,
+            "z": 1
+          }
+        }
+      ]
+    }
+  }
+}

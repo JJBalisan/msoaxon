@@ -46,6 +46,9 @@ Run `python sweep.py 0` to `python sweep.py 6`, in any order or at once, then
 sbatch --array=0-6 --cpus-per-task=2 --wrap='python sweep.py $SLURM_ARRAY_TASK_ID'
 ```
 
+[A batch on a cluster](cluster.md) has complete job scripts, and the same with
+Dask.
+
 The rows and their seeds are those of one `batch` with the same arguments, to
 the last bit on the same kind of computer with the same libraries. Of each
 seven cells in a row every part gets one.
@@ -156,6 +159,30 @@ Where in the axon a spike starts.
 The halving search of `BinarySearch.m`.
 
 ```{public-api} msoaxon.threshold
+```
+
+## msoaxon.trains
+
+Spike times with their source, and their files. See
+[Spikes, chains and populations](networks.md).
+
+```{public-api} msoaxon.trains
+```
+
+## msoaxon.chains
+
+Cells that drive each other in one direction. See
+[Spikes, chains and populations](networks.md#a-chain-of-cells).
+
+```{public-api} msoaxon.chains
+```
+
+## msoaxon.populations
+
+Many cells with shared input fibres, and the summed rate of each side. See
+[Spikes, chains and populations](networks.md#a-population-of-cells).
+
+```{public-api} msoaxon.populations
 ```
 
 ## Builders

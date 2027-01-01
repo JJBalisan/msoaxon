@@ -20,6 +20,8 @@ stays at `internode_length / 0.66`, 100 / 0.66 at the default length; False
 leaves it free). At the defaults it
 returns arrays bit-identical to `LUMPED`'s, so nothing published moves.
 
+### Choices built into the axon
+
 Choices to know: channel densities are per µm², so a longer node holds more
 channels; the first AIS compartment keeps Constants.m's `1.66/3` slant term
 (scaled with `diameter / 0.66`), so its frustum area is not exact for any
@@ -30,14 +32,22 @@ measured one; `hillock_klt=False` takes its KLT out (at those densities a
 is given with and without it); at `ais_start=0` there is no hillock and it changes
 nothing. KLT conducts at rest, so pair it with `membrane(...,
 rebalance_rest=True)`; at `ais_start=4` the coincident threshold at node 4 falls
-from 46.32 to 46.24 nS. The numbering stays physical: the hillock is compartment 2, the
+from 46.32 to 46.24 nS.
+
+### Compartment numbers with a hillock
+
+The numbering stays physical: the hillock is compartment 2, the
 AIS 3-4 and the last node 46, so a site keeps its label but its number moves up
 by one against `ais_start=0`. The analyses' default `node=3` is the distal AIS at
 `ais_start=0` and the proximal AIS beyond it. Reading there instead of at node 4
 changes the threshold by 2.8% and the spike height by 49% at `ais_start=4` (11%
 and 58% as `ais_start` goes to 0), so they warn: compare `node=4` there, and go by
 `Morphology.labels` across a sweep. `spiking()` and the plots still read the
-45-compartment layout, so they are not valid on a hillock chain. Longer axons
+45-compartment layout, so they are not valid on a hillock chain.
+
+### Where a spike starts: choose `lead` for the axon
+
+Longer axons
 also take the spike-site search past `initiation.py`'s `LEAD`, tuned to the
 default 0.35-0.4 ms conduction. `lead` must cover the conduction time from the
 start site to the reference node: raise it with the conduction time, as the
@@ -59,6 +69,8 @@ starts in the AIS. There, read the run with a nearer reference node (below):
 reference 15 with `lead=1.0` gives 25 of 25 starts to the AIS in the first
 case, reference 17 with `lead=1.5` gives 41 of 41 in the second.
 
+### The warning for a short `lead`
+
 `initiation_fractions` issues `msoaxon.ShortLeadWarning`, once a call, when it
 finds a look-back that is too short or cut off. Its text says which. The
 warning is a heuristic. It caught these two faults in many of the reads that
@@ -66,6 +78,8 @@ were tested and missed them in others (listed below), so **a read without
 the warning is not proof that the sites are right**. Compare with a longer look-back (`lead=math.inf`, or twice the lead).
 Unchanged fractions do not establish that the sites are right. Where the
 sites matter, compare with a nearer reference even if the fractions agree.
+
+### Reading a run with a nearer reference
 
 A nearer reference is read with the public functions in three steps.
 `initiation_fractions` has no `reference` argument. Make its run yourself:
@@ -83,6 +97,8 @@ another reading, not the truth either, and its `lead` matters as much: with
 and 25 of 25 at 1.0, and reference 9 gives 25 of 25 at 0.6 and 3 of 25 at
 1.5. Several references that agree are the strongest check these functions
 give; they are still not proof.
+
+### What the warning missed
 
 How the warning works: each spike that is not named in the AIS is read again
 with the widest window, and the warning is given if the spike then turns out
@@ -147,8 +163,8 @@ go wrong.
 `axon_geometry`) varies the 45-compartment model's axon with `with_axon` and
 measures where spikes start, the thresholds, the somatic spike, the coincidence
 window and conduction. `--rows` picks a part and `--quick` is a smoke test. The
-tables took 56 s wall with 3 workers (provenance at the end of this
-section).
+tables took 56 s wall with 3 workers
+([provenance](provenance.md#provenance-of-the-geometry-tables)).
 
 In short:
 
@@ -510,27 +526,6 @@ conduction to fail once and for good as the capacitance rises:
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
 
-<a id="provenance-of-the-81-tables"></a>
-
-### Provenance of the geometry tables
-
-`uv run scripts/publish_tables.py --only axon_geometry --out-dir figures/tables -- --workers 3`
-ran on 17 Dec 2026 from a clean tree, on Windows with 3 workers, mode asked and
-mode ran both `native`, in 55.6 s: commit `f4d8900` on the branch
-`docs/issue-81-geometry-rows`, tree `5b4113f6605b058e9005676fc090340701ce84f6`.
-Two more runs, with `-- --workers 3 --rows lehnert ld --lead 0.5` and the same
-with `--lead 0.7`, gave the table of margins. No run had to be repeated at a finer tolerance.
-
-The counts by seed, the comparison of the two detectors spike by spike and the
-changes when a choice is varied come from the script's functions on the same runs,
-not from its output.
-
-`mode="exact"` was run for five geometries (default, all internodes 50 µm, diameter
-0.5 and 1.5 µm, AIS 14 µm with 50 µm internodes), with the same tolerances and
-seeds. Both thresholds, the spike height, the rheobase and the window agree to
-0.005%, and the conduction time to 0.2%. Every share is the same, by both detectors.
-The somatic spike agrees to 0.001 mV.
-
 ## Dendrites
 
 `mso_axon(..., morph=with_dendrites())` adds two dendrites, following the
@@ -575,7 +570,7 @@ does:
 
 | | Lumped | Dendrites, totals conserved (default) | Dendrites, KLT from soma density | Literature |
 |---|---|---|---|---|
-| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model); ~7 MΩ measured |
+| Soma input resistance, end of a 40 ms step / peak | 2.4 / 4.7 MΩ | 2.6 / 4.8 MΩ | 4.9 / 7.7 MΩ | 5 MΩ (Lehnert's model). Measured: about 7 MΩ from the peak of the response at about three weeks of age (Scott et al. 2005, [doi](https://doi.org/10.1523/JNEUROSCI.1016-05.2005)), and about 4 to 5 MΩ at steady state in adult gerbils (Kladisios et al. 2020, [doi](https://doi.org/10.3389/fncel.2020.592213); Siveke et al. 2021, [doi](https://doi.org/10.1038/s41598-021-84230-9)) |
 | Somatic EPSP half-width, unitary EPSG at soma | 547 µs | 527 µs | 691 µs | 0.52–0.6 ms |
 | Same EPSG at mid-dendrite (100 µm): size, rise, half-width | — | 4.1 mV, 221 µs, 536 µs | 5.3 mV, 265 µs, 697 µs | |
 | Mid-dendrite half-width with dendritic KLT removed | — | 689 µs | 910 µs | wider without it (Mathews 2010) |

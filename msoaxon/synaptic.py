@@ -664,6 +664,7 @@ def fibre_events(
             for i in order
         )
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, fibre_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -717,6 +718,7 @@ def bilateral_events(
         second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
         return tuple(sorted(first + second, key=lambda e: e.t))
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, bilateral_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -876,6 +878,37 @@ def first_input(ev: dict[str, np.ndarray], t_end: float) -> float:
     """
     real = ev["t"][ev["g"] != 0]
     return float(real.min()) if real.size else float(t_end)
+
+
+def _is_input(ev: dict[str, np.ndarray]) -> np.ndarray:
+    """Which events a trial is run with: a mask over event_arrays' rows.
+
+    Those with a conductance. One of zero conductance is no input
+    (first_input), yet listed it is a cut of the run, and the first
+    listed is where a trial's watch for a spike starts: a trial is run
+    without it, so it changes no trial's result (#649). Where no event has
+    a conductance a run still needs one, and all are kept: such a trial
+    is watched from the first event listed.
+
+    Args:
+        ev: event_arrays' dict.
+    """
+    real = ev["g"] != 0
+    return real if real.any() else ~real
+
+
+def _input_alone(ev: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """event_arrays' dict with the rows of _is_input, read-only as it is.
+
+    The dict itself where that is every row: nothing is copied.
+    """
+    keep = _is_input(ev)
+    if keep.all():
+        return ev
+    out = {name: a[keep] for name, a in ev.items()}
+    for a in out.values():
+        a.flags.writeable = False
+    return out
 
 
 def epsg_near(rise: Any, decay: Any) -> Any:
@@ -1142,8 +1175,10 @@ class SynParams:
             try:
                 _checks.only_plain("epsg_tau", self.epsg_tau, "SynParams")
             except _checks.TooDeepError:
+                _checks.let_handlers_pass()
                 pass  # no pair of numbers: an EPSG's own check refuses it
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)
                 raise
             else:
@@ -1202,6 +1237,7 @@ def _own_events(events: Any, where: str) -> None:
             try:
                 _event_read(e, f"events[{i}]", where)
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)  # the holder's, not a later caller's
                 raise
 
@@ -1261,6 +1297,7 @@ def check_epsg_tau(
             _checks.only_plain("epsg_tau", rise, where)
             _checks.only_plain("epsg_tau", decay, where)
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
     if not (rise > 0 and decay > 0 and rise != decay):
@@ -1304,6 +1341,12 @@ def event_syn(
 # finalizer that computes a table in the middle of one.
 _blas_lock = threading.RLock()
 
+# How often a table is computed before it is given up, when another thread
+# changes the BLAS thread count during each pass (#645). One pass more is
+# enough for a limit that ends; only a thread that sets limits all the time
+# uses them up.
+_TABLE_TRIES = 5
+
 
 def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     """The library of this file if the process has it, or None.
@@ -1319,6 +1362,7 @@ def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     try:
         return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
     except OSError:
+        _checks.let_handlers_pass()
         return None
 
 
@@ -1352,8 +1396,15 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
 
 
 @contextlib.contextmanager
-def _one_blas_thread() -> Iterator[None]:
+def _one_blas_thread() -> Iterator[Callable[[], bool]]:
     """Gives NumPy's BLAS one thread, and then the number it had.
+
+    Yields a function that says if the count is still one. Ask it after the
+    work: False means that another thread changed the count meanwhile, and
+    that the work may have the last digits of several threads (#645). It
+    reads the library of NumPy's wheel only, so with another BLAS (conda,
+    MKL, Accelerate) such a change is not seen. Nor is one that was set
+    back to one before the question.
 
     In two ways, always both. threadpoolctl knows a library by its file name
     and says nothing when it does not know one (NumPy 2.6.0 on Windows,
@@ -1371,7 +1422,7 @@ def _one_blas_thread() -> Iterator[None]:
                 try:
                     for _, limit, _ in had:
                         limit(1)
-                    yield
+                    yield lambda: all(get() == 1 for get, _, _ in had)
                 finally:  # before threadpoolctl puts back what it found
                     left = [get() for get, _, _ in had]
         finally:
@@ -1413,6 +1464,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Raises:
         ValueError: If t_end, syn_freq or gE is not a number, t_end is not
             finite and >= 0, or random_in not a whole number >= 0.
+        RuntimeError: If another thread kept changing the BLAS thread
+            count while a noise table was computed (docs/port.md).
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)
@@ -1466,9 +1519,21 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _one_blas_thread():
-        rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
-        g = np.convolve(rect_gam, epsg)[:nt]
+    # A pass during which another thread changed the count is thrown away
+    # (#645): its digits must not reach the caller or the cache.
+    for _ in range(_TABLE_TRIES):
+        with _one_blas_thread() as still_one:
+            rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
+            g = np.convolve(rect_gam, epsg)[:nt]
+            if still_one():
+                break
+    else:
+        raise RuntimeError(
+            "another thread changed the BLAS thread count during each of "
+            f"{_TABLE_TRIES} passes over a noise table, so its last digits "
+            "are not sure. Do not set BLAS limits in other threads while "
+            "msoaxon computes"
+        )
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
     return t, g
 
@@ -1500,6 +1565,7 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         _checks.check_curve("t_syn", table[0], "g_syn", table[1])
         _checks.all_finite("g_syn", table[1])
     except ValueError:
+        _checks.let_handlers_pass()
         if table[0] is t_syn and table[1] is g_syn:
             raise
         # in the words for what was given: a list is shown as a list

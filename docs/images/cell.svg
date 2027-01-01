@@ -1,0 +1,73 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 356' width='400' height='356' role='img' aria-labelledby='cell-title cell-desc' font-family='Helvetica, Arial, sans-serif' fill='#1a1a1a'>
+<title id='cell-title'>The compartments of the two models</title>
+<desc id='cell-desc'>Schematic, not to scale. The Multi is a chain: soma (1), axon initial segment (2, 3), first internode (4), first node of Ranvier (5), then internode-node pairs up to 45. Inputs enter compartment 1 and spikes are read in compartment 3 by default. With with_dendrites() a lateral dendrite (46 to 50) and a medial dendrite (51 to 55) join the soma. The Two has a soma (1) and one axon compartment (2).</desc>
+<defs><marker id='head' viewBox='0 0 8 8' refX='7' refY='4' markerWidth='5' markerHeight='5' orient='auto'><path d='M0 0 L8 4 L0 8 z' fill='#1a1a1a'/></marker></defs>
+<rect x='1' y='1' width='398' height='354' rx='8' fill='#ffffff' stroke='#b4b4b4'/>
+<text x='12' y='18' font-size='12' text-anchor='start' font-weight='bold'>Multi: 45 compartments</text>
+<line x1='146' y1='27' x2='146' y2='45' stroke='#1a1a1a' stroke-width='2' marker-end='url(#head)'/>
+<text x='156' y='40' font-size='12' text-anchor='start'>inputs enter here (default: 1)</text>
+<text x='67' y='54' font-size='11' text-anchor='middle'>lateral dendrite</text>
+<text x='225' y='54' font-size='11' text-anchor='middle'>medial dendrite</text>
+<rect x='100' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='111' y='74' font-size='11' text-anchor='middle'>46</text>
+<rect x='78' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='89' y='74' font-size='11' text-anchor='middle'>47</text>
+<rect x='56' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='67' y='74' font-size='11' text-anchor='middle'>48</text>
+<rect x='34' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='45' y='74' font-size='11' text-anchor='middle'>49</text>
+<rect x='12' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='23' y='74' font-size='11' text-anchor='middle'>50</text>
+<rect x='170' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='181' y='74' font-size='11' text-anchor='middle'>51</text>
+<rect x='192' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='203' y='74' font-size='11' text-anchor='middle'>52</text>
+<rect x='214' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='225' y='74' font-size='11' text-anchor='middle'>53</text>
+<rect x='236' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='247' y='74' font-size='11' text-anchor='middle'>54</text>
+<rect x='258' y='61' width='22' height='18' fill='#ffffff' stroke='#1a1a1a' stroke-dasharray='4 2'/>
+<text x='269' y='74' font-size='11' text-anchor='middle'>55</text>
+<text x='12' y='94' font-size='11' text-anchor='start'>dashed: only with</text>
+<text x='12' y='107' font-size='11' text-anchor='start'>with_dendrites()</text>
+<circle cx='146' cy='70' r='22' fill='#d9d9d9' stroke='#1a1a1a'/>
+<text x='146' y='67' font-size='11' text-anchor='middle'>soma</text>
+<text x='146' y='81' font-size='12' text-anchor='middle' font-weight='bold'>1</text>
+<rect x='135' y='96' width='22' height='22' fill='#e69f00' stroke='#1a1a1a'/>
+<text x='170' y='111' font-size='12' text-anchor='start'>2  AIS (axon initial segment)</text>
+<rect x='135' y='120' width='22' height='22' fill='#e69f00' stroke='#1a1a1a'/>
+<text x='170' y='135' font-size='12' text-anchor='start'>3  AIS</text>
+<line x1='236' y1='131' x2='218' y2='131' stroke='#1a1a1a' stroke-width='2' marker-end='url(#head)'/>
+<text x='242' y='129' font-size='11' text-anchor='start'>spikes are read here</text>
+<text x='242' y='142' font-size='11' text-anchor='start'>(default: node=3)</text>
+<rect x='133' y='146' width='26' height='40' fill='#f3ecd3' stroke='#1a1a1a' rx='9'/>
+<text x='170' y='170' font-size='12' text-anchor='start'>4  internode</text>
+<rect x='141' y='188' width='10' height='10' fill='#0072b2' stroke='#1a1a1a'/>
+<text x='170' y='197' font-size='12' text-anchor='start'>5  node of Ranvier (“node 1”)</text>
+<rect x='133' y='202' width='26' height='40' fill='#f3ecd3' stroke='#1a1a1a' rx='9'/>
+<text x='170' y='226' font-size='12' text-anchor='start'>6  internode</text>
+<rect x='141' y='244' width='10' height='10' fill='#0072b2' stroke='#1a1a1a'/>
+<text x='170' y='253' font-size='12' text-anchor='start'>7  node of Ranvier (“node 2”)</text>
+<circle cx='146' cy='264' r='2' fill='#1a1a1a'/>
+<circle cx='146' cy='272' r='2' fill='#1a1a1a'/>
+<circle cx='146' cy='280' r='2' fill='#1a1a1a'/>
+<text x='170' y='276' font-size='12' text-anchor='start'>8 to 43: 18 more pairs</text>
+<rect x='133' y='288' width='26' height='40' fill='#f3ecd3' stroke='#1a1a1a' rx='9'/>
+<text x='170' y='312' font-size='12' text-anchor='start'>44  internode</text>
+<rect x='141' y='330' width='10' height='10' fill='#0072b2' stroke='#1a1a1a'/>
+<text x='170' y='339' font-size='12' text-anchor='start'>45  node of Ranvier (“node 21”)</text>
+<text x='12' y='166' font-size='12' text-anchor='start' font-weight='bold'>Two:</text>
+<text x='12' y='180' font-size='12' text-anchor='start' font-weight='bold'>2 compartments</text>
+<circle cx='34' cy='212' r='20' fill='#d9d9d9' stroke='#1a1a1a'/>
+<text x='34' y='216' font-size='12' text-anchor='middle' font-weight='bold'>1</text>
+<text x='62' y='216' font-size='12' text-anchor='start'>soma</text>
+<line x1='34' y1='232' x2='34' y2='240' stroke='#1a1a1a'/>
+<rect x='23' y='240' width='22' height='22' fill='#e69f00' stroke='#1a1a1a'/>
+<text x='34' y='255' font-size='12' text-anchor='middle' font-weight='bold'>2</text>
+<text x='62' y='255' font-size='12' text-anchor='start'>axon</text>
+<text x='12' y='284' font-size='11' text-anchor='start'>Its axon stands</text>
+<text x='12' y='298' font-size='11' text-anchor='start'>for one axon</text>
+<text x='12' y='312' font-size='11' text-anchor='start'>compartment of</text>
+<text x='12' y='326' font-size='11' text-anchor='start'>the Multi (3 by</text>
+<text x='12' y='340' font-size='11' text-anchor='start'>default).</text>
+</svg>

@@ -160,7 +160,6 @@ differ between platforms.
 | Sine and EPSG-train thresholds: `rel_tol` is 1e-4 at most, and the result is the lower edge of the lowest firing range found that is at least 0.1% wide | defaults, `Two()`: sine at 300 Hz; EPSG train at 400 Hz | 4486.32 pA; 84.161 nS | 4484.96 pA; 84.140 nS |
 | | EPSG train at 420 Hz, `Multi(membrane={"rebalance_rest": True})`, `rel_tol=1e-4` | 82.99 nS | 83.43 nS |
 | The impedance reads the voltage by a cubic spline | `abs(Z)` of `soma_impedance`; `f_res` | | about 0.07% higher; within about 0.6 Hz |
-| From 2.1 on, the peak resistance is read by a cubic spline too (#570) | `rin_peak` of `measure.passive_response(Two())` | 4.8711 MΩ | 4.8711 MΩ; from 2.1 on 4.8730 MΩ |
 | No settled stop: a run that does not spike goes to its end ([Validation](validation.md#deliberate-differences)) | pair threshold of `Two(node=45, params={"gNa2": 140.0})` | 8.86 nS | 2.77 nS |
 | | rheobase of `Multi(node=5)`: another value inside `rel_tol` | 3565.01 pA | 3564.83 pA |
 | A `Relative` criterion measures its spike with the call's own sites, inhibition and `epsg_tau` | `coincidence.window("multi", 0.03, dt_inh=-0.2, criterion=Relative(0.5), input_node=3, delay_tol=1e-3, rel_tol=1e-3)` | 144.351 µs, 7.0573 nS | 134.677 µs, 3.2838 nS |
@@ -185,5 +184,24 @@ search on it is refused where the cell fires before its input
 is refused by name: a search on `Multi(node=1)`, a pair delay below −5 ms or
 from 15 ms up, `workers=0`, and a `Two` with axonal Na at a node other than 3
 or 5 without `gNa2`. `Two(node=7, params={"gNa2": 140.0})` gives 1.14.0's
-result. A `Multi`'s `node` goes, in 2.1, up to the cell's own number of
-compartments, or the compartment before the first dendrite (#606).
+result.
+
+## From 2.0 to 2.1
+
+A search refuses a cell that spikes before its input
+(`msoaxon.FiresWithoutInputError`). In 2.1 a spike there is a rise of at least
+30 mV with an upstroke of at least 100 mV/ms in one compartment (#476). So:
+
+- changing `criterion` no longer changes whether a cell is refused for what it
+  does before its input (the run with no input at all still goes by the
+  criterion);
+- some cells that drift before their input, and were refused for it, can now be
+  searched. `msoaxon.NotAtRestWarning` still says that they drift;
+- some cells that spike before their input, and were searched, are now refused.
+
+A `Multi`'s `node` goes up to the cell's own number of compartments, or the
+compartment before the first dendrite (#606).
+
+The peak resistance is read by a cubic spline (#570): `rin_peak` of
+`measure.passive_response(Two())` goes from 4.8711 to 4.8730 MΩ. `rin_steady`
+and `tau` do not change.
