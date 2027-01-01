@@ -8,9 +8,10 @@ tests only.
 Every gate of every file of tests/data/channels, of the example file and of
 Hodgkin and Huxley's, every function of test_channel_file's list and 3,000
 gates of chance are compared from -200 to +100 mV. The limit is 1e-12 of the
-value: the float order is the same, so only `exp` and `pow` differ, by a
-last digit or two. The slopes are held to finite differences of the Python
-curves.
+value, or of its function's base where that is larger: the float order is
+the same, so only `exp` and `pow` differ, by a last digit or two, and a test
+moves the reference's by two to show that the limit then holds. The slopes
+are held to finite differences of the Python curves.
 """
 
 import numpy as np
@@ -84,20 +85,33 @@ def mids_of(gate):
     return [f["mid_mv"] for f in flat if "mid_mv" in f]
 
 
-def same(got, want, what):
-    """Asserts got is want to LIMIT of its size (1e-300: both round to 0)."""
+def same(got, want, what, base=0.0):
+    """Asserts got is want to LIMIT of its size (1e-300: both round to 0).
+
+    The size is the larger of the value and `base`, the base of its
+    function: where base and scale cancel, the value is small, and a last
+    digit of exp is a last digit of the base, not of the value.
+    """
     assert np.all(np.isfinite(got)), what
-    off = np.abs(got - want) - LIMIT * np.abs(want)
+    off = np.abs(got - want) - LIMIT * np.maximum(np.abs(want), abs(base))
     assert off.max() <= 1e-300, (what, off.max())
+
+
+def base_of(f):
+    return f.get("base", 0.0)
 
 
 def compare(gate, what):
     v = voltages(mids_of(gate))
-    inf, tau, *_ = _fast._ext._channel_curves(
-        table(gate.mode, gate.parts, gate.scale), v
-    )
-    same(inf, gate.inf(v), (what, "inf"))
-    same(tau, gate.tau_ms(v), (what, "tau"))
+    numbers = table(gate.mode, gate.parts, gate.scale)
+    inf, tau, *_ = _fast._ext._channel_curves(numbers, v)
+    # the bases of x_inf and of an inf_tau gate's tau, the latter scaled
+    # as the time constant is
+    bases = [base_of(gate.parts.get(key, {})) for key in ("inf", "tau_ms")]
+    kind, factor = numbers[1:3]
+    scaled = {0: 1.0, 1: factor, 2: 1.0 / (factor or 1.0)}[int(kind)]
+    same(inf, gate.inf(v), (what, "inf"), bases[0])
+    same(tau, gate.tau_ms(v), (what, "tau"), bases[1] * scaled)
 
 
 def file_gates():
@@ -164,7 +178,7 @@ def test_every_kind_of_function_has_pythons_values():
             table("inf_tau", {"inf": f, "tau_ms": ONE}), v
         )
         with np.errstate(over="ignore"):
-            same(got, _channel_file.value(f, v), f)
+            same(got, _channel_file.value(f, v), f, base_of(f))
 
 
 def test_gates_of_chance_have_pythons_curves(count=3000):
