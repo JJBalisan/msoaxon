@@ -7,6 +7,7 @@ number that changes in the code and not in the card fails here.
 
 import copy
 import dataclasses
+import functools
 import json
 import math
 import pathlib
@@ -66,7 +67,7 @@ def multi_cell():
         ],
         "ena": multi.V_NA,
         "ek": multi.V_K,
-        "celsius": 35.0,
+        "celsius": float(dict(mem.settings)["temperature"]),
         "v0": cell.v0,
         "node": cell.node,
     }
@@ -116,8 +117,10 @@ def same(found, wanted, where="cell"):
         for i, (a, b) in enumerate(zip(found, wanted, strict=True)):
             same(a, b, f"{where}.{i}")
     elif isinstance(wanted, float):
+        assert type(found) is float, where
         assert found == pytest.approx(wanted, rel=1e-12, abs=1e-300), where
     else:
+        assert type(found) is type(wanted), where
         assert found == wanted, where
 
 
@@ -161,9 +164,36 @@ def test_the_card_of_multi_has_the_numbers_of_the_code():
 def test_the_card_of_two_has_the_numbers_of_the_code():
     card = _card.get("two")
     same(card.cell, two_cell())
-    (changed,) = card.changed
-    assert changed["to"] == pytest.approx(card.cell["values"]["gKHT"])
-    assert changed["from"] == pytest.approx(0.1 / C.SA[0] * 1000)
+    values = card.cell["values"]
+    tight = {"rel": 1e-12}
+    # what TwoCpt.m and TwoCptODE.m of v1.14.0 have: gKHT = 0.1 / SA(1) *
+    # 1000; a leak without KHT's share; no KHT current taken away at rest
+    p_rest = 1.0 / (1.0 + math.exp(-(values["Vrest"] + 23.0) / 6.0))
+    was = {
+        "gKHT": 0.1 / C.SA[0] * 1000,
+        "glk1": values["glk1"] + values["gKHT"] * p_rest,
+        "IKHT0": 0.0,
+    }
+    assert was["glk1"] == pytest.approx(4.56775456452091, rel=1e-9)
+    by_name = {row["value"].split(",")[0]: row for row in card.changed}
+    assert sorted(by_name) == sorted(was)
+    for name, row in by_name.items():
+        assert row["to"] == pytest.approx(values[name], **tight), name
+        assert row["from"] == pytest.approx(was[name], **tight, abs=0), name
+    assert "axon" in card.parity and "TwoCptODE.m" in card.parity
+
+
+@pytest.mark.parametrize("name", ["multi", "two"])
+def test_the_cards_name_the_matlab_files_as_the_docs_do(name):
+    card = _card.get(name)
+    text = " ".join((*card.sources, card.parity))
+    assert "2019" not in text and "v1.14.0" in text
+
+
+def test_same_tells_a_whole_number_from_a_real_and_from_a_bool():
+    for found, wanted in ((True, 1), (1.0, 1), (1, 1.0), (1, True)):
+        with pytest.raises(AssertionError):
+            same(found, wanted)
 
 
 def test_a_number_that_drifts_is_seen():
@@ -229,15 +259,105 @@ def test_a_card_without_paper_licence_or_sources_is_refused(field):
         (lambda d: d.update(level="targets"), "needs at least one target"),
         (lambda d: d.update(level="parity"), "parity: missing"),
         (lambda d: d["cell"].pop("Ra"), "cell.Ra: missing"),
+        (lambda d: d["cell"].update(sections=[]), "cell.sections: must be"),
         (lambda d: d["cell"].update(model="Two"), "sections or model"),
         (lambda d: d["cell"].update(gbar_na=1.0), "cell.gbar_na: unknown"),
+        # finding 2: no TypeError
         (
-            lambda d: d["cell"]["sections"][0].update(L=0),
-            "cell.sections.0.L: must be between",
+            lambda d: d.update(versions={"a": "as printed"}, default=[]),
+            "default: must be one of a",
         ),
         (
-            lambda d: d["cell"].update(channels=[{"channel": "na"}]),
-            "cell.channels.0: must have gbar or g",
+            lambda d: d.update(versions={"a": "as printed"}, default={}),
+            "default: must be one of a",
+        ),
+        (lambda d: d["cell"].update(channels=123), "cell.channels: must be"),
+        (lambda d: d["cell"].update(channels="na"), "cell.channels: must be"),
+        (
+            lambda d: d["cell"].update(channels={"a": 1}),
+            "cell.channels: must be a list",
+        ),
+        (lambda d: d["cell"].update(channels=None), "cell.channels: must not"),
+        (
+            lambda d: d["cell"].update(
+                channels=[{"channel": "na", "gbar": 0.1}] * 300
+            ),
+            "cell.channels: must have at most 256 entries",
+        ),
+        # finding 3: one rule for every value
+        (lambda d: d.update(version=True), "version: must not be true"),
+        (lambda d: d.update(version=1.0), "version: must be a whole number"),
+        (
+            lambda d: d["cell"]["sections"][0].update(nseg=1.5),
+            "cell.sections.0.nseg: must be a whole number",
+        ),
+        (lambda d: d["cell"].update(node=3.0), "cell.node: must be a whole"),
+        (lambda d: d["cell"].update(Ra=True), "cell.Ra: must not be true"),
+        (lambda d: d["cell"].update(Ra=None), "cell.Ra: must not be null"),
+        (lambda d: d["cell"].update(Ra=math.inf), "cell.Ra: must be a finite"),
+        (lambda d: d["cell"].update(cm=math.nan), "cell.cm: must be a finite"),
+        (lambda d: d["cell"].update(v0=10**5000), "cell.v0: must be a finite"),
+        (lambda d: d["cell"].update(v0=1e16), "cell.v0: must be a finite"),
+        (
+            lambda d: d["cell"].update(g_pas=[0.1, [0.2, math.inf]]),
+            "cell.g_pas.1.1: must be a finite",
+        ),
+        (
+            lambda d: d["cell"]["sections"][0].update(role=""),
+            "cell.sections.0.role: must be text of 1 to 2,000",
+        ),
+        (
+            lambda d: d.update(
+                changed=[{"value": "g", "from": "", "to": 2, "why": "w"}]
+            ),
+            "changed.0.from: must be text of 1 to 2,000",
+        ),
+        (
+            lambda d: d.update(
+                changed=[
+                    {"value": "g", "from": 1, "to": "x" * 5000, "why": "w"}
+                ]
+            ),
+            "changed.0.to: must be text of 1 to 2,000",
+        ),
+        (
+            lambda d: d.update(
+                changed=[{"value": "g", "from": 1, "to": math.inf, "why": "w"}]
+            ),
+            "changed.0.to: must be a finite",
+        ),
+        (lambda d: d.update(notes={"": "x"}), "notes: the key '' must be"),
+        (
+            lambda d: d["cell"].update(
+                e_pas=functools.reduce(lambda x, _: [x], range(20), -60.0)
+            ),
+            "is nested deeper than 8",
+        ),
+        # finding 4: one rule for every name that can become a path
+        (
+            lambda d: d["cell"].update(
+                channels=[{"channel": "../../etc/passwd", "gbar": 0.1}]
+            ),
+            "cell.channels.0.channel: must be a name",
+        ),
+        (
+            lambda d: d["cell"].update(
+                channels=[{"channel": "na", "version": "../x", "gbar": 0.1}]
+            ),
+            "cell.channels.0.version: must be a name",
+        ),
+        (
+            lambda d: d.update(
+                versions={"../escape": "bad"}, default="../escape"
+            ),
+            "versions.../escape: must be a name",
+        ),
+        (lambda d: d.update(versions={}), "versions: must have 1 to 8"),
+        (
+            lambda d: d.update(
+                versions={f"v{i}": "x" for i in range(9)}, default="v0"
+            ),
+            "versions: must have 1 to 8",
         ),
     ],
 )
@@ -294,6 +414,26 @@ def test_a_file_is_read_as_a_channel_file_is(tmp_path):
     path.write_text('{"name": 1, "name": 2}', encoding="utf-8")
     with pytest.raises(_card.CardError, match='small.json: "name" is there'):
         _card.load(path)
+    for number in ("1e400", "1" + "0" * 400):
+        text = json.dumps(minimal()).replace("200.0", number)
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(_card.CardError, match="cell.Ra: must be a finite"):
+            _card.load(path)
     path.write_text("{", encoding="utf-8")
     with pytest.raises(_card.CardError, match="small.json: is not JSON"):
         _card.load(path)
+
+
+def test_a_two_card_with_a_bool_for_a_number_is_refused():
+    data = json.loads((_card.FOLDER / "two.json").read_text(encoding="utf-8"))
+    data["cell"]["values"]["IappLoc"] = True
+    with pytest.raises(_card.CardError, match="cell.values.IappLoc: must not"):
+        _card.parse(data, "two.json")
+
+
+def test_what_the_general_cell_checks_is_not_the_cards():
+    # sizes, densities and rules of the cell: text and numbers pass here
+    data = minimal()
+    data["cell"]["sections"][0].update(L=0, name="soma")
+    data["cell"].update(channels=[{"channel": "na"}], Ra="as the paper")
+    assert _card.parse(data).cell["Ra"] == "as the paper"
