@@ -175,10 +175,6 @@ READS = {
         AS_1X,
         ["e.e_rev", "e.node", "e.t", "e.tau"],
     ),
-    "_dispatch.py::_cells_own": (
-        TEXT,
-        ["cell.membrane", "cell.morph", "cell.params"],
-    ),
     "_dispatch.py::_warn_if_proximal_ais": (
         BUNDLE,
         ["mem.morph", "shape.labels"],
@@ -188,7 +184,6 @@ READS = {
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params", "mem.settings"],
     ),
-    "_dispatch.py::event_trials": (BUNDLE, ["morph.n"]),
     "_dispatch.py::response": (OWN_SYN, ["syn.events"]),
     "_fast.py::_build": (
         STIMULUS,
@@ -380,6 +375,9 @@ READS = {
     "models.py::_membrane": (OTHER, ["_watch.key"]),
     # _resolve's reads, which each kind of cell now makes for itself (#619):
     # of the copy that _resolve hands it, as before
+    "models.py::_MultiKind.event_nodes": (BUNDLE, ["morph.n"]),
+    "models.py::_MultiKind.owned": (TEXT, ["cell.membrane", "cell.morph"]),
+    "models.py::_TwoKind.owned": (TEXT, ["cell.params"]),
     "models.py::_MultiKind.resolve": (
         CELL,
         [

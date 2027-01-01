@@ -37,6 +37,7 @@ import types
 import warnings
 from concurrent import futures
 
+import general_cells
 import numpy as np
 import pytest
 
@@ -48,6 +49,7 @@ from msoaxon import (
     _common,
     _dispatch,
     _fast,
+    _general,
     _parallel,
     _solve,
     _watch,
@@ -648,6 +650,9 @@ TOURS = {
             criterion=coincidence.Relative(0.5),
         )
     ),
+    "a general cell": lambda: _general.General(
+        general_cells.small(), general_cells.FILES
+    ),
     "the package": lambda: (
         _fast._import_ext(),
         _fast._installed("msoaxon", importlib.metadata.version),
@@ -821,6 +826,9 @@ def _fresh():
     synaptic._table.cache_clear()
     plotting.version.cache_clear()
     _watch._last = None
+    # the constants are compared in every tour, and not only in the first
+    # after another test file has set one and put it back
+    _watch._sealed = -1
     for kept in (multi._M_JAC, multi._STABILITY, two._STABILITY):
         kept.clear()
 

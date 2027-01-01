@@ -1,7 +1,7 @@
 """The gates of channel files in Rust equal the Python evaluation (#615).
 
 msoaxon/_channel_file.py is the reference. A gate goes to Rust as a table of
-numbers (rust/msoaxon-engine/src/channel.rs describes it; `table` below
+numbers (rust/msoaxon-engine/src/channel.rs describes it; _general.table
 writes it), and its curves come back from a function that is there for these
 tests only.
 
@@ -19,52 +19,13 @@ import pytest
 import test_channel_file as files
 import test_channel_files_today as today
 
-from msoaxon import _channel_file, _fast
+from msoaxon import _channel_file, _fast, _general
 
-FIELDS = {
-    "constant": ("value",),
-    "sigmoid": ("base", "scale", "mid_mv", "slope_mv", "power"),
-    "exponential": ("scale", "mid_mv", "slope_mv"),
-    "linoid": ("scale_per_mv", "mid_mv", "slope_mv"),
-    "gaussian": ("base", "scale", "mid_mv", "width_mv2"),
-}
-ORDER = {
-    "inf_tau": ("inf", "tau_ms"),
-    "inf_rates": ("inf", "terms"),
-    "alpha_beta": ("alpha_per_ms", "beta_per_ms"),
-}
+FIELDS, ORDER, table = _general.FIELDS, _general.ORDER, _general.table
 ONE = {"function": "constant", "value": 1.0}
 LIMIT = 1e-12
 # [mV]: the range of a file's curves, every 0.01 mV
 GRID = np.round(np.arange(-200.0, 100.005, 0.01), 2)
-
-
-def row(f):
-    numbers = [f.get(key, 1.0) for key in FIELDS[f["function"]]]
-    kind = list(FIELDS).index(f["function"])
-    return [kind, *numbers, *[0.0] * (5 - len(numbers))]
-
-
-def table(mode, parts, scale=None):
-    """The table of a gate, as channel.rs reads it."""
-    functions = []
-    for key in ORDER[mode]:
-        functions += parts[key] if key == "terms" else [parts[key]]
-    if scale is None:
-        kind, factor = 0, 0.0
-    elif scale["kind"] == "q10":
-        degrees = scale["measured_c"] - scale["target_c"]
-        kind, factor = 1, scale["q10"] ** (degrees / 10.0)
-    else:
-        kind, factor = 1 + (scale["kind"] == "over"), scale["value"]
-    head = [
-        list(ORDER).index(mode),
-        kind,
-        factor,
-        parts.get("numerator_ms", 0.0),
-        parts.get("base_ms", 0.0),
-    ]
-    return np.array(head + sum(map(row, functions), []), dtype=float)
 
 
 def voltages(mids):

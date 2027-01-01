@@ -535,14 +535,14 @@ class _Kind:
             cell's fields, and is run again at each use (_own_cell).
         run: The model's function, with mso_axon's first ten arguments:
             (stim, start, stop, amp, node, model_type, t_end, v0,
-            input_node, syn, **keywords).
+            input_node, syn, **keywords). A Multi's and a Two's are
+            looked up in their modules at each use, as rest_warning is:
+            one who replaces multi.mso_axon or two.two_cpt is heard.
         bundles: Whether its runs take a Membrane and a Morphology (mem=,
             morph= and the cell's own `morph`), which a run captures and
             reads once (#487).
         column: The state column of the compared compartment, where the
             node does not set it; None: node - 1.
-        event_nodes: The largest node that an event may name, where the
-            morphology does not set it; None: its number of compartments.
         rest_warning: (v0, node, input_node, keywords), which issues the
             warning about the rest that a run would; None: the cell was
             warned of when it was resolved.
@@ -555,9 +555,31 @@ class _Kind:
     run: Callable[..., Any]
     bundles = False
     column: int | None = None
-    event_nodes: int | None = None
     rest_warning: Callable[..., None] | None = None
     silent_events = False
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:
+        """Returns the largest node that an event of a cell may name.
+
+        Args:
+            given: Returns the resolved cell's keywords, with a run's
+                own: a kind whose cells all have one number asks nothing.
+        """
+        raise NotImplementedError
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:  # noqa: ARG002
+        """Returns what a cell of the kind's own class sets itself.
+
+        For msoaxon.run, which refuses such a keyword by name
+        (_dispatch._cells_own): v0 and node are every cell's, tol and
+        model_type a cell's of the class itself.
+
+        Returns:
+            The names that the cell holds among its run's keywords (a
+            Two's params), and for each further keyword that is the
+            cell's, where the cell sets it, as code.
+        """
+        return (), {}
 
     def resolve(
         self,
@@ -601,6 +623,31 @@ def _class_kind(cell: Any) -> _Kind | None:
     return None
 
 
+def _a_kind(cell: Any) -> _Kind | None:
+    """As _class_kind, read from the class of the cell alone (is_a)."""
+    for kind in _KINDS.values():
+        if _checks.is_a(cell, kind.cls):
+            return kind
+    return None
+
+
+def _named(model: Any) -> _Kind | None:
+    """Returns the kind of that name, or None: also for what is no name."""
+    return _KINDS.get(model) if isinstance(model, str) else None
+
+
+def _by_name(model: Any) -> _Kind:
+    """Returns the kind of that name.
+
+    Raises:
+        ValueError: For a model that is no kind's name.
+    """
+    kind = _named(model)
+    if kind is None:
+        raise ValueError(f'model must be "multi" or "two", got {model!r}')
+    return kind
+
+
 def _of(cell: AnyCell) -> _Kind:
     """Returns the kind of a cell in either form, building nothing.
 
@@ -609,12 +656,7 @@ def _of(cell: AnyCell) -> _Kind:
         ValueError: For a _Resolved of a model that is no kind's name.
     """
     if isinstance(cell, _Resolved):
-        kind = _KINDS.get(cell.model)
-        if kind is None:
-            raise ValueError(
-                f'model must be "multi" or "two", got {cell.model!r}'
-            )
-        return kind
+        return _by_name(cell.model)
     kind = _class_kind(cell)
     if kind is None:
         raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
@@ -881,9 +923,31 @@ class _MultiKind(_Kind):
 
     name = "multi"
     cls = Multi
-    run = staticmethod(multi.mso_axon)
     bundles = True
     silent_events = True
+
+    @property
+    def run(self) -> Callable[..., Any]:  # type: ignore[override]
+        """multi.mso_axon, as it is now."""
+        return multi.mso_axon
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:
+        """The compartments of the morphology that the run uses."""
+        kw = given()
+        morph = multi._read_once(
+            kw.get("morph")
+            or getattr(multi._read_once(kw.get("mem")), "morph", multi.LUMPED)
+        )
+        return morph.n
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        """A morphology and a membrane, where the cell has them."""
+        own = {}
+        if cell.morph is not None:
+            own["morph"] = "Multi(morph=...)"
+        if cell.membrane is not None:
+            own["mem"] = "Multi(membrane={...})"
+        return (), own
 
     def keywords(
         self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
@@ -967,10 +1031,26 @@ class _TwoKind(_Kind):
 
     name = "two"
     cls = Two
-    run = staticmethod(two.two_cpt)
     column = 1  # the axon compartment, whatever the node
-    event_nodes = constants.N_CPT
-    rest_warning = staticmethod(two.warn_rest)
+
+    @property
+    def run(self) -> Callable[..., Any]:  # type: ignore[override]
+        """two.two_cpt, as it is now."""
+        return two.two_cpt
+
+    @property
+    def rest_warning(self) -> Callable[..., None]:  # type: ignore[override]
+        """two.warn_rest, as it is now."""
+        return two.warn_rest
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:  # noqa: ARG002
+        """1 is the soma, any other to 45 the axon compartment (two_cpt)."""
+        return two.C.N_CPT
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        """Its params, which are keywords of its run."""
+        held = tuple(dict(cell.params or ()))
+        return held, {name: f"Two(params={{{name!r}: ...}})" for name in held}
 
     def keywords(
         self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any

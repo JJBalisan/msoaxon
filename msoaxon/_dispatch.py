@@ -9,6 +9,7 @@ of the cell's models._Kind, never of its class (#619).
 
 import contextvars
 import dataclasses
+import functools
 import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -117,7 +118,7 @@ def warn_again(cell: models.AnyCell, input_node: int) -> None:
     models._resolve, has warned.
     """
     model, v0, node, model_kw = models._resolve(cell)
-    kind = models._KINDS.get(model)
+    kind = models._named(model)
     _warn_if_proximal_ais(
         kind, node, model_kw.get("mem"), model_kw.get("morph")
     )
@@ -137,7 +138,7 @@ def plain_tol(model: str, model_kw: dict[str, Any]) -> None:
         TypeError: As the model's first run raises it (only_plain).
     """
     if "tol" in model_kw:
-        fn: Any = models._KINDS[model].run
+        fn: Any = models._by_name(model).run
         _checks.plain_arguments(
             fn.msoaxon_numbers,
             (),
@@ -261,7 +262,7 @@ def _simulate(
     # a Membrane and a Morphology themselves: read once, checked (#487).
     # What is no membrane is refused by name where a Multi runs; what is
     # no morphology fails below as in 1.x, and in mso_axon by name
-    kind = models._KINDS.get(model)
+    kind = models._named(model)
     if kind is not None and kind.bundles:
         mem = multi._given("mem", mem)
         morph = multi._read_once(morph)
@@ -367,7 +368,7 @@ def _run(
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     model, v0, node, model_kw = cell
-    kind = models._KINDS.get(model)
+    kind = models._named(model)
     if kind is not None and kind.bundles:
         # the cell's own, which _resolve has read if it was asked here,
         # and a morph= of the run's: the copies go on to the model
@@ -445,26 +446,19 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> tuple[str, ...]:
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
     """
-    two_cell = _checks.is_a(cell, models.Two)
-    if not two_cell and not _checks.is_a(cell, models.Multi):
+    kind = models._a_kind(cell)
+    if kind is None:
         return ()  # _run says what a cell is
-    kind = "Two" if two_cell else "Multi"
-    exact = type(cell) is models.Two or type(cell) is models.Multi
+    exact = type(cell) is kind.cls
     own = {
-        name: f"{kind}({name}={models._code(kw[name])})"
+        name: f"{kind.cls.__name__}({name}={models._code(kw[name])})"
         for name in (("tol", "model_type") if exact else ()) + ("v0", "node")
         if name in kw
     }
     held: tuple[str, ...] = ()
-    if type(cell) is models.Two:
-        held = tuple(dict(cell.params or ()))
-        for name in held:
-            own[name] = f"Two(params={{{name!r}: ...}})"
-    elif type(cell) is models.Multi:
-        if cell.morph is not None:
-            own["morph"] = "Multi(morph=...)"
-        if cell.membrane is not None:
-            own["mem"] = "Multi(membrane={...})"
+    if exact:
+        held, places = kind.owned(cell)
+        own.update(places)
     for name in kw:
         if name in own:
             raise TypeError(
@@ -486,6 +480,16 @@ _RUN_TAKES = frozenset(
 ) - {"_until", "model"}
 
 
+@functools.cache
+def _takes(fn: Callable[..., Any]) -> frozenset[str]:
+    """The names of the arguments of a kind's run, found once."""
+    return frozenset(
+        name
+        for name, p in inspect.signature(fn).parameters.items()
+        if p.kind is not p.VAR_KEYWORD
+    )
+
+
 def _no_run_takes(
     cell: object, kw: dict[str, Any], held: tuple[str, ...]
 ) -> None:
@@ -500,23 +504,23 @@ def _no_run_takes(
     Raises:
         TypeError: Naming the keyword.
     """
-    if not _checks.is_a(cell, models.Two, models.Multi):
+    kind = models._a_kind(cell)
+    if kind is None:
         return  # the run says so
     for name in kw:
         if type(name) is not str:
             return
-        if name in _RUN_TAKES:
+        if name in _RUN_TAKES or name in _takes(kind.run):
             continue
         text = f"() got an unexpected keyword argument {name!r}"
-        if name[:1] != "_" and _checks.is_a(cell, models.Two):
+        if name[:1] != "_":
             # as in the run: the list leaves out what the cell sets
             token = _held.set(held)
             try:
-                _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+                fn = kind.run
+                _unknown_keyword(TypeError(f"{fn.__name__}{text}"), fn)
             finally:
                 _held.reset(token)
-        if name[:1] != "_" and _checks.is_a(cell, models.Multi):
-            _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
         raise TypeError(f"msoaxon.run{text}")
 
 
@@ -1139,13 +1143,8 @@ def event_trials(
     )
     if not callable(run):
         return None
-    given = {**cell.kw, **kw}
-    morph = multi._read_once(
-        given.get("morph")
-        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
-    )
-    fixed = models._KINDS[cell.model].event_nodes
-    n_max = morph.n if fixed is None else fixed  # as each checks
+    # as each checks
+    n_max = models._by_name(cell.model).event_nodes(lambda: {**cell.kw, **kw})
 
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for i, ev in enumerate(event_lists):
