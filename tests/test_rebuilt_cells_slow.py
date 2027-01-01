@@ -250,7 +250,9 @@ def test_the_public_search_of_a_general_cell_is_near_the_models(name):
     cell, rebuilt = core.made(name)
     model = somatic.rheobase_current(cell)
     general = somatic.rheobase_current(rebuilt.cell, criterion=HEIGHT_MV)
-    low = somatic.rheobase_current(rebuilt.cell, criterion=compare.FACTOR)
+    # the plain number: FACTOR itself is the default, 23.5 mV for a Cell
+    ten = float(compare.FACTOR)
+    low = somatic.rheobase_current(rebuilt.cell, criterion=ten)
     print(
         f"{name}: {model:.6g} pA by the papers' rule; as a general cell "
         f"{general:.6g} pA at {HEIGHT_MV} mV "
