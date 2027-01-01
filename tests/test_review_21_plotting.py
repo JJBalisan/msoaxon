@@ -11,7 +11,8 @@ import sys
 
 import pytest
 
-pytest.importorskip("matplotlib")
+mpl = pytest.importorskip("matplotlib")
+mpl.use("Agg")  # no window: Tk fails now and then
 
 from msoaxon import plotting  # noqa: E402  (after the skip)
 
