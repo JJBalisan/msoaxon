@@ -131,6 +131,8 @@ equation 2). Events that are `dt` ms apart settle at the peak
 
 Brughera et al 2021 is
 [doi:10.1007/s10162-021-00797-0](https://doi.org/10.1007/s10162-021-00797-0).
+For the MSO neuron, depression is one of the cases they model. In the
+others its inputs do not tire (`u` = 0).
 
 What to know:
 

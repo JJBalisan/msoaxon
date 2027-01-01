@@ -260,7 +260,8 @@ def depressing_events(
     (https://doi.org/10.1007/s10162-021-00797-0, Table 1) use this rule
     with u = 0.15 and 25 ms for the inputs of their model MSO neuron
     (36 nS when rested), and u = 0.5 and 25 ms for the inputs of their
-    model bushy cells. Rudnicki and Hemmert use 90 ms and several u.
+    model bushy cells. They also model both with u = 0, inputs that do
+    not tire. Rudnicki and Hemmert use 90 ms and several u.
 
     Args:
         times_ms: The onsets of the input's events [ms], each 0 or more,
