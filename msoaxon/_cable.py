@@ -2,12 +2,20 @@
 
 Private: no name here is public before the general cell is (#622).
 
-density() gives each compartment of a cell a channel density by a
+split() turns sections (a soma, dendrites, an axon) into parts, each
+section cut into nseg equal compartments; cylinders() makes of them what
+multi.tree() takes. density() gives each compartment a channel density by a
 rule of its distance from the soma. The words and units are NEURON's: L
 and diam [um], nseg, gbar [S/cm^2], distance [um].
 
 The distance of a place is the length of the path to it from the middle
-of the soma, along the tree.
+of the soma, along the tree. A section begins at the far end of its
+parent, which is where multi.cylinders() joins a part to its parent: half
+of each in series. Or, with `at`, it is a side branch on the middle of a
+compartment of its parent, with its own half alone in series, as NEURON
+connects a section to a place inside another. (With the parent's half in
+series too, a cable with a side branch converges with the length of a
+compartment and not with its square: tests/test_cable.py.)
 
 A rule is a dict. gbar(x) at the distance x [um]:
 
@@ -37,7 +45,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _general
+from msoaxon import _checks, _general, multi
 
 RULES = {
     "constant": (),
@@ -45,6 +53,7 @@ RULES = {
     "line": ("slope",),
     "exponential": ("length",),
 }
+_SECTION = (("L", "diam", "nseg", "role"), ("parent", "at"))
 _UM = (1e-3, 1e6)  # [um]: a length or a diameter
 
 
@@ -81,7 +90,7 @@ def density(
     Args:
         rule: The rule (see the top of this file).
         distance: The distances [um] of the two ends of each compartment,
-            distance[i] = (near, far).
+            as split() gives them: distance[i] = (near, far).
         take: "mean" (see the top of this file) or "centre".
 
     Raises:
@@ -138,3 +147,110 @@ def density(
             f"{min(found[i], least[i])}: it must be finite and 0 or more"
         )
     return found
+
+
+def split(sections: Any) -> dict[str, Any]:
+    """Cuts sections into compartments for multi.cylinders() and tree().
+
+    Args:
+        sections: A list of dicts, the soma first:
+            L, diam: the section's length and diameter [um].
+            nseg: into how many equal compartments it is cut; 1 for the
+                soma.
+            role: "soma", "dendrite" or "axon" (multi.tree()).
+            parent: the number of the section it hangs on (1-indexed),
+                an earlier one; not for the soma.
+            at: the compartment of the parent on whose middle it hangs,
+                as a side branch, 1 to the parent's nseg; left out: it
+                hangs on the parent's far end. So an axon hangs on any
+                compartment of a dendrite, or on the soma.
+
+    Returns:
+        "roles", "parents", "L" and "diam" of every compartment, and
+        "side", the compartments that begin a side branch (0-based):
+        for multi.tree(roles=roles, **cylinders(parts, ...)). And
+        "distance": the (near, far) distances [um] of each compartment
+        from the middle of the soma, for density(). The soma's is
+        (0, L / 2).
+
+    Raises:
+        ValueError: For sections that are not as described, by number.
+        TypeError: For a value that is no plain number.
+    """
+    if type(sections) is not list or not sections:
+        raise TypeError("sections must be a list of dicts, the soma first")
+    roles, parents, lengths, diams, ends, side = [], [], [], [], [], []
+    first: list[int] = []  # the first compartment of each section, 0-based
+    for i, section in enumerate(sections):
+        where = f"sections[{i + 1}]"
+        _general._keys(section, where, *_SECTION)
+        nseg = _checks.count(f"{where}: nseg", section["nseg"])
+        soma = section["role"] == "soma"
+        if (i == 0) != soma or (soma and (nseg > 1 or "parent" in section)):
+            raise ValueError(
+                f'{where}: the first section, and no other, is the "soma", '
+                "with nseg 1 and no parent"
+            )
+        if len(roles) + nseg > _general.MAX_COMPARTMENTS:
+            raise ValueError(f"{where}: more compartments than a cell may have")
+        length = _general._number(f"{where}: L", section["L"], *_UM) / nseg
+        near = 0.0
+        if not soma:
+            up = _checks.whole(f"{where}: parent", section.get("parent"))
+            if not 1 <= up <= i:
+                raise ValueError(
+                    f"{where}: parent must be an earlier section, 1 to {i}, "
+                    f"got {up}"
+                )
+            most = first[up] - first[up - 1]
+            at = _checks.whole(f"{where}: at", section.get("at", most))
+            if not 1 <= at <= most:
+                raise ValueError(
+                    f"{where}: at must be a compartment of section {up}, 1 "
+                    f"to {most}, got {at}"
+                )
+            on = first[up - 1] + at - 1  # the compartment, 0-based
+            parents.append(on + 1)
+            near = ends[on][1]
+            if "at" in section:  # the soma's middle is the distance 0
+                near = sum(ends[on]) / 2 if on else 0.0
+                side.append(len(roles))
+            parents += range(len(roles) + 1, len(roles) + nseg)
+        first[i:] = [len(roles), len(roles) + nseg]
+        roles += [section["role"]] * nseg
+        lengths += [length] * nseg
+        diam = _general._number(f"{where}: diam", section["diam"], *_UM)
+        diams += [diam] * nseg
+        half = 0.5 if soma else 1.0
+        ends += [
+            (near + k * half * length, near + (k + 1) * half * length)
+            for k in range(nseg)
+        ]
+    return {
+        "roles": roles,
+        "parents": parents,
+        "L": np.array(lengths),
+        "diam": np.array(diams),
+        "distance": np.array(ends),
+        "side": side,
+    }
+
+
+def cylinders(parts: dict[str, Any], **values: Any) -> dict[str, np.ndarray]:
+    """multi.cylinders() of split()'s parts, with its side branches.
+
+    Args:
+        parts: What split() returned.
+        **values: Ra, cm and the gbar_* of multi.cylinders().
+
+    Returns:
+        What multi.cylinders() returns. The edge of a side branch has
+        the conductance of the branch's own first half alone [S].
+    """
+    names = ("parents", "L", "diam")
+    made = multi.cylinders(**{key: parts[key] for key in names}, **values)
+    ra = np.broadcast_to(values["Ra"], len(parts["L"]))  # checked above
+    for i in parts["side"]:
+        area = math.pi * (parts["diam"][i] * 1e-4) ** 2 / 4  # [cm^2]
+        made["g_ax"][i - 1] = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
+    return made
