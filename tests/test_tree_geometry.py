@@ -247,18 +247,41 @@ def test_a_run_of_the_cable_ends_at_the_voltage_of_its_input_resistance():
 def test_a_size_that_is_not_finite_and_above_zero_is_refused(name, bad):
     values = np.array([20.0, 100.0, 50.0])
     values[1] = bad
-    text = refusal(lambda: built(**{name: values}))
-    assert text.startswith(f"{name} must be finite and > 0, got {bad!r} [")
-    assert text.endswith(f"({name} of cylinders())")
+    # the one check that tree() has too (multi._in_bounds)
+    what = "> 0" if np.isfinite(bad) else "finite"
+    assert refusal(lambda: built(**{name: values})) == (
+        f"{name} must be {what}, got {bad!r} ({name} of cylinders())"
+    )
 
 
 @pytest.mark.parametrize("name", ["gbar_na", "gbar_kht", "gbar_klt"])
 @pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf")])
 def test_a_density_that_is_not_finite_or_below_zero_is_refused(name, bad):
-    text = refusal(lambda: built(**{name: bad}))
-    assert text == (
-        f"{name} must be finite and >= 0, got {bad!r} [S/cm^2] "
-        f"({name} of cylinders())"
+    what = ">= 0" if np.isfinite(bad) else "finite"
+    assert refusal(lambda: built(**{name: bad})) == (
+        f"{name} must be {what}, got {bad!r} ({name} of cylinders())"
+    )
+
+
+@pytest.mark.parametrize("bad", [0.0, -0.1, float("nan")])
+def test_the_leak_is_above_zero_as_tree_wants_it(bad):
+    what = "> 0" if np.isfinite(bad) else "finite"
+    assert refusal(lambda: built(gbar_lk=bad)) == (
+        f"gbar_lk must be {what}, got {bad!r} (gbar_lk of cylinders())"
+    )
+    with pytest.raises(TypeError, match="gbar_lk"):
+        multi.cylinders(parents=[], L=[1.0], diam=[1.0], Ra=100.0, cm=1.0)
+
+
+def test_a_huge_whole_number_is_refused_in_words():
+    for name in ("L", "diam", "Ra", "gbar_na"):
+        text = refusal(lambda: built(**{name: [10**400, 1.0, 1.0]}))  # noqa: B023
+        assert text == (
+            f"{name} must be finite, got a whole number too large for a "
+            f"double ({name} of cylinders())"
+        )
+    assert "part 3 hangs on part 18446744073709551616" in refusal(
+        lambda: built(parents=[1, 2**64])
     )
 
 
@@ -322,7 +345,9 @@ def test_the_cells_of_this_package_get_no_warning():
         warnings.simplefilter("error")
         built(gbar_na=0.4, gbar_klt=0.155, cm=0.01)
         test_the_default_chain_comes_back_from_its_geometry()
-        multi.cylinders(parents=[], L=[1.0], diam=[0.66], Ra=100.0, cm=0.8)
+        multi.cylinders(
+            parents=[], L=[1.0], diam=[0.66], Ra=100.0, cm=0.8, gbar_lk=0.005
+        )
 
 
 def test_the_values_given_are_not_changed_and_not_kept():
