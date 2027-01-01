@@ -62,7 +62,7 @@ class WrappedKind(models._Kind):
 
     def resolve(self, cell, mem, seen, uncalibrated):
         inner = models._resolve(cell.inner, uncalibrated=uncalibrated)
-        return inner._replace(model="wrapped")
+        return inner._replace(model=self.name)
 
 
 @pytest.fixture
@@ -187,6 +187,7 @@ def counted(*args, **kw):
 class NoAxonKind(WrappedKind):
     """Nothing to compare with the soma, no axon, no gNa2."""
 
+    name = "no axon"  # its own: what is kept for a cell is kept by name
     run = staticmethod(counted)
     lacks = {
         models._SPIKE_TEST: "a Wrapped has no spike test: it has no axon",
@@ -201,6 +202,7 @@ class NoAxonKind(WrappedKind):
 class OneSiteKind(WrappedKind):
     """One input site of the plain pair."""
 
+    name = "one site"
     run = staticmethod(counted)
     lacks = {models._SECOND_SITE: "a Wrapped has one input site"}
 
@@ -213,7 +215,7 @@ class OneSiteKind(WrappedKind):
 @pytest.fixture
 def kind_of(monkeypatch):
     def put(kind):
-        monkeypatch.setitem(models._KINDS, "wrapped", kind())
+        monkeypatch.setitem(models._KINDS, kind.name, kind())
         RUNS.clear()
         return Wrapped(models.Two(v0=-60.0, node=5, params={"r1": 9.0}))
 
@@ -314,7 +316,8 @@ def test_the_voltage_before_a_step_is_read_where_the_kind_says(kind_of):
     x = np.array([[-61.0], [-62.0], [-63.0]])
     moving = models._resolve(kind_of(WrappedKind))  # the kind says nothing
     assert somatic._rest(moving, t, x) == -62.0
-    still = models._resolve(kind_of(NoAxonKind))
+    kind_of(NoAxonKind)
+    still = moving._replace(model=NoAxonKind.name)
     assert somatic._rest(still, t, x) == -60.0
 
 
