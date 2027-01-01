@@ -503,19 +503,29 @@ FUNCTIONS = [
 ]
 
 
-def test_the_range_of_each_function_is_at_the_ends_or_at_its_midpoint():
-    # The claim the check of a gate rests on: the lowest and the highest
-    # value from -200 to 100 mV are at an end, or at a Gaussian's mid_mv.
+def test_the_range_of_each_function_on_each_piece_is_at_the_piece_s_ends():
+    # The claim the check of a gate rests on. The range is cut at a few
+    # fixed voltages and at the function's mid_mv; on each piece the
+    # function rises or falls all the way.
     rng = np.random.default_rng(612)
+    inside = np.concatenate([[0.0, 1e-15, 1e-9, 0.5], rng.random(200)])
+    inside = np.concatenate([inside, 1.0 - inside])
     for f in FUNCTIONS:
-        low, high = _channel_file._range(f)
-        v = _voltages(rng, [f.get("mid_mv", 0.0)])
-        y = _channel_file.value(f, v)
-        assert np.isfinite(low) and np.isfinite(high), f
-        # To the last bit with NumPy 2.5.3 on x86-64. The 2 ulp are for
-        # another exp, and for the linoid's quotient, which rounds twice.
-        room = 2 * np.spacing(max(abs(low), abs(high)))
-        assert low - room <= y.min() and y.max() <= high + room, f
+        knots, lows, highs = _channel_file._pieces([f])
+        assert {LOW, HIGH, f.get("mid_mv", LOW)} <= set(knots), f
+        assert 7 <= len(knots) <= 8 and np.all(np.diff(knots) > 0), f
+        assert np.all(np.isfinite(lows)) and np.all(np.isfinite(highs)), f
+        for a, b, low, high in zip(
+            knots[:-1], knots[1:], lows[0], highs[0], strict=True
+        ):
+            y = _channel_file.value(f, np.clip(a + (b - a) * inside, a, b))
+            # A linoid's range has its own margin. The others are right to
+            # the last bit with NumPy 2.5.3 on x86-64; the 2 ulp are for
+            # another exp.
+            room = 2 * np.spacing(max(abs(low), abs(high)))
+            room *= f["function"] != "linoid"
+            assert low - room <= y.min() and y.max() <= high + room, (f, a)
+        assert _channel_file._range(f) == (lows.min(), highs.max()), f
 
 
 def _random_function(rng, positive):
@@ -663,16 +673,25 @@ TOO_STRICT_FOR = [
         rates(1.0, 0.0, constant(2.0), gaussian(0.0, -1.0)),
         "terms[1] goes down to -1 there, and must not be negative",
     ),
-    # two steep rates that are never small at the same voltage: the rule
-    # adds the lowest value of each
+    # exp((V + 75) / 0.5) + exp(-(V + 75) / 0.5), which is 2 or more,
+    # written with midpoints at the ends: the two cross in the middle of a
+    # piece, where the rule adds the lowest value that each has on it
     (
         rates(
             1.0,
             0.0,
-            exponential(1.0, -50.0, 3.0),
-            exponential(1.0, -50.0, -3.0),
+            exponential(np.exp(-250.0), -200.0, 0.5),
+            exponential(np.exp(-350.0), 100.0, -0.5),
         ),
-        "Raise the lowest value of one of them",
+        "Cut the range where they cross: give one of them that mid_mv",
+    ),
+    # the rates are large enough; base_ms with its tau_scale is not
+    (
+        {
+            **rates(1.0, 1e9, constant(1e9)),
+            "tau_scale": {"kind": "times", "value": 1e6},
+        },
+        "base_ms with its tau_scale is 1e+15 ms",
     ),
     (
         {
@@ -770,3 +789,216 @@ def test_each_kind_of_tau_scale(scale, factor):
     assert np.array_equal(
         scaled.version().gates["x"].tau_ms(V), 6 * [3 * factor]
     )
+
+
+# --- published gates load ---------------------------------------------------
+
+
+def efun(z):
+    """na.mod's own: z / (exp(z) - 1)."""
+    return z / np.expm1(z)
+
+
+def mainen_sejnowski_h(celsius):
+    """Na inactivation of Mainen & Sejnowski 1996 (Nature 382:363).
+
+    Read on 1 January 2027 in na.mod of their model as ModelDB has it
+    (accession 2488): with vm = v + vshift and vshift = -10 mV,
+
+        a = Rd * qi * efun((thi1 - vm) / qi)      Rd 0.024, thi1 -50, qi 5
+        b = Rg * qi * efun((vm - thi2) / qi)      Rg 0.0091, thi2 -75
+        htau = 1 / tadj / (a + b)                 tadj = 2.3^((celsius-23)/10)
+        hinf = 1 / (1 + exp((vm - thinf) / qinf)) thinf -65, qinf 6.2
+
+    so every midpoint is 10 mV higher here. Each rate is nearly 0 on one
+    side of its midpoint, and the two midpoints are 25 mV apart.
+    """
+    gate = rates(
+        1.0,
+        0.0,
+        {**LINOID, "scale_per_mv": 0.024, "mid_mv": -40.0, "slope_mv": 5.0},
+        {**LINOID, "scale_per_mv": -0.0091, "mid_mv": -65.0, "slope_mv": -5.0},
+    )
+    gate["inf"] = {**SIGMOID, "mid_mv": -55.0, "slope_mv": 6.2}
+    if celsius != 23.0:
+        gate["tau_scale"] = {
+            "kind": "q10",
+            "q10": 2.3,
+            "measured_c": 23.0,
+            "target_c": celsius,
+        }
+    return gate
+
+
+@pytest.mark.parametrize("celsius", [23.0, 37.0])
+def test_the_sodium_inactivation_of_mainen_and_sejnowski_loads(celsius):
+    data = changed(X, mainen_sejnowski_h(celsius))
+    h = _channel_file.parse(data, "na_ms96.json").version().gates["x"]
+    v = np.array([-120.0, -80.0, -65.0, -52.5, -40.0, 0.0, 100.0])
+    vm = v - 10.0
+    a = 0.024 * 5.0 * efun((-50.0 - vm) / 5.0)
+    b = 0.0091 * 5.0 * efun((vm + 75.0) / 5.0)
+    tadj = 2.3 ** ((celsius - 23.0) / 10.0)
+    np.testing.assert_allclose(h.tau_ms(v), 1.0 / tadj / (a + b), rtol=1e-12)
+    np.testing.assert_allclose(
+        h.inf(v), 1.0 / (1.0 + np.exp((vm + 65.0) / 6.2)), rtol=1e-12
+    )
+    # the slowest it gets is 30.8 ms at 23 C (at -62.2 mV)
+    assert h.tau_ms(np.linspace(LOW, HIGH, 3001)).max() * tadj < 31.0
+
+
+# The h gate of Schmidt-Hieber & Bischofberger 2010 (J Neurosci 30:10233),
+# read on 1 January 2027 in mod/hhmfb.mod of their model as ModelDB has it
+# (accession 128079), with the file's own numbers (vShift 12 mV,
+# vShift_inact 0, hScale 1) and vS = v - vShift:
+#     alpha = ah0 * exp(-vS / ah1)                 ah0 3.53747e-4, ah1 18.706
+#     beta = bh0 / (exp(-(vS + bh1) / bh2) + 1)    bh0 6.62694, bh1 17.6769,
+#                                                  bh2 13.3097
+# dat/axon_HH.txt has the axon's numbers for the same form. Its other
+# sodium file, na8st.mod, has eight states and is no gate of this format.
+SCHMIDT_HIEBER_H = {
+    "hhmfb.mod": (3.53747e-4, 18.706, 6.62694, 17.6769, 13.3097),
+    "axon_HH.txt": (
+        9.895685665384495e-04,
+        2.515519071452841e01,
+        5.006584218578470e00,
+        8.051721906309496e00,
+        1.677980646415787e01,
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "numbers", SCHMIDT_HIEBER_H.values(), ids=SCHMIDT_HIEBER_H
+)
+def test_the_sodium_inactivation_of_schmidt_hieber_loads(numbers):
+    ah0, ah1, bh0, bh1, bh2 = numbers
+    gate = {
+        "mode": "alpha_beta",
+        "alpha_per_ms": exponential(ah0, 12.0, -ah1),
+        "beta_per_ms": {
+            **SIGMOID,
+            "scale": bh0,
+            "mid_mv": 12.0 - bh1,
+            "slope_mv": -bh2,
+        },
+    }
+    h = _channel_file.parse(changed(X, gate), "h.json").version().gates["x"]
+    v = np.array([-120.0, -80.0, -40.0, 0.0, 100.0])
+    alpha = ah0 * np.exp(-(v - 12.0) / ah1)
+    beta = bh0 / (np.exp(-((v - 12.0) + bh1) / bh2) + 1.0)
+    np.testing.assert_allclose(h.tau_ms(v), 1.0 / (alpha + beta), rtol=1e-12)
+    np.testing.assert_allclose(h.inf(v), alpha / (alpha + beta), rtol=1e-12)
+
+
+@pytest.mark.parametrize("slope", [5.0, 1.5, 0.5])
+def test_two_steep_rates_that_cross_between_their_midpoints_load(slope):
+    # No published gate: the form of Mainen and Sejnowski's with steeper
+    # slopes, down to the steepest a file may have.
+    gate = rates(
+        1.0,
+        0.0,
+        {**LINOID, "scale_per_mv": 0.03, "mid_mv": -45.0, "slope_mv": slope},
+        {**LINOID, "scale_per_mv": -0.01, "mid_mv": -45.0, "slope_mv": -slope},
+    )
+    x = _channel_file.parse(changed(X, gate), "steep.json").version().gates["x"]
+    assert 0 < x.tau_ms(np.linspace(LOW, HIGH, 3001)).max() < 100.0
+
+
+# --- small things a second review found --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("weights", "loads"),
+    [
+        ([0.5, 0.5], True),
+        ([0.125] * 8, True),
+        ([0.1, 0.2, 0.3, 0.4], True),
+        ([0.5000000005, 0.5000000005], False),
+        ([0.125 + 1.25e-10] * 8, False),
+    ],
+)
+def test_the_weights_of_an_open_fraction_add_up_to_1_at_most(weights, loads):
+    data = changed(OPEN, [{"weight": w, "powers": {"x": 1}} for w in weights])
+    data["versions"]["paper"]["open"][0]["powers"] = {"x": 1, "y": 1, "u": 1}
+    if loads:
+        version = _channel_file.parse(data, "example.json").version()
+        assert version.open({"x": 1.0, "y": 1.0, "u": 1.0}) <= 1.0 + 1e-15
+    else:
+        with pytest.raises(_channel_file.ChannelFileError, match="sum to more"):
+            _channel_file.parse(data, "example.json")
+
+
+# (gate, voltage): each loaded, and was one step of rounding outside its
+# limit at that voltage: a linoid's quotient rounds up to 5 ulp off
+LINOID_ROUNDING = [
+    (
+        {
+            "mode": "inf_tau",
+            "inf": {
+                **LINOID,
+                "scale_per_mv": 0.0009999999999999757,
+                "mid_mv": 99.99999999995076,
+                "slope_mv": 1000.0,
+            },
+            "tau_ms": constant(1.0),
+        },
+        99.9999999999998,
+    ),
+    (
+        {
+            "mode": "inf_tau",
+            "inf": constant(0.5),
+            "tau_ms": {
+                **LINOID,
+                "scale_per_mv": 1.0000000000000006e-12,
+                "mid_mv": -199.9999999999988,
+                "slope_mv": 1000.0,
+            },
+        },
+        -199.9999999999999,
+    ),
+    (
+        {
+            **rates(
+                1.0,
+                0.0,
+                {
+                    **LINOID,
+                    "scale_per_mv": 1.0000000000000007e-15,
+                    "mid_mv": -199.9999999999988,
+                    "slope_mv": 1000.0,
+                },
+            ),
+            "inf": constant(0.5),
+        },
+        -199.9999999999999,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("gate", "v"), LINOID_ROUNDING, ids=["inf", "low", "high"]
+)
+def test_a_linoid_at_a_limit_has_a_margin_for_its_rounding(gate, v):
+    with pytest.raises(_channel_file.ChannelFileError, match="must stay"):
+        _channel_file.parse(changed(X, gate), "example.json")
+    # and a linoid that is not at a limit loads as before
+    gate = {"mode": "inf_tau", "inf": SIGMOID, "tau_ms": dict(LINOID)}
+    gate["tau_ms"]["mid_mv"] = LOW - 1e-12 + 1.0
+    _channel_file.parse(changed(X, gate), "example.json")
+
+
+@pytest.mark.parametrize(
+    "path", [(), ("format",), (*X, "inf", "mid_mv"), (*OPEN, 0, "powers", "x")]
+)
+@pytest.mark.parametrize(
+    "holder", [list, tuple, lambda x: {"a": x}, lambda x: [[x]]]
+)
+def test_a_huge_whole_number_inside_a_wrong_value_is_not_printed(path, holder):
+    wrong = holder([10**5000])
+    data = changed(path, wrong) if path else wrong
+    with pytest.raises(_channel_file.ChannelFileError) as error:
+        _channel_file.parse(data, "example.json")
+    assert str(error.value).startswith("example.json: ")
+    assert len(str(error.value)) < 200
