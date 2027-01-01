@@ -284,3 +284,10 @@ def test_a_file_says_what_it_is_in_its_own_metadata(tmp_path):
     done = run("release", folder, "v2.0.0")
     assert done.returncode != 0
     assert "somebody-else" in done.stderr
+
+
+def test_post_release_is_refused_even_with_matching_files(tmp_path):
+    folder = release(tmp_path, version="2.0.0.post1")
+    result = run("release", folder, "v2.0.0.post1")
+    assert result.returncode
+    assert "not a release" in result.stderr
