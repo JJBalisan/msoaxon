@@ -549,8 +549,6 @@ class _Kind:
             warned of when it was resolved.
         silent_events: Whether a search's probe at zero runs with the
             protocol's events at no conductance (_dispatch.Stretch).
-        typed: Whether its cells have a model_type. False: a run's
-            model_type is refused as a keyword that no such cell has.
         from_start: What a spike criterion in mV is measured from (#621).
             False: the soma's voltage at that time, the papers' rule of
             Multi and Two. True: the voltage that the compared
@@ -576,7 +574,6 @@ class _Kind:
     column: int | None = None
     rest_warning: Callable[..., None] | None = None
     silent_events = False
-    typed = True
     from_start = False
     height_mv: float | None = None
     lacks: Mapping[str, str] = {}
