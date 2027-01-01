@@ -326,3 +326,101 @@ def test_the_extension_refuses_a_base_with_a_settled_stop_everywhere():
             call(True)
         if name != "delay_crossing":  # (its own arguments are not a search's)
             call(False)
+
+
+# A cell that is not at rest drifts from its start voltage with no input.
+# (v0 [mV], criterion [mV], whether the drift alone crosses it): measured,
+# and checked against the whole trace in the test below.
+DRIFTS = [
+    (-80.0, 5.0, True),
+    (-80.0, 10.0, True),
+    (-80.0, 20.0, False),
+    (-75.0, 5.0, True),
+]
+DRIFT_TEXT = "drifts above the criterion from its start voltage"
+SMALL = 1e-6  # [nS]: an input that changes nothing
+
+
+def drifting(v0):
+    return StartedMulti(models.Multi(v0=v0))
+
+
+def drift_of(cell, level):
+    """When the quiet cell first stands `level` above its start, or None."""
+    step = ("step", somatic.START, somatic.STOP, 0.0, somatic.T_END)
+    t, v = site_of(cell, *step)
+    above = np.flatnonzero(v - v[0] >= level)
+    return float(t[above[0]]) if above.size else None
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize(("v0", "level", "crosses"), DRIFTS)
+def test_a_drift_above_the_criterion_stops_a_run_and_fires_a_step(
+    v0, level, crosses
+):
+    cell = drifting(v0)
+    at = drift_of(cell, level)
+    assert (at is not None) is crosses
+    step = ("step", somatic.START, somatic.STOP, 0.0, somatic.T_END)
+    t, _ = msoaxon.run(cell, *step, stop_on_spike=level)
+    if crosses:
+        assert at < somatic.START  # before the input would start
+        assert t[-1] == pytest.approx(at, abs=0.05)
+    else:
+        assert t[-1] == somatic.T_END
+    assert somatic.step_fires(cell, 0.0, criterion=level) is crosses
+    assert somatic.step_fires(cell, SMALL, criterion=level) is crosses
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("events", [None, PAIR], ids=["rust", "python"])
+@pytest.mark.parametrize(("v0", "level", "crosses"), DRIFTS)
+def test_the_searches_end_at_a_drift_above_the_criterion(
+    v0, level, crosses, events
+):
+    cell = drifting(v0)
+    more = {} if events is None else {"events": events}
+    searches = (somatic.rheobase_current, coincidence.coincident_threshold)
+    for search in searches:
+        if crosses:
+            with pytest.raises(
+                msoaxon.FiresWithoutInputError, match=DRIFT_TEXT
+            ) as e:
+                search(cell, criterion=level, **more)
+            assert "at its rest" in str(e.value)
+        else:
+            assert 0 < search(cell, criterion=level, **more) < inf
+    if crosses:
+        return
+    # the value found is the input that lifts the site by the number
+    amp = somatic.rheobase_current(cell, criterion=level)
+    for part, fires in ((0.99, False), (1.01, True)):
+        step = ("step", somatic.START, somatic.STOP, part * amp)
+        _, v = site_of(cell, *step, somatic.T_END)
+        assert bool((v - v[0]).max() > level) is fires
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize("events", [None, PAIR], ids=["pair", "events"])
+@pytest.mark.parametrize(("v0", "level", "crosses"), DRIFTS)
+def test_every_trial_of_a_cell_that_drifts_above_the_criterion_fires(
+    v0, level, crosses, events
+):
+    cell = drifting(v0)
+    more = {} if events is None else {"events": events}
+    delays = [0.0, 0.3] if events is None else [0.0]  # fixed events: no delay
+    found = coincidence.spike_probability(
+        cell, delays, SMALL, n_trials=3, criterion=level, workers=1, **more
+    )
+    assert found.tolist() == [float(crosses)] * len(delays)
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.parametrize(("v0", "level", "crosses"), DRIFTS)
+def test_the_trials_of_given_events_count_the_drift_too(v0, level, crosses):
+    cell = drifting(v0)
+    quiet = [dataclasses.replace(e, g=SMALL) for e in PAIR]
+    hits = coincidence.spiking_trials(
+        cell, [quiet, quiet], criterion=level, workers=1
+    )
+    assert hits.tolist() == [crosses] * 2
