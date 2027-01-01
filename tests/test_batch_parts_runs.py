@@ -435,7 +435,12 @@ def test_every_module_and_data_file_is_in_a_folder_that_counts():
     ]
     folders = {f.parent for f in files if not str(f).startswith(".")}
     data = pathlib.Path("data")
-    assert folders == {pathlib.Path(), data, data / "channels"}
+    assert folders == {
+        pathlib.Path(),
+        data,
+        data / "cards",
+        data / "channels",
+    }
 
 
 def test_a_package_without_its_source_is_refused(copied):
