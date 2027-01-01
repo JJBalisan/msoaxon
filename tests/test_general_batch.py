@@ -1,7 +1,8 @@
 """Many general cells at once: batch, a chain and a population (#622).
 
 batch and batch_part ask a cell's kind, not its class. Each result is
-checked against a count made here from a trace of _general.General.
+checked against a count made here from a trace of _general.General: a
+compartment above its own voltage at the start of the run (#621).
 """
 
 import dataclasses
@@ -34,13 +35,13 @@ def links(*strengths):
 
 
 def rises(trace, node=3, criterion=10.0):
-    """How often compartment `node` rises above the soma by the criterion.
+    """How often compartment `node` rises above its start by the criterion.
 
-    It counts again once it has been below the soma, as a spike does.
+    It counts again once it has been below its start, as a spike does.
     """
     _, y = trace
     count, armed = 0, True
-    for rise in y[:, node - 1] - y[:, 0]:
+    for rise in y[:, node - 1] - y[0, node - 1]:
         if armed and rise > criterion:
             count, armed = count + 1, False
         elif rise < 0:
