@@ -90,7 +90,7 @@ def direct(data, stim, start, stop, amp, t_end, syn=None, nodes=(1, 1)):
     return t, y
 
 
-def spiked(trace, after, node=3, criterion=10.0):
+def spiked(trace, after, node=3, criterion=23.5):  # a Cell's default
     """Whether compartment `node` rose above its start by the criterion."""
     t, y = trace
     rise = y[:, node - 1] - y[0, node - 1]

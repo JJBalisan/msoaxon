@@ -35,7 +35,7 @@ def links(*strengths):
     ]
 
 
-def rises(trace, node=3, criterion=10.0):
+def rises(trace, node=3, criterion=23.5):  # a Cell's default
     """How often compartment `node` rises above its start by the criterion.
 
     It counts again once it has been below its start, as a spike does.
@@ -188,7 +188,7 @@ def test_a_drift_above_the_criterion_counts_in_the_workers_too(cell):
     links_ = links(1.0)
     rates = populations.Population(
         {"c": low, "d": cell}, {"c": "left", "d": "right"}, [FIBRES], links_
-    ).run(20.0, workers=2)
+    ).run(20.0, workers=2, criterion=10.0)
     # the drift is the cell's one crossing of 10 mV, with 1 nS of input
     assert top > 10.0
     assert len(rates.spikes[0].times_ms) == 1
