@@ -725,6 +725,6 @@ is not theirs:
   number of compartments cannot be told apart: pass the `morph` that the
   run used.
 
-The numbers above are examples, not a published cell. `multi.tree` and
-`multi.compartments` are new in 2.2.0 and are not yet among the names that
-stay until the next major version.
+The numbers above are examples, not a published cell. `multi.tree`,
+`multi.compartments` and `multi.ROLES` are new in 2.2.0. They are among the
+names that stay until the next major version.
