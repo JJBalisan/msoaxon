@@ -595,6 +595,9 @@ def run(
             the site. The two are the same at the soma, and for the EPSGs
             and "Events". "none" is an error with a Two, which does
             not scale its inputs by compartment area.
+            For a msoaxon.Cell, an input goes whole into input_node
+            unless input_scaling="area" is given, and an "EPSG" is not
+            cut off at stop.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
             cost of a run grows about as t_end / max_step (the solver
             chooses its steps, and a stop on a spike ends it early). A
