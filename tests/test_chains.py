@@ -198,7 +198,7 @@ def test_a_chain_checks_its_members(cells, links, inputs, error, why):
     [
         (Multi(), 46),
         (Two(), 46),
-        (Multi(morph=multi.with_axon(ais_start=10.0)), 47),
+        (Multi(node=4, morph=multi.with_axon(ais_start=10.0)), 47),
     ],
 )
 def test_a_site_the_cell_lacks_is_refused_when_the_chain_is_made(
