@@ -207,9 +207,8 @@ class OneSiteKind(WrappedKind):
     lacks = {models._SECOND_SITE: "a Wrapped has one input site"}
 
     def keywords(self, mem, morph, input_node2, input_scaling):
-        if input_node2 is not None:
-            raise ValueError(self.lack(models._SECOND_SITE))
-        return super().keywords(mem, morph, input_node2, input_scaling)
+        # says nothing of a second site itself: `lacks` is enough
+        return super().keywords(mem, morph, None, input_scaling)
 
 
 @pytest.fixture
