@@ -9,15 +9,18 @@ too, and a cell of one compartment has a spike test.
 
 import copy
 import dataclasses
+import types
 import warnings
 
 import general_cells as cells
 import numpy as np
 import pytest
+import test_spike_base as base
 
 import msoaxon
 from msoaxon import (
     _common,
+    _dispatch,
     _general,
     _general_cell,
     _solve,
@@ -230,6 +233,32 @@ REFUSED = {
         lambda c: msoaxon.run(c, "step", 5.0, 10.0, 1.0, 20.0, input_node=4),
         ValueError,
         "input_node",
+    ),
+    "a settled stop": (
+        lambda c: msoaxon.run(
+            *(c, "step", 5.0, 10.0, 1.0, 20.0),
+            stop_on_spike=10.0,
+            stop_when_settled=True,
+        ),
+        ValueError,
+        "^stop_when_settled compares the axon with the soma",
+    ),
+    "a settled stop alone": (
+        lambda c: msoaxon.run(
+            c, "step", 5.0, 10.0, 1.0, 20.0, stop_when_settled=True
+        ),
+        ValueError,
+        "^stop_when_settled needs stop_on_spike",
+    ),
+    "steps without number": (
+        lambda c: msoaxon.run(c, "step", 5.0, 10.0, 1.0, 20.0, max_step=1e-9),
+        ValueError,
+        "^max_step=1e-09 ms needs",
+    ),
+    "steps without number, in a search": (
+        lambda c: somatic.rheobase_current(c, max_step=1e-9),
+        ValueError,
+        "max_step=1e-09 ms needs",
     ),
 }
 
@@ -484,3 +513,79 @@ def test_a_link_s_site_is_a_compartment_of_the_cell(cell):
             continue
         with pytest.raises(ValueError, match="site"):
             chains.Chain({"a": fibres, "c": cell}, [link])
+
+
+# What the second review found (review-622b).
+
+
+def _one_compartment():
+    settling = _general.General({**ONE, "rest_mv": -68.0}, cells.FILES)
+    _, y, _ = settling.run([0.0, 2000.0])
+    return {**ONE, "rest_mv": [float(y[-1, 0])]}
+
+
+@pytest.mark.parametrize("node", [3, 1, None])
+def test_the_spike_height_is_above_the_compartment_s_own_start(data, node):
+    # None: a cell of one compartment
+    own = _one_compartment() if node is None else data
+    read = 1 if node is None else node
+    cell = _general_cell.Cell(own, cells.FILES, read)
+    height = coincidence.axon_spike_height(cell)
+    threshold = coincidence.coincident_threshold(
+        cell, 0.0, rel_tol=coincidence.HEIGHT_REL_TOL
+    )
+    pair = ("EPSGpair", coincidence.START, coincidence.START)
+    amp = coincidence.HEIGHT_AT * threshold
+    _, y = direct(own, *pair, amp, coincidence.T_END)
+    rise = float((y[:, read - 1] - y[0, read - 1]).max())
+    assert rise > 20.0  # a spike, and not the soma's own zero
+    assert height == pytest.approx(rise, rel=1e-3)
+    half = coincidence.Relative(0.5)
+    assert coincidence.spike_criterion(cell, half) == 0.5 * height
+    found = somatic.rheobase_current(cell, criterion=half)
+    step = ("step", somatic.START, somatic.STOP)
+    for factor, fires in ((0.99, False), (1.01, True)):
+        trace = direct(own, *step, factor * found, somatic.T_END)
+        assert spiked(trace, somatic.START, read, 0.5 * height) is fires
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.StimulusWarning")
+@pytest.mark.parametrize("name", base.WALK)
+def test_every_protocol_sees_a_general_cell_fire_at_its_soma(data, name):
+    cell = _general_cell.Cell(data, cells.FILES, 1)
+    assert 0 < base.WALK[name](cell) < np.inf, name
+
+
+def test_a_kept_result_and_its_run_warn_of_a_drift_once(moved):
+    coincidence.axon_spike_height(moved)  # kept from here on
+    half = coincidence.Relative(0.5)
+    for search in (somatic.rheobase_current, coincidence.coincident_threshold):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            assert 0 < search(moved, criterion=half) < np.inf
+        drifts = [w for w in seen if w.category is msoaxon.NotAtRestWarning]
+        assert len(drifts) == 1, search.__name__
+
+
+def test_a_cell_takes_any_mapping_as_its_fields_say(data):
+    step = ("step", 5.0, 10.0, 6000.0, 20.0)
+    want = msoaxon.run(_general_cell.Cell(data, cells.FILES, 3), *step)
+    held = _general_cell.Cell(
+        types.MappingProxyType(data), types.MappingProxyType(cells.FILES), 3
+    )
+    got = msoaxon.run(held, *step)
+    assert np.array_equal(got[0], want[0])
+    assert np.array_equal(got[1], want[1])
+
+
+def test_a_resolved_cell_keeps_its_files_when_the_cell_s_change(data):
+    cell = _general_cell.Cell(data, cells.FILES, 3)
+    resolved = models._resolve(cell)
+    step = ("step", 5.0, 10.0, 6000.0, 20.0)
+    before = _dispatch._run(resolved, *step)
+    # a gate's time constant, in the cell's own copy of the files
+    cell.files["klt"].versions["code"].gates["w"].parts["numerator_ms"] *= 50.0
+    after = _dispatch._run(resolved, *step)
+    assert np.array_equal(before[1], after[1])
+    changed = msoaxon.run(cell, *step)
+    assert not np.array_equal(before[1][-1], changed[1][-1])
