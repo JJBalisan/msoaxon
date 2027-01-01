@@ -754,8 +754,14 @@ What `cylinders` computes:
   refuses, in the same words: a value that is not finite, a size or a leak
   of 0 or below, and another density below 0. A value far from any
   neuron's gets a `UserWarning` that asks for its unit: for example `L`
-  below 0.1 µm (a length in cm), or a density above 2 S/cm² (mS/cm² taken
-  as S/cm²). The values are still made.
+  below 0.02 µm (100 µm given in cm), or a density above 10 S/cm² (120
+  mS/cm² taken as S/cm²). The values are still made.
+- **The warning misses many mistakes.** Its ranges hold real neurons, from
+  the neck of a spine to a squid axon, so they are wide. It says nothing
+  for values in msoaxon's own units (nS/µm² is 10 times too large as
+  S/cm², and ms·nS/µm² 100 times too small as µF/cm²), for a length in
+  mm, and for a small density in mS/cm² (a leak of 0.2 mS/cm² given as
+  0.2). Check the areas and conductances that `cylinders` returns.
 
 The tests compare a passive cable with cable theory. NEURON itself was not
 run for them.

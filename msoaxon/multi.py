@@ -2296,18 +2296,28 @@ def _doubles(name: str, value: Any, where: str) -> np.ndarray:
     """Returns plain numbers as an array of doubles.
 
     Raises:
-        ValueError: For a whole number too large for a double, which
-            NumPy refuses with an error of its own.
+        TypeError: For None, which NumPy makes nan.
+        ValueError: For a whole number too large for a double and for
+            rows of different lengths, which NumPy refuses with errors
+            of its own.
     """
+    if value is None:
+        raise _checks.fault(
+            TypeError, f"{name} must be numbers, got None", name, where
+        )
     try:
         return np.asarray(value, dtype=float)
-    except OverflowError:
-        raise _checks.fault(
-            ValueError,
-            f"{name} must be finite, got a whole number too large for a double",
-            name,
-            where,
-        ) from None
+    except (OverflowError, ValueError) as error:
+        _checks.let_handlers_pass()
+        text = (
+            f"{name} must be numbers in one row, got rows of different lengths"
+        )
+        if isinstance(error, OverflowError):
+            text = (
+                f"{name} must be finite, got a whole number too large for "
+                "a double"
+            )
+        raise _checks.fault(ValueError, text, name, where) from None
 
 
 def _in_bounds(name: str, a: np.ndarray, zero: bool, where: str) -> None:
@@ -2413,7 +2423,10 @@ def tree(
         g_h: h density of each part [nS/um^2].
         g_lk: Leak density of each part [nS/um^2]; above 0.
         labels: A name for each part; None: its role. membrane() and
-            the initiation module go by the labels "AIS" and "node". A
+            the initiation module go by the labels "AIS" and "node".
+            membrane(rebalance_rest=True) holds the parts labelled
+            "internode" and "node" at axon_rest: with other labels the
+            whole cell rests at v0. A
             dendrite labelled "medial dendrite" is listed in `medial`,
             every other dendrite in `lateral`.
         key: A label that says how the cell was built. Nothing compares
@@ -2511,13 +2524,17 @@ def tree(
 
 # Outside these, cylinders() warns: no part of a neuron is so small or so
 # large, so the value is probably in another unit (um as cm, mS/cm^2 as
-# S/cm^2). Each is at least 5 times beyond the cells that msoaxon builds.
+# S/cm^2). Real neurons are inside: a squid giant axon (diam 500 to
+# 1000 um), the neck of a dendritic spine (0.04 um), a node of Ranvier
+# (gbar_na 3 S/cm^2, McIntyre et al 2002), a thick myelin sheath (cm
+# 0.0005 uF/cm^2), a node split into parts of 0.05 um. So the ranges are
+# wide, and many mistakes pass: see the docstring of cylinders().
 _PLAUSIBLE = {
-    "L": (0.1, 5000.0, "um"),
-    "diam": (0.05, 300.0, "um"),
+    "L": (0.02, 5000.0, "um"),
+    "diam": (0.02, 1000.0, "um"),
     "Ra": (10.0, 1000.0, "Ohm cm"),
-    "cm": (0.001, 10.0, "uF/cm^2"),
-    "gbar": (0.0, 2.0, "S/cm^2"),
+    "cm": (1e-4, 10.0, "uF/cm^2"),
+    "gbar": (0.0, 10.0, "S/cm^2"),
 }
 
 
@@ -2622,35 +2639,45 @@ def cylinders(
             count of values that is not that of the parts, a value that
             is not finite, L, diam, Ra, cm or gbar_lk that is not
             > 0, and another density below 0: what tree() refuses, in
-            the same words.
+            the same words. Also for a value so large or so small that
+            what is made of it is not finite or is 0: the message then
+            names what tree() takes (sa, g_ax, cap, g_na).
 
     Warns:
         UserWarning: For a value far from any neuron's, which is
-            probably in another unit: L outside 0.1 to 5000 um, diam
-            outside 0.05 to 300 um, Ra outside 10 to 1000 Ohm cm, cm
-            outside 0.001 to 10 uF/cm^2, a density above 2 S/cm^2.
+            probably in another unit: L outside 0.02 to 5000 um, diam
+            outside 0.02 to 1000 um, Ra outside 10 to 1000 Ohm cm, cm
+            outside 0.0001 to 10 uF/cm^2, a density above 10 S/cm^2.
+            The ranges hold real neurons, so they are wide, and these
+            mistakes get no warning: values in msoaxon's own units
+            (nS/um^2 is 10 times too large as S/cm^2, ms nS/um^2 100
+            times too small as uF/cm^2), a length in mm, and a small
+            density in mS/cm^2 (a leak of 0.2 mS/cm^2 given as 0.2).
     """
-    if np.ndim(L) != 1:
+    lengths = _doubles("L", L, "cylinders")
+    if lengths.ndim != 1 or not lengths.size:
+        least = ", 1 at least" if lengths.ndim == 1 else ""
         raise _checks.fault(
             ValueError,
-            f"L must have one number for each part, got shape {np.shape(L)}",
+            f"L must have one number for each part{least}, got shape "
+            f"{lengths.shape}",
             "L",
             "cylinders",
         )
-    n = len(L)
+    n = lengths.size
     up = _tree_parents(parents, n, "cylinders")
     L, diam, Ra, cm = (
         _per_cylinder(name, value, n, zero=False)
         for name, value in (("L", L), ("diam", diam), ("Ra", Ra), ("cm", cm))
     )
-    # half of each cylinder along its axis [Ohm], lengths in cm
-    half = Ra * (L * 1e-4 / 2) / (np.pi * (diam * 1e-4) ** 2 / 4)
-    found = {
-        "parents": up + 1,
-        "g_ax": 1 / (half[1:] + half[up]),
-        "sa": np.pi * diam * L,
-        "cap": cm * 0.01,
-    }
+    with np.errstate(all="ignore"):  # inf and 0 are refused below
+        # half of each cylinder along its axis [Ohm], lengths in cm
+        half = Ra * (L * 1e-4 / 2) / (np.pi * (diam * 1e-4) ** 2 / 4)
+        found = {
+            "g_ax": 1 / (half[1:] + half[up]),
+            "sa": np.pi * diam * L,
+            "cap": cm * 0.01,
+        }
     for name, gbar in (
         ("na", gbar_na),
         ("kht", gbar_kht),
@@ -2658,10 +2685,15 @@ def cylinders(
         ("h", gbar_h),
         ("lk", gbar_lk),
     ):
-        found[f"g_{name}"] = 10.0 * _per_cylinder(
-            f"gbar_{name}", gbar, n, zero=name != "lk"
-        )
-    return found
+        density = _per_cylinder(f"gbar_{name}", gbar, n, zero=name != "lk")
+        with np.errstate(over="ignore"):
+            found[f"g_{name}"] = 10.0 * density
+    # a finite value can make one that is not: what tree() would refuse
+    # is refused here, by the name that tree() has for it
+    for name, made in found.items():
+        above = name in ("sa", "cap", "g_ax", "g_lk")
+        _in_bounds(name, made, not above, "cylinders")
+    return {"parents": up + 1, **found}
 
 
 def _klt_to_leak(

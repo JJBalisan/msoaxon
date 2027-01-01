@@ -52,8 +52,9 @@ def _default_layout(name: str, columns: int) -> None:
         return
     raise ValueError(
         f"{name} has {columns} columns, which is no run of the default "
-        "layout: that has 45 columns for its voltages alone, or "
-        f"{_WHOLE_RUN} and more with the gates. The first 45 columns are "
+        "layout: that has 45 columns for its voltages alone, or 7, 8 or "
+        "9 for each of 45 compartments and more with the gates. The first "
+        "45 columns are "
         "read as the voltages of the default chain, and of a shorter cell "
         "some would be gates"
     )

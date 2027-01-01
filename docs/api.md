@@ -6,7 +6,7 @@ other pages are not run when the site is built.
 
 Versions follow [semantic versioning](https://semver.org/): a name on this
 page, and its arguments, stay until the next major version. That holds for the
-six [builders](#builders) too. The other functions of `msoaxon.multi`,
+eight [builders](#builders) too. The other functions of `msoaxon.multi`,
 `msoaxon.two` and `msoaxon.synaptic`, and the fields of the objects that the
 builders return, may change in any version.
 

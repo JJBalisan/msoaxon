@@ -7,9 +7,10 @@ it in one call: the rheobase, the threshold of two coincident inputs, the
 coincidence window, resonance, and where in the axon a spike starts. Use it for
 those numbers on this cell, also with another axon or other channel densities.
 
-Use NEURON for any other cell, a reconstructed morphology, a network, or
-mechanisms of your own. msoaxon has none of these: its equations are fixed, and
-the settings of `Multi` and `Two` are the only way to change them. msoaxon does
+Use NEURON for a reconstructed morphology, a network, or mechanisms of your
+own. msoaxon has none of these: its channels are fixed. A cell of another
+shape with the same channels can be built from cylinders
+([geometry](geometry.md)). msoaxon does
 not read or run NEURON code (Python, hoc or mod files); its solver is its own.
 The other way works: see [the export](#taking-the-models-into-neuron).
 
@@ -17,7 +18,7 @@ The other way works: see [the export](#taking-the-models-into-neuron).
 
 | NEURON | Nearest in msoaxon |
 |---|---|
-| `Section`, `nseg`, segment | No sections. `Multi()` is 45 compartments in a row: 1 the soma, 2 and 3 the axon initial segment, then internodes and nodes. `Two()` is a soma and one axon compartment. `multi.with_axon` and `multi.with_dendrites` change the shape |
+| `Section`, `nseg`, segment | No sections. `Multi()` is 45 compartments in a row: 1 the soma, 2 and 3 the axon initial segment, then internodes and nodes. `Two()` is a soma and one axon compartment. `multi.with_axon` and `multi.with_dendrites` change the shape. `multi.tree` with `multi.cylinders` builds a cell from parts with `L`, `diam`, `Ra` and `cm`: a part is like a section with one segment, and there is no `nseg` |
 | a position, `sec(0.5)` | A compartment number, counted from 1: `input_node=1`, `Multi(node=3)`, `Event(node=1)` |
 | `IClamp`: `delay`, `dur`, `amp` | `msoaxon.run(cell, "step", start, stop, amp, t_end)`. `start` and `stop` are both times. Also `"ramp"` and `"sine"` |
 | `Exp2Syn` | `msoaxon.Event(t, node, g, tau, e_rev)`, or the stimuli `"EPSG"` and `"EPSGpair"`: a rise and a decay time constant, and a peak of `g` |
@@ -30,7 +31,7 @@ The other way works: see [the export](#taking-the-models-into-neuron).
 | `APCount` | `somatic.step_fires`; the searches count spikes themselves, by another rule (see [Traps](#traps)) |
 | `CVode`, `h.dt` | The steps are always variable (BDF, tolerances of 1e-8: `tol=` of the cell, `max_step=` of `run`). There is no fixed `dt`, so the times in `t` are not evenly spaced |
 | `h.celsius` | `Multi(membrane={"temperature": ...})`, 35 °C by default. `Two` has no temperature |
-| `insert`, density mechanisms, mod files | A fixed set: Na, KHT, KLT, h and a leak, and M-type K if you ask. The keywords of `membrane=` and `params=` set densities and gates, and `model_type` switches channels off. You cannot add a mechanism |
+| `insert`, density mechanisms, mod files | A fixed set: Na, KHT, KLT, h and a leak, and M-type K if you ask. The keywords of `membrane=` and `params=` set densities and gates, and `model_type` switches channels off. `multi.cylinders` takes a density for each part (`gbar_na` and so on, in S/cm²). You cannot add a mechanism |
 | `ParallelContext` | `msoaxon.batch`, for many runs on all cores. No networks |
 
 ## Units
