@@ -32,7 +32,7 @@ refused, as is any unknown field. These may be left out of a card:
     not_built         the parts of the source's model that are not here
     notes             anything else
 
-The cell is either the keywords that msoaxon's general cell will take
+The cell is either the keywords that msoaxon.Cell takes
 (`sections` and the names of _CELL, NEURON's names and units; a section
 may have a `name`, for people only), or, for a model that is a class of
 msoaxon, `model` (its class), `settings` (its keywords) and `values` (its
@@ -101,7 +101,7 @@ _NEEDED = (
     "default",
 )
 _TEXTS = ("erratum", "parity", "notes")
-# the general cell's keywords (plan of #622, section 2)
+# msoaxon.Cell's keywords, without tol, which is the solver's
 _CELL = (
     "sections",
     "Ra",
@@ -115,7 +115,6 @@ _CELL = (
     "v0",
     "node",
     "hold",
-    "spike",
 )
 _CELL_NEEDED = ("sections", "Ra", "cm", "g_pas", "e_pas", "v0")
 _TARGET = ("what", "accepted", "value", "met")

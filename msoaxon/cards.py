@@ -19,6 +19,9 @@ the default version was checked.
 
     msoaxon.get_model("multi")     # the model itself: msoaxon.Multi
 
+get_model gives the class for "multi" and "two", and a msoaxon.Cell for
+any other card.
+
 The levels, each with the ones before it: "values", "runs", "targets" and
 "parity".
 
@@ -30,7 +33,7 @@ is a ValueError. Its message names the file and the place in it, as
 import os
 from typing import Any
 
-from msoaxon import _card, models
+from msoaxon import _card, _cell, models
 
 Card = _card.Card
 CardError = _card.CardError
@@ -87,25 +90,31 @@ def get_model(name: str) -> Any:
     """Returns the model that a card of msoaxon describes.
 
     For "multi" and "two" that is the class, msoaxon.Multi or msoaxon.Two:
-    call it as before, as get_model("multi")(). It is also
-    msoaxon.get_model.
+    call it as before, as get_model("multi")(). For any other card it is
+    a msoaxon.Cell, made from the cell of the card's default version. It
+    is also msoaxon.get_model.
 
     Args:
         name: One of names().
 
     Returns:
-        The class of the model.
+        The class of the model, or its Cell.
 
     Raises:
-        ValueError: For a name that is none of names().
+        ValueError: For a name that is none of names(), and for a card
+            whose cell msoaxon.Cell refuses, in Cell's own words.
         CardError: If the file in the installed package is damaged.
-        NotImplementedError: For a card of another model: that needs
-            the general cell, which this version does not have.
     """
     card = get(name)
-    if card.name not in _CLASSES:
-        raise NotImplementedError(
-            f"the model {card.name!r} needs the general cell, which "
-            "this version of msoaxon does not have"
+    if card.name in _CLASSES:
+        return _CLASSES[card.name]
+    if "sections" not in card.cell:
+        raise ValueError(
+            f"the model card {card.name!r} must hold a cell of sections: "
+            f"only {', '.join(_CLASSES)} are classes of msoaxon"
         )
-    return _CLASSES[card.name]
+    sections = [  # a section's name is for people only
+        {key: value for key, value in section.items() if key != "name"}
+        for section in card.cell["sections"]
+    ]
+    return _cell.Cell(**{**card.cell, "sections": sections})

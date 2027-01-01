@@ -112,14 +112,17 @@ def test_get_model_refuses_a_class_without_its_name(monkeypatch):
         cards.get_model("other")
 
 
-def test_what_the_cell_refuses_names_the_card(monkeypatch):
+def test_what_the_cell_refuses_comes_in_its_own_words(monkeypatch):
     card = other(monkeypatch)
     bad = json.loads(json.dumps(card.cell))
     bad["channels"][0]["channel"] = "kx"
     version = dataclasses.replace(card.versions[card.default], cell=bad)
     card.versions[card.default] = version
-    with pytest.raises(ValueError, match="model card 'other'.*kx"):
+    with pytest.raises(ValueError) as caught:
         cards.get_model("other")
+    with pytest.raises(ValueError) as own:
+        msoaxon.Cell(**bad)
+    assert "kx" in str(own.value) and str(caught.value) == str(own.value)
 
 
 def test_a_card_is_named_and_pickled_as_the_public_class():
