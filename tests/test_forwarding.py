@@ -627,7 +627,7 @@ EXPORTED = {
     *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
     *("SearchLimitWarning", "ShortLeadWarning", "UnstableRestWarning"),
     "__version__",
-    *("batch_part", "join_batch"),
+    *("batch_part", "get_model", "join_batch"),
     *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
 }
 
@@ -664,7 +664,9 @@ def test_every_new_name_has_a_row():
         if inspect.isfunction(f := getattr(msoaxon, k))
         and f not in OLD.values()
     }
-    assert top - kept == {"batch", "batch_part", "join_batch", "run"}
+    # get_model has its test in test_cards.py
+    new = {"batch", "batch_part", "get_model", "join_batch", "run"}
+    assert top - kept == new
 
 
 RUN_ARGS = ("stim", "start", "stop", "amp", "t_end")

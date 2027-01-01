@@ -148,6 +148,7 @@ IS_NONE = (
 OTHER = "no input object: a module, a NumPy function, a range, a result"
 
 READS = {
+    "_card.py::<module>": (OTHER, ["pathlib.Path(__file__).parent"]),
     "_checks.py::_safely_shown": (OTHER, ["value.start"]),
     "_checks.py::check_increasing": (OTHER, ["np.diff"]),
     "_common.py::<module>": (OTHER, ["synaptic.SynParams.t_end"]),

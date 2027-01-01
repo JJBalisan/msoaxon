@@ -49,6 +49,7 @@ from msoaxon._parallel import map_tasks, process_pool
 from msoaxon._parts import batch_part, join_batch
 from msoaxon._version import __version__
 from msoaxon._warn import ShortLeadWarning
+from msoaxon.cards import get_model
 from msoaxon.initiation import Fractions, Spike
 from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
@@ -75,6 +76,7 @@ __all__ = [
     "__version__",
     "batch",
     "batch_part",
+    "get_model",
     "join_batch",
     "map_tasks",
     "mso_axon",

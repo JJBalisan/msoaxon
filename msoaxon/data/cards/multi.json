@@ -1,0 +1,133 @@
+{
+  "format": "msoaxon-model-card",
+  "version": 1,
+  "name": "multi",
+  "title": "45 compartments: a soma, an axon initial segment and a myelinated axon (msoaxon.Multi)",
+  "paper": {
+    "citation": "Lehnert S, Ford MC, Alexandrova O, Hellmundt F, Felmy F, Grothe B, Leibold C (2014) Action potential generation in an anatomically constrained model of medial superior olive axons. J Neurosci 34:5370-5384",
+    "doi": "10.1523/JNEUROSCI.4038-13.2014"
+  },
+  "sources": [
+    {
+      "what": "msoAxon.m and Constants.m of the 2020 MATLAB files (tag v1.14.0), which msoaxon/multi.py is a port of",
+      "licence": "GPL-3.0-only: part of msoaxon",
+      "read": "yes"
+    },
+    {
+      "what": "Lehnert et al. 2014, Table 2: the channel densities, as msoaxon/constants.py cites them",
+      "licence": "Copyright of the authors; only numbers and equations were taken",
+      "read": "part"
+    },
+    {
+      "what": "docs/models.md, '45-compartment model': each value with its source",
+      "licence": "GPL-3.0-only: part of msoaxon",
+      "read": "yes"
+    }
+  ],
+  "level": "parity",
+  "parity": "The 2020 MATLAB files at tag v1.14.0 (docs/compare-matlab.md, docs/validation.md) and the reference in tests/reference (tests/test_reference.py, tests/test_golden.py).",
+  "notes": "changed is against the MATLAB files, the first source. docs/validation.md, 'Deliberate differences', lists where the port departs from it; none is a value of this cell.",
+  "default": "code",
+  "versions": {
+    "code": {
+      "about": "The numbers of msoaxon's code.",
+      "changed": [],
+      "readings": [
+        "Each compartment is a cylinder with the compartment's area: its diameter is area / (pi L), as Constants.m's axial resistance has it.",
+        "A run of msoaxon.Multi starts from msoAxon.m's rounded gates (0.12, 0.67, 0.0, 0.28, 0.67, 0.22), not from settled ones.",
+        "msoaxon.Multi divides a current by the soma's area."
+      ],
+      "cell": {
+        "sections": [
+          {
+            "L": 52.7751030705594,
+            "diam": 52.7751030705594,
+            "nseg": 1,
+            "role": "soma"
+          },
+          {
+            "L": 10.0,
+            "diam": 1.150408816223365,
+            "nseg": 1,
+            "role": "axon",
+            "parent": 1
+          },
+          {"L": 10.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 2},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 3},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 4},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 5},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 6},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 7},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 8},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 9},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 10},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 11},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 12},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 13},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 14},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 15},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 16},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 17},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 18},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 19},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 20},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 21},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 22},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 23},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 24},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 25},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 26},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 27},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 28},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 29},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 30},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 31},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 32},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 33},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 34},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 35},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 36},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 37},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 38},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 39},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 40},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 41},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 42},
+          {"L": 100.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 43},
+          {"L": 1.0, "diam": 0.66, "nseg": 1, "role": "axon", "parent": 44}
+        ],
+        "Ra": 100.0,
+        "cm": [0.8, 0.8, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8, 0.01, 0.8],
+        "g_pas": [5e-05, 5e-05, 5e-05, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005, 2e-05, 0.005],
+        "e_pas": [-68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0, -68.0],
+        "channels": [
+          {
+            "channel": "na",
+            "version": "code",
+            "gbar": [0.02, 0.4, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4, 0.0, 0.4]
+          },
+          {
+            "channel": "kht",
+            "version": "code",
+            "gbar": [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+          },
+          {
+            "channel": "klt",
+            "version": "code",
+            "gbar": [0.155, 0.155, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155, 0.0, 0.155]
+          },
+          {
+            "channel": "ih",
+            "version": "paper",
+            "gbar": [0.002, 0.002, 0.002, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+          }
+        ],
+        "ena": 69.0,
+        "ek": -90.0,
+        "celsius": 35.0,
+        "v0": -68.0,
+        "node": 3
+      }
+    }
+  }
+}
