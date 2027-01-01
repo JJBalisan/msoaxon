@@ -256,6 +256,7 @@ def _only_own(*sent: Any) -> bool:
     try:
         _OwnPickler(io.BytesIO(), pickle.HIGHEST_PROTOCOL).dump(sent)
     except Exception:  # noqa: BLE001  (the pool reports what cannot be sent)
+        _checks.let_handlers_pass()
         return False
     return True
 
@@ -564,6 +565,7 @@ class _Pool(futures.ProcessPoolExecutor):
         try:
             future = super().submit(call, *args, **kw)
         except Exception as e:
+            _checks.let_handlers_pass()
             broken = getattr(self, "_broken", False)
             if isinstance(e, BrokenProcessPool) or not broken:
                 raise
@@ -586,13 +588,17 @@ class _Pool(futures.ProcessPoolExecutor):
         """Ends the pool, also while its own thread closes a broken one."""
         try:
             super().shutdown(wait, cancel_futures=cancel_futures)
-        except (OSError, TypeError):
-            if not getattr(self, "_broken", False):
+        except (OSError, TypeError) as e:
+            theirs = _checks.from_handler(e)
+            if not (theirs or getattr(self, "_broken", False)):
                 raise
             # 3.11: the pipe closed between the look at it and its use: an
             # OSError, or a TypeError once its number is None. The second
-            # look finds it closed
+            # look finds it closed. A signal handler's error goes on as it
+            # is, once the pool has ended
             super().shutdown(wait, cancel_futures=cancel_futures)
+            if theirs:
+                raise
 
 
 @dataclasses.dataclass(frozen=True)
@@ -685,6 +691,7 @@ def _sendable() -> tuple[tuple[str, str, Any], ...]:
         try:
             pickle.dumps(value)
         except Exception as e:
+            _checks.let_handlers_pass()
             raise TypeError(
                 f"{module}.{name} was rebound to a value that cannot go to "
                 f"a worker process: {e}"
@@ -843,6 +850,7 @@ def _as_they_end(
                 try:
                     future = pool.submit(fn, waiting.popleft())
                 except Exception as e:  # noqa: BLE001  (raised below)
+                    _checks.let_handlers_pass()
                     failed = e
                     waiting.clear()
                     continue
@@ -961,6 +969,7 @@ def _map(
         else:
             done = _as_they_end(pool, call, tasks, each)
     except (RuntimeError, ConnectionError, EOFError) as e:
+        _checks.let_handlers_pass()
         # the last two: Python 3.14's forkserver loads the script itself, and
         # when it dies of that, the pool cannot reach it to start a worker.
         # 3.13's does too, and on macOS the error is then a RuntimeError
