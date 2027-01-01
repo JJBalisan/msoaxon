@@ -3,36 +3,41 @@
 You know NEURON's Python interface and are new to msoaxon. msoaxon is not a
 general simulator. It holds two published models of one cell, a principal
 neuron of the gerbil's medial superior olive (MSO), and protocols that measure
-it in one call: the rheobase, the threshold of two coincident inputs, the
+a cell in one call: the rheobase, the threshold of two coincident inputs, the
 coincidence window, resonance, and where in the axon a spike starts. Use it for
 those numbers on this cell, also with another axon or other channel densities.
 
-Use NEURON for a reconstructed morphology, a network, or mechanisms of your
-own. msoaxon has none of these: its channels are fixed. A cell of another
-shape with the same channels can be built from cylinders
-([geometry](geometry.md)). msoaxon does
-not read or run NEURON code (Python, hoc or mod files); its solver is its own.
-The other way works: see [the export](#taking-the-models-into-neuron).
+A cell of your own is a `Cell`: sections with `L`, `diam` and `nseg`, a
+shape from an SWC file, and channels from files
+([A cell of your own shape](general-cell.md)). Cells can drive each other
+in one direction, and many cells can share input fibres
+([Spikes, chains and populations](networks.md)).
+
+Use NEURON for a network with loops, for synapses that change, for ions
+that build up, and for a mechanism that the five functions of a
+[channel file](channel-files.md) cannot describe. msoaxon does not read or
+run NEURON code (Python, hoc or mod files); its solver is its own. The
+other way works: see [the export](#taking-the-models-into-neuron).
 
 ## Terms
 
 | NEURON | Nearest in msoaxon |
 |---|---|
-| `Section`, `nseg`, segment | No sections. `Multi()` is 45 compartments in a row: 1 the soma, 2 and 3 the axon initial segment, then internodes and nodes. `Two()` is a soma and one axon compartment. `multi.with_axon` and `multi.with_dendrites` change the shape. `multi.tree` with `multi.cylinders` builds a cell from parts with `L`, `diam`, `Ra` and `cm`: a part is like a section with one segment, and there is no `nseg` |
-| a position, `sec(0.5)` | A compartment number, counted from 1: `input_node=1`, `Multi(node=3)`, `Event(node=1)` |
+| `Section`, `nseg`, segment | A `Cell` has `sections`, each with `L`, `diam`, `nseg`, a `parent`, and `Ra` and `cm` for the cell. `Cell.from_swc` reads them from a morphology file. The two models have no sections: `Multi()` is 45 compartments in a row: 1 the soma, 2 and 3 the axon initial segment, then internodes and nodes. `Two()` is a soma and one axon compartment. `multi.with_axon` and `multi.with_dendrites` change the shape |
+| a position, `sec(0.5)` | A compartment number, counted from 1: `input_node=1`, `Multi(node=3)`, `Event(node=1)`. In a `Cell` the soma is 1 and the compartments of each section follow |
 | `IClamp`: `delay`, `dur`, `amp` | `msoaxon.run(cell, "step", start, stop, amp, t_end)`. `start` and `stop` are both times. Also `"ramp"` and `"sine"` |
 | `Exp2Syn` | `msoaxon.Event(t, node, g, tau, e_rev)`, or the stimuli `"EPSG"` and `"EPSGpair"`: a rise and a decay time constant, and a peak of `g` |
 | `ExpSyn` | none: an event needs a rise time above 0 and below its decay time |
-| `NetCon` | none. An `Event` holds its own time, place and peak. There is no source cell, threshold or delay |
+| `NetCon` | `chains.Link(source, target, delay=..., strength=...)` in a `Chain` or a `Population`: each spike of the source gives the target one event. The threshold is the source's spike rule. Alone, an `Event` holds its own time, place and peak |
 | `NetStim`, `VecStim` | A tuple of events in `msoaxon.SynParams(events=...)`; you make the times yourself. [Events](events.md) has the details |
-| `h.finitialize(v_init)` | `Multi(v0=...)` or `Two(v0=...)`, -68 mV by default. It is more than a start: a `Two` rests at its `v0`, and a `Multi` goes back to about -68 mV from another, with a warning |
+| `h.finitialize(v_init)` | `Multi(v0=...)` or `Two(v0=...)`, -68 mV by default. It is more than a start: a `Two` rests at its `v0`, and a `Multi` goes back to about -68 mV from another, with a warning. A `Cell` needs its `v0`, and warns if it does not rest there |
 | `h.run()`, `h.continuerun(tstop)` | `msoaxon.run(..., t_end)`. One call is one whole run from t = 0. A run cannot be continued |
 | `Vector.record` | none needed: `run` returns the times `t` and the state `x`, with the voltage of every compartment in its first columns |
 | `APCount` | `somatic.step_fires`; the searches count spikes themselves, by another rule (see [Traps](#traps)) |
 | `CVode`, `h.dt` | The steps are always variable (BDF, tolerances of 1e-8: `tol=` of the cell, `max_step=` of `run`). There is no fixed `dt`, so the times in `t` are not evenly spaced |
-| `h.celsius` | `Multi(membrane={"temperature": ...})`, 35 °C by default. `Two` has no temperature |
-| `insert`, density mechanisms, mod files | A fixed set: Na, KHT, KLT, h and a leak, and M-type K if you ask. The keywords of `membrane=` and `params=` set densities and gates, and `model_type` switches channels off. `multi.cylinders` takes a density for each part (`gbar_na` and so on, in S/cm²). You cannot add a mechanism |
-| `ParallelContext` | `msoaxon.batch`, for many runs on all cores. No networks |
+| `h.celsius` | `Cell(celsius=...)` and `Multi(membrane={"temperature": ...})`, 35 °C by default. `Two` has no temperature |
+| `insert`, density mechanisms, mod files | A fixed set: Na, KHT, KLT, h and a leak, and M-type K if you ask. The keywords of `membrane=` and `params=` set densities and gates, and `model_type` switches channels off. That is for `Multi` and `Two`. A `Cell` takes any channel, by name or from a [channel file](channel-files.md) of your own, with `gbar` in S/cm² for each. A file is data, not code: there are no mod files |
+| `ParallelContext` | `msoaxon.batch`, for many runs on all cores. A `Population` runs its cells that way |
 
 ## Units
 
@@ -43,6 +48,7 @@ Both use ms, mV, µm and °C. The rest:
 | Injected current: `IClamp.amp`; `amp` of a step | nA | pA | × 1000 |
 | Synaptic conductance: `Exp2Syn.g` and the weight of its `NetCon`; `Event.g`, `amp` of an EPSG | µS | nS | × 1000 |
 | Channel density: `gnabar_hh`, `g_pas`; `soma_kht_density` in `membrane=` | S/cm² | nS/µm² | × 10 |
+| Channel density of a `Cell`: `gbar`, `g_pas` | S/cm² | S/cm² | the same |
 | Specific capacitance: `cm`; `myelin_cap` of `multi.with_axon` | µF/cm² | µF/cm² | the same |
 | Whole capacitance of a compartment of `Two`: the fields `cap1`, `cap2` that `two.get_params` returns | none (`cm` × area) | pF | µF/cm² × area in µm² × 0.01 |
 | Whole conductance of a compartment of `Two`: `gNa2`, `gKHT` | none (density × area) | nS | S/cm² × area in µm² × 10 |
@@ -141,10 +147,12 @@ the whole-cell h and KHT presets.
   compartment 3 by default) rises 10 mV above the soma. It is not a fixed
   voltage. In the [quickstart](quickstart.md) the spike peaks at -22.1 mV in the
   axon and at -51.1 mV in the soma: an `APCount` at its default of -20 mV would
-  count neither.
+  count neither. For a `Cell`, a spike is its `node` rising 23.5 mV above the
+  voltage it had at the start of the run.
 - **Temperature.** The rates are written for the gerbil's 35 °C, not for
-  NEURON's default of 6.3 °C. Only `Multi(membrane={"temperature": ...})`
-  changes them; there is no global variable like `h.celsius`.
+  NEURON's default of 6.3 °C. `Multi(membrane={"temperature": ...})` and
+  `Cell(celsius=...)` change them; there is no global variable like
+  `h.celsius`.
 - **A step goes into the soma.** In a `Multi`, a `"step"` enters the soma
   whatever `input_node` says, with a `StimulusWarning`. Add
   `input_scaling="none"` to put it where you say.
