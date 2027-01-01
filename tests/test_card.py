@@ -505,3 +505,67 @@ def test_what_the_general_cell_checks_is_not_the_cards():
     cell(data)["sections"][0].update(L=0)
     cell(data).update(channels=[{"channel": "na"}], Ra="as the paper")
     assert _card.parse(data).cell["Ra"] == "as the paper"
+
+
+@pytest.mark.parametrize("name", [12345, {"a": [1]}, "", ["soma"]])
+def test_a_section_s_name_is_text(name):
+    data = minimal()
+    cell(data)["sections"][0]["name"] = name
+    with pytest.raises(_card.CardError, match=r"sections\.0\.name: "):
+        _card.parse(data)
+    cell(data)["sections"][0]["name"] = "the soma"
+    assert _card.parse(data).cell["sections"][0]["name"] == "the soma"
+
+
+class Named(str):
+    """A text that is not exactly a str."""
+
+    __slots__ = ()
+
+
+class Any:
+    """Equal to everything, and a path when it is written out."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def __eq__(self, other):
+        return True
+
+    def __hash__(self):
+        return hash("multi")
+
+    def __str__(self):
+        return self.text
+
+    __format__ = lambda self, spec: self.text  # noqa: E731
+
+
+@pytest.mark.parametrize(
+    "name", [Named("multi"), Any("multi"), Any("../other"), None, 1, b"two"]
+)
+def test_get_takes_only_a_plain_str(name):
+    with pytest.raises(ValueError, match="multi, two") as caught:
+        _card.get(name)
+    assert not isinstance(caught.value, _card.CardError)
+
+
+def test_a_file_outside_the_folder_is_never_read(tmp_path, monkeypatch):
+    data = json.loads((_card.FOLDER / "two.json").read_text("utf-8"))
+    folder = tmp_path / "cards"
+    folder.mkdir()
+    (folder / "two.json").write_text(json.dumps(data), encoding="utf-8")
+    data["name"] = "other"
+    (tmp_path / "other.json").write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(_card, "FOLDER", folder)
+    assert _card.get("two").name == "two"
+    with pytest.raises(ValueError, match="there are two"):
+        _card.get(Any("../other"))
+
+
+@pytest.mark.parametrize("level", ["bogus", "", "Runs", None, 2, ["runs"]])
+def test_at_least_names_the_levels_for_another_word(level):
+    card = _card.parse(minimal())
+    with pytest.raises(ValueError, match="values, runs, targets, parity"):
+        card.at_least(level)
+    assert card.at_least("values") and not card.at_least("runs")

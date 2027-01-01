@@ -426,6 +426,13 @@ def test_an_edit_of_a_channel_file_is_another_batch(copied):
     assert "different code (package)" in run("0").stderr
 
 
+def test_an_edit_of_a_model_card_is_another_batch(copied):
+    folder, run = copied
+    assert run("0").returncode == 0
+    edit(folder / "msoaxon/data/cards/two.json", "{", "{ ")
+    assert "different code (package)" in run("0").stderr
+
+
 def test_every_module_and_data_file_is_in_a_folder_that_counts():
     root = pathlib.Path(m.__file__).parent
     files = [

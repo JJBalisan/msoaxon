@@ -134,3 +134,29 @@ def test_a_card_is_named_and_pickled_as_the_public_class():
     raised = cards.CardError("x.json: name: no")
     back = pickle.loads(pickle.dumps(raised))  # noqa: S301
     assert type(back) is cards.CardError
+
+
+class Named(str):
+    """A text that is not exactly a str."""
+
+    __slots__ = ()
+
+
+class Equal:
+    """An object that says it is equal to everything."""
+
+    def __eq__(self, other):
+        return True
+
+    def __hash__(self):
+        return hash("multi")
+
+    def __str__(self):
+        return "multi"
+
+
+@pytest.mark.parametrize("name", [Named("multi"), Equal()])
+@pytest.mark.parametrize("get", [cards.get, cards.get_model])
+def test_a_name_is_a_plain_str(get, name):
+    with pytest.raises(ValueError, match="multi, two"):
+        get(name)
