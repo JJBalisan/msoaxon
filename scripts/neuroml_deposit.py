@@ -188,9 +188,9 @@ PAPERS = (
             "The soma's Na inactivation in the models with scott_na in the name"
         ),
         use=(
-            "the `scott_na` models have the midpoint of Na inactivation "
-            f"that it measured in the soma, {constants.NA_VHALF_SCOTT_2010:g} "
-            "mV, in the soma"
+            "in the `scott_na` models the soma's Na inactivation has the "
+            "midpoint that the paper measured there, "
+            f"{constants.NA_VHALF_SCOTT_2010:g} mV"
         ),
     ),
     Paper(
@@ -538,27 +538,22 @@ def licence_text() -> str:
 def agreement(models: str) -> str:
     """Returns the measured agreement from the text of docs/models.md.
 
+    That is its paragraph on NEURON against msoaxon itself, as it stands
+    there, so that the README has the documentation's numbers. How the
+    numbers came about, and the table of EDEN against the solver that
+    msoaxon held while it was ported, stay in the documentation.
+
     Raises:
-        ValueError: If the table or the paragraph on NEURON is not there.
+        ValueError: If that paragraph is not there.
     """
     section = models.partition("### NeuroML export")[2].partition("\n### ")[0]
-    table = re.search(r"^\| Protocol \|.*\n(?:\|.*\n)+", section, re.M)
     neuron = re.search(r"^NEURON [\d.]+ \(.*\n(?:.+\n)*", section, re.M)
-    if not (table and neuron):
-        raise ValueError("docs/models.md: no table of EDEN or no NEURON text")
-    return f"""Largest difference from msoaxon's voltage in EDEN 0.2.3 [mV],
-over all variants and saved compartments, at a time step of 1 and 0.5 us:
-
-{table[0]}
-EDEN uses a first-order method, so with synaptic inputs the difference halves
-with the time step. The large ones are on the steep rise of the axon's spike.
-
-{neuron[0]}
-The table was measured against the numpy equations under scipy's BDF, which
-msoaxon held while its solver was ported and version 2 no longer has.
-msoaxon's tests repeat the EDEN runs with the solver of version 2, and pass
-within limits of about twice the table's numbers. The runs in NEURON are made
-by hand."""
+    if not neuron or "msoaxon's own voltages" not in neuron[0]:
+        raise ValueError(
+            "docs/models.md: no paragraph on NEURON against msoaxon's own "
+            "voltages"
+        )
+    return neuron[0]
 
 
 def readme(
@@ -659,6 +654,13 @@ not from a fixed voltage.
 ## Agreement with msoaxon
 
 {agreement((REPO / "docs/models.md").read_text(encoding="utf-8"))}
+The runs in NEURON were made by hand. The exception shrinks with NEURON's
+tolerance: it is NEURON's integration error. msoaxon's tests also run every
+file in EDEN 0.2.3, which has a fixed step, a first-order method and single
+precision; there too the large differences are on the steep rise of the
+axon's spike. EDEN's numbers, and how all of them were measured, are under
+"NeuroML export" in
+{repository}/blob/v{version}/docs/models.md
 
 ## msoaxon's own curves
 

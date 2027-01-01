@@ -325,10 +325,17 @@ def test_the_readme_is_for_a_reader_not_a_history(ready, tmp_path):
     paragraph = said.strip().partition("\n\n")[0]
     assert paragraph.startswith("NEURON 9.0.2 (through jNeuroML 0.14.0")
     assert f"\n\n{paragraph}\n\n" in models
-    for number in ("0.0007", "0.007", "0.02", "0.106", "0.095", "1.5", "0.17"):
-        assert f"{number} mV" in paragraph, number
-    assert "11 mV (`multi`, node 45)" in paragraph
-    assert "fixed step of 0.5 µs" in paragraph
+    flat = " ".join(paragraph.split())  # it wraps where it likes
+    for number in (
+        "within 0.0007 mV of msoaxon's own voltages",
+        "0.007 mV for `multi`",
+        "0.02 mV for every other variant",
+        "0.106 (`klt_density`) and 0.095 mV (`jing_21.9nS`)",
+        "fixed step of 0.5 µs",
+        "1.5 mV (`two_node3`) and 11 mV (`multi`, node 45)",
+        "everything else up to 0.17 mV",
+    ):
+        assert number in flat, number
     # and no other number on the agreement than that paragraph's
     rest = said.replace(paragraph, "").replace(msoaxon.__version__, "")
     assert re.findall(r"\d+\.\d+", rest) == ["0.2"]  # of EDEN 0.2.3
