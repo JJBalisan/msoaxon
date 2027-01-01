@@ -1,6 +1,7 @@
 """Cell shapes from SWC files (#641).
 
-Private: no name here is public before the general cell is (#622).
+Private. msoaxon.Cell.from_swc is the public way in (#622): it takes
+sections(), the shape of a file as the sections of a Cell.
 
 read() gives the parts of _cable.split(), for _cable.cylinders() and
 multi.tree(). The format is that of the SWC specification of the INCF,
@@ -72,6 +73,8 @@ from msoaxon import _checks, _general
 
 MAX_BYTES = 64 * 2**20  # of a file
 MAX_POINTS = _general.MAX_COMPARTMENTS
+CUT = 0.05  # of a length constant: the default length of a compartment
+FREQUENCY_HZ = 100.0  # at which that length constant is taken
 ROLES = {1: "soma", 2: "axon", 3: "dendrite", 4: "dendrite"}
 _WHOLE = re.compile(r"[-+]?[0-9]{1,18}")
 _NUMBER = re.compile(r"[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?")
@@ -386,3 +389,86 @@ def merge(
         },
         "side": [],
     }
+
+
+def sections(
+    path: str | os.PathLike[str],
+    *,
+    cut: float | None = None,
+    frequency: float | None = None,
+    longest: float | None = None,
+    Ra: float | None = None,  # noqa: N803
+    cm: float | None = None,
+) -> list[dict[str, Any]]:
+    """Returns the shape of an SWC file as the sections of a msoaxon.Cell.
+
+    read(), then merge(). Every compartment is a section of its own with
+    nseg 1: the soma first, each other on the far end of its parent. Its
+    diam is that of the cylinder with its length and its area, so the
+    area of the cell is the file's. A section is a cylinder: where the
+    radius changes inside a compartment, its axial resistance is the
+    cylinder's, not the cone's (which merge() itself keeps).
+
+    Args:
+        path: The file.
+        cut: The largest length of a compartment, as a fraction of the
+            length constant at `frequency`, 0.001 to 1; None is CUT. It
+            needs Ra and cm, one number each for the whole cell.
+        frequency: See cut [Hz]; None is FREQUENCY_HZ.
+        longest: In place of cut and frequency, the largest length of a
+            compartment [um].
+        Ra: Axial resistivity [Ohm cm], for cut.
+        cm: Capacitance [uF/cm^2], for cut.
+
+    Raises:
+        ValueError: For a file that is not an SWC file, with its name
+            and the line; for a cut that is not as described.
+        TypeError: For a value that is no plain number.
+        OSError: For a file that cannot be read.
+    """
+    if longest is not None:
+        if cut is not None or frequency is not None:
+            raise ValueError(
+                "give longest [um], or cut and frequency, not both"
+            )
+        rule = {"longest": _general._number("longest", longest, 1e-3, 1e6)}
+    else:
+        for name, value in (("Ra", Ra), ("cm", cm)):
+            if value is None:
+                raise TypeError(
+                    f"{name} is missing: the cut by the length constant "
+                    f"needs one {name} for the whole cell"
+                )
+            if np.ndim(value):
+                raise TypeError(
+                    f"{name} must be one number for the whole cell, since "
+                    "the cut is by the length constant. With longest [um] "
+                    f"it can be one for each compartment. Got "
+                    f"{_checks.shown(value)}"
+                )
+        rule = {
+            "fraction": _general._number(
+                "cut", CUT if cut is None else cut, 1e-3, 1.0
+            ),
+            "frequency": _general._number(
+                "frequency",
+                FREQUENCY_HZ if frequency is None else frequency,
+                1e-6,
+                1e9,
+            ),
+            "Ra": _general._number("Ra", Ra, 1e-6, 1e9),
+            "cm": _general._number("cm", cm, 1e-6, 1e9),
+        }
+    try:
+        parts = merge(read(path), **rule)
+    except ValueError as error:
+        _checks.let_handlers_pass()
+        raise ValueError(f"{os.path.basename(path)}: {error}") from None
+    sizes = zip(parts["L"].tolist(), parts["diam"].tolist(), strict=True)
+    made = [
+        {"role": role, "L": length, "diam": diam, "nseg": 1}
+        for role, (length, diam) in zip(parts["roles"], sizes, strict=True)
+    ]
+    for section, parent in zip(made[1:], parts["parents"], strict=True):
+        section["parent"] = parent
+    return made

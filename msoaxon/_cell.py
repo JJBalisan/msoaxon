@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import functools
 import importlib.util
+import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -23,6 +24,7 @@ from msoaxon import (
     _checks,
     _common,
     _general,
+    _swc,
 )
 
 _SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
@@ -261,7 +263,8 @@ class Cell:
     Every argument is a keyword. A cell is checked when it is made, and
     it keeps its own copy of what it was given: a dict as its sorted
     (key, value) pairs and a list as a tuple. Two cells with the same
-    values are equal and have the same hash.
+    values are equal and have the same hash. Cell.from_swc makes a
+    cell with the shape of an SWC file.
 
     Attributes:
         sections: A list of dicts, the soma first. L and diam: length
@@ -351,6 +354,62 @@ class Cell:
         if tol is not None:
             _bisect.check_positive("tol", tol)
         built(self)
+
+    @classmethod
+    def from_swc(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        cut: float | None = None,
+        frequency: float | None = None,
+        longest: float | None = None,
+        **values: Any,
+    ) -> "Cell":
+        """Returns a cell with the shape of an SWC file.
+
+        The file gives the sections, and `values` the rest of the cell.
+        The soma is one compartment, the first. Each stretch between
+        the soma, a fork, a change of the role and an end is cut into
+        compartments of one length. Each is a section of the cell with
+        nseg 1: `cell.sections` shows them, with the numbers that
+        `node` and a list for each compartment count by.
+
+        A compartment is as long as `cut` of the length constant at
+        `frequency` allows, or as `longest` says. Its diam is that of
+        the cylinder with its length and its area, so the cell has the
+        area of the file. The types of the file are the roles: 1 is
+        the soma, 2 an axon, 3 and 4 a dendrite. Lengths are taken in
+        um, as the file has them.
+
+        Args:
+            path: The file.
+            cut: The largest length of a compartment as a fraction of
+                the length constant at `frequency`, 0.001 to 1; None
+                is 0.05. The length constant is 1e5 sqrt(diam / (4 pi
+                frequency Ra cm)) um, as for NEURON's d_lambda. Ra and
+                cm must then be one number each.
+            frequency: See cut [Hz]; None is 100.
+            longest: In place of cut and frequency, the largest length
+                of a compartment [um].
+            **values: The arguments of Cell but `sections`.
+
+        Raises:
+            ValueError: For a file that is not an SWC file, with its
+                name and the line; and as Cell.
+            TypeError: For `sections`, and as Cell.
+            OSError: For a file that cannot be read.
+        """
+        if "sections" in values:
+            raise TypeError("from_swc() takes no sections: the file gives them")
+        made = _swc.sections(
+            path,
+            cut=cut,
+            frequency=frequency,
+            longest=longest,
+            Ra=values.get("Ra"),
+            cm=values.get("cm"),
+        )
+        return cls(sections=made, **values)
 
     def __hash__(self) -> int:
         """Of every value of the cell."""
