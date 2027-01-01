@@ -1446,6 +1446,20 @@ impl<'a, 'py> FromPyObject<'a, 'py> for SpikeArg {
     }
 }
 
+/// The one place that refuses a spike's base (#621): one that is no
+/// finite number, and one with a settled stop, in either form (the stop's
+/// numbers, or the flag of the searches and trials): that stop compares
+/// with the soma alone.
+fn check_base(py: Python<'_>, spike: SpikeArg, settled: bool) -> PyResult<()> {
+    match spike.2 {
+        Some(base) if !base.is_finite() || settled => {
+            let wanted = "finite, with no settled stop";
+            Err(refused(py, "the spike base", wanted, base))
+        }
+        _ => Ok(()),
+    }
+}
+
 type RunArrays<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray2<f64>>, bool);
 
 /// `v` as numpy should hold it: without the spare capacity that growing left,
@@ -1663,6 +1677,7 @@ impl Integrator {
             return Err(refused(py, "start", "finite", start));
         }
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[edges.0, edges.1], tols, Some(spike), None)?;
         let spike = events.spike.expect("given");
         let found = py.detach(|| -> Result<_, Busy> {
@@ -1698,6 +1713,7 @@ impl Integrator {
         quiet: Bound<'py, Integrator>,
     ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         // as `coincidence` refuses them (a delay must be finite): an onset
@@ -1781,6 +1797,7 @@ impl Integrator {
         tables: Seq<Columns>,
     ) -> PyResult<Bound<'py, PyList>> {
         let tols = (rtol, atol, max_step);
+        check_base(py, spike, settled)?;
         let (y0, events) = self.checked(y0, &[0.0, t_end], tols, Some(spike), None)?;
         let stops = (events.spike.expect("given"), settled);
         let n = y0.len();
@@ -1940,12 +1957,8 @@ impl Integrator {
         if let Some(SpikeArg(_, factor, _)) = spike.filter(|s| s.1.is_nan()) {
             return Err(refused(py, "the spike factor", "a number", factor));
         }
-        if let Some(base) = spike.and_then(|s| s.2) {
-            // the settled stop compares with the soma alone
-            if base.is_nan() || settled.is_some() {
-                let wanted = "a number, with no settled stop";
-                return Err(refused(py, "the spike base", wanted, base));
-            }
+        if let Some(spike) = spike {
+            check_base(py, spike, settled.is_some())?;
         }
         if let Some((t_off, _, _)) = settled.filter(|s| s.0.is_nan()) {
             // no time is after it: the run would never stop as settled
