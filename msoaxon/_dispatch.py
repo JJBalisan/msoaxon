@@ -457,9 +457,7 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> tuple[str, ...]:
     if kind is None:
         return ()  # _run says what a cell is
     exact = type(cell) is kind.cls
-    fields = {field.name for field in dataclasses.fields(kind.cls)}
-    if exact and "model_type" in kw and "model_type" not in fields:
-        # a Multi's and a Two's, not a Cell's
+    if "model_type" in kw and not kind.typed:
         raise TypeError(
             "msoaxon.run() got an unexpected keyword argument 'model_type': "
             f"a {kind.cls.__name__} has no model_type"
