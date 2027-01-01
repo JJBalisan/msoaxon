@@ -204,8 +204,18 @@ A `Multi`'s `node` goes up to the cell's own number of compartments, or the
 compartment before the first dendrite (#606).
 
 A conductance input at the axon of `Two` uses the axon's own voltage, not the
-soma's (#583). Its thresholds rise: with `criterion=10` from 2.971 to 3.482 nS.
-Input at the soma gives the same numbers.
+soma's (#583). Events there always did, and input at the soma gives the same
+numbers. What changes for `Two()` with `input_node=3`:
+
+| | 2.0 | 2.1 |
+|---|---|---|
+| threshold, `criterion=10` | 2.971 nS | 3.482 nS |
+| `axon_spike_height` | 56.7 mV | 37.3 mV |
+| threshold, `criterion=Relative(0.2)` | 3.323 nS | 2.532 nS |
+| threshold, `criterion=Relative(0.5)` | 4.848 nS | 6.290 nS |
+
+A `Relative` criterion is a part of the spike's height, so a small one now gives
+a lower threshold.
 
 In `spike_probability` and `spiking_trials` an event of 0 nS has no effect any
 more: it uses no random draw (#477), and a trial is run without it (#649).
