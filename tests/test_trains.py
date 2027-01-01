@@ -1,7 +1,6 @@
 """Spike times with their source, and files of them (#610)."""
 
 import contextlib
-import csv
 import io
 import math
 import os
@@ -179,11 +178,14 @@ def test_too_many_trains_or_spikes_are_refused(tmp_path, monkeypatch):
         trains.save(tmp_path / "s.csv", some_trains())
 
 
-@pytest.mark.parametrize("name", ["spikes.txt", "spikes", "spikes.npy"])
+@pytest.mark.parametrize(
+    "name", ["spikes.txt", "spikes", "spikes.npy", "spikes.npz"]
+)
 def test_another_ending_is_refused(tmp_path, name):
-    with pytest.raises(ValueError, match="end in .csv or .npz"):
+    with pytest.raises(ValueError, match="CSV files only"):
         trains.save(tmp_path / name, some_trains())
-    with pytest.raises(ValueError, match="end in .csv or .npz"):
+    assert not (tmp_path / name).exists()
+    with pytest.raises(ValueError, match="CSV files only"):
         trains.load(tmp_path / name)
 
 
@@ -263,41 +265,92 @@ def test_no_train_is_made_of_a_file_with_too_many(tmp_path, monkeypatch):
     assert made == []
 
 
-def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch):
+def halfway(folder):
+    """An open() whose files in `folder` take half a write and then fail."""
+    real = io.open
+
+    class Half:
+        def __init__(self, file):
+            self.file = file
+
+        def write(self, data):
+            self.file.write(data[: len(data) // 2])
+            self.file.flush()
+            raise OSError(28, "simulated: no space left on device")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *error):
+            self.file.close()
+
+    def opened(file, mode="r", *more, **kw):
+        new = real(file, mode, *more, **kw)
+        inside = folder in pathlib.Path(os.fspath(file)).resolve().parents
+        return Half(new) if inside and set(mode) & set("wxa") else new
+
+    return opened
+
+
+def test_a_save_that_fails_in_the_middle_keeps_the_old_file(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "spikes.csv"
+    trains.save(path, some_trains())
+    before = path.read_bytes()
+    with monkeypatch.context() as patch:
+        # Path.open calls io.open; a plain open() is builtins.open
+        patch.setattr(io, "open", halfway(tmp_path.resolve()))
+        patch.setattr("builtins.open", halfway(tmp_path.resolve()))
+        with pytest.raises(OSError, match="no space"):
+            trains.save(path, some_trains()[:2])
+    assert path.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [path]  # no draft is left
+
+
+def test_a_save_whose_last_step_fails_keeps_the_old_file(tmp_path, monkeypatch):
     path = tmp_path / "spikes.csv"
     trains.save(path, some_trains())
     before = path.read_bytes()
 
-    def full(*args, **kwargs):
-        raise OSError("simulated: the disk is full")
+    def refused(*args, **kwargs):
+        raise OSError("simulated: the file is in use")
 
-    real = csv.writer
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", refused)
+        # a save that does not replace the file as its last step has no
+        # error here
+        with pytest.raises(OSError, match="in use"):
+            trains.save(path, some_trains()[:2])
+    assert path.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [path]
 
-    class Writer:
-        def __init__(self, file, **kwargs):
-            self.rows = real(file, **kwargs)
 
-        def writerow(self, row):
-            if row[0] == "cell 2":
-                full()
-            self.rows.writerow(row)
+def test_a_save_larger_than_load_reads_is_refused(tmp_path, monkeypatch):
+    path = tmp_path / "spikes.csv"
+    trains.save(path, some_trains()[:1])
+    before = path.read_bytes()
+    monkeypatch.setattr(trains, "MAX_BYTES", len(before) + 5)
+    with pytest.raises(ValueError, match="bytes"):
+        trains.save(path, some_trains())
+    assert path.read_bytes() == before
+    assert sorted(tmp_path.iterdir()) == [path]
+    trains.save(path, some_trains()[:1])  # at the limit or below: written
+    assert trains.load(path) == some_trains()[:1]
 
-    # a failure in the middle of the data, and one at the very end
-    for target, name, fake in (
-        (trains.csv, "writer", Writer),
-        (os, "replace", full),
-    ):
-        path.write_bytes(before)
-        with monkeypatch.context() as patch:
-            patch.setattr(target, name, fake)
-            try:
-                trains.save(path, some_trains()[:2])
-            except OSError:
-                pass
-            else:
-                continue  # this failure is not on the way of this format
-        assert path.read_bytes() == before
-        assert sorted(tmp_path.iterdir()) == [path]  # no draft is left
+
+def test_the_sources_keep_their_order(tmp_path):
+    mixed = (
+        trains.Train("m", "right", [2.0]),
+        trains.Train("z", "left"),
+        trains.Train("a", "right", [1.0, 3.0]),
+        trains.Train("m", "left", [0.5]),
+    )
+    path = tmp_path / "spikes.csv"
+    trains.save(path, mixed)
+    rows = path.read_text(encoding="utf-8").splitlines()[1:]
+    assert [row.split(",")[0] for row in rows] == ["m", "z", "a", "a", "m"]
+    assert trains.load(path) == mixed
 
 
 @pytest.mark.parametrize(
@@ -340,16 +393,40 @@ def test_a_file_at_the_limits_that_save_wrote_is_read(tmp_path, monkeypatch):
         trains.load(path)
 
 
-@pytest.mark.parametrize(
-    "time", ["1_000.0", " 5.0", "5.0 ", "٥.٠", "0x10", "+5.0", "5.", ".5"]
-)
-def test_a_time_is_written_as_save_writes_it(tmp_path, time):
+def one_time(tmp_path, time, encoding="utf-8"):
     path = tmp_path / "spikes.csv"
     path.write_text(
-        f"source,population,time_ms\ncell,MSO,{time}\n", encoding="utf-8"
+        f"source,population,time_ms\ncell,MSO,{time}\n", encoding=encoding
     )
-    with pytest.raises(ValueError, match="row 2"):
-        trains.load(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    "time",
+    ["1_000.0", "٥.٠", "0x10", "nan", "inf", "-inf", "5.0 5", "1e", "."],
+)
+def test_a_time_that_is_no_plain_decimal_number_is_refused(tmp_path, time):
+    with pytest.raises(ValueError, match="row 2") as info:
+        trains.load(one_time(tmp_path, time))
+    # the refusal says what is expected, with an example
+    assert "a decimal number in ms, for example 5.25 or 1e-05" in str(
+        info.value
+    )
+
+
+@pytest.mark.parametrize(
+    "time",
+    ["1E-05", "1e5", "+5.0", "5.", ".5", " 5.25", "5.25 ", "1.25E+02", "5"],
+)
+def test_a_time_is_read_as_other_programs_write_it(tmp_path, time):
+    (train,) = trains.load(one_time(tmp_path, time))
+    assert train == trains.Train("cell", "MSO", [float(time)])
+
+
+def test_a_file_with_a_byte_order_mark_is_read(tmp_path):
+    path = one_time(tmp_path, "5.25", encoding="utf-8-sig")
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert trains.load(path) == (trains.Train("cell", "MSO", [5.25]),)
 
 
 @pytest.mark.parametrize("time", [0.0, -0.0, 5e-324, 1e-300, 0.1 + 0.2, 1e9])
