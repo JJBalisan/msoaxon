@@ -303,6 +303,7 @@ OWN = {
         "diam": [20.0, 2.0],
         "Ra": 100.0,
         "cm": 1.0,
+        "gbar_lk": 0.0002,
     },
 }
 # keywords that these take through **kw: no pool, whose runs would be real
