@@ -411,3 +411,34 @@ def test_the_event_window_refuses_a_run_of_five_compartments(kind):
     graph = {**GRAPH, "Type": kind}
     text = refusal(lambda: plotting.graph_window(graph, t, y, t2, x, "event"))
     assert text.startswith("y has 35 columns, which is no run of the default")
+
+
+# --- review p609: three messages ---------------------------------------------
+
+
+def test_site_fractions_names_the_shape_of_times_that_are_no_row():
+    spike = initiation.Spike(3, 1.0, np.full((1, 45), 1.0))
+    assert refusal(lambda: initiation.site_fractions([spike])) == (
+        "spikes[0].times must have one time for each compartment of morph, "
+        "shape (45,), got shape (1, 45) (spikes of site_fractions())"
+    )
+
+
+def test_a_cell_of_one_compartment_has_no_place_for_a_dendrite():
+    one = multi.tree(
+        roles=["soma"],
+        parents=[],
+        g_ax=[],
+        **{name: getattr(BUILT, name)[:1] for name in FIELDS},
+    )
+    assert refusal(lambda: dataclasses.replace(one, lateral=[1])) == (
+        "lateral must hold compartments of the cell after the soma, and "
+        "this cell has none, got 1 (lateral of Morphology())"
+    )
+
+
+def test_the_docstring_of_membrane_is_about_any_cell_with_dendrites():
+    text = " ".join(multi.membrane.__doc__.split())
+    assert "with_dendrites only" not in text
+    assert "compartments 2 to 45" not in text
+    assert "a dendrite numbered before the end of its axon" in text
