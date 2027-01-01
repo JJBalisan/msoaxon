@@ -424,3 +424,19 @@ def test_the_trials_of_given_events_count_the_drift_too(v0, level, crosses):
         cell, [quiet, quiet], criterion=level, workers=1
     )
     assert hits.tolist() == [crosses] * 2
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+def test_the_papers_rule_does_not_look_before_the_input():
+    # as it was before #621: with no base, a run stops where axon - soma
+    # drifts past a small criterion, and a deciding run does not look there
+    cell = models.Multi(v0=-80.0)
+    step = ("step", somatic.START, somatic.STOP, 0.0, somatic.T_END)
+    t, x = msoaxon.run(cell, *step)
+    early = float((x[:, 2] - x[:, 0])[t <= somatic.START].max())
+    assert early > 0.01
+    level = early / 2
+    stopped, _ = msoaxon.run(cell, *step, stop_on_spike=level)
+    assert stopped[-1] < somatic.START
+    assert not somatic.step_fires(cell, 0.0, criterion=level)
+    assert 0 < somatic.rheobase_current(cell, criterion=level) < inf
