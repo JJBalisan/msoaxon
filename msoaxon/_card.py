@@ -215,6 +215,11 @@ class Card:
         return LEVELS.index(self.level) >= LEVELS.index(level)
 
 
+# public as msoaxon.cards.Card and CardError: a pickle and a traceback
+# name them so
+Card.__module__ = CardError.__module__ = "msoaxon.cards"
+
+
 def _walk(x: Any, where: str = "", depth: int = 0) -> None:
     """Checks every value of a card by the rules of the module's text."""
     if not isinstance(x, (dict, list)):

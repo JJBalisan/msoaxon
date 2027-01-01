@@ -1,6 +1,7 @@
 """msoaxon.cards: the public names of the model cards (#624)."""
 
 import json
+import pickle
 
 import pytest
 
@@ -72,3 +73,14 @@ def test_get_model_says_what_another_model_needs(monkeypatch):
     monkeypatch.setattr(cards, "get", lambda name: card)
     with pytest.raises(NotImplementedError, match="'other' needs the general"):
         cards.get_model("other")
+
+
+def test_a_card_is_named_and_pickled_as_the_public_class():
+    assert cards.Card.__module__ == "msoaxon.cards"
+    assert cards.CardError.__module__ == "msoaxon.cards"
+    card = cards.get("two")
+    assert pickle.loads(pickle.dumps(card)) == card  # noqa: S301
+    assert b"msoaxon.cards" in pickle.dumps(card)
+    raised = cards.CardError("x.json: name: no")
+    back = pickle.loads(pickle.dumps(raised))  # noqa: S301
+    assert type(back) is cards.CardError
