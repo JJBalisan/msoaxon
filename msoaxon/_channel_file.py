@@ -51,6 +51,8 @@ refuses two kinds of gate that would do no harm:
   same voltage, as exp(d / 3) + exp(-d / 3): the sum is taken to be as small
   as all their lowest values together. Give one a gentler slope, or add a
   constant.
+Beyond the range nothing is promised: exponents stop growing at 650 there,
+so that nothing overflows.
 
 Names are NEURON's only for the same quantity in the same unit (the
 owner's decision, #608): `ion` is na or k as in a mod file's USEION. `q10`
@@ -106,6 +108,10 @@ _SPAN = "from -200 to 100 mV"
 
 # Bounds, both included. A slope's are of its size: it has either sign.
 _MV = (-200.0, 200.0)
+# A midpoint is inside the range of the curves. With a slope of 0.5 mV or
+# more, no exponent passes 600 there, so _MAX_EXP is never met and every
+# function is its documented formula.
+_MID_MV = _V_ENDS
 _SLOPE_MV = (0.5, 1000.0)
 _ANY = (-1e9, 1e9)
 _ABOVE_0 = (1e-9, 1e9)
@@ -117,16 +123,16 @@ _FUNCTIONS = {
     "sigmoid": {
         "base": _ANY,
         "scale": _ANY,
-        "mid_mv": _MV,
+        "mid_mv": _MID_MV,
         "slope_mv": _SLOPE_MV,
         "power": (1e-3, 8.0, 1.0),
     },
-    "exponential": {"scale": _ANY, "mid_mv": _MV, "slope_mv": _SLOPE_MV},
-    "linoid": {"scale_per_mv": _ANY, "mid_mv": _MV, "slope_mv": _SLOPE_MV},
+    "exponential": {"scale": _ANY, "mid_mv": _MID_MV, "slope_mv": _SLOPE_MV},
+    "linoid": {"scale_per_mv": _ANY, "mid_mv": _MID_MV, "slope_mv": _SLOPE_MV},
     "gaussian": {
         "base": _ANY,
         "scale": _ANY,
-        "mid_mv": _MV,
+        "mid_mv": _MID_MV,
         "width_mv2": (1e-6, 1e6),
     },
 }
@@ -169,6 +175,11 @@ def _fields(
     """
     if not isinstance(obj, dict):
         raise ChannelFileError(f"{where}: must be an object, got {_show(obj)}")
+    for key in obj:
+        if not isinstance(key, str):  # not from JSON: given to parse()
+            raise ChannelFileError(
+                f"{where}: the key {_show(key)} must be text"
+            )
     for key in obj if allowed is not None else ():
         if key not in needed and key not in allowed:
             units = [k for k in (*needed, *allowed) if k.startswith(f"{key}_")]
