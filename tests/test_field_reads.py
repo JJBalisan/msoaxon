@@ -378,7 +378,9 @@ READS = {
         ["shape.lateral", "shape.medial", "shape.n"],
     ),
     "models.py::_membrane": (OTHER, ["_watch.key"]),
-    "models.py::_resolve": (
+    # _resolve's reads, which each kind of cell now makes for itself (#619):
+    # of the copy that _resolve hands it, as before
+    "models.py::_MultiKind.resolve": (
         CELL,
         [
             "_watch.key",
@@ -386,11 +388,20 @@ READS = {
             "cell.model_type",
             "cell.morph",
             "cell.node",
-            "cell.params",
             "cell.tol",
             "cell.v0",
             "kw['mem'].morph",
             "mem.morph",
+        ],
+    ),
+    "models.py::_TwoKind.resolve": (
+        CELL,
+        [
+            "cell.model_type",
+            "cell.node",
+            "cell.params",
+            "cell.tol",
+            "cell.v0",
         ],
     ),
     # of a Multi or a Two itself, as it is made (#438)
