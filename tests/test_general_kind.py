@@ -482,7 +482,10 @@ def test_a_drift_above_the_criterion_ends_a_search_in_words():
     assert top > 5.0
     under, over = top - 2.0, top + 2.0
     with pytest.warns(msoaxon.NotAtRestWarning):
-        assert somatic.step_fires(low, 0.0, criterion=under)
+        # it is above `under` 0.6 ms into the run, before the step: that
+        # is in a step's peak, and not in its spiked (#280)
+        assert not somatic.step_fires(low, 0.0, criterion=under)
+        assert somatic.step_response(low, 0.0, criterion=under).peak > under
         assert not somatic.step_fires(low, 0.0, criterion=over)
         with pytest.raises(
             msoaxon.FiresWithoutInputError,
