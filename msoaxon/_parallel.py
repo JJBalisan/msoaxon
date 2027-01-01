@@ -4,6 +4,7 @@ import collections
 import contextlib
 import contextvars
 import copy
+import ctypes
 import dataclasses
 import functools
 import io
@@ -136,6 +137,10 @@ def _with_ours(already: Sequence[str]) -> list[str]:
 _ACCELERATE = pathlib.PurePosixPath(
     "/System/Library/Frameworks/Accelerate.framework/Accelerate"
 )
+_MACOS = sys.platform == "darwin"
+# NumPy's own classes of numbers, by being the class: a class of the
+# caller's can give numpy as its module
+_SCALARS = frozenset(id(kind) for kind in _checks._NUMPY_SCALARS)
 
 # What sets the thread count of the BLAS that NumPy or SciPy loads: OpenBLAS,
 # MKL, BLIS and Apple's Accelerate.
@@ -217,10 +222,9 @@ class _OwnPickler(pickle.Pickler):
     def reducer_override(self, obj: Any) -> Any:
         """Passes msoaxon's own objects, and data; refuses all else."""
         kind = type(obj)
-        if kind is np.ndarray or (
-            kind.__module__ == "numpy" and issubclass(kind, np.generic)
-        ):
-            if not obj.dtype.hasobject:
+        if kind is np.ndarray or id(kind) in _SCALARS:
+            held = obj.dtype  # it can hold objects, as can what describes it
+            if not (held.hasobject or held.metadata or held.fields):
                 return int, ()  # data only: no need to copy it
         elif obj is int or obj is sparse.csc_array or obj is functools.partial:
             return NotImplemented
@@ -346,8 +350,10 @@ def worker_init(
             limit(1)
         # Accelerate reads its variable only when it loads. Its own setting
         # (macOS 15 or newer) is for this thread, which runs the tasks
-        single = getattr(synaptic._loaded(_ACCELERATE), "BLASSetThreading", 0)
+        library = synaptic._loaded(_ACCELERATE) if _MACOS else None
+        single = getattr(library, "BLASSetThreading", None)
         if single:
+            single.argtypes, single.restype = [ctypes.c_uint], ctypes.c_int
             single(1)  # BLAS_THREADING_SINGLE_THREADED
 
     os.environ.pop(_checks.MODE_ENV, None)
