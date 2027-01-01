@@ -403,7 +403,8 @@ READS = {
         ],
     ),
     "multi.py::_contents": (BUNDLE, ["bundle.labels"]),
-    "multi.py::_check_channel_knobs": (BUNDLE, ["morph.lateral"]),
+    # msoaxon's copy; one of a class of the caller's, as in 1.x (#648)
+    "multi.py::_has_dendrites": (BUNDLE, ["morph.lateral"]),
     # msoaxon's copy, as compartments() read it once (#609)
     "multi.py::_dendrite_places": (
         BUNDLE,
@@ -426,7 +427,7 @@ READS = {
     "multi.py::_membrane_for": (BUNDLE, ["mem.morph"]),
     "multi.py::membrane": (
         BUNDLE,
-        ["d.g_lk", "d.g_m", "morph.labels", "morph.lateral", "morph.n"],
+        ["d.g_lk", "d.g_m", "morph.labels", "morph.n"],
     ),
     "multi.py::jac_sparsity": (
         BUNDLE,

@@ -730,11 +730,13 @@ def _check_multi_run(kind: str, y: Any) -> None:
     """Raises ValueError if `y` is a whole run of a shorter cell (#648).
 
     For the graph types that read `y` by the default chain's numbers
-    (spiking._default_layout). An array with fewer than 45 columns is
-    left to the graph, as before.
+    (spiking._default_layout): they take 45 columns, or a whole run of
+    45 compartments and more. An array with fewer than 45 columns is
+    refused too: a cell of 1 to 6 compartments has so few in a whole
+    run, and its gates were drawn as voltages.
     """
     shape = np.shape(y)
-    if kind not in _NO_MULTI_RUN and len(shape) == 2 and shape[1] > 45:
+    if kind not in _NO_MULTI_RUN and len(shape) == 2:
         spiking._default_layout("y", shape[1])
 
 
@@ -895,7 +897,9 @@ def graphing(
     and are wrong for a cell with a hillock or dendrites. The morphology
     is not checked, but for one case: a whole run of a cell with fewer
     than 45 compartments is refused by its width, since gates would be
-    drawn as voltages. Contour draws the first 45 columns of a larger run.
+    drawn as voltages. A width that a cell of 45 compartments and more
+    has too cannot be told apart, and is taken (spiking.spiking has the
+    rule). Contour draws the first 45 columns of a larger run.
     Other graph types use the requested or predefined columns and retain
     their default titles.
 
@@ -916,9 +920,10 @@ def graphing(
         The matplotlib figure.
 
     Raises:
-        ValueError: For an unknown graph Type, and for a y of more than
-            45 and fewer than 315 columns where y is the
-            multi-compartment run (spiking.spiking has the rule).
+        ValueError: For an unknown graph Type, and for a y whose
+            width is neither 45 nor that of a whole run of 45
+            compartments and more, where y is the multi-compartment run
+            (spiking.spiking has the rule).
     """
     node, kind = graph["node"], graph["Type"]
     if kind not in _GRAPH_TYPES:

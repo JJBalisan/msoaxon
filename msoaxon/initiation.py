@@ -429,6 +429,15 @@ def site_fractions(
                 _checks.only_plain(
                     f"spikes[{i}].times", times, "site_fractions"
                 )
+            if np.ndim(times) != 1:
+                raise _checks.fault(
+                    ValueError,
+                    f"spikes[{i}].times must have one time for each "
+                    f"compartment of morph, shape ({n},), got shape "
+                    f"{np.shape(times)}",
+                    "spikes",
+                    "site_fractions",
+                )
             if np.shape(times) != (n,):
                 raise _checks.fault(
                     ValueError,

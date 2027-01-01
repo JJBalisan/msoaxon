@@ -30,19 +30,25 @@ def _default_layout(name: str, columns: int) -> None:
     For the functions that read the first 45 columns of a run as the
     voltages of the default chain. That holds for 45 columns, the
     voltages alone, and for a whole run of a cell of 45 compartments and
-    more: _WHOLE_RUN columns at least. A whole run of a shorter cell has
-    fewer, and gates among its first 45.
+    more. A whole run has 7 numbers for each compartment, 8 with the M
+    current or the slow h gate and 9 with both: so 7 n, 8 n or 9 n
+    columns with n of 45 and more, _WHOLE_RUN at least. A whole run of a
+    shorter cell has gates among its first 45 columns.
 
-    The width is all that an array says. A run of a cell of 45 and more
-    compartments in another order passes, and so does a shorter cell's
-    with 315 columns and more (35 to 44 compartments with the M current
-    or the slow h gate).
+    The width is all that an array says. Two cases cannot be told from a
+    run of the default layout, and pass: a run of a cell of 45 and more
+    compartments in another order, and a shorter cell's whose width is
+    also one of a longer cell (315 = 7 * 45 = 9 * 35: 35 compartments
+    with the M current and the slow h gate; 45 = 9 * 5).
 
     Args:
         name: The argument, for the message.
-        columns: Its number of columns, 45 at least.
+        columns: Its number of columns.
     """
-    if columns == _NCOLS["multi"] or columns >= _WHOLE_RUN:
+    if columns == _NCOLS["multi"] or any(
+        columns % each == 0 and columns // each >= _NCOLS["multi"]
+        for each in (7, 8, 9)
+    ):
         return
     raise ValueError(
         f"{name} has {columns} columns, which is no run of the default "
@@ -108,9 +114,13 @@ def spiking(x: np.ndarray, criterion: float, model: str) -> np.ndarray:
     Raises:
         ValueError: If `model` is not one of those names, x is not a 2-D
             array of finite numbers with that many columns, or criterion is
-            not finite. For "multi", also if x has more than 45 and fewer
-            than 315 columns: it may be a whole run of a shorter cell,
-            whose first 45 columns hold gates.
+            not finite. For "multi", also if x has a width that is
+            neither 45 nor that of a whole run of 45 compartments and
+            more (7, 8 or 9 columns for each): it may be a whole run of
+            a shorter cell, whose first 45 columns hold gates. A width
+            that both have, such as 315 (45 compartments, or 35 with
+            the M current and the slow h gate), cannot be told apart
+            and is taken.
     """
     if model not in _NCOLS:
         raise ValueError(

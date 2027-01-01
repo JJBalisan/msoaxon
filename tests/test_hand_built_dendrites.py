@@ -308,3 +308,132 @@ def test_a_dendrite_set_behind_the_morphology_is_refused_at_its_use():
     object.__setattr__(morph, "lateral", np.array([9]))
     text = refusal(lambda: multi.membrane(-68.0, morph=morph))
     assert text.startswith("lateral must hold compartments of the cell")
+
+
+# --- review p609: the dendrite scales ask for dendrites, not for `lateral` ---
+
+# SHORT with both dendrites in `medial`, and SHORT's parts with no dendrite
+MEDIAL_ONLY = dataclasses.replace(SHORT, lateral=None, medial=np.array([6, 7]))
+EMPTY_LATERAL = dataclasses.replace(
+    SHORT, lateral=np.array([], dtype=int), medial=None
+)
+
+
+def test_a_cell_with_medial_dendrites_only_takes_the_dendrite_scales():
+    assert multi.compartments(MEDIAL_ONLY, "dendrite").tolist() == [6, 7]
+    scaled = multi.membrane(-68.0, morph=MEDIAL_ONLY, **SCALES)
+    same = multi.membrane(-68.0, morph=SHORT, **SCALES)
+    plain = multi.membrane(-68.0, morph=MEDIAL_ONLY)
+    for name in ("g_klt", "g_kht"):
+        assert np.array_equal(getattr(scaled, name), getattr(same, name))
+    assert np.array_equal(scaled.g_klt[5:], 2.0 * plain.g_klt[5:])
+    assert np.array_equal(scaled.g_klt[:5], plain.g_klt[:5])
+
+
+def test_a_run_treats_medial_dendrites_as_lateral_ones():
+    run = ("EPSG", 1.0, 2.0, 150.0, 6.0)
+    settings = {**SCALES, "rebalance_rest": True}
+    _, x = msoaxon.run(
+        Multi(node=3, morph=SHORT, membrane=settings), *run, input_node=6
+    )
+    _, x2 = msoaxon.run(
+        Multi(node=3, morph=MEDIAL_ONLY, membrane=settings), *run, input_node=6
+    )
+    assert x[:, 0].max() - x[0, 0] > 5.0  # an EPSP of some size [mV]
+    assert np.array_equal(x, x2)
+
+
+@pytest.mark.parametrize("name", ["dendrite_klt_scale", "dendrite_kht_scale"])
+@pytest.mark.parametrize("morph", [EMPTY_LATERAL, multi.LUMPED, HILLOCK])
+def test_a_cell_without_dendrites_refuses_the_dendrite_scales(name, morph):
+    assert multi.compartments(morph, "dendrite").size == 0
+    text = refusal(lambda: multi.membrane(-68.0, morph=morph, **{name: 2.0}))
+    assert text.startswith(f"{name} needs a morphology with dendrites")
+
+
+# --- review p609: widths that no run of the default layout has ---------------
+
+# a whole run has 7, 8 or 9 numbers for each compartment (the M current
+# and the slow h gate add one each): of 45 compartments and more, it has
+# 7 n, 8 n or 9 n columns with n >= 45
+
+
+@pytest.mark.parametrize("columns", [320, 324, 328, 352, 369, 396])
+def test_spiking_refuses_a_width_that_only_a_shorter_cell_has(columns):
+    # 320 = 8 * 40 and 352 = 8 * 44: a cell of 40 or 44 with the M current
+    text = refusal(
+        lambda: spiking.spiking(np.zeros((4, columns)), 10.0, "multi")
+    )
+    assert text.startswith(f"x has {columns} columns, which is no run of")
+
+
+@pytest.mark.parametrize("columns", [45, 315, 322, 360, 385, 405, 440, 495])
+def test_spiking_takes_each_width_of_45_compartments_and_more(columns):
+    x = np.zeros((4, columns))
+    assert spiking.spiking(x, 10.0, "multi").shape == (4, 45)
+
+
+def test_a_run_of_forty_compartments_with_the_m_current_is_refused():
+    morph = renumbered(np.r_[0:3, np.tile([3, 4], 18), 3])
+    assert morph.n == 40
+    cell = Multi(node=3, morph=morph, membrane={"soma_m_density": 0.05})
+    _, x = msoaxon.run(cell, *STEP)
+    assert x.shape[1] == 320
+    assert refusal(lambda: spiking.spiking(x, 10.0, "multi")).startswith(
+        "x has 320 columns, which is no run of the default layout"
+    )
+
+
+FIVE_RUN = msoaxon.run(Multi(node=3, morph=renumbered(np.arange(5))), *STEP)
+
+
+@pytest.mark.parametrize("kind", MULTI_GRAPHS)
+def test_graphing_refuses_a_run_of_a_cell_of_five_compartments(kind):
+    # 35 columns: 5 voltages and 30 gates, which were drawn as voltages
+    t, y = FIVE_RUN
+    assert y.shape[1] == 35
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    text = refusal(
+        lambda: plotting.graphing({**GRAPH, "Type": kind}, t, y, t2, x, t2, x)
+    )
+    assert text.startswith("y has 35 columns, which is no run of the default")
+
+
+@pytest.mark.parametrize("kind", MULTI_GRAPHS)
+def test_the_event_window_refuses_a_run_of_five_compartments(kind):
+    t, y = FIVE_RUN
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    graph = {**GRAPH, "Type": kind}
+    text = refusal(lambda: plotting.graph_window(graph, t, y, t2, x, "event"))
+    assert text.startswith("y has 35 columns, which is no run of the default")
+
+
+# --- review p609: three messages ---------------------------------------------
+
+
+def test_site_fractions_names_the_shape_of_times_that_are_no_row():
+    spike = initiation.Spike(3, 1.0, np.full((1, 45), 1.0))
+    assert refusal(lambda: initiation.site_fractions([spike])) == (
+        "spikes[0].times must have one time for each compartment of morph, "
+        "shape (45,), got shape (1, 45) (spikes of site_fractions())"
+    )
+
+
+def test_a_cell_of_one_compartment_has_no_place_for_a_dendrite():
+    one = multi.tree(
+        roles=["soma"],
+        parents=[],
+        g_ax=[],
+        **{name: getattr(BUILT, name)[:1] for name in FIELDS},
+    )
+    assert refusal(lambda: dataclasses.replace(one, lateral=[1])) == (
+        "lateral must hold compartments of the cell after the soma, and "
+        "this cell has none, got 1 (lateral of Morphology())"
+    )
+
+
+def test_the_docstring_of_membrane_is_about_any_cell_with_dendrites():
+    text = " ".join(multi.membrane.__doc__.split())
+    assert "with_dendrites only" not in text
+    assert "compartments 2 to 45" not in text
+    assert "a dendrite numbered before the end of its axon" in text

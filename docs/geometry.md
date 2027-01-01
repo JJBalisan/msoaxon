@@ -663,6 +663,10 @@ say what a compartment is, whatever its number:
 - `"readout"`: where the cell can be read, the range of `Multi(node=...)`.
   These are the soma and the compartments up to the first dendrite.
 
+Each compartment is the soma, axon or a dendrite. `"readout"` is not a
+fourth kind: it overlaps `"soma"` and `"axon"`. It ends before the first
+dendrite, also when the axon has compartments numbered after it.
+
 `multi.compartments(morph, role)` returns the numbers:
 
 ```python
@@ -695,6 +699,9 @@ cell = multi.tree(
 
 The values are those of a `Morphology`, in its units. `tree` computes
 nothing from lengths or diameters. It checks that the parts form a tree.
+It refuses values that no run can work with: an area, a capacitance, an
+axial or a leak conductance that is not above 0, and another density below
+0. A `Morphology` made without `tree` is not checked for these.
 A part without a parent in the cell (an orphan) is refused. Parts that hang
 on each other (a loop) are refused too. Built from the values of a
 `Morphology` that was made by hand, the result equals that one to the last
@@ -718,8 +725,11 @@ is not theirs:
 - `spiking.spiking` with `"multi"`, `plotting.graphing` and
   `plotting.graph_window` read the first 45 columns as the default chain's
   voltages. They take 45 columns, or a whole run of 45 compartments and
-  more (315 columns and more). They refuse a width between the two: it may
-  be a whole run of a shorter cell.
+  more. A whole run has 7 columns for each compartment, 8 with the M
+  current or the slow h gate, and 9 with both. They refuse every other
+  width: it may be a whole run of a shorter cell. A width that both kinds
+  of cell have cannot be told apart and is taken: 315 columns are 45
+  compartments, or 35 with the M current and the slow h gate.
 - `initiation.site_fractions` refuses spikes of a run with another number
   of compartments than the `morph` it is given. Two cells with the same
   number of compartments cannot be told apart: pass the `morph` that the
