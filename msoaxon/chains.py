@@ -220,13 +220,9 @@ def _drive(
     """
     syn = synaptic.SynParams(t_end=t_end, events=events or (NO_INPUT,))
     t, x = _dispatch.run(cell, "Events", 0.0, 0.0, 1.0, t_end, syn=syn)
-    site = _dispatch.axon_column(cell) + 1
-    read = x
-    if models._of(cell).from_start:
-        # the compartment against its own start, in the soma's place
-        read, site = np.column_stack([x[:, site - 1], x[:, site - 1]]), 2
-        read[:, 0] = read[0, 0]
-    return t, x, trains.crossing_times(t, read, site, criterion=criterion)
+    read, column = _dispatch.compared(cell, x)
+    times = trains.crossing_times(t, read, column + 1, criterion=criterion)
+    return t, x, times
 
 
 def _compartments(cell: models.Cell) -> int:
