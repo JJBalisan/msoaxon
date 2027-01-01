@@ -320,3 +320,165 @@ def test_what_is_not_as_described_is_refused_by_name(case):
     call, said = REFUSED[case]
     with pytest.raises((TypeError, ValueError), match=re.escape(said)):
         call()
+
+
+# The review of #629 (Antigravity, 1 January 2027): each was wrong before.
+
+
+def test_an_exponential_far_from_the_soma_keeps_its_digits():
+    # its mean over 300 to 350 um, written from the two ends
+    for length in (8.0, 10.0):
+        rule = {"rule": "exponential", "gbar": 1.0, "length": length}
+        got = _cable.density(rule, [(0.0, 10.0), (300.0, 350.0)])[1]
+        want = length * (math.exp(-300 / length) - math.exp(-350 / length)) / 50
+        assert got == pytest.approx(want, rel=1e-12)
+    rule = {"rule": "exponential", "gbar": 10.0, "length": 1e6}
+    assert _cable.density(rule, [(0.0, 10.0)])[0] == pytest.approx(
+        -1e6 * math.expm1(-1e-5), rel=1e-12
+    )
+    rule = {"rule": "line", "gbar": 1.0, "slope": 1e-3}
+    got = _cable.density(rule, [(1e5, 1e5 + 1.0)])[0]
+    assert got == pytest.approx(1.0 + 1e-3 * (1e5 + 0.5), rel=1e-15)
+
+
+def test_a_rule_is_asked_only_where_it_applies():
+    rule = {"rule": "exponential", "gbar": 1e-3, "length": -1.0, "end": 10.0}
+    far = [(0.0, 10.0), (10.0, 2000.0)]
+    assert _cable.density(rule, far, "centre")[1] == 0.0
+    assert _cable.density(rule, far)[1] == 0.0
+    rule["end"] = 1000.0
+    assert _cable.density(rule, [(0.0, 10.0), (1000.0, 1100.0)])[1] == 0.0
+    # a step that is below 0 only from the compartment's far end on
+    rule = {"rule": "step", "gbar": 1.0, "gbar_far": -1.0, "at": 20.0}
+    assert _cable.density(rule, TWO).tolist() == [1.0, 1.0]
+
+
+def test_the_borders_of_a_rule_belong_to_it():
+    # a step takes its far value at `at` itself (M1)
+    rule = {**STEP, "at": 15.0}
+    assert _cable.density(rule, TWO, "centre").tolist() == [GM, 4 * GM]
+    assert _cable.density(rule, [(0.0, 10.0), (15.0, 15.0)])[1] == 4 * GM
+    # a compartment without a length has the value at its place (M9)
+    got = _cable.density(DECAY, [(0.0, 10.0), (50.0, 50.0)])[1]
+    assert got == pytest.approx(4 * GM * math.exp(-50.0 / 80.0), rel=1e-14)
+    # a centre on the begin or on the end is inside (M12)
+    rule = {"rule": "constant", "gbar": GM, "begin": 5.0, "end": 15.0}
+    assert _cable.density(rule, TWO, "centre").tolist() == [GM, GM]
+
+
+def test_a_side_branch_has_the_ra_of_its_own_compartment():  # M11
+    parts = cell(9, site={"at": 2})[0]
+    n = len(parts["L"])
+    ra = np.linspace(100.0, 200.0, n)
+    made = _cable.cylinders(parts, Ra=ra, cm=CM, gbar_lk=GM)
+    (i,) = parts["side"]
+    area = math.pi * (AXON["diam"] * 1e-4) ** 2 / 4
+    want = area / (ra[i] * parts["L"][i] * 1e-4 / 2)
+    assert made["g_ax"][i - 1] == pytest.approx(want, rel=1e-13)
+    assert ra[i] != ra[0]
+
+
+BRANCH = {"L": 100.0, "diam": 2.0, "nseg": 2, "role": "dendrite", "parent": 1}
+FLAT = {"rule": "constant", "gbar": 1.0}
+REVIEWED = [
+    (lambda: _cable.density(FLAT, [(0.0, True)]), TypeError, "distance"),
+    (lambda: _cable.density(FLAT, [[0, np.True_]]), TypeError, "distance"),
+    (
+        lambda: _cable.density(FLAT, memoryview(np.array([[0.0, 10.0]]))),
+        TypeError,
+        "distance",
+    ),
+    (
+        lambda: _cable.density(FLAT, None),
+        ValueError,
+        "distance must be (near, far) [um] of each compartment, got None",
+    ),
+    (
+        lambda: _cable.density(FLAT, [[0.0, 10.0], [10.0]]),
+        ValueError,
+        "distance[1] must be (near, far), two numbers, got 1 of them",
+    ),
+    (
+        lambda: _cable.density(FLAT, [0.0, 10.0]),
+        ValueError,
+        "distance[0] must be (near, far), two numbers, got 0.0",
+    ),
+    (
+        lambda: _cable.density(FLAT, [(-5.0, 10.0)]),
+        ValueError,
+        "distance[0] must be (near, far) with 0 <= near <= far <= 1e+06 "
+        "um, got (-5.0, 10.0)",
+    ),
+    (
+        lambda: _cable.density(FLAT, [(0.0, 1e7)]),
+        ValueError,
+        "distance[0] must be (near, far) with 0 <= near <= far <= 1e+06",
+    ),
+    (
+        lambda: _cable.density({**DECAY, "length": -0.01}, TWO),
+        ValueError,
+        "the rule gives compartment 1 a density of inf: it must be",
+    ),
+    (
+        lambda: _cable.density({**DECAY, "length": 1e308}, TWO),
+        ValueError,
+        "rule: length must not be 0: from 0.001 to 1e+06 um, above or "
+        "below 0, got 1e+308",
+    ),
+    (
+        lambda: _cable.density({**STEP, "at": -1e20}, TWO),
+        ValueError,
+        "rule: at must be from 0 to 1e+06, got -1e+20",
+    ),
+    (
+        lambda: _cable.density({"rule": "constant", "gbar": 1e308}, TWO),
+        ValueError,
+        "rule: gbar must be from -1000 to 1000, got 1e+308",
+    ),
+    (
+        lambda: _cable.density({"rule": "line", "gbar": 1, "slope": 1e9}, TWO),
+        ValueError,
+        "rule: slope must be from -1000 to 1000, got 1000000000.0",
+    ),
+    (lambda: _cable.split([]), ValueError, "sections must be a list of dicts"),
+    (
+        lambda: _cable.split([{**SOMA, "at": 1}]),
+        ValueError,
+        'sections[1]: the first section, and no other, is the "soma", '
+        "with nseg 1, no parent and no at",
+    ),
+    (
+        lambda: _cable.split([SOMA, {**BRANCH, "role": "banana"}]),
+        ValueError,
+        'sections[2]: role must be "soma", "dendrite" or "axon", got '
+        "'banana'",
+    ),
+    (
+        lambda: _cable.split([SOMA, {**BRANCH, "role": 123}]),
+        ValueError,
+        'sections[2]: role must be "soma", "dendrite" or "axon", got 123',
+    ),
+    (
+        lambda: _cable.split([SOMA, {**BRANCH, "L": 1e6}]),
+        ValueError,
+        "sections[2]: its far end is more than 1e+06 um from the soma",
+    ),
+    (
+        lambda: _cable.cylinders(
+            cell(9, site={"at": 2})[0],
+            Ra=[150.0] * 9 + [1e-318] + [150.0] * 8,  # the branch's first
+            cm=CM,
+            gbar_lk=GM,
+        ),
+        ValueError,
+        "g_ax",
+    ),
+]
+
+
+@pytest.mark.filterwarnings("ignore:Ra of part")
+@pytest.mark.parametrize("case", range(len(REVIEWED)))
+def test_what_the_review_found_is_refused_by_name(case):
+    call, kind, said = REVIEWED[case]
+    with pytest.raises(kind, match=re.escape(said)):
+        call()
