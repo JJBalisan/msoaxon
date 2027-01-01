@@ -354,3 +354,60 @@ def test_a_cell_without_dendrites_refuses_the_dendrite_scales(name, morph):
     assert multi.compartments(morph, "dendrite").size == 0
     text = refusal(lambda: multi.membrane(-68.0, morph=morph, **{name: 2.0}))
     assert text.startswith(f"{name} needs a morphology with dendrites")
+
+
+# --- review p609: widths that no run of the default layout has ---------------
+
+# a whole run has 7, 8 or 9 numbers for each compartment (the M current
+# and the slow h gate add one each): of 45 compartments and more, it has
+# 7 n, 8 n or 9 n columns with n >= 45
+
+
+@pytest.mark.parametrize("columns", [320, 324, 328, 352, 369, 396])
+def test_spiking_refuses_a_width_that_only_a_shorter_cell_has(columns):
+    # 320 = 8 * 40 and 352 = 8 * 44: a cell of 40 or 44 with the M current
+    text = refusal(
+        lambda: spiking.spiking(np.zeros((4, columns)), 10.0, "multi")
+    )
+    assert text.startswith(f"x has {columns} columns, which is no run of")
+
+
+@pytest.mark.parametrize("columns", [45, 315, 322, 360, 385, 405, 440, 495])
+def test_spiking_takes_each_width_of_45_compartments_and_more(columns):
+    x = np.zeros((4, columns))
+    assert spiking.spiking(x, 10.0, "multi").shape == (4, 45)
+
+
+def test_a_run_of_forty_compartments_with_the_m_current_is_refused():
+    morph = renumbered(np.r_[0:3, np.tile([3, 4], 18), 3])
+    assert morph.n == 40
+    cell = Multi(node=3, morph=morph, membrane={"soma_m_density": 0.05})
+    _, x = msoaxon.run(cell, *STEP)
+    assert x.shape[1] == 320
+    assert refusal(lambda: spiking.spiking(x, 10.0, "multi")).startswith(
+        "x has 320 columns, which is no run of the default layout"
+    )
+
+
+FIVE_RUN = msoaxon.run(Multi(node=3, morph=renumbered(np.arange(5))), *STEP)
+
+
+@pytest.mark.parametrize("kind", MULTI_GRAPHS)
+def test_graphing_refuses_a_run_of_a_cell_of_five_compartments(kind):
+    # 35 columns: 5 voltages and 30 gates, which were drawn as voltages
+    t, y = FIVE_RUN
+    assert y.shape[1] == 35
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    text = refusal(
+        lambda: plotting.graphing({**GRAPH, "Type": kind}, t, y, t2, x, t2, x)
+    )
+    assert text.startswith("y has 35 columns, which is no run of the default")
+
+
+@pytest.mark.parametrize("kind", MULTI_GRAPHS)
+def test_the_event_window_refuses_a_run_of_five_compartments(kind):
+    t, y = FIVE_RUN
+    t2, x = msoaxon.run(msoaxon.Two(node=3), *STEP)
+    graph = {**GRAPH, "Type": kind}
+    text = refusal(lambda: plotting.graph_window(graph, t, y, t2, x, "event"))
+    assert text.startswith("y has 35 columns, which is no run of the default")
