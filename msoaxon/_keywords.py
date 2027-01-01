@@ -77,16 +77,20 @@ def describe(name: str, valid: Iterable[str]) -> str:
 
 # What a function takes through its **, where that is known before the
 # call: the function -> (every keyword it takes, in the order an error
-# lists them; names that something else refuses, in its own words). The
-# modules that define such functions fill it, once, as they are imported.
-_THROUGH: dict[Any, tuple[list[str], tuple[str, ...]]] = {}
+# lists them; names that something else refuses, in its own words; the
+# function's name in an error). The modules that define such functions
+# fill it, once, as they are imported.
+_THROUGH: dict[Any, tuple[list[str], tuple[str, ...], str]] = {}
 
 
 def through(
-    fn: Callable[..., Any], names: list[str], elsewhere: Iterable[str] = ()
+    fn: Callable[..., Any],
+    names: list[str],
+    elsewhere: Iterable[str] = (),
+    name: str | None = None,
 ) -> None:
     """Notes what fn, which has a **, takes by keyword (for unknown)."""
-    _THROUGH[fn] = (list(names), tuple(elsewhere))
+    _THROUGH[fn] = (list(names), tuple(elsewhere), name or fn.__name__)
 
 
 def unknown(
@@ -106,12 +110,12 @@ def unknown(
         here (a ** that is not noted, a key that is no plain str).
     """
     names = _checks.taken(fn)
-    listed = None
+    listed = name = None
     if names is None:
         noted = _THROUGH.get(fn) if type(fn) is types.FunctionType else None
         if noted is None:
             return None
-        listed = noted[0]
+        listed, name = noted[0], noted[2]
         names = frozenset((*listed, *noted[1]))
     found = _checks.refused(given, names)
     if found is None:
@@ -119,7 +123,8 @@ def unknown(
     if listed is None:
         listed = keywords(fn)
     return TypeError(
-        f"{fn.__name__}() got an unexpected keyword argument {found!r}. "
+        f"{name or fn.__name__}() got an unexpected keyword argument "
+        f"{found!r}. "
         f"{describe(found, listed)}"
     )
 

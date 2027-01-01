@@ -161,7 +161,7 @@ def test_batch_gives_the_row_the_error_where_the_cell_decides():
     rows = msoaxon.batch(
         msoaxon.run, [Two(), Multi()], workers=1, **STEP, r1=8.5
     )
-    assert "error" not in rows[0]
+    assert rows[0]["error"] is None
     assert rows[1]["error"].startswith(
         "TypeError: msoaxon.run() got an unexpected keyword argument 'r1'"
     )

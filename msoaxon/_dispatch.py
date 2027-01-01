@@ -8,6 +8,7 @@ stand-in in its place).
 
 import contextvars
 import dataclasses
+import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -499,6 +500,41 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> None:
             )
 
 
+# what a run can take by keyword, whatever the cell: the keywords of the
+# two models and what _simulate gives them. Not a search's own _until
+# (Stretch), which comes through response(), nor _simulate's model.
+_RUN_TAKES = frozenset(
+    name
+    for fn in (two.two_cpt, multi.mso_axon, _simulate)
+    for name, p in inspect.signature(fn).parameters.items()
+    if p.kind is not p.VAR_KEYWORD
+) - {"_until", "model"}
+
+
+def _no_run_takes(cell: object, kw: dict[str, Any]) -> None:
+    """Raises for the first keyword of a run that neither model takes.
+
+    Before the run: the model would refuse it at its own call, after the
+    stimulus was made. For a Multi or a Two, or a cell of a class derived
+    from one, with the keywords its model takes (_unknown_keyword); a key
+    that is no plain str ends the pass, and is Python's to refuse.
+
+    Raises:
+        TypeError: Naming the keyword.
+    """
+    for name in kw:
+        if type(name) is not str:
+            return
+        if name in _RUN_TAKES:
+            continue
+        text = f"() got an unexpected keyword argument {name!r}"
+        if name[:1] != "_" and _checks.is_a(cell, models.Two):
+            _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+        if name[:1] != "_" and _checks.is_a(cell, models.Multi):
+            _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
+        raise TypeError(f"run{text}")
+
+
 def run(
     cell: models.Cell,
     stim: str,
@@ -591,16 +627,7 @@ def run(
     )
     if kw:
         _cells_own(cell, kw)
-        for name in ("_until", "model"):
-            # a search's own (Stretch), through response(), and _simulate's
-            if name not in kw:
-                continue
-            text = f"() got an unexpected keyword argument {name!r}"
-            if name == "model" and _checks.is_a(cell, models.Two):
-                _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
-            if name == "model" and _checks.is_a(cell, models.Multi):
-                _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
-            raise TypeError(f"run{text}")
+        _no_run_takes(cell, kw)
     # here, and not only in the model: that calls itself two_cpt
     _checks.plain_arguments(
         _RUN_NUMBERS,
@@ -1417,5 +1444,24 @@ def named(
         )
     return f"{function}({config}){note}: {error}"
 
+
+# for batch: a keyword that no run takes is refused before the first row.
+# One that only the other model takes is the row's error: the cell decides.
+_keywords.through(
+    run,
+    list(
+        dict.fromkeys(
+            name
+            for fn, skip in (
+                (run, ()),
+                (two.two_cpt, _NOT_KEYWORDS),
+                (multi.mso_axon, _NOT_KEYWORDS),
+            )
+            for name in _keywords.keywords(fn, skip)
+        )
+    ),
+    _RUN_TAKES,
+    "msoaxon.run",
+)
 
 _namespaces.register(__name__)
