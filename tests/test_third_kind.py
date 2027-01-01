@@ -345,8 +345,10 @@ def test_a_cell_that_is_no_two_is_read_once_to_say_so():
                 reads.append(name)
             return super().__getattribute__(name)
 
+    cell = Tracked()
+    reads.clear()  # what making it read is not the call's
     with pytest.raises(TypeError, match="^calibrated_gna2 needs a Two, got"):
-        coincidence.calibrated_gna2(Tracked(), 30.0)
+        coincidence.calibrated_gna2(cell, 30.0)
     assert sorted(reads) == fields  # each once, for the message
 
 
