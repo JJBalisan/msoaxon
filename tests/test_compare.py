@@ -174,6 +174,22 @@ def test_one_model_that_fails_does_not_lose_the_others(table):
             assert row.value is None and "Error" in row.reason
 
 
+def test_a_search_s_error_names_the_search_s_call():
+    """A cell that fires with no input: the call to paste is the search's."""
+    early = msoaxon.Multi(v0=-63.0, node=10, model_type="active-sodium")
+    with pytest.raises(msoaxon.FiresWithoutInputError) as raised:
+        somatic.rheobase_current(early)
+    only = comparison.Protocol(spike_rules=("paper",))
+    got = msoaxon.compare({"early": early}, only)
+    threshold = got.row("early", "threshold_pa", "paper")
+    assert threshold.value is None
+    first = str(raised.value).splitlines()[0]
+    assert threshold.reason == f"FiresWithoutInputError: {first}"
+    assert "somatic.rheobase_current(Multi(v0=-63.0" in threshold.reason
+    window = got.row("early", "window_ms", "paper")
+    assert "coincidence.coincidence_window(Multi(v0=-63.0" in window.reason
+
+
 def test_each_model_may_have_its_paper_s_own_inputs():
     own = {
         "multi": comparison.Protocol(name="of multi", margin=0.1),
