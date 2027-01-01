@@ -147,6 +147,15 @@ def test_the_axon_s_h_curve_is_for_the_axon_whatever_its_length(morph):
         assert a[number - 1] == soma, number
 
 
+def test_the_last_node_of_a_cell_with_a_hillock_has_the_axon_s_curve():
+    # with_axon(ais_start > 0) has 46 compartments. Before #648 its last
+    # node had the soma's curve, 0.2244 at rest: the owner took the fix.
+    a = h_gate(HILLOCK)
+    # the curve (-95, 9) at the axon's rest, -68 mV: 1 / (1 + e^3)
+    assert a[45] == a[1] == pytest.approx(1 / (1 + np.exp(3.0)), abs=1e-12)
+    assert a[0] == pytest.approx(0.22443599, abs=1e-8)
+
+
 @pytest.mark.parametrize("morph", [SHORT, LONG, HILLOCK])
 def test_a_run_holds_each_compartment_at_the_rest_of_its_own_curve(morph):
     # the equations take the axon's curve for the same compartments as the
