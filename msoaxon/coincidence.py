@@ -4270,12 +4270,14 @@ def calibrated_gna2(
             gives the target starts "no gNa2 in".
         TypeError: If cell is not a models.Two.
     """
-    kind = models._class_kind(cell)
-    if kind is None:
-        raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
-    reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
-    if reason is not None:
-        raise TypeError(reason)
+    if not isinstance(cell, models.Two):
+        # a cell of another kind says why, unless it has a gNa2 too
+        kind = models._class_kind(cell)
+        reason = f"calibrated_gna2 needs a Two, got {cell!r}"
+        if kind is not None:
+            reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
+        if reason is not None:
+            raise TypeError(reason)
     return _calibrate_gna2(
         target,
         models._enter(
