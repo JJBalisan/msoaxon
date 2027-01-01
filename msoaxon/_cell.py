@@ -10,7 +10,6 @@ where the quantity is the same: L and diam [um], nseg, Ra [Ohm cm], cm
 import copy
 import dataclasses
 import functools
-import importlib.util
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -23,6 +22,7 @@ from msoaxon import (
     _checks,
     _common,
     _general,
+    channels,
 )
 
 _SECTION = frozenset(("L", "diam", "nseg", "role", "parent", "at"))
@@ -120,12 +120,13 @@ def _file(where: str, channel: Any) -> _channel_file.Channel:
             f"{where}: channel must be the name of one of msoaxon's "
             f"channels or a loaded channel file, got {channel!r}"
         )
-    if importlib.util.find_spec("msoaxon.channels") is None:
+    if channel not in channels.names():
         raise ValueError(
-            f"{where}: channel {channel!r}: this version of msoaxon has "
-            "no channel files of its own. Give a loaded channel file"
+            f"{where}: msoaxon ships no channel {channel!r}: it has "
+            f"{', '.join(channels.names())}. Your own file: "
+            "msoaxon.channels.load(path)"
         )
-    return importlib.import_module("msoaxon.channels").get(channel)
+    return channels.get(channel)
 
 
 def _placed(
@@ -280,7 +281,9 @@ class Cell:
             compartment.
         v0: The voltage every compartment starts at [mV], from -150 to
             50. The gates start at their steady state there.
-        channels: A list of dicts. channel: a loaded channel file.
+        channels: A list of dicts. channel: the name of a channel that
+            msoaxon ships (msoaxon.channels.names()), or a file of your
+            own, loaded with msoaxon.channels.load().
             version: one of the file's versions; left out, its default.
             gbar: the density [S/cm^2]: one number, one for each
             compartment, or a rule of the distance from the soma, such

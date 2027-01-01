@@ -30,6 +30,7 @@ from scipy import sparse
 
 from msoaxon import (
     _batch,
+    _channel_file,
     _checks,
     _fast,
     _namespaces,
@@ -169,11 +170,12 @@ def _pack(value: Any, name: str = "") -> Any:  # noqa: PLR0911, PLR0912
         order = "F" if array and flags.fnc else "C"
         bits = (_sha if name else bytes.hex)(value.tobytes(order))
         return ["array" if array else "scalar", code, value.shape, order, bits]
-    if kind is dict:
+    fixed = kind is _channel_file.Fixed  # a mapping of a channel file
+    if kind is dict or fixed:
         pairs = []
         for k, v in value.items():  # the key first: then its text is safe
             pairs.append([_pack(k, name), _pack(v, name and f"{name}[{k!r}]")])
-        return ["dict", pairs]
+        return ["Fixed" if fixed else "dict", pairs]
     items = None
     if kind is tuple or kind is list:
         title, items = kind.__name__, value
@@ -229,8 +231,9 @@ def _unpack(value: Any) -> Any:  # noqa: PLR0911
             return complex(*struct.unpack(">dd", bytes.fromhex(bits)))
         case ["tuple" | "list" as kind, list(items)]:
             return (tuple if kind == "tuple" else list)(map(_unpack, items))
-        case ["dict", list(items)]:
-            return {_unpack(k): _unpack(v) for k, v in items}
+        case ["dict" | "Fixed" as kind, list(items)]:
+            made = {_unpack(k): _unpack(v) for k, v in items}
+            return made if kind == "dict" else _channel_file.Fixed(made)
         case ["csc_array", list(items)]:
             data, indices, indptr, shape = map(_unpack, items)
             return sparse.csc_array((data, indices, indptr), shape=shape)
