@@ -7,12 +7,13 @@ and the integral of dx / (pi r^2) along it is H / (pi r0 r1).
 """
 
 import math
+import re
 
 import numpy as np
 import pytest
 import test_cable
 
-from msoaxon import _cable, _swc, multi
+from msoaxon import _cable, _general, _swc, multi
 
 SOMA = "1 1 0 0 0 1 -1\n"
 
@@ -139,3 +140,121 @@ def test_a_cylinder_of_points_is_the_cylinder_of_split_and_of_theory(tmp_path):
     x = test_cable.LEN / 2 / test_cable.length_constant(d)
     theory = 1.0 / (2.0 * test_cable.endless(d) * math.tanh(x))
     assert found[0] == pytest.approx(theory, rel=2e-5)
+
+
+REFUSED = {
+    "no point": ("# only a comment\n", "the file has no point, so no soma"),
+    "no soma": (
+        "# c\n1 3 0 0 0 1 -1\n",
+        "line 2: the first point must be of the soma (type 1) with the",
+    ),
+    "no root": (
+        "1 1 0 0 0 1 0\n",
+        "line 1: the first point must be of the soma (type 1) with the",
+    ),
+    "two trees": (
+        SOMA + "2 3 5 0 0 1 -1\n",
+        "line 2: a second tree begins here (parent -1); a file holds one cell",
+    ),
+    "a parent that comes later": (
+        SOMA + "2 3 1 0 0 1 3\n3 3 2 0 0 1 1\n",
+        "line 2: the parent 3 of point 2 is on no earlier line: it is",
+    ),
+    "a parent that is missing": (
+        SOMA + "\n2 3 1 0 0 1 9\n",
+        "line 3: the parent 9 of point 2 is on no earlier line: it is missing",
+    ),
+    "a cycle of one": (
+        SOMA + "2 3 1 0 0 1 2\n",
+        "line 2: point 2 is its own parent",
+    ),
+    "a cycle of two": (
+        SOMA + "2 3 1 0 0 1 3\n3 3 2 0 0 1 2\n",
+        "line 2: the parent 3 of point 2 is on no earlier line",
+    ),
+    "a radius of 0": (
+        SOMA + "2 3 1 0 0 0.0 1\n",
+        "line 2: the radius must be finite and above 0, got 0.0",
+    ),
+    "a radius below 0": (
+        SOMA + "2 3 1 0 0 -1 1\n",
+        "line 2: the radius must be finite and above 0, got -1.0",
+    ),
+    "a radius that is not finite": (
+        SOMA + "2 3 1 0 0 1e999 1\n",
+        "line 2: the radius must be finite and above 0, got inf",
+    ),
+    "a radius nan": (
+        SOMA + "2 3 1 0 0 nan 1\n",
+        "line 2: radius must be a number, got 'nan'",
+    ),
+    "a place that is not finite": (
+        SOMA + "2 3 1 -1e999 0 1 1\n",
+        "line 2: x, y and z must be finite",
+    ),
+    "six columns": (
+        SOMA + "2 3 1 0 0 1\n",
+        "line 2 has 6 columns; a point has 7: id, type, x, y, z, radius,",
+    ),
+    "eight columns": (
+        "1 1 0 0 0 1 -1 0\n",
+        "line 1 has 8 columns; a point has 7",
+    ),
+    "text": (
+        SOMA + "2 3 1 zero 0 1 1\n",
+        "line 2: y must be a number, got 'zero'",
+    ),
+    "an underscore": (
+        SOMA + "2 3 1_0 0 0 1 1\n",
+        "line 2: x must be a number, got '1_0'",
+    ),
+    "an id that is no whole number": (
+        SOMA + "2.0 3 1 0 0 1 1\n",
+        "line 2: id must be a whole number, got '2.0'",
+    ),
+    "an id of 5000 digits": (
+        "9" * 5000 + " 1 0 0 0 1 -1\n",
+        "line 1: id must be a whole number, got '" + "9" * 30 + "'",
+    ),
+    "a type that is undefined": (
+        SOMA + "2 0 1 0 0 1 1\n",
+        "line 2: type 0 is not read; 1 is the soma, 2 an axon, 3 and 4 a",
+    ),
+    "a custom type": (SOMA + "2 7 1 0 0 1 1\n", "line 2: type 7 is not read"),
+    "an id twice": (
+        SOMA + "2 3 1 0 0 1 1\n2 3 2 0 0 1 1\n",
+        "line 3: a second point with the id 2",
+    ),
+    "a soma on a dendrite": (
+        SOMA + "2 3 1 0 0 1 1\n3 1 2 0 0 1 2\n",
+        "line 3: a point of the soma must hang on the soma",
+    ),
+    "a piece without a length": (
+        SOMA + "2 3 1 0 0 1 1\n3 3 1 0 0 2 2\n",
+        "line 3: point 3 is at the place of its parent: a piece needs a",
+    ),
+    "not UTF-8": (
+        b"# caf\xc3\xa9\n" + SOMA.encode() + b"2 3 \xff 0 0 1 1\n",
+        "line 3 is not UTF-8 text",
+    ),
+    "UTF-16": (SOMA.encode("utf-16"), "line 1 is not UTF-8 text"),
+}
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_a_file_that_is_not_as_described_is_refused_by_its_line(tmp_path, case):
+    text, message = REFUSED[case]
+    with pytest.raises(ValueError, match=re.escape(message)):
+        _swc.read(swc(tmp_path, text))
+
+
+def test_a_file_above_the_bounds_is_refused(tmp_path, monkeypatch):
+    assert _swc.MAX_POINTS == _general.MAX_COMPARTMENTS
+    assert _swc.MAX_BYTES == 64 * 2**20
+    path = swc(tmp_path, SOMA + run([1.0, 2.0, 3.0], [1.0] * 3))
+    monkeypatch.setattr(_swc, "MAX_POINTS", 3)
+    with pytest.raises(ValueError, match="line 4: more than 3 points"):
+        _swc.read(path)
+    monkeypatch.setattr(_swc, "MAX_BYTES", path.stat().st_size - 1)
+    with pytest.raises(ValueError, match="the file is larger than 68 bytes"):
+        _swc.read(path)
