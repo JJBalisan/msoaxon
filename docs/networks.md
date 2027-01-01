@@ -6,9 +6,11 @@ their input.
 
 ## Spike times and their files
 
-A spike is counted when the axon rises 10 mV above the soma. That is the
-rule of every search in msoaxon. `trains.crossing_times` gives the time of
-each such crossing in a finished run. The time is read between the solver's
+In a `Multi` and a `Two`, a spike is counted when the axon rises 10 mV
+above the soma. That is the rule of every search on these two models.
+`trains.crossing_times` gives the time of each such crossing in a finished
+run. It reads this rule only: for a `Cell`, see
+[The spikes of a Cell](#the-spikes-of-a-cell) below. The time is read between the solver's
 samples, on a smooth curve through them, so it does not depend on where the
 steps fall. With a solver tolerance 10 times tighter, a time moved by less
 than 1 µs in every case that was tried. For inputs well above threshold it
@@ -80,11 +82,66 @@ starts with `=`, `+`, `-` or `@` as a formula. msoaxon does not change such
 a name. Take care before you open a CSV file from someone else in a
 spreadsheet.
 
+### The spikes of a Cell
+
+A [`Cell`](general-cell.md) has another rule: a spike is its `node` rising
+23.5 mV above the voltage it had at the start of the run.
+`trains.crossing_times` always compares a compartment with the soma, so
+on a run of a `Cell` it does not give the cell's spikes. Give it the
+node's voltage beside the node's voltage at the start, in the soma's
+place:
+
+```python
+import numpy as np
+
+import msoaxon
+from msoaxon import Cell, trains
+
+cell = Cell(
+    sections=[
+        {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1},
+        {"role": "axon", "L": 30.0, "diam": 1.0, "nseg": 3, "parent": 1},
+    ],
+    Ra=150.0,
+    cm=1.0,
+    g_pas=5e-5,
+    e_pas=-68.0,
+    v0=-68.0,
+    channels=[
+        {"channel": "na", "gbar": 0.4, "role": "axon"},
+        {"channel": "na", "gbar": 0.02, "role": "soma"},
+        {"channel": "klt", "gbar": 0.015},
+    ],
+    ena=69.0,
+    ek=-90.0,
+    node=4,
+    hold="offset",
+)
+syn = msoaxon.SynParams(
+    t_end=20.0,
+    events=(msoaxon.Event(t=5.0, g=20.0), msoaxon.Event(t=12.0, g=20.0)),
+)
+t, x = msoaxon.run(cell, "Events", 0, 0, 1.0, 20, syn=syn)
+
+own = x[:, cell.node - 1]  # the voltage of the cell's node
+rise = np.column_stack([np.full_like(own, own[0]), own])
+times = trains.crossing_times(t, rise, site=2, criterion=23.5)
+print([round(s, 3) for s in times])
+```
+
+```text
+[5.243, 12.314]
+```
+
+The last three lines before the `print` are the reading. They work for a
+cell of one compartment too. A `Chain` and a `Population` read a `Cell`
+in this way themselves, so their trains need no such step.
+
 ## A chain of cells
 
 A `Chain` runs cells that drive each other in one direction. Its members
-have names. A member is a cell (`Multi` or `Two`) or an input fibre: a
-`Train` with fixed spike times. A `Link` joins two members. Each spike of
+have names. A member is a cell (`Multi`, `Two` or `Cell`) or an input
+fibre: a `Train` with fixed spike times. A `Link` joins two members. Each spike of
 its source gives its target one synaptic event:
 
 - `delay` ms after the spike,
@@ -131,8 +188,9 @@ What to know:
   plan of this work, no published evidence of functional synapses from one
   mature MSO cell to another was found. That was a study of published
   models, not a survey of the anatomy. msoaxon takes such a link only with
-  `hypothesis=True`, and `chain.hypotheses` lists these links. A link from
-  a fibre needs no mark.
+  `hypothesis=True`, and `chain.hypotheses` lists these links. That holds
+  for a `Cell` too: msoaxon does not know which neuron it stands for. A
+  link from a fibre needs no mark.
 - **Loops are refused.** A chain goes one way. A link back to an earlier
   cell is an error.
 - **A link is excitatory unless you say otherwise.** Its event has the
@@ -156,8 +214,9 @@ What to know:
   `synaptic.ipsg`. They were measured in slices:
   [Inhibition](events.md#inhibition-the-ipsg-and-dt_inh) says by whom and
   what is not known.
-- **A cell's spikes are read at its `node`**, by the rule of the section
-  above.
+- **A cell's spikes are read at its `node`**, by the cell's own rule: for
+  a `Multi` and a `Two` the rule of the section above, for a `Cell` its
+  node 23.5 mV above its start.
 - **Units are yours to check.** Times and `delay` are in ms, `strength` in
   nS, the criterion in mV. msoaxon does not judge whether a number is
   plausible. It warns once in a run (`msoaxon.StimulusWarning`) if a link

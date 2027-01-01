@@ -138,8 +138,9 @@ def batch(
 ) -> list[dict[str, Any]]:
     """Computes `quantity(cell, **kw)` for each cell: one row per cell.
 
-    Row i holds "model" ("multi" or "two"), the cell's fields (v0, node,
-    model_type, ..., tol), "seed", the result's fields (a NamedTuple's
+    Row i holds "model" ("multi", "two", or "general" for a msoaxon.Cell),
+    the cell's fields (v0, node, model_type, ..., tol; for a Cell its own:
+    sections, Ra, ..., hold), "seed", the result's fields (a NamedTuple's
     `_asdict()`, an initiation.Fractions too; any other result, a float, is
     under "value") and "error": None, or
     "<ExceptionType>: <message>" when the run raised, in which case the
@@ -158,8 +159,8 @@ def batch(
         quantity: A new-API entry point taking the cell first, e.g.
             somatic.rheobase_current; a module-level function when the
             cells run in worker processes.
-        cells: The models.Multi or models.Two cells: a list, or anything a
-            for loop reads (a generator too).
+        cells: The cells, each a Multi, a Two or a msoaxon.Cell: a list,
+            or anything a for loop reads (a generator too).
         seed: The base seed rows' seeds are spawned from.
         workers: Without an executor, the size of a pool made for this
             call: a whole number of at least 1 (2.0 is 2), or None
@@ -173,8 +174,8 @@ def batch(
         The rows, in the order of cells.
 
     Raises:
-        TypeError: If a cell is neither a Multi nor a Two, or quantity does
-            not take the cell and kw.
+        TypeError: If a cell is no Multi, Two or msoaxon.Cell, or quantity
+            does not take the cell and kw.
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     cells, seed, seeded = checked("batch", quantity, cells, seed, workers, kw)

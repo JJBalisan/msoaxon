@@ -7,7 +7,8 @@ measure". The package re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
-for a 45-compartment cell started away from its rest, and StimulusWarning, for
+for a 45-compartment cell or a Cell started away from its rest, and
+StimulusWarning, for
 a stimulus that gives no input or another than its arguments say, and
 SearchLimitWarning, for a threshold search with ceiling=inf that ended where
 the solver failed, and ShortLeadWarning, for initiation.initiation_fractions

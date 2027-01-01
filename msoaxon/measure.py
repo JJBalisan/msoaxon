@@ -187,8 +187,8 @@ def passive_response(
     Multi 10 times as long.
 
     Args:
-        cell: The model (models.Multi or models.Two). For a Two, the node
-            is the compartment it stands for.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. For a Two,
+            the node is the compartment it stands for.
         amp: The step's amplitude [pA], nonzero and finite. The result
             holds for small amplitudes only; no upper limit is checked.
         n_grid: Points of the analysis grid, at least MIN_GRID (400: a
@@ -416,8 +416,8 @@ def train_resistance(
     Four runs.
 
     Args:
-        cell: The model (models.Multi or models.Two). For a Two, the node
-            is the compartment it stands for.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell. For a Two,
+            the node is the compartment it stands for.
         freq: The train's pulses per second [Hz].
         n: The number of pulses.
         amp: Each pulse's peak current [pA].

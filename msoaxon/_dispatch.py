@@ -558,7 +558,7 @@ def run(
     The new API's msoaxon.run.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         stim: The stimulus name (see mso_axon).
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
