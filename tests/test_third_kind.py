@@ -80,7 +80,9 @@ def same(a, b):
 
 def test_the_package_does_not_know_the_kind():
     assert "wrapped" not in models._KINDS
-    with pytest.raises(TypeError, match="cell must be a Multi or a Two"):
+    with pytest.raises(
+        TypeError, match="cell must be a Multi, a Two or a Cell"
+    ):
         msoaxon.run(Wrapped(), *STEP)
 
 

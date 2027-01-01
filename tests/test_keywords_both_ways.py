@@ -136,7 +136,9 @@ def test_a_syn_among_the_model_keywords_is_the_runs(syn):
 
 def test_a_bad_cell_is_named_before_the_environment(monkeypatch):
     monkeypatch.setenv(_checks.MODE_ENV, "exact")
-    with pytest.raises(TypeError, match="cell must be a Multi or a Two"):
+    with pytest.raises(
+        TypeError, match="cell must be a Multi, a Two or a Cell"
+    ):
         _dispatch.run(None, "step", 1.0, 2.0, 1.0, 3.0)
     with pytest.raises(ValueError, match="MSOAXON_MODE=exact"):
         _dispatch.run(models.Two(), "step", 1.0, 2.0, 1.0, 3.0)
