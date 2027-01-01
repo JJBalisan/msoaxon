@@ -12,6 +12,7 @@ import math
 import numpy as np
 import pytest
 
+import msoaxon
 from msoaxon import Multi, _bisect, _solve, coincidence, somatic
 
 pytestmark = pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
@@ -68,3 +69,11 @@ def test_the_compartment_that_is_named_reached_the_level():
     spike = [-68.0, -60.0, 20.0, -65.0]
     found = _solve.start_up_spike((t, np.array([low, spike])), 2)
     assert found.compartment == 2 and found.rise == 88.0
+
+
+def test_the_message_names_the_three_conditions():
+    with pytest.raises(msoaxon.FiresWithoutInputError) as refused:
+        coincidence.coincident_threshold(Multi(v0=-62.63), 0.0)
+    text = str(refused.value)
+    for part in ("30 mV", "100 mV/ms", "-30 mV"):
+        assert part in text

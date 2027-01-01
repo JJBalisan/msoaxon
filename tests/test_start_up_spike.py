@@ -860,7 +860,8 @@ def test_the_error_gives_what_was_measured_and_the_rule():
         "compartment 45 has already spiked. At t = 0.395 ms it stood 111.4 mV "
         "above its own starting voltage, and it rose by up to 1907 mV/ms (a "
         "spike here is a rise of at least 30 mV with an upstroke of at least "
-        "100 mV/ms, whatever the search's criterion), so there is no smallest "
-        "input that fires. v0 is not a resting potential of this cell, or the "
-        "cell is spontaneously active. " + _bisect.REST_HINT
+        "100 mV/ms that reaches -30 mV or more, whatever the search's "
+        "criterion), so there is no smallest input that fires. v0 is not a "
+        "resting potential of this cell, or the cell is spontaneously active. "
+        + _bisect.REST_HINT
     )

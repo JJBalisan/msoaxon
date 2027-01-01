@@ -660,8 +660,10 @@ def check_quiet_prefix(
         f"stood {rise:.4g} mV above its own starting voltage, and it rose "
         f"by up to {upstroke:.4g} mV/ms (a spike here is a rise of at least "
         f"{START_UP_RISE:g} mV with an upstroke of at least "
-        f"{START_UP_UPSTROKE:g} mV/ms, whatever the search's criterion), so "
-        "there is no smallest input that fires. v0 is not a resting "
+        f"{START_UP_UPSTROKE:g} mV/ms that reaches "
+        f"{START_UP_LEVEL:g} mV or more, "
+        "whatever the search's criterion), so there is no smallest input "
+        "that fires. v0 is not a resting "
         "potential of this cell, or the cell is spontaneously active. "
         + REST_HINT
     )
