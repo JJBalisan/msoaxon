@@ -375,3 +375,19 @@ def test_a_tasks_own_broken_pool_error_is_not_blamed_on_the_script():
     with pytest.raises(BrokenProcessPool, match="upstream worker") as e:
         _parallel.map_tasks(abs, [-1, _Lost()], workers=2)
     assert "could start" not in str(e.value)
+
+
+class _RemoteTraceback(Exception):  # noqa: N818  (the standard library's name)
+    """A class of the caller's with the name of the pool's own."""
+
+
+def test_a_cause_that_only_has_the_name_of_a_workers_error_is_not_one(
+    monkeypatch,
+):
+    def fail(*args, **kw):
+        raise BrokenProcessPool("why") from _RemoteTraceback()
+
+    with _parallel.process_pool(1) as pool:
+        monkeypatch.setattr(pool, "map", fail)
+        with pytest.raises(BrokenProcessPool, match="usual cause"):
+            _parallel.map_tasks(abs, [1, 2], executor=pool)
