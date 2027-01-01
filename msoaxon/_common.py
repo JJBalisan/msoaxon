@@ -467,6 +467,42 @@ def check_times(
             raise ValueError(f"tol must be finite, got {tol!r}")
 
 
+# The most solver steps a run may need: its t_end / max_step (#664). A run
+# keeps every step, so a max_step of 1e-9 ms filled the memory. The default
+# runs take some hundred to some thousand steps.
+MAX_STEPS = 10_000_000
+
+
+def check_steps(t_end: float, max_step: float | None) -> None:
+    """Refuses a max_step that needs more than MAX_STEPS steps (#664).
+
+    The solver takes no step longer than max_step, so a run takes at least
+    t_end / max_step of them [ms / ms], and keeps each one. A run that
+    stops on a spike may end before t_end; it is refused all the same,
+    since where it ends is not known before it runs.
+
+    Args:
+        t_end: End of the run [ms], > 0 and finite (check_times).
+        max_step: Largest solver step [ms], > 0; inf for no limit. None is
+            a Multi's default, a tenth of t_end, and never refused.
+
+    Raises:
+        ValueError: If t_end / max_step is more than MAX_STEPS. Exactly
+            MAX_STEPS is allowed.
+    """
+    if max_step is None:
+        return
+    steps = t_end / max_step
+    if steps > MAX_STEPS:
+        raise _checks.fault(
+            ValueError,
+            f"max_step={max_step!r} ms needs {steps:.3g} steps for a run of "
+            f"t_end={t_end!r} ms, more than {MAX_STEPS // 10**6} million. "
+            "Give a longer max_step or a shorter t_end",
+            "max_step",
+        )
+
+
 def input_error(
     error: Exception,
     stim_type: str,
@@ -552,8 +588,10 @@ def integrate(
         RuntimeError: The solver's failure, with the stimulus and its
             amplitude.
         ValueError: For a run too short to step in, naming t_end or
-            max_step.
+            max_step, and for a max_step that needs too many steps
+            (check_steps), before anything is solved.
     """
+    check_steps(t_end, given[2])
     try:
         return _solve.integrate(rhs, y0, t_end, *args, **kw)
     except (RuntimeError, ValueError) as error:
