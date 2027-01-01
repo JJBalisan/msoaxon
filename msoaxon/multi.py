@@ -1141,10 +1141,13 @@ def _check_dendrites(fields: dict[str, Any]) -> None:
         numbers = np.ravel(value)
         wrong = numbers[(numbers < 2) | (numbers > n)]
         if wrong.size:
+            after = f"2..{int(n)} (1-indexed)"
+            if n < 2:
+                after = "and this cell has none"
             raise _checks.fault(
                 ValueError,
                 f"{name} must hold compartments of the cell after the soma, "
-                f"2..{int(n)} (1-indexed), got {int(wrong[0])}",
+                f"{after}, got {int(wrong[0])}",
                 name,
                 "Morphology",
             )
@@ -2793,7 +2796,8 @@ def membrane(
         morph: The morphology these arrays are for (default: msoAxon.m's
             chain).
         dendrite_klt_scale: Multiplies gKLT in the dendrite compartments
-            (with_dendrites only). Mathews et al 2010 found dendritic Kv1
+            (a cell with dendrites only: with_dendrites(), or one built
+            by hand). Mathews et al 2010 found dendritic Kv1
             sharpens EPSPs.
         klt_to_leak: Replace KLT in every compartment by a leak, as the
             dynamic-clamp control of Mikiel-Hunter et al 2016: gKLT is
@@ -2845,8 +2849,8 @@ def membrane(
             is soma_na_vhalf.
         na_act_slope: The Na activation slope factor k [mV], positive
             (default: 11).
-        dendrite_kht_scale: gKHT in the dendrite compartments
-            (with_dendrites only), the same along them, as a multiple of
+        dendrite_kht_scale: gKHT in the dendrite compartments (a cell
+            with dendrites only), the same along them, as a multiple of
             the default somatic gKHT (0.1 nS/um^2). The default 0 is msoAxon.m's
             and Lehnert et al 2014's: KHT at the soma only. Nabel et al
             2019 (Front Cell Neurosci 13:38) found high-voltage-activated
@@ -2921,11 +2925,13 @@ def membrane(
             the module's V_H, also where a script has changed that.
             KHURANA_2012_H sets -38 and KHURANA_2011_H -37.
         ih_axon_curve: The h activation midpoint and slope factor [mV] of
-            the axon, compartments 2 to 45, in place of ih_vhalf and
-            ih_slope (#246; default None: the same curve). Of these only
-            the AIS (2 and 3) has h. The soma and the dendrites keep
-            ih_vhalf and ih_slope, and the time constant is the same
-            everywhere. KO_2016_H sets it.
+            the cell's axon, in place of ih_vhalf and ih_slope (#246;
+            default None: the same curve). In the default cell only the
+            AIS (2 and 3) has h. The soma and the dendrites keep ih_vhalf and
+            ih_slope, and the time constant is the same everywhere.
+            KO_2016_H sets it. The axon must be one run of numbers: a
+            cell with a dendrite numbered before the end of its axon is
+            refused.
 
     Returns:
         A Membrane: every density per compartment, final, with the leak
@@ -2937,7 +2943,9 @@ def membrane(
     Raises:
         ValueError: If rebalance_rest is not True or False, dendrite_klt_scale
             or dendrite_kht_scale is set
-            for a morphology without dendrites, klt_to_leak is not
+            for a morphology without dendrites, ih_axon_curve is set
+            for a cell with a dendrite numbered before the end of its
+            axon, klt_to_leak is not
             None, "chord" or "slope", "slope" at a v0 where KLT has no
             positive slope conductance, axon_rest is set without
             rebalance_rest or is not finite, ih_density_scale,
