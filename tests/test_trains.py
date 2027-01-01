@@ -36,7 +36,9 @@ def run(cell):
 def test_times_move_under_a_microsecond_at_a_tenth_of_the_tolerance(cls, site):
     # Measured on Windows x86-64: 1.5e-4 us (Two) and 4.1e-4 us (Multi), so
     # the limit of 1 us is more than 2000 times away. The five spikes are
-    # far from tipping too: 120 nS each, where about 48 nS fires the cell.
+    # far from tipping too: 120 nS each, where one EPSG of about 96 nS
+    # fires the cell. A cell that barely fires moves more, up to about
+    # 0.55 us (the review of 1 January 2027; docs/networks.md).
     cell = cls()
     loose = trains.crossing_times(*run(cell), site)
     tight = trains.crossing_times(*run(cls(tol=cell.tol / 10)), site)
@@ -141,10 +143,10 @@ def test_an_npz_file_without_units_is_refused(tmp_path):
 @pytest.mark.parametrize(
     ("rows", "why"),
     [
-        ("cell,MSO,nan", "from 0 to"),
-        ("cell,MSO,inf", "from 0 to"),
+        ("cell,MSO,nan", "row 2"),
+        ("cell,MSO,inf", "row 2"),
         ("cell,MSO,-1.0", "from 0 to"),
-        ("cell,MSO,2e9", "from 0 to"),
+        ("cell,MSO,2000000000.0", "from 0 to"),
         ("cell,MSO,five", "row 2"),
         ("cell,MSO,5.0,extra", "row 2 has 4 fields"),
         ("cell,MSO", "row 2 has 2 fields"),
@@ -456,9 +458,11 @@ def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch, ending):
     def full(*args, **kwargs):
         raise OSError("simulated: the disk is full")
 
+    real = csv.writer
+
     class Writer:
         def __init__(self, file, **kwargs):
-            self.rows = csv.writer(file, **kwargs)
+            self.rows = real(file, **kwargs)
 
         def writerow(self, row):
             if row[0] == "cell 2":
@@ -468,9 +472,10 @@ def test_a_save_that_fails_keeps_the_old_file(tmp_path, monkeypatch, ending):
     # a failure in the middle of the data, and one at the very end
     for target, name, fake in (
         (trains.csv, "writer", Writer),
-        (zipfile.ZipFile, "close", full),
+        (zipfile.ZipFile, "open", full),
         (os, "replace", full),
     ):
+        path.write_bytes(before)
         with monkeypatch.context() as patch:
             patch.setattr(target, name, fake)
             try:
