@@ -321,7 +321,7 @@ OFF_THE_WAY = (
 )
 
 
-def made_by_hand(order=FORWARD):
+def made_by_hand(order=FORWARD, first=6):
     """A run of BRANCHED in another order, and where its spike starts.
 
     Each site rises 0.01 or 0.02 ms after the one before it. But
@@ -336,6 +336,7 @@ def made_by_hand(order=FORWARD):
     x[:, 0] += 10.0 / (1.0 + np.exp(-(t - 2.0) / 0.3))  # the soma: slow
     starts = {1: 3.0, 2: 3.02, 4: 3.04, 6: 2.9}
     starts.update({old: 3.06 + 0.01 * (old - 8) for old in range(8, 45, 2)})
+    starts.update({6: 3.05, first: 2.9})  # `first` rises first instead
     new = {int(old): number for number, old in enumerate(order)}
     new[46] = 46  # the branch's node keeps its number in each order
     starts[46] = 3.06
@@ -382,6 +383,16 @@ def test_the_main_axon_is_read_as_if_the_branch_had_labels_of_its_own():
         (s.compartment, s.time) for s in plain
     ]
     assert {s.compartment for s in read} <= {2, 3, 5, 47}
+
+
+def test_the_sites_beyond_a_reference_past_the_fork_are_read():
+    # node 5 of the main axon (compartment 13) rises first, 0.16 ms
+    # before node 3, the reference: it is beyond the reference and in
+    # line with it, and so it is read, as on an axon with no branch
+    t, x, _ = made_by_hand(first=12)
+    spikes = initiation.spike_sites(t, x, BRANCHED, reference=9)
+    assert [s.compartment for s in spikes] == [13]
+    assert spikes[0].times[8] - spikes[0].time == pytest.approx(0.16, abs=1e-3)
 
 
 @pytest.mark.parametrize("reference", [1, 3, 5])
