@@ -199,9 +199,9 @@ What to know:
   them: the "Events" stimulus, and a chain's own events
   (`Chain(cells, links, inputs={"first": events})`). The run does not know
   that the input tired.
-- **A link does not tire.** A `Link` gives every spike the same
-  `strength`. To let a fibre tire in a chain, give its events to the cell
-  as `inputs`, and leave out the link.
+- **A link can tire too.** A `Link` of a chain takes the same `u` and
+  `recovery_ms`: see [A link that tires](#a-link-that-tires). Without
+  them a link gives every spike the same `strength`.
 - **The order of the times does not matter.** The input tires in the order
   of time. Each event keeps its place in the result.
 - **Only this one rule is here.** There is no second, slow recovery, no
@@ -303,6 +303,57 @@ What to know:
   input.
 - The start time of the events matters, as for every run: see
   [When the events start](events.md#when-the-events-start).
+
+### A link that tires
+
+A link can have
+[short-term depression](#short-term-depression-inputs-that-tire). Give it
+`u` and `recovery_ms`, the two numbers of `trains.depressing_events`. Its
+`strength` is then the peak of the rested link:
+
+```python
+from msoaxon import Two, chains, trains
+
+fibre = trains.Train("fibre", "input", [5.0, 7.5, 10.0, 12.5, 15.0, 65.0])
+link = chains.Link(
+    "fibre", "cell", delay=0.5, strength=120.0, u=0.15, recovery_ms=25.0
+)
+run = chains.Chain({"fibre": fibre, "cell": Two()}, [link]).run(70.0)["cell"]
+print([round(event.g, 1) for event in run.events])
+print([round(s, 1) for s in run.train.times_ms])
+```
+
+```text
+[120.0, 103.7, 91.2, 81.6, 74.1, 112.3]
+[5.8, 8.3, 10.9, 65.8]
+```
+
+These are the peaks of the example above, and the same four spikes, each
+0.5 ms later: the link's delay. The numbers are made up to show the call.
+
+The link's events are those of `depressing_events` for the times at which
+its spikes arrive, each spike's time plus `delay`. The same events given
+to `msoaxon.run` by hand give the same run, bit for bit.
+
+What to know:
+
+- **Both numbers or neither.** `u` and `recovery_ms` have no default. A
+  link with only one of them is refused. They are checked as
+  `depressing_events` checks them.
+- **Each link tires by itself.** A link does not tire another link. That
+  holds for two links from the same source too, also into the same cell.
+- **Every run starts rested.** The first spike that arrives has the full
+  `strength`. Nothing is kept from one `chain.run` to the next.
+- **The link tires in the order in which its spikes arrive.**
+- **A link from a cell can tire as well**, with `hypothesis=True` as for
+  every link between cells.
+- **An event that would start at the end of the run or later is left
+  out**, as for every link. It would be the last, so no other event
+  changes.
+- **Without `u` and `recovery_ms` nothing changes.** Such a chain gives the
+  bits that it gave before.
+- **A population does not take a tiring link yet.** `Population` refuses
+  one. Use a chain, or give the cell the events of `depressing_events`.
 
 ## A population of cells
 

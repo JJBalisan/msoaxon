@@ -201,3 +201,10 @@ def test_an_inhibitory_link_can_tire():
     )
     assert {e.e_rev for e in run.events} == {synaptic.IPSG_E_REV}
     assert run.events[1].g < run.events[0].g == 80.0
+
+
+def test_a_tiring_link_is_saved_and_read_as_it_is():
+    from msoaxon import _parts  # noqa: PLC0415  (only here)
+
+    for made in (tiring(), link()):
+        assert _parts._unpack(_parts._pack(made)) == made
