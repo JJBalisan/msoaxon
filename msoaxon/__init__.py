@@ -7,7 +7,8 @@ measure". The package re-exports their entry points, mso_axon and two_cpt,
 and UnstableRestWarning, the warning multi.membrane(rebalance_rest=True) and
 two_cpt issue when the rest is unstable, and ShortInputWarning, for a
 synaptic input cut short by a left-out SynParams.t_end, and NotAtRestWarning,
-for a 45-compartment cell started away from its rest, and StimulusWarning, for
+for a 45-compartment cell or a Cell started away from its rest, and
+StimulusWarning, for
 a stimulus that gives no input or another than its arguments say, and
 SearchLimitWarning, for a threshold search with ceiling=inf that ended where
 the solver failed, and ShortLeadWarning, for initiation.initiation_fractions
@@ -18,7 +19,8 @@ a scan over many cells to catch.
 It also re-exports process_pool and map_tasks, the worker-pool helpers the
 analysis scripts share, and the initiation-site readout's result types, Spike
 and Fractions (its functions are in msoaxon.initiation), the new API's model
-objects, Multi and Two (msoaxon.models), run, one model run
+objects, Multi and Two (msoaxon.models), and Cell, a cell of any shape
+with its channels from files, run, one model run
 (msoaxon._dispatch.run), and batch, which computes one quantity over many
 cells, with batch_part and join_batch, which do it in saved parts.
 
@@ -28,11 +30,15 @@ https://github.com/JJBalisan/msoaxon, in the folder docs: at the tag of a
 released version, and on the branch main for a development version.
 """
 
-from msoaxon import _watch
+from msoaxon import (
+    _general_cell,  # noqa: F401  (the kind of a Cell)
+    _watch,
+)
 
 # the package's public API: re-exported names, so `msoaxon.mso_axon` works
 from msoaxon._batch import batch
 from msoaxon._bisect import FiresWithoutInputError
+from msoaxon._cell import Cell
 from msoaxon._common import (
     NotAtRestWarning,
     SearchLimitWarning,
@@ -53,6 +59,7 @@ from msoaxon.two import two_cpt
 _watch.seal()  # what is set on a watched module from here is a change
 
 __all__ = [
+    "Cell",
     "Event",
     "FiresWithoutInputError",
     "Fractions",

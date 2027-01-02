@@ -37,16 +37,19 @@ import types
 import warnings
 from concurrent import futures
 
+import general_cells
 import numpy as np
 import pytest
 
 import msoaxon
 from msoaxon import (
     _bisect,
+    _channel_file,
     _checks,
     _common,
     _dispatch,
     _fast,
+    _general,
     _parallel,
     _solve,
     _watch,
@@ -62,6 +65,7 @@ from msoaxon import (
     spiking,
     synaptic,
     threshold,
+    trains,
     two,
 )
 
@@ -117,6 +121,8 @@ class Site:
         kind = eval(self.kind, scope)  # noqa: S307  (msoaxon's source)
         while isinstance(kind, tuple):
             kind = kind[0]
+        if kind is UnicodeDecodeError:  # it takes no text alone
+            return kind("utf-8", b"", 0, 1, text)
         return kind(text)
 
 
@@ -642,6 +648,9 @@ TOURS = {
             criterion=coincidence.Relative(0.5),
         )
     ),
+    "a general cell": lambda: _general.General(
+        general_cells.small(), general_cells.FILES
+    ),
     "the package": lambda: (
         _fast._import_ext(),
         _fast._installed("msoaxon", importlib.metadata.version),
@@ -681,6 +690,35 @@ def _parts_tour():
             msoaxon.batch_part(
                 somatic.rheobase_current, [TWO], folder, 0, 1, workers=1
             )
+
+
+def _channel_tour():
+    """Reads a channel file that is JSON and no channel."""
+    _channel_file._show(1.0)
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "channel.json")
+        path.write_text("{}", encoding="utf-8")
+        _refused(lambda: _channel_file.load(path))
+
+
+def _trains_tour():
+    """Writes a file of spike times and reads it."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "spikes.csv")
+        trains.save(path, [trains.Train("cell", "MSO", [5.0])])
+        trains.load(path)
+
+
+def _swc_tour():
+    """Makes a cell from an SWC file: a soma and one piece of an axon."""
+    msoaxon._cell.built.cache_clear()  # a cell that was built is kept
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "cell.swc")
+        rows = ("1 1 0 0 0 10 -1", "2 2 10 0 0 1 1", "3 2 60 0 0 1 2")
+        path.write_text("\n".join(rows), encoding="utf-8")
+        msoaxon.Cell.from_swc(
+            path, Ra=150.0, cm=1.0, g_pas=5e-5, e_pas=-68.0, v0=-68.0
+        )
 
 
 def _version_tour():
@@ -727,6 +765,18 @@ def _pool_tour():
         pool.submit(abs, -1).result()
 
 
+def _cell_tour():
+    msoaxon._cell.built.cache_clear()  # a cell that was built is kept
+    msoaxon.Cell(
+        sections=[{"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1}],
+        Ra=150.0,
+        cm=1.0,
+        g_pas={"rule": "constant", "gbar": 5e-5},
+        e_pas=-68.0,
+        v0=-68.0,
+    )
+
+
 TOURS |= {
     "a pool": _pool_tour,
     "a constant to send": _rebound_tour,
@@ -734,6 +784,23 @@ TOURS |= {
     "a constant set": _constant_tour,
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
+    "a channel file": _channel_tour,
+    "a file of spike times": _trains_tour,
+    # multi._doubles, which tree() and cylinders() read their numbers with
+    "a tree of cylinders": lambda: multi.tree(
+        roles=("soma", "axon"),
+        **multi.cylinders(
+            parents=[1],
+            L=[20.0, 100.0],
+            diam=[20.0, 2.0],
+            Ra=100.0,
+            cm=1.0,
+            gbar_lk=0.0002,
+        ),
+    ),
+    # _cell._dense, which names the entry that a rule is in
+    "a cell of sections": _cell_tour,
+    "a cell from an SWC file": _swc_tour,
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),

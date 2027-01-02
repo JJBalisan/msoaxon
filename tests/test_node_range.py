@@ -241,11 +241,13 @@ def test_the_last_node_is_the_one_before_the_first_dendrite():
 
 
 @pytest.mark.parametrize("numbers", [[0], [1], [9]])
-def test_a_dendrite_that_the_cell_does_not_have_leaves_its_range(numbers):
-    morph = dataclasses.replace(FIVE, medial=np.array(numbers))
-    assert msoaxon.run(Multi(node=5, morph=morph), *STEP)[1].shape[1] == 35
-    assert refusal(lambda: Multi(node=6, morph=morph)) == (
-        "node must be 1..5 (1-indexed), got 6 (node of Multi())"
+def test_a_dendrite_that_the_cell_does_not_have_is_refused(numbers):
+    # until #648 a Morphology took such a number, and its range left it out
+    assert refusal(
+        lambda: dataclasses.replace(FIVE, medial=np.array(numbers))
+    ) == (
+        "medial must hold compartments of the cell after the soma, 2..5 "
+        f"(1-indexed), got {numbers[0]} (medial of Morphology())"
     )
 
 

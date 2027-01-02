@@ -3,13 +3,16 @@
 Every function here takes the cell first: a models.Multi or models.Two,
 or the models._Resolved that msoaxon's own functions hand on. _run is the
 one run they all make (tests and scripts/benchmark_search.py put a
-stand-in in its place).
+stand-in in its place). What differs between the kinds of cell is asked
+of the cell's models._Kind, never of its class (#619).
 """
 
+import contextlib
 import contextvars
 import dataclasses
+import functools
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -87,7 +90,7 @@ def _required(value: Any, fn: str) -> Any:
 
 
 def _warn_if_proximal_ais(
-    model: str,
+    kind: models._Kind | None,
     node: int,
     mem: multi.Membrane | None,
     morph: multi.Morphology | None,
@@ -98,7 +101,7 @@ def _warn_if_proximal_ais(
     A hillock moves everything after the soma up by one, so 3 is then the
     proximal AIS, which has a much smaller spike and a higher threshold.
     """
-    if model != "multi" or node != 3:
+    if kind is None or not kind.bundles or node != 3:
         return
     shape = morph or (mem.morph if mem is not None else None)
     if shape and "hillock" in shape.labels:
@@ -116,11 +119,12 @@ def warn_again(cell: models.AnyCell, input_node: int) -> None:
     models._resolve, has warned.
     """
     model, v0, node, model_kw = models._resolve(cell)
+    kind = models._named(model)
     _warn_if_proximal_ais(
-        model, node, model_kw.get("mem"), model_kw.get("morph")
+        kind, node, model_kw.get("mem"), model_kw.get("morph")
     )
-    if model == "two":
-        two.warn_rest(v0, node, input_node, model_kw)
+    if kind is not None and kind.rest_warning is not None:
+        kind.rest_warning(v0, node, input_node, model_kw)
 
 
 def plain_tol(model: str, model_kw: dict[str, Any]) -> None:
@@ -135,9 +139,9 @@ def plain_tol(model: str, model_kw: dict[str, Any]) -> None:
         TypeError: As the model's first run raises it (only_plain).
     """
     if "tol" in model_kw:
-        fn = two.two_cpt if model == "two" else multi.mso_axon
+        fn: Any = models._by_name(model).run
         _checks.plain_arguments(
-            fn.msoaxon_numbers,  # type: ignore[attr-defined]
+            fn.msoaxon_numbers,
             (),
             {"tol": model_kw["tol"]},
         )
@@ -259,60 +263,24 @@ def _simulate(
     # a Membrane and a Morphology themselves: read once, checked (#487).
     # What is no membrane is refused by name where a Multi runs; what is
     # no morphology fails below as in 1.x, and in mso_axon by name
-    if model == "multi":
+    kind = models._named(model)
+    if kind is not None and kind.bundles:
         mem = multi._given("mem", mem)
         morph = multi._read_once(morph)
-    _warn_if_proximal_ais(model, node, mem, morph)
-    if model == "multi":
-        try:
-            return multi.mso_axon(
-                stim,
-                start,
-                stop,
-                amp,
-                node,
-                model_type,
-                t_end,
-                v0,
-                input_node,
-                syn,
-                mem=mem,
-                morph=morph,
-                input_node2=input_node2,
-                input_scaling=input_scaling,
-                **kw,
-            )
-        except TypeError as error:
-            _checks.let_handlers_pass()
-            _unknown_keyword(error, multi.mso_axon)
-            raise
-    if model != "two":
+    _warn_if_proximal_ais(kind, node, mem, morph)
+    if kind is None:
         raise ValueError(f'model must be "multi" or "two", got {model!r}')
-    given = [
-        k
-        for k, v in (
-            ("mem", mem),
-            ("morph", morph),
-            ("input_node2", input_node2),
-        )
-        if v is not None
-    ]
-    if given:
-        raise _checks.fault(
-            ValueError,
-            f"{', '.join(given)} only apply to the multi-compartment model",
-            given[0],
-        )
-    if _common.whole_input(input_scaling):
-        option = _common.INPUT_SCALING
-        raise _checks.fault(
-            ValueError,
-            f"{option}={input_scaling!r} applies to a Multi only: a Two does "
-            f"not scale its inputs by compartment area. Leave {option} out",
-            option,
-        )
+    kind = kind.of(kw)  # a Cell's own kind, for its words
+    more = kind.keywords(mem, morph, input_node2, input_scaling)
+    if input_node2 is not None:
+        # the one place that every second site of the plain pair
+        # passes, before the run: after the kind's own words for
+        # its keywords, so a Two's stay as they are
+        reason = kind.lack(models._SECOND_SITE)
+        if reason is not None:
+            raise ValueError(reason)
     try:
-        return two.two_cpt(
+        return kind.run(
             stim,
             start,
             stop,
@@ -323,11 +291,12 @@ def _simulate(
             v0,
             input_node,
             syn,
+            **more,
             **kw,
         )
     except TypeError as error:
         _checks.let_handlers_pass()
-        _unknown_keyword(error, two.two_cpt)
+        _unknown_keyword(error, kind.run)
         raise
 
 
@@ -383,10 +352,12 @@ def _run(
     # and resolved below); then mem=, morph= and the morphology of that
     # Multi (multi._take). What labels do when they are read, to the
     # cell too, is then not computed with
-    taken = type(cell) is models.Multi or type(cell) is models.Two
+    kind = models._own_kind(cell)
+    taken = kind is not None
     if taken:
         cell = _checks.own_copy(cell)
-    if not isinstance(cell, models.Two):
+    kind = kind or models._class_kind(cell)
+    if kind is None or kind.bundles:
         # (a Two takes none and says so below, whatever they hold)
         multi._take(kw.get("mem"), seen)
         multi._take(kw.get("morph"), seen)
@@ -396,15 +367,18 @@ def _run(
         multi._examine(seen)
         if "mem" in kw:
             kw["mem"] = multi._read_once(kw["mem"], seen)
-    own = isinstance(cell, models.Multi) and isinstance(
-        kw.get("mem"), multi.Membrane
+    own = (
+        kind is not None
+        and kind.bundles
+        and isinstance(kw.get("mem"), multi.Membrane)
     )
     # (with a membrane of the run's own, it warns for that one)
     cell = models._resolve(cell, kw["mem"] if own else None, seen, taken)
     cell, given = _bind(cell, "_run", input_node=input_node, syn=syn)
     _checks.check_environment()
     model, v0, node, model_kw = cell
-    if model == "multi":
+    kind = models._named(model)
+    if kind is not None and kind.bundles:
         # the cell's own, which _resolve has read if it was asked here,
         # and a morph= of the run's: the copies go on to the model
         model_kw = {
@@ -420,20 +394,21 @@ def _run(
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     token = _held.set(tuple(model_kw))
     try:
-        return _simulate(
-            model,
-            stim,
-            start,
-            stop,
-            amp,
-            node,
-            t_end,
-            v0,
-            input_node,
-            syn,
-            **model_kw,
-            **kw,
-        )
+        with advising(cell):
+            return _simulate(
+                model,
+                stim,
+                start,
+                stop,
+                amp,
+                node,
+                t_end,
+                v0,
+                input_node,
+                syn,
+                **model_kw,
+                **kw,
+            )
     finally:
         _held.reset(token)
 
@@ -481,26 +456,24 @@ def _cells_own(cell: object, kw: dict[str, Any]) -> tuple[str, ...]:
     Raises:
         TypeError: Naming the keyword and where the cell sets it.
     """
-    two_cell = _checks.is_a(cell, models.Two)
-    if not two_cell and not _checks.is_a(cell, models.Multi):
+    kind = models._a_kind(cell)
+    if kind is None:
         return ()  # _run says what a cell is
-    kind = "Two" if two_cell else "Multi"
-    exact = type(cell) is models.Two or type(cell) is models.Multi
+    exact = type(cell) is kind.cls
+    if "model_type" in kw and not kind.typed:
+        raise TypeError(
+            "msoaxon.run() got an unexpected keyword argument 'model_type': "
+            f"a {kind.cls.__name__} has no model_type"
+        )
     own = {
-        name: f"{kind}({name}={models._code(kw[name])})"
+        name: f"{kind.cls.__name__}({name}={models._code(kw[name])})"
         for name in (("tol", "model_type") if exact else ()) + ("v0", "node")
         if name in kw
     }
     held: tuple[str, ...] = ()
-    if type(cell) is models.Two:
-        held = tuple(dict(cell.params or ()))
-        for name in held:
-            own[name] = f"Two(params={{{name!r}: ...}})"
-    elif type(cell) is models.Multi:
-        if cell.morph is not None:
-            own["morph"] = "Multi(morph=...)"
-        if cell.membrane is not None:
-            own["mem"] = "Multi(membrane={...})"
+    if exact:
+        held, places = kind.owned(cell)
+        own.update(places)
     for name in kw:
         if name in own:
             raise TypeError(
@@ -522,6 +495,19 @@ _RUN_TAKES = frozenset(
 ) - {"_until", "model"}
 
 
+@functools.cache
+def _takes(fn: Callable[..., Any]) -> frozenset[str]:
+    """The names of the arguments of a kind's run, found once.
+
+    Less a search's own _until, as _RUN_TAKES.
+    """
+    return frozenset(
+        name
+        for name, p in inspect.signature(fn).parameters.items()
+        if p.kind is not p.VAR_KEYWORD
+    ) - {"_until"}
+
+
 def _no_run_takes(
     cell: object, kw: dict[str, Any], held: tuple[str, ...]
 ) -> None:
@@ -536,23 +522,23 @@ def _no_run_takes(
     Raises:
         TypeError: Naming the keyword.
     """
-    if not _checks.is_a(cell, models.Two, models.Multi):
+    kind = models._a_kind(cell)
+    if kind is None:
         return  # the run says so
     for name in kw:
         if type(name) is not str:
             return
-        if name in _RUN_TAKES:
+        if name in _RUN_TAKES or name in _takes(kind.run):
             continue
         text = f"() got an unexpected keyword argument {name!r}"
-        if name[:1] != "_" and _checks.is_a(cell, models.Two):
+        if name[:1] != "_":
             # as in the run: the list leaves out what the cell sets
             token = _held.set(held)
             try:
-                _unknown_keyword(TypeError(f"two_cpt{text}"), two.two_cpt)
+                fn = kind.run
+                _unknown_keyword(TypeError(f"{fn.__name__}{text}"), fn)
             finally:
                 _held.reset(token)
-        if name[:1] != "_" and _checks.is_a(cell, models.Multi):
-            _unknown_keyword(TypeError(f"mso_axon{text}"), multi.mso_axon)
         raise TypeError(f"msoaxon.run{text}")
 
 
@@ -575,7 +561,7 @@ def run(
     The new API's msoaxon.run.
 
     Args:
-        cell: The model (models.Multi or models.Two).
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         stim: The stimulus name (see mso_axon).
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
@@ -611,6 +597,9 @@ def run(
             the site. The two are the same at the soma, and for the EPSGs
             and "Events". "none" is an error with a Two, which does
             not scale its inputs by compartment area.
+            For a msoaxon.Cell, an input goes whole into input_node
+            unless input_scaling="area" is given, and an "EPSG" is not
+            cut off at stop.
         **kw: Further model keywords (max_step, stop_on_spike, ...). The
             cost of a run grows about as t_end / max_step (the solver
             chooses its steps, and a stop on a spike ends it early). A
@@ -711,9 +700,8 @@ def axon_column(cell: models.AnyCell) -> int:
         node - 1 in the multi-compartment model, 1 in the two-compartment
         model.
     """
-    if models._kind(cell) == "multi":
-        return _node(cell) - 1
-    return 1
+    column = models._of(cell).column
+    return _node(cell) - 1 if column is None else column
 
 
 def _node(cell: models.AnyCell) -> int:
@@ -724,9 +712,34 @@ def _node(cell: models.AnyCell) -> int:
     is taken as in 1.x.
     """
     node = cell.node  # read once
-    if type(cell) is models.Multi:
+    if models._own_kind(cell) is not None:
         return _checks.whole("node", node)
     return _checks.whole_1x("node", node)
+
+
+def compared(cell: models.AnyCell, x: np.ndarray) -> tuple[np.ndarray, int]:
+    """Returns a cell's trace as the readers of a bare trace take it.
+
+    The one place that reads a finished trace for what a criterion is
+    compared with (#621). Every reader of a bare trace subtracts column 0
+    from a compartment's column, the papers' rule of axon - soma.
+
+    Args:
+        cell: The cell that made the trace.
+        x: Its states over time, a run's x.
+
+    Returns:
+        (trace, column): trace[:, column] - trace[:, 0] is the rise that
+        the cell's criterion is compared with. For a Multi and a Two, x
+        itself and the axon's column. For a kind that measures from its
+        start (models._Kind.from_start), the read compartment beside its
+        own voltage at the start of the run, in the soma's place.
+    """
+    column = axon_column(cell)
+    if not models._of(cell).from_start:
+        return x, column
+    own = x[:, column]
+    return np.column_stack([np.full_like(own, own[0]), own]), 1
 
 
 def check_spike_site(cell: models.AnyCell) -> None:
@@ -738,10 +751,19 @@ def check_spike_site(cell: models.AnyCell) -> None:
     Two with node=1 is refused by its own checks, and a plain run with
     node=1 is fine: it tests nothing.
 
+    This is the one place that says whether a cell has a spike test;
+    axon_column says where it is.
+
     Raises:
-        ValueError: For a 45-compartment cell whose node is 1.
+        ValueError: For a 45-compartment cell whose node is 1, and for a
+            cell of a kind that has no compartment to compare, with the
+            kind's reason.
     """
-    if models._kind(cell) == "multi" and _node(cell) == 1:
+    kind = models._of(cell)
+    reason = kind.lack(models._SPIKE_TEST, cell=cell)
+    if reason is not None:
+        raise ValueError(reason)
+    if kind.column is None and _node(cell) == 1 and not kind.from_start:
         raise ValueError(
             "Multi(node=1) has no spike test: a spike is compartment `node` "
             "rising above the soma by the criterion, and node 1 is the soma "
@@ -923,7 +945,8 @@ def _margin_run(
         **kw,
     )
     if not isinstance(out, _solve.Decision):  # a stand-in's (t, x)
-        out = _solve.spike_decision(*out, axon_column(cell), factor, t_end)
+        t, x = out
+        out = _solve.spike_decision(t, *compared(cell, x), factor, t_end)
     return out.spiked, out.peak
 
 
@@ -999,7 +1022,7 @@ def response(
         kw = {**kw, "_until": float(quiet)}
         inert = getattr(quiet, "inert", ())
         # a Two's list with no event is refused, as in 1.x
-        if inert and syn is not None and models._kind(cell) == "multi":
+        if inert and syn is not None and models._of(cell).silent_events:
             syn = dataclasses.replace(syn, events=(*syn.events, *inert))
     return _margin_run(
         cell,
@@ -1177,12 +1200,8 @@ def event_trials(
     )
     if not callable(run):
         return None
-    given = {**cell.kw, **kw}
-    morph = multi._read_once(
-        given.get("morph")
-        or getattr(multi._read_once(given.get("mem")), "morph", multi.LUMPED)
-    )
-    n_max = morph.n if cell.model == "multi" else two.C.N_CPT  # as each checks
+    # as each checks
+    n_max = models._by_name(cell.model).event_nodes(lambda: {**cell.kw, **kw})
 
     def trials(event_lists: Sequence[Sequence[synaptic.Event]]) -> list[tuple]:
         for i, ev in enumerate(event_lists):
@@ -1199,11 +1218,6 @@ def event_trials(
         )
 
     return trials
-
-
-# what a public function takes for the run itself and hands on among the
-# cell's keywords (models._enter): a message shows them as the call's
-RUN_OPTIONS = ("max_step",)
 
 
 def describe(
@@ -1232,53 +1246,18 @@ def describe(
         keywords are its params, which do not take them (#460).
     """
     model, v0, node, kw = models._resolve(cell)
-    kw = dict(kw)
-    run = {k: kw.pop(k) for k in RUN_OPTIONS if model != "multi" and k in kw}
+    kind = models._by_name(model)
     if given is not None:
         cell = given
-    cls = models.Multi if model == "multi" else models.Two
-    fields = {f.name: f.default for f in dataclasses.fields(cls)}
     parts = [f"v0={models._code(v0)}", f"node={models._code(node)}"]
-    own: dict[str, object] = {}
-    if model == "multi":
-        parts += _differing(fields, kw, "model_type")
-        morph, mem = kw.pop("morph", None), kw.pop("mem", None)
-        if isinstance(cell, models.Multi):
-            morph = cell.morph
-        if morph is not None:
-            parts.append(f"morph={models._code(morph)}")
-        if isinstance(cell, models.Multi):  # as the user gave it
-            if cell.membrane is not None:
-                parts.append(f"membrane={models._code(dict(cell.membrane))}")
-        elif mem is not None:  # a resolved cell: what is not at its default
-            knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
-            if knobs:
-                parts.append(f"membrane={models._code(knobs)}")
-        parts += _differing(fields, kw, "tol")
-    else:
-        parts += _differing(fields, kw, "model_type")
-        tol = _differing(fields, kw, "tol")
-        if isinstance(cell, models.Two):  # as the user gave it
-            if cell.params is not None:
-                parts.append(f"params={models._code(dict(cell.params))}")
-        elif kw:
-            parts.append(f"params={models._code(kw)}")
-        parts += tol
-        kw = run
-    own.update(kw)
-    text = f"{cls.__name__}({', '.join(parts)})"
-    more = {**own, **settings}
+    more, own = kind.described(cell, dict(kw))
+    text = f"{kind.cls.__name__}({', '.join(parts + more)})"
     return ", ".join(
-        [text, *(f"{k}={models._code(v)}" for k, v in more.items())]
+        [
+            text,
+            *(f"{k}={models._code(v)}" for k, v in {**own, **settings}.items()),
+        ]
     )
-
-
-def _differing(
-    fields: dict[str, Any], kw: dict[str, Any], name: str
-) -> list[str]:
-    """Pops name from kw: ["name=value"] if it is not the class's default."""
-    value = kw.pop(name, fields[name])
-    return [] if value == fields[name] else [f"{name}={models._code(value)}"]
 
 
 def unbounded(
@@ -1457,6 +1436,37 @@ def untested(
     return raised
 
 
+def _advised(cell: models.AnyCell, text: str) -> str:
+    """The text of an error, with this cell's advice in place of a Multi's."""
+    if _bisect.REST_HINT not in text:
+        return text
+    advice = models._of(cell).rest_advice(cell)
+    if advice is None:
+        return text
+    return text.replace(
+        _bisect.REST_HINT, f"To start it at rest, give {advice}."
+    )
+
+
+@contextlib.contextmanager
+def advising(cell: models.AnyCell) -> Iterator[None]:
+    """Gives the error of a cell that fires alone the cell's own advice.
+
+    Around every run (_run), and around a search whose error does not
+    name its call: one that fires at 0 is refused by the search, not by a
+    run. named() does the same for the others. The error of a Multi goes
+    on as it is.
+    """
+    try:
+        yield
+    except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
+        text = _advised(cell, str(e))
+        if text == str(e):
+            raise
+        raise _bisect.FiresWithoutInputError(text) from e
+
+
 def named(
     function: str,
     cell: models.AnyCell,
@@ -1484,7 +1494,7 @@ def named(
             "<angle brackets>: a value with no short form, to be replaced by "
             "your own)"
         )
-    return f"{function}({config}){note}: {error}"
+    return f"{function}({config}){note}: {_advised(cell, str(error))}"
 
 
 # for batch: a keyword that no run takes is refused before the first row.

@@ -179,7 +179,8 @@ SPIKE_HOLDERS = {
 
 
 def spike(field=None, value=None):
-    made = initiation.Spike(2, 5.0, np.array([5.2, 5.0]))
+    # one time for each compartment of the default cell (#648)
+    made = initiation.Spike(2, 5.0, np.r_[5.2, np.full(44, 5.0)])
     if field is not None:
         was = getattr(made, field)
         if field == "times":

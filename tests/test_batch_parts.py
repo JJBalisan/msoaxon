@@ -254,7 +254,7 @@ def odd_default(cell, x=object()):  # noqa: B008
         ({"value": object()}, "object"),
         ({"value": np.array([None])}, "ndarray"),
         ({"cells": [SubTwo()]}, "SubTwo"),
-        ({"cells": [1]}, "Multi or Two"),
+        ({"cells": [1]}, "Multi, Two or Cell"),
         ({"quantity": draw, "seed": None}, "seed"),
         ({"seed": -1}, "seed"),
         ({"other": 1}, "other"),

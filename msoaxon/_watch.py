@@ -145,7 +145,8 @@ for _kind, _names in {
         "two._UNSTABLE_ABOVE _fast.RELEASES _fast.TYPE_CHECKING "
         "synaptic.CURRENT_E_REV multi._STABILITY_SIZE two._STABILITY_SIZE "
         "synaptic.GRID_ALLOWANCE multi._V0 multi.ALL_GATES synaptic.EPSG_NEAR "
-        "_fast._INTERFACE synaptic._TABLE_TRIES"
+        "_fast._INTERFACE synaptic._TABLE_TRIES multi.ROLES "
+        "multi._PLAUSIBLE"
     ),
 }.items():
     REFUSED.update(dict.fromkeys(_names.split(), _kind))

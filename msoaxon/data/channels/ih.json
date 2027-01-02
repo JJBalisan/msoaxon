@@ -1,0 +1,48 @@
+{
+  "format": "msoaxon-channel",
+  "version": 1,
+  "name": "ih",
+  "ion": "nonspecific",
+  "reversal_mv": -35.0,
+  "source": "Baumann et al. 2013, their dorsal fit (constants.ainf and taua).",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
+  "notes": "Measured at 32 C. The reversal potential is msoAxon.m's.",
+  "default": "paper",
+  "versions": {
+    "paper": {
+      "gates": {
+        "a": {
+          "mode": "inf_tau",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -80.4,
+            "slope_mv": 10.0
+          },
+          "tau_ms": {
+            "function": "gaussian",
+            "base": 79.0,
+            "scale": 417.0,
+            "mid_mv": -61.5,
+            "width_mv2": 800.0
+          },
+          "tau_scale": {
+            "kind": "q10",
+            "q10": 3.0,
+            "measured_c": 32.0,
+            "target_c": 35.0
+          }
+        }
+      },
+      "open": [
+        {
+          "weight": 1.0,
+          "powers": {
+            "a": 1
+          }
+        }
+      ]
+    }
+  }
+}

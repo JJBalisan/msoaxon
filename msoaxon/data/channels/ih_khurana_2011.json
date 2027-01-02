@@ -1,0 +1,83 @@
+{
+  "format": "msoaxon-channel",
+  "version": 1,
+  "name": "ih_khurana_2011",
+  "ion": "nonspecific",
+  "reversal_mv": -37.0,
+  "source": "Khurana et al. 2011 (J Neurosci 31:8936), Methods, Computational modeling: constants.IH_TWO_GATE_KHURANA_2011.",
+  "licence": "GPL-3.0-only, as msoaxon: this file is msoaxon's. The equations and numbers are the paper's.",
+  "notes": "A fast and a slow gate with one steady state, at 35 C. They print neither the fitted data nor a Q10.",
+  "default": "paper",
+  "versions": {
+    "paper": {
+      "gates": {
+        "a": {
+          "mode": "inf_rates",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -60.3,
+            "slope_mv": 7.3
+          },
+          "numerator_ms": 10000.0,
+          "base_ms": 0.0,
+          "terms": [
+            {
+              "function": "linoid",
+              "scale_per_mv": 7.4,
+              "mid_mv": -60.0,
+              "slope_mv": 0.8
+            },
+            {
+              "function": "exponential",
+              "scale": 65.0,
+              "mid_mv": -56.0,
+              "slope_mv": -23.0
+            }
+          ]
+        },
+        "b": {
+          "mode": "inf_rates",
+          "inf": {
+            "function": "sigmoid",
+            "base": 0.0,
+            "scale": 1.0,
+            "mid_mv": -60.3,
+            "slope_mv": 7.3
+          },
+          "numerator_ms": 1000000.0,
+          "base_ms": 0.0,
+          "terms": [
+            {
+              "function": "linoid",
+              "scale_per_mv": 56.0,
+              "mid_mv": -59.0,
+              "slope_mv": 0.8
+            },
+            {
+              "function": "exponential",
+              "scale": 0.24,
+              "mid_mv": 68.0,
+              "slope_mv": -16.0
+            }
+          ]
+        }
+      },
+      "open": [
+        {
+          "weight": 0.65,
+          "powers": {
+            "a": 1
+          }
+        },
+        {
+          "weight": 0.35,
+          "powers": {
+            "b": 1
+          }
+        }
+      ]
+    }
+  }
+}

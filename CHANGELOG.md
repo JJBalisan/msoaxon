@@ -42,6 +42,43 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Added
 
+- `msoaxon.Cell` is a cell of any shape: sections, passive numbers and
+  channels, in NEURON's words and units. It goes wherever a `Multi` goes. A
+  spike of a `Cell` is its `node` rising a criterion above the voltage at the
+  start of the run, 23.5 mV if a protocol is given none; `Multi` and `Two`
+  keep their 10 mV and every number. An input goes whole into the
+  compartment that `input_node` names, as in NEURON
+  ([A cell of your own shape](docs/general-cell.md), #622).
+- `Cell.from_swc` makes a cell with the shape of an SWC file and cuts it into
+  compartments by the length constant. A section that tapers can have
+  `axial_diam`, which keeps the axial resistance of the file's cones (#622).
+- `msoaxon.channels` holds the ion channels as files: `names()` and `get(name)`
+  for the seven that msoaxon ships, `load(path)` for your own, which is
+  checked the same way (#622).
+- A `Cell` that starts away from its rest warns once in every call that
+  runs it (`NotAtRestWarning`). `hold="offset"` adds the constant current that makes
+  `v0` a rest, and the cell is refused if its leak cannot pass it (#622).
+- A `Cell` with `hold="offset"` whose rest is unstable warns once in every
+  call that runs it (`UnstableRestWarning`), as a `Multi` does (#622).
+- [Write a channel file](docs/channel-files.md) gives the format of a channel
+  file, field by field, with a file to copy (#622).
+- `msoaxon.trains` holds spike times with their source: `crossing_times`
+  reads them from a run, and `save` and `load` keep them in a CSV file (#610).
+- `msoaxon.chains` runs cells that drive each other in one direction, linked
+  by their spikes (#611).
+- `msoaxon.populations` runs many cells that share input fibres, and gives
+  the spikes of each cell and the summed rate of each side (#633).
+- `multi.tree` builds a cell from a list of compartments with their parents,
+  and `multi.compartments` and `multi.ROLES` name the parts of a cell (#609).
+- `multi.cylinders` gives `multi.tree` its numbers from lengths and diameters
+  (#609). With `side=` a part leaves the middle of its parent (#667).
+- `trains.depressing_events` turns the spike times of one input into events
+  that get weaker when the input is used often: short-term depression with one
+  recovery time. `u` and `recovery_ms` have no default (#636).
+- `multi.with_axon(n_nodes=...)` gives the axon 1 to 999 nodes. With 21, the
+  default, the cell is the same to the bit. On an axon with side branches,
+  `initiation.spike_sites` reads the sites on the way from the soma to its
+  `reference` and those beyond it; sites on other branches are left out (#640).
 - `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
   `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
   for a sweep that is split over the jobs of a cluster's queue. Each row is
@@ -61,6 +98,11 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 ### Changed and repaired
 
+- `initiation` reads the order of an axon from the cell's connections, not
+  from its numbers. A chain numbered from its far end gives the same sites
+  and fractions. Sites on more than one branch are read along the path to
+  `reference`; with no `reference`, and in `initiation_fractions`, they are
+  refused (#666, #640).
 - Worker processes that run only msoaxon's own functions use one BLAS thread.
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
   of `process_pool` and `map_tasks` does the same for your own functions (#372).

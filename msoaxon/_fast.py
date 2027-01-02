@@ -45,7 +45,7 @@ RELEASES = "https://github.com/JJBalisan/msoaxon/releases"
 # What this package expects of msoaxon_core, as a number: a version covers
 # many states of the source. Raise it here and in rust/src/lib.rs (INTERFACE)
 # when the two must change together, or a build from before is used unnoticed
-_INTERFACE = 2
+_INTERFACE = 3
 
 
 def _import_ext(
@@ -399,21 +399,25 @@ def _set_fits(
 
 
 def _axon_h(
-    curve: tuple[float, float] | None,
+    curve: tuple[float, float] | None, morph: 'multi.Morphology'
 ) -> dict[str, tuple[int, float, float]]:
     """Returns the axon's own h curve for the Rust side, or nothing (#246).
 
     Args:
         curve: GateFits.ih_axon.
+        morph: The run's morphology: the axon is its own (#648).
 
     Returns:
-        {"axon_h": (multi.N, constants.ainf's vhalf, its k)}: the axon is
-        compartments 1 to N - 1, 0-based.
+        {"axon_h": (stop, constants.ainf's vhalf, its k)}: the axon is
+        compartments 1 to stop - 1, 0-based (multi._axon_stop).
+
+    Raises:
+        ValueError: If a dendrite is numbered before the axon's end.
     """
     if curve is None:
         return {}
-    n = importlib.import_module("msoaxon.multi").N
-    return {"axon_h": (n, -curve[0], 1.0 / curve[1])}
+    stop = importlib.import_module("msoaxon.multi")._axon_stop(morph)
+    return {"axon_h": (stop, -curve[0], 1.0 / curve[1])}
 
 
 def _two_gate(
@@ -1002,8 +1006,10 @@ def _specs(events: object) -> tuple[tuple | None, tuple | None]:
     if events is None:
         events = []
     for event in events if isinstance(events, list) else [events]:
-        if isinstance(event, _solve.SpikeStop):
+        if isinstance(event, _solve.Spike):
             spike = (int(event.axon_col), float(event.factor))
+            if isinstance(event, _solve.BaseStop):  # the pair, and its base
+                spike = (*spike, float(event.base))
         elif isinstance(event, _solve.SettledStop):
             settled = (
                 float(event.t_off),
@@ -1018,23 +1024,14 @@ def _specs(events: object) -> tuple[tuple | None, tuple | None]:
     return spike, settled
 
 
-def _build(
+def stimulus(
     stim_type: str,
     s: _common.Stimulus,
     input_node: int,
-    active: tuple[bool, ...],
-    mem: 'multi.Membrane',
-    morph: 'multi.Morphology',
     input_node2: int | None = None,
-    gating: dict[str, float] | None = None,
     whole: bool = False,
-) -> Rhs:
-    """The right-hand side alone: f(t, x) -> dx/dt, for one run.
-
-    The arguments are build_native()'s; every per-run constant is copied into
-    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
-    """
-    _checks.check_environment()
+) -> dict[str, object]:
+    """Returns a stimulus as the keywords of MultiRhs and GeneralRhs."""
     stim = {
         "stim_type": stim_type,
         "start": float(s.start),
@@ -1064,6 +1061,27 @@ def _build(
                 for name, a in s.events.items()
             }
         )
+    return stim
+
+
+def _build(
+    stim_type: str,
+    s: _common.Stimulus,
+    input_node: int,
+    active: tuple[bool, ...],
+    mem: 'multi.Membrane',
+    morph: 'multi.Morphology',
+    input_node2: int | None = None,
+    gating: dict[str, float] | None = None,
+    whole: bool = False,
+) -> Rhs:
+    """The right-hand side alone: f(t, x) -> dx/dt, for one run.
+
+    The arguments are build_native()'s; every per-run constant is copied into
+    the Rust object once, here. `gating` is _gating(mem)'s, None: read here.
+    """
+    _checks.check_environment()
+    stim = stimulus(stim_type, s, input_node, input_node2, whole)
     return _ext.MultiRhs(
         g_na=_f64(mem.g_na),
         g_kht=_f64(mem.g_kht),
@@ -1081,7 +1099,7 @@ def _build(
         gating=_gating(mem) if gating is None else gating,
         g_m=None if mem.g_m is None else _f64(mem.g_m),
         **_two_gate(mem.fits.two_gate, float(mem.ih_rate)),
-        **_axon_h(mem.fits.ih_axon),
+        **_axon_h(mem.fits.ih_axon, morph),
         **stim,
     )
 

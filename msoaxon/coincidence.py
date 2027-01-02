@@ -69,7 +69,10 @@ from msoaxon import (
 START = _common.START
 T_END = _common.T_END
 # spike = axon rises this far above soma (as in the EPSGpair sweeps)
-FACTOR = _common.FACTOR
+# The papers' criterion [mV], a plain number: give it and a cell of any
+# kind gets 10 mV. A protocol that is given no criterion has
+# _common.FACTOR, which a Cell reads as its own height (models._height).
+FACTOR = 10.0
 # lowest_threshold's check for a lower minimum: at least this many delays,
 # and more for a span above 0.5 ms, so that they are never further apart
 # than GRID_STEP (#442)
@@ -292,11 +295,14 @@ def _check_elsewhere(
             node met the criterion in that run: what `error` makes of
             the sentence that says so and of the advice (_give).
     """
+    # This reads the other compartments above the soma, whatever the cell
+    # measures its criterion from (models._Kind.from_start): comparing the
+    # kinds by one rule is #626's work, and until then it stays the papers'.
     run = largest.run(ceiling)
     if run is None:
         return
     largest_amp, (cell, stim, start, stop, amp, input_node, syn) = run
-    if models._kind(cell) != "multi" or not _has_sodium(cell):
+    if models._of(cell).lack(models._AXON) or not _has_sodium(cell):
         return
     own = _bisect.Own()
     try:
@@ -535,7 +541,7 @@ def _respond(
     model_kw: dict[str, Any],
     start: float = START,
     *,
-    factor: float = FACTOR,
+    factor: float = _common.FACTOR,
     source: synaptic.Source | None = None,
     search: bool | str = False,
     check_quiet: bool | _dispatch.Stretch = False,
@@ -626,7 +632,7 @@ def _spikes(
     model_kw: dict[str, Any],
     start: float = START,
     *,
-    factor: float = FACTOR,
+    factor: float = _common.FACTOR,
     source: synaptic.Source | None = None,
 ) -> bool:
     return _respond(
@@ -744,7 +750,7 @@ def _check_site(
     inh: synaptic.Inhibition | None = None,
     *,
     events: synaptic.EventsLike | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     input_node: int = 1,
 ) -> None:
     """Rejects a stimulus no delay applies to, or a site it ignores (#281).
@@ -980,8 +986,8 @@ def _is_default(value: object, default: object) -> bool:
     """
     if value is default:
         return True
-    if value is None or default is None:
-        return False
+    if value is None or default is None or default is _common.FACTOR:
+        return False  # a criterion that was given: the cell says (_own_height)
     if type(default) is tuple:  # time constants, as a tuple or a list
         if type(value) is not tuple and type(value) is not list:
             return False
@@ -994,6 +1000,16 @@ def _is_default(value: object, default: object) -> bool:
     except Exception:  # noqa: BLE001  (then it is no default)
         _checks.let_handlers_pass()
         return False
+
+
+def _own_height(cell: models.AnyCell, criterion: object) -> bool:
+    """Whether a criterion is the height that the cell has without one.
+
+    10 mV for a Multi and a Two, 23.5 mV for a Cell. A message's call
+    leaves such a one out, as it leaves out a default: it is the same
+    call. A 10.0 that a Cell was given is shown.
+    """
+    return _is_default(criterion, float(models._height(cell, _common.FACTOR)))
 
 
 def _plain(value: object) -> bool:
@@ -1141,6 +1157,8 @@ def _fires_alone(
     settings |= {name: kw.pop(name) for name in _RUN_OPTIONS if name in kw}
     cell = cell._replace(kw=kw)
     criterion, more = settings.get("criterion"), ""
+    if "criterion" in settings and _own_height(cell, criterion):
+        del settings["criterion"]
     if isinstance(criterion, Relative):
         del settings["criterion"]
         shown = models._code(
@@ -1170,7 +1188,7 @@ def _threshold(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     named: Named | None = None,
     elsewhere: bool | Callable[[str, str, bool], ValueError] = False,
@@ -1467,7 +1485,9 @@ def _calibrate_gna2(
     samples: int = 9,
 ) -> GNa2Calibration:
     """calibrated_gna2's body, on a resolved cell."""
-    _, v0, node, model_kw = cell
+    # the cell's own model: its kind runs it, and says before
+    # the first run if it has no spike test
+    model, v0, node, model_kw = cell
     _bisect.check_positive("target", target)
     _bisect.check_positive("rel_tol", rel_tol)
     ceiling = 4.0 * target if ceiling is None else ceiling
@@ -1497,7 +1517,7 @@ def _calibrate_gna2(
         try:
             return float(
                 _threshold(
-                    models._Resolved("two", v0, node, {**model_kw, "gNa2": g}),
+                    models._Resolved(model, v0, node, {**model_kw, "gNa2": g}),
                     delay,
                     rel_tol=rel_tol / 100,
                     # coincident_threshold()'s default 50 nS guess is above
@@ -1600,7 +1620,7 @@ def _threshold_curve(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
 ) -> np.ndarray:
     """coincident_threshold_curve's body, on a resolved cell."""
@@ -1756,7 +1776,7 @@ def _window(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
@@ -1949,7 +1969,7 @@ def _best_delay(
     delay_tol: float = 2e-3,
     *,
     events: synaptic.EventsLike | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     named: Named | None = None,
 ) -> tuple[float, float]:
     """lowest_threshold's body, on a resolved cell.
@@ -2079,7 +2099,7 @@ def _window_edges(
     reference: tuple[float, float] | None = None,
     *,
     events: synaptic.EventsLike,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
     named: Named | None = None,
 ) -> WindowEdges:
@@ -2192,7 +2212,7 @@ def _trial_spikes(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     *,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     site: tuple[str, int, int | None] = ("EPSGpair", 1, None),
     epsg_tau: tuple[float, float] = synaptic.EPSG_TAU,
     source: synaptic.Source | None = None,
@@ -2391,7 +2411,7 @@ def _probability_trials(
     stim: str = "EPSGpair",
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
@@ -2728,7 +2748,7 @@ def _spike_height(
             0.0,
             epsg_tau,
             HEIGHT_REL_TOL,
-            criterion=FACTOR,
+            criterion=_common.FACTOR,
             **site,
             named=_given(
                 "axon_spike_height",
@@ -2766,8 +2786,8 @@ def _spike_height(
         input_node=input_node,
         syn=syn,
     )
-    axon = _dispatch.axon_column(cell)
-    height = float((x[:, axon] - x[:, 0]).max())
+    read, axon = _dispatch.compared(cell, x)
+    height = float((read[:, axon] - read[:, 0]).max())
     # not if another thread changed the cell or a constant during the runs
     if key == _height_key(model, node, v0, epsg_tau, model_kw, **site):
         _solve.store(_HEIGHTS, _HEIGHTS_SIZE, key, height)
@@ -2814,6 +2834,7 @@ def _events_pair(
     a float16 summed in its own type loses a lead, and 6.6 + 6.6 + 0.2 +
     0.2 is not 0.2 + 6.6 + 6.6 + 0.2 in plain addition.
     """
+    site = models._by_name(model).site
     by_tau: dict[tuple[float, float], list[float]] = {}
     by_node: dict[int, list[float]] = {}
     for i, e in enumerate(events):
@@ -2826,9 +2847,7 @@ def _events_pair(
             ):
                 continue
             tau = tuple(float(x) for x in e.tau)
-            at = _checks.whole_1x("an event's node", e.node)
-            if model == "two" and at != 1:
-                at = 2
+            at = site(_checks.whole_1x("an event's node", e.node))
             by_tau.setdefault(tau, []).append(float(e.g))
             by_node.setdefault(at, []).append(float(e.g))
             continue
@@ -2840,9 +2859,7 @@ def _events_pair(
         if not (e_rev >= 0 and g > 0):
             continue
         tau = tuple(float(x) for x in tau)
-        at = _checks.whole("an event's node", at)
-        if model == "two" and at != 1:
-            at = 2
+        at = site(_checks.whole("an event's node", at))
         by_tau.setdefault(tau, []).append(float(g))
         by_node.setdefault(at, []).append(float(g))
     if not by_tau:
@@ -2954,11 +2971,12 @@ def _reference(
         own = _events_pair(source.events, model)
     if own is None:
         return _Reference(tau, stim, input_node, input_node2, None)
-    two = model == "two"
+    # a kind with no second site of the plain pair takes one by events
+    # only, and so keeps an event reference (a Two)
+    one_site = models._by_name(model).lack(models._SECOND_SITE)
+    two = one_site is not None
     if two and input_node2 is not None:  # the plain pair's refusal, kept
-        raise ValueError(
-            "input_node2 only apply to the multi-compartment model"
-        )
+        raise ValueError(one_site)
     if tau == tuple(float(x) for x in synaptic.EPSG_TAU):
         tau = own[0]
     node, node2 = input_node, input_node2
@@ -3011,7 +3029,7 @@ def _reference_threshold(cell: models._Resolved, ref: _Reference) -> float:
         stim=ref.stim,
         input_node=ref.node,
         input_node2=ref.node2,
-        criterion=FACTOR,
+        criterion=_common.FACTOR,
     )
 
 
@@ -3129,8 +3147,8 @@ def _source_height(
         input_node=1,
         syn=synaptic.event_syn(source, 0.0, HEIGHT_AT * th, T_END),
     )
-    axon = _dispatch.axon_column(cell)
-    height = float((x[:, axon] - x[:, 0]).max())
+    read, axon = _dispatch.compared(cell, x)
+    height = float((read[:, axon] - read[:, 0]).max())
     if made == key():  # see _spike_height
         _solve.store(_HEIGHTS, _HEIGHTS_SIZE, made, height)
     return height
@@ -3188,6 +3206,7 @@ def _resolve_criterion(
     """
     model, v0, node, model_kw = cell
     _check_site(stim, input_node2)
+    criterion = models._height(cell, criterion)
     if not isinstance(criterion, Relative):
         _bisect.check_positive("criterion", criterion)
         return criterion
@@ -3233,7 +3252,7 @@ def _bilateral_probability(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     *,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     **drive: Any,
 ) -> np.ndarray:
     """bilateral_spike_probability's body, on a resolved cell."""
@@ -3407,7 +3426,7 @@ def _prepulse_thresholds(
     workers: int | None = None,
     executor: futures.Executor | None = None,
     *,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
 ) -> tuple[float, np.ndarray]:
     """prepulse_coincident_thresholds's body, on a resolved cell."""
     model, v0, node, model_kw = cell
@@ -3509,7 +3528,7 @@ def coincident_threshold(
     ceiling: float = 2000.0,
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> float:
@@ -3520,7 +3539,7 @@ def coincident_threshold(
     ~15, same guarantee.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delay: Time from the first EPSG onset to the second [ms]; negative:
             the second leads. The first starts at 5 ms and the run ends
             at 20 ms, so from -5 to below 15: the second EPSG has to
@@ -3552,7 +3571,9 @@ def coincident_threshold(
         input_node2: Where the second EPSG enters, 1-indexed, for the
             multi-compartment model; given, the pair is bilateral
             (EPSGbilateral), else both EPSGs enter at input_node.
-        criterion: The spike criterion: axon - soma [mV], or a
+        criterion: The spike criterion [mV]: for a Multi and a Two axon -
+            soma, 10 if left out; for a msoaxon.Cell its node above the
+            voltage it had at the start of the run, 23.5 if left out. Or a
             Relative fraction of axon_spike_height().
         events: Drive with the "Events" stimulus instead of a pair: an
             event source (callable (delay, amp) -> tuple of
@@ -3580,7 +3601,11 @@ def coincident_threshold(
         search steps up from `guess` to `ceiling`, then halves down from
         `guess` (up to ten times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
-        reference fired at. inf means that none of the amplitudes tried
+        reference fired at. The cell fires there and not just below.
+        It can be silent again above: a few cells also fire in a range
+        of less than 0.1% below the one where they fire for good, and a
+        search that meets such a range gives its edge (#672). inf means
+        that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
         that ran the input made no other compartment of the axon meet it,
         or that the cell has no sodium current and cannot fire. It does
@@ -3647,7 +3672,7 @@ def coincident_threshold_curve(
     executor: futures.Executor | None = None,
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     max_step: float | None = None,
 ) -> np.ndarray:
@@ -3656,7 +3681,7 @@ def coincident_threshold_curve(
     Scripts that call this in parallel need a __main__ guard.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays [ms].
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
@@ -3781,7 +3806,7 @@ def coincidence_window(
     threshold: float | None = None,
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
@@ -3831,7 +3856,7 @@ def coincidence_window(
     (Two(): 0.8109 ms, as with the default).
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         margin: How far above the threshold the input is, as a fraction.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of the threshold.
@@ -3937,7 +3962,7 @@ def lowest_threshold(
     rel_tol: float = 1e-4,
     span: float = 0.5,
     delay_tol: float = 2e-3,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     max_step: float | None = None,
 ) -> LowestThreshold:
     """Finds the delay where an event source's threshold is lowest.
@@ -3966,7 +3991,7 @@ def lowest_threshold(
     repeated around delay 0.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         rel_tol: The relative tolerance of each threshold.
         span: The delays searched are -span to +span [ms]. Without
@@ -4018,7 +4043,7 @@ def coincidence_window_edges(
     delay_tol: float = 1e-4,
     max_delay: float = 1.0,
     reference: tuple[float, float] | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     max_step: float | None = None,
 ) -> WindowEdges:
     """Finds both edges of the coincidence window of an event source.
@@ -4037,7 +4062,7 @@ def coincidence_window_edges(
     not beyond.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         margin: How far above the reference threshold the input is, as
             a fraction.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
@@ -4109,7 +4134,7 @@ def axon_spike_height(
     or a KLT block change the spike.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -4150,9 +4175,9 @@ def spike_criterion(
     """Turns a spike criterion into mV for this configuration.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
-        criterion: axon - soma [mV], or a Relative fraction of
-            axon_spike_height().
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
+        criterion: The height [mV] (see coincident_threshold()), or a
+            Relative fraction of axon_spike_height().
         epsg_tau: The EPSG (rise, decay) time constants [ms].
         input_node: Where the (first) EPSG enters, 1-indexed.
         input_node2: Where the second EPSG enters, 1-indexed, for the
@@ -4271,7 +4296,13 @@ def calibrated_gna2(
         TypeError: If cell is not a models.Two.
     """
     if not isinstance(cell, models.Two):
-        raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        # a cell of another kind says why, unless it has a gNa2 too
+        kind = models._class_kind(cell)
+        if kind is None:  # the cell's text is made here only
+            raise TypeError(f"calibrated_gna2 needs a Two, got {cell!r}")
+        reason = kind.lack(models._GNA2, "calibrated_gna2", cell)
+        if reason is not None:
+            raise TypeError(reason)
     return _calibrate_gna2(
         target,
         models._enter(
@@ -4304,7 +4335,7 @@ def spike_probability(
     executor: futures.Executor | None = None,
     input_node: int = 1,
     input_node2: int | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     events: synaptic.EventsLike | None = None,
     dt_inh: float | None = None,
     inh: synaptic.Inhibition | None = None,
@@ -4350,7 +4381,7 @@ def spike_probability(
     source of your own, is moved to 0 ms (see Raises).
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays [ms].
         amp: The mean EPSG-pair amplitude.
         n_trials: Trials per delay.
@@ -4432,7 +4463,7 @@ def spiking_trials(
     *,
     workers: int | None = None,
     executor: futures.Executor | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     max_step: float | None = None,
 ) -> np.ndarray:
     """Runs one trial per event list, in parallel, and says which spiked.
@@ -4445,7 +4476,7 @@ def spiking_trials(
     that call this in parallel need a __main__ guard.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         event_lists: The trials' event tuples. The time the events start
             matters: a default Multi is still settling early in a run, so events
             before the usual 5 ms can give another answer.
@@ -4490,7 +4521,7 @@ def bilateral_spike_probability(
     seed: int = 0,
     workers: int | None = None,
     executor: futures.Executor | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     max_step: float | None = None,
     **drive: Any,
 ) -> np.ndarray:
@@ -4509,7 +4540,7 @@ def bilateral_spike_probability(
     same number whatever its peak, so this moves no other fibre's.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays of the second side [ms], signed.
         n_trials: Trials per delay and repeat.
         repeats: Independent repeats of the whole sweep, each a full set
@@ -4602,7 +4633,7 @@ def fibre_window(
     n_trials-trial experiment would report.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         delays: The delays of the second side [ms], signed and increasing.
         n_fibres: Fibres per side, 37 nS each unless g is given. The
             default 2 makes 4 fibres in all, Couchman et al 2010's
@@ -4696,7 +4727,7 @@ def itd_tuning(
     release_p, and peaking at g.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         itds: The ITDs [ms], increasing; -0.5 to 0.5 in 0.1 steps by
             default.
         n_trials: Trials per ITD.
@@ -4781,7 +4812,7 @@ def prepulse_coincident_thresholds(
     rel_tol: float = 1e-4,
     workers: int | None = None,
     executor: futures.Executor | None = None,
-    criterion: Criterion = FACTOR,
+    criterion: Criterion = _common.FACTOR,
     max_step: float | None = None,
 ) -> PrepulseThresholds:
     """Finds the EPSG-pair threshold after a preceding EPSG.
@@ -4795,7 +4826,7 @@ def prepulse_coincident_thresholds(
     kinetics, at the pair's node; the search scales the pair only.
 
     Args:
-        cell: The model: a models.Multi or models.Two.
+        cell: The cell: a Multi, a Two or a msoaxon.Cell.
         pre_dts: The pre-pulse onsets relative to the pair [ms]
             (negative: before).
         g_pre: The pre-pulse peak [nS], not negative; the default is one

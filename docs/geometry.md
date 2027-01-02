@@ -526,6 +526,139 @@ conduction to fail once and for good as the capacitance rises:
 - From about 5× the conducted threshold lies above the AIS threshold, so the AIS can
   meet the 10 mV criterion without a conducted spike.
 
+### Longer axons and a side branch
+
+`multi.with_axon(n_nodes=...)` gives the axon another number of nodes than
+the 21 of `msoAxon.m`: 1 to 999 internode and node pairs, each like those of
+the default chain. The first node stays compartment 5. With 21 nodes the cell
+is the default one, to the bit. New in 2.1.0.
+
+**What is not known.** The far part of the MSO axon is poorly measured, and
+no conduction time from the MSO to the inferior colliculus was found. More
+nodes here are more of the same modelled axon. They are not a measured
+shape, and the speeds below are the model's, not the animal's.
+
+The first nodes give what they give today. With 26 to 201 nodes, the spike
+passes each of the first six nodes within 0.003 µs of its time in the
+default cell. With 26 and with 41 nodes, the thresholds for a pair of
+EPSGs at nodes 3, 5 and 15 agree with the default cell's to 5 parts in a
+million.
+
+The conduction speed is not the same all along the axon. It is high as the
+spike leaves the AIS (6.7 m/s from node 1 to node 2), settles by about node
+17, and rises again over the last six nodes before the closed end (17 m/s
+into the last node). In between it is steady at 4.89 to 4.90 m/s. The table
+has the speed over three stretches, for one spike started by a step of
+6000 pA into the soma, read where each node rises through -20 mV:
+
+| Nodes | Nodes 1 to 6 (m/s) | Nodes 6 to 11 (m/s) | Nodes 11 to 16 (m/s) | Last five steps (m/s) |
+|---|---|---|---|---|
+| 8 | 6.060 | | | 7.234 |
+| 12 | 5.606 | 5.578 | | 6.610 |
+| 16 | 5.589 | 4.970 | 6.505 | 6.505 |
+| 21 (default) | 5.587 | 4.959 | 4.908 | 6.477 |
+| 26 | 5.587 | 4.959 | 4.901 | 6.472 |
+| 31 | 5.588 | 4.959 | 4.901 | 6.473 |
+| 41 | 5.588 | 4.959 | 4.901 | 6.476 |
+| 61 | 5.588 | 4.959 | 4.901 | 6.481 |
+| 101 | 5.588 | 4.959 | 4.901 | 6.485 |
+| 201 | 5.587 | 4.959 | 4.901 | 6.488 |
+
+So the speed no longer changes with the number of nodes from **26 nodes**
+on, if it is read six nodes or more before the end. The default cell, with
+21 nodes, has no steady stretch: its slowest step, from node 13 to node 14,
+is 4.903 m/s, 0.2% above the steady speed. Read a speed from the run:
+
+```python
+import numpy as np
+
+import msoaxon
+from msoaxon import Multi, multi
+
+morph = multi.with_axon(n_nodes=41)
+t, x = msoaxon.run(Multi(node=3, morph=morph), "step", 1.0, 2.0, 6000.0, 8.0)
+
+
+def passes(node, level=-20.0):  # ms; node k is compartment 3 + 2 * k
+    v = x[:, 2 + 2 * node]
+    i = int(np.argmax(v >= level))
+    return t[i - 1] + (level - v[i - 1]) * (t[i] - t[i - 1]) / (v[i] - v[i - 1])
+
+
+pitch = 101.0  # um: an internode of 100 and a node of 1
+speed = (16 - 11) * pitch / (passes(16) - passes(11)) * 1e-3  # 4.901 m/s
+```
+
+On a long axon the spike takes longer to reach the last node than
+`initiation`'s look-back allows (about 0.02 ms a node). Read where a spike
+starts with a near reference, such as `reference=45`, node 21 (see "Reading
+a run with a nearer reference" above).
+
+**A side branch** is built with `multi.tree`, of the same compartments. The
+axon stays numbered as it is and the branch follows. Here 20 pairs hang on
+node 20 of an axon of 40 nodes:
+
+```python
+axon = multi.with_axon(n_nodes=40)
+at = 3 + 2 * 20  # the number of node 20
+copy = np.arange(at, at + 2 * 20)  # 0-based: the 20 pairs after it
+fields = ("sa", "cap", "g_na", "g_kht", "g_klt", "g_h", "g_lk")
+n = axon.n
+cell = multi.tree(
+    roles=["soma"] + ["axon"] * (n - 1 + copy.size),
+    parents=[*range(1, n), at, *range(n + 1, n + copy.size)],
+    g_ax=np.r_[axon.g_ax, axon.g_ax[copy - 1]],
+    labels=[*axon.labels, *("branch internode", "branch node") * 20],
+    **{f: np.r_[getattr(axon, f), getattr(axon, f)[copy]] for f in fields},
+)
+```
+
+The spike goes down both branches, at the same times if they are alike. The
+branch point delays it by 23 µs behind the point and by less than 0.1 µs
+at the first ten nodes. Each branch ends at its last node, a closed end, as
+the axon does.
+
+Where a spike starts is read along one path. The branch's compartments have
+labels of their own here, so `initiation` reads the main axon as it does
+without the branch. To read the branch, name its label and give its last
+node as the `reference`:
+
+```python
+from msoaxon import initiation
+
+t, x = msoaxon.run(Multi(node=3, morph=cell), "step", 1.0, 2.0, 6000.0, 8.0)
+side = initiation.spike_sites(
+    t,
+    x,
+    cell,
+    labels=("AIS", "node", "branch node"),
+    reference=cell.n,  # the last node of the branch
+    lead=1.0,  # ms: the spike takes 0.8 ms to get there
+)
+```
+
+With these labels the sites are on two branches. `spike_sites` then reads
+the sites on the way from the soma to the `reference`, and those beyond it:
+here the AIS, nodes 1 to 20 and the branch's nodes. Nodes 21 to 40 of the
+main axon are off that way. They are left out of the reading: none of them
+is named as the start of a spike, though each `Spike` still holds their
+times. The same holds if both branches have the label `"node"`: the
+`reference` says which branch is read. New in 2.1.0.
+
+Three cases are refused, with an error that says what to give:
+
+- No `reference`: a branched axon has no one last node.
+- A `reference` before the fork: the sites beyond it are on two branches.
+- A label of `labels` whose compartments are all on other branches: give a
+  `reference` at one of them or beyond it.
+
+`site_fractions` numbers a node along its own way from the soma, and the
+nodes before the fork count: here the branch's first node is a node 21. Two
+branches may each have a node 2. `initiation_fractions` takes no
+`reference`: it refuses a cell whose `"AIS"` and `"node"` compartments are
+on two branches. Give the other branches labels of their own, as above, and
+it reads the main axon.
+
 ## Dendrites
 
 `mso_axon(..., morph=with_dendrites())` adds two dendrites, following the
@@ -645,3 +778,181 @@ What the higher resistivity does:
   17 mV.
 
 So 200 Ω·cm doesn't reconcile the two variants. 100 stays the default.
+
+## Parts of a cell and a tree of your own
+
+A cell's compartments have numbers, counted from 1, and roles. The roles
+say what a compartment is, whatever its number:
+
+- `"soma"`: compartment 1.
+- `"dendrite"`: the compartments that the morphology's `lateral` and
+  `medial` name.
+- `"axon"`: every other compartment. A hillock is part of the axon.
+- `"readout"`: where the cell can be read, the range of `Multi(node=...)`.
+  These are the soma and the compartments up to the first dendrite.
+
+Each compartment is the soma, axon or a dendrite. `"readout"` is not a
+fourth kind: it overlaps `"soma"` and `"axon"`. It ends before the first
+dendrite, also when the axon has compartments numbered after it.
+
+`multi.compartments(morph, role)` returns the numbers:
+
+```python
+from msoaxon import multi
+
+morph = multi.with_dendrites(n_seg=3)
+print(multi.compartments(morph, "dendrite"))  # [46 47 48 49 50 51]
+print(multi.compartments(morph, "readout")[-1])  # 45
+```
+
+`multi.tree(...)` builds a `Morphology` from parts. A part is one
+compartment. The parts are numbered in the order given. Part 1 is the soma,
+and every other part names the part it hangs on:
+
+```python
+cell = multi.tree(
+    roles=["soma", "axon", "axon", "dendrite"],
+    parents=[1, 2, 1],  # of parts 2, 3 and 4
+    g_ax=[2.4e-7, 1.1e-7, 3.0e-7],  # each part to its parent [S]
+    sa=[8750.0, 34.0, 20.7, 800.0],  # [um^2]
+    cap=[0.008, 0.008, 0.008, 0.008],  # [ms nS/um^2]
+    g_na=[0.2, 4.0, 4.0, 0.0],  # [nS/um^2], as the other densities
+    g_kht=[0.1, 0.0, 0.0, 0.0],
+    g_klt=[1.55, 1.55, 1.55, 1.55],
+    g_h=[0.02, 0.02, 0.02, 0.02],
+    g_lk=[0.0005, 0.0005, 0.0005, 0.0005],
+    labels=["soma", "AIS", "AIS", "lateral dendrite"],
+)
+```
+
+The values are those of a `Morphology`, in its units. `tree` computes
+nothing from lengths or diameters: `multi.cylinders` does that (below).
+It checks that the parts form a tree.
+It refuses values that no run can work with: an area, a capacitance, an
+axial or a leak conductance that is not above 0, and another density below
+0. A `Morphology` made without `tree` is not checked for these.
+A part without a parent in the cell (an orphan) is refused. Parts that hang
+on each other (a loop) are refused too. Built from the values of a
+`Morphology` that was made by hand, the result equals that one to the last
+bit.
+
+### A tree from lengths and diameters
+
+`multi.cylinders(...)` turns a geometry into the values that `tree` takes.
+Each part is a cylinder. The names and units are NEURON's: `L` and `diam` in
+µm, `Ra` in Ω·cm, `cm` in µF/cm² and each `gbar` in S/cm².
+
+```python
+morph = multi.tree(
+    roles=["soma", "axon", "dendrite", "dendrite"],
+    labels=["soma", "AIS", "lateral dendrite", "lateral dendrite"],
+    **multi.cylinders(
+        parents=[1, 1, 3],  # of parts 2, 3 and 4
+        L=[20.0, 20.0, 40.0, 40.0],  # [um]
+        diam=[20.0, 1.0, 3.0, 3.0],  # [um]
+        Ra=150.0,  # [Ohm cm], one number for all parts
+        cm=1.0,  # [uF/cm^2]
+        gbar_na=[0.02, 0.4, 0.0, 0.0],  # [S/cm^2], as the other densities
+        gbar_klt=0.0155,
+        gbar_h=0.0002,
+        gbar_lk=0.0002,
+    ),
+)
+```
+
+What `cylinders` computes:
+
+| Value | From | Unit |
+|---|---|---|
+| Area `sa` | π · `diam` · `L`, the side of the cylinder without its ends | µm² |
+| Axial conductance `g_ax` | 1 / (r of the part + r of its parent), r = `Ra` · (`L`/2) / (π · `diam`²/4) with the lengths in cm | S |
+| Capacitance `cap` | `cm` · 0.01 | ms·nS/µm² |
+| Densities `g_na` to `g_lk` | `gbar` · 10 | nS/µm² |
+
+- **The soma is a cylinder too.** A sphere has the same area as a cylinder
+  with `L` equal to `diam`, so give a round soma of 20 µm as `L=20, diam=20`.
+- **The axial conductance goes from centre to centre.** Half of the part and
+  half of its parent are in series, each with its own `Ra`. This is what
+  NEURON computes when the end of a section is connected to the end of its
+  parent, each with one segment.
+- **A side branch is named in `side`.** By default every part leaves the
+  far end of its parent. That is right for a cable that goes on, and for a
+  dendrite that forks at its end. It is not right for a branch that leaves
+  a dendrite which itself goes on, such as an axon on the middle of a
+  dendrite: half of the parent part is then in series with the branch, and
+  the real shape has no such resistance. Give the numbers of these parts
+  as `side=[...]` (1-indexed, as in `parents`). Each then leaves the
+  middle of its parent, with only its own half in series, which is what
+  NEURON computes for a section connected to the middle of a segment.
+  With `side`, a cable cut into shorter parts nears the true cable with
+  the square of their length; without it, only with their length. Leave
+  `side` out to keep the numbers of a cell that you built before.
+- **One part is one compartment.** There is no `nseg`, and a long part is not
+  split. Give a long cylinder as several parts in a row. As a rule of thumb,
+  keep each part shorter than a tenth of its length constant at 100 Hz,
+  which is 10⁵ · √(`diam` / (4π · 100 · `Ra` · `cm`)) µm (NEURON's `d_lambda`
+  rule). For the dendrite above that is 399 µm, so its parts are 40 µm.
+- **A channel density that is left out is 0.** The channels are the five
+  that a `Morphology` has: Na, KHT, KLT, h and leak. The leak must be given
+  and above 0: it holds the rest of the cell.
+- **A wrong unit is the main danger.** `cylinders` refuses what `tree`
+  refuses, in the same words: a value that is not finite, a size or a leak
+  of 0 or below, and another density below 0. A value far from any
+  neuron's gets a `UserWarning` that asks for its unit: for example `L`
+  below 0.02 µm (100 µm given in cm), or a density above 10 S/cm² (120
+  mS/cm² taken as S/cm²). The values are still made.
+- **The warning misses many mistakes.** Its ranges hold real neurons, from
+  the neck of a spine to a squid axon, so they are wide. It says nothing
+  for values in msoaxon's own units (nS/µm² is 10 times too large as
+  S/cm², and ms·nS/µm² 100 times too small as µF/cm²), for a length in
+  mm, and for a small density in mS/cm² (a leak of 0.2 mS/cm² given as
+  0.2). Check the areas and conductances that `cylinders` returns.
+
+The tests compare a passive cable with cable theory. NEURON itself was not
+run for them.
+
+### How a cell built by hand is used
+
+A cell built by hand is used by its own roles, wherever its dendrites
+are numbered:
+
+- `dendrite_klt_scale` and `dendrite_kht_scale` of `multi.membrane` change
+  the cell's dendrites and nothing else.
+- `ih_axon_curve` is the curve of the cell's axon. It needs an axon in one
+  run of numbers: compartments 2 to k, with every dendrite after them. A
+  cell with a dendrite numbered before the end of its axon is refused with
+  this setting.
+- `lateral` and `medial` hold compartments of the cell after the soma. A
+  `Morphology` refuses any other number.
+
+Three functions read a run without its cell, and refuse what they can see
+is not theirs:
+
+- `spiking.spiking` with `"multi"`, `plotting.graphing` and
+  `plotting.graph_window` read the first 45 columns as the default chain's
+  voltages. They take 45 columns, or a whole run of 45 compartments and
+  more. A whole run has 7 columns for each compartment, 8 with the M
+  current or the slow h gate, and 9 with both. They refuse every other
+  width: it may be a whole run of a shorter cell. A width that both kinds
+  of cell have cannot be told apart and is taken: 315 columns are 45
+  compartments, or 35 with the M current and the slow h gate.
+- `initiation.site_fractions` refuses spikes of a run with another number
+  of compartments than the `morph` it is given. Two cells with the same
+  number of compartments cannot be told apart: pass the `morph` that the
+  run used.
+
+The `initiation` functions read the order of an axon from the cell's
+connections, from the soma outwards, and not from the numbers. A chain
+numbered from its far end gives the same sites and fractions as the same
+chain numbered from the soma. The compartments labelled `"AIS"` and
+`"node"` are read along one path from the soma. If they are on more than
+one branch, `spike_sites` reads the path to its `reference` and leaves the
+other branches out. With no `reference`, and in `initiation_fractions`,
+such a cell is refused: give the compartments of a side branch labels of
+their own, such as `"branch node"`, and the main path is read alone (see
+"Longer axons and a side branch").
+
+The numbers above are examples, not a published cell. `multi.tree`,
+`multi.compartments` and `multi.ROLES` are new in 2.1.0. They are among the
+names that stay until the next major version. `multi.cylinders` is new
+too, and is not yet among them.

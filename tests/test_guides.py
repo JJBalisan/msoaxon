@@ -12,7 +12,7 @@ import re
 import pytest
 
 DOCS = pathlib.Path(__file__).resolve().parents[1] / "docs"
-PAGES = ("cells.md", "inputs.md")
+PAGES = ("cells.md", "inputs.md", "general-cell.md", "channel-files.md")
 
 
 def blocks(page: pathlib.Path) -> list[str]:

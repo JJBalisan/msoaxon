@@ -21,12 +21,24 @@ MODULES = (
     "resonance",
     "initiation",
     "threshold",
+    "trains",
+    "chains",
+    "populations",
+    "channels",
 )
 
 # What a cell's or a search's settings are made with, in modules that are not
 # for users otherwise (INTERNAL_MODULES): the reference lists these names only.
+# multi.ROLES is public with compartments() and tree() (#609): a tuple of
+# words, which the docstring of compartments() explains.
 BUILDERS = {
-    "multi": ("membrane", "with_axon", "with_dendrites"),
+    "multi": (
+        "membrane",
+        "with_axon",
+        "with_dendrites",
+        "tree",
+        "compartments",
+    ),
     "two": ("get_params",),
     "synaptic": ("PairSource", "Inhibition"),
 }

@@ -29,12 +29,16 @@ class UnstableRestWarning(UserWarning):
     active (#128), every function that takes a models.Multi once a call for
     the channels of its model_type (#317), and two.two_cpt for its starting
     state, on each run.
+
+    A msoaxon.Cell with hold="offset" gets it for the rest that the
+    offset makes at its v0, once in every call that runs the cell.
     """
 
 
 class NotAtRestWarning(UserWarning):
-    """A 45-compartment cell starts away from its rest, so it drifts first.
+    """A cell starts away from its rest, so it drifts first.
 
+    A 45-compartment cell (a Multi) and a msoaxon.Cell get it. A Multi:
     Without rebalance_rest, multi.membrane(v0) makes only the leak reversal
     v0, and the leak is too small to hold the cell there: started at a v0
     other than -68 mV, it goes back to about -68 mV within a few ms, and
@@ -48,6 +52,11 @@ class NotAtRestWarning(UserWarning):
     that takes a models.Multi issues this once a call (batch once a cell;
     with worker processes, once for equal cells), and multi.mso_axon, called
     directly, once a run.
+
+    A msoaxon.Cell gets it when, with no input, a compartment moves more
+    than 0.1 mV from its start within 50 ms: its v0 is then no rest of
+    its channels. It is warned once in every call that runs the cell. Give
+    the cell hold="offset", or the v0 that it settles at.
     """
 
 
@@ -153,7 +162,38 @@ TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 # resting offset (docs/spike-criterion.md, "Spike criterion"; #135).
 START = 5.0
 T_END = 20.0
-FACTOR = 10.0
+
+
+@_checks.own
+class _PapersHeight(float):
+    """FACTOR: 10.0 as the default of a criterion, and known as that.
+
+    It is the number 10.0 in every use. A protocol tells by `is FACTOR`
+    that its caller gave no criterion, and then asks the cell's kind for
+    its own (models._height): a Multi and a Two have this one. A copy
+    and a pickle of it are FACTOR itself, so a pool worker knows it too.
+    """
+
+    __slots__ = ()
+
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        """FACTOR of the process that reads the pickle."""
+        return _papers_height, ()
+
+    def __copy__(self) -> "_PapersHeight":
+        """Itself."""
+        return self
+
+    def __deepcopy__(self, memo: Any) -> "_PapersHeight":
+        """Itself."""
+        return self
+
+
+def _papers_height() -> float:
+    return FACTOR
+
+
+FACTOR = _PapersHeight(10.0)
 
 # The v0 a cell or a run takes [mV], both ends included (#431). Far outside
 # it no channel here was measured: a Multi ran from 60 mV or from -1e6 mV,
@@ -603,6 +643,120 @@ def integrate(
         raise named from error
 
 
+@dataclasses.dataclass(frozen=True)
+class Prepared:
+    """A cell's model, compiled for one stimulus and ready to run (#619).
+
+    What the function of every kind of cell hands to run_prepared, which
+    makes the run: the same for a Multi, a Two and any later kind.
+
+    Attributes:
+        rhs: The compiled model with its stimulus (_fast.Native).
+        quiet_rhs: The same model with no stimulus.
+        y0: The state that the run starts at.
+        cache_key: What names the cell among the kept stretches before an
+            input (_solve.integrate's quiet and lead): every number that
+            such a stretch depends on.
+        column: The state column of the compared compartment.
+        n_volt: How many columns are voltages: the first of the state.
+        rtol: The solver's relative tolerance.
+        atol: Its absolute tolerance.
+        max_step: Its largest step [ms].
+        on_at_start: Whether this stimulus already acts at its start time.
+            The stretch before it is then solved for this run alone: shared,
+            its last step would end on other equations.
+        from_start: Whether a spike is measured from the compared
+            compartment's voltage at the start of the run, and not from
+            the soma's (models._Kind.from_start).
+    """
+
+    rhs: Any
+    quiet_rhs: Any
+    y0: np.ndarray
+    cache_key: tuple[Any, ...]
+    column: int
+    n_volt: int
+    rtol: float
+    atol: float
+    max_step: float
+    on_at_start: bool = False
+    from_start: bool = False
+
+
+def run_prepared(
+    prepared: Prepared,
+    given: tuple[str, float, float | None, synaptic.SynParams],
+    s: "Stimulus",
+    t_end: float,
+    cuts: list[float],
+    start: float,
+    stop: float,
+    until: float | None,
+    stop_on_spike: float | None,
+    stop_when_settled: bool,
+    decide: bool | str,
+    own: _bisect.Own | None,
+) -> Any:
+    """Runs a prepared model: the one end of mso_axon and two_cpt.
+
+    Args:
+        prepared: The model, its start state and what the solver needs.
+        given: The run's (stim_type, I, max_step as the caller gave it,
+            syn), as integrate takes it.
+        s: The run's stimulus.
+        t_end: End of the run [ms].
+        cuts: The breakpoints (_solve.breakpoints).
+        start: Stimulus start [ms], after the cut at the stretch.
+        stop: Stimulus stop [ms].
+        until: The end of the stretch without input that a search's probe
+            checks [ms] (multi._first_input), or None.
+        stop_on_spike: The model's argument.
+        stop_when_settled: The model's argument.
+        decide: The model's _decide.
+        own: The model's _own.
+
+    Returns:
+        What _solve.integrate returns for `decide`.
+    """
+    before = _solve.pre_stimulus_is_quiet(cuts, start, stop)
+    quiet, arm = None, until
+    # (each of decide="trials"'s runs decides for itself)
+    if decide == "trials" or (before and not prepared.on_at_start):
+        quiet = prepared.cache_key, prepared.quiet_rhs
+    elif until is None and before and decide in ("search", "checked"):
+        # a search's check then reads a stretch solved for it alone (#476)
+        until = cuts[0]
+    return integrate(
+        given,
+        prepared.rhs,
+        prepared.y0,
+        t_end,
+        cuts,
+        rtol=prepared.rtol,
+        atol=prepared.atol,
+        max_step=prepared.max_step,
+        quiet=quiet,
+        stop_event=_stops(
+            prepared.column,
+            stop_on_spike,
+            stop_when_settled,
+            given[0],
+            s,
+            # the one place that gives a run its base (#621)
+            float(prepared.y0[prepared.column])
+            if prepared.from_start
+            else None,
+        ),
+        decide=decide,
+        n_volt=prepared.n_volt,
+        own=own,
+        lead=None
+        if until is None
+        else (prepared.cache_key, prepared.quiet_rhs, until),
+        arm=None if arm is None else (prepared.quiet_rhs, arm),
+    )
+
+
 # set in a pool task (_parallel._Deferred): its Noted
 _deferred = threading.local()
 
@@ -894,7 +1048,45 @@ SOMA_SCALED = ("ramp", "ramp2", "sine", "Synaptic", "SynapticPair")
 # the option of msoaxon.run and mso_axon that gives the whole input (#472):
 # its name, its default (the soma's area divides, msoAxon.m's) and the other
 INPUT_SCALING = "input_scaling"
-BY_AREA, UNSCALED = "area", "none"
+
+
+class _MsoAxons(str):
+    """BY_AREA: "area" as the default of input_scaling, and known as that.
+
+    It is the text "area" in every use. given_scaling tells by it that a
+    caller gave no input_scaling: a Cell then takes the whole input. A
+    copy and a pickle of it are BY_AREA itself (as _PapersHeight).
+    """
+
+    __slots__ = ()
+
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        """BY_AREA of the process that reads the pickle."""
+        return _by_area, ()
+
+    def __copy__(self) -> "_MsoAxons":
+        """Itself."""
+        return self
+
+    def __deepcopy__(self, memo: Any) -> "_MsoAxons":
+        """Itself."""
+        return self
+
+
+def _by_area() -> str:
+    return BY_AREA
+
+
+BY_AREA, UNSCALED = _MsoAxons("area"), "none"
+
+
+def given_scaling(input_scaling: Any) -> Any:
+    """Returns the input_scaling that a call gave, None if it gave none.
+
+    The "area" of a caller is not BY_AREA, the default. The one place
+    that tells them apart, as models._height does for a criterion.
+    """
+    return None if input_scaling is BY_AREA else input_scaling
 
 
 def whole_input(input_scaling: str) -> bool:
@@ -915,7 +1107,9 @@ def whole_input(input_scaling: str) -> bool:
     return input_scaling == UNSCALED
 
 
-def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
+def site_quirk(
+    stim_type: str, input_node: int, share: float, model: str = "multi"
+) -> str | None:
     """Returns the text for a 45-compartment input away from the soma (#441).
 
     msoAxon.m divides a current, and the Synaptic conductance, by the
@@ -927,12 +1121,16 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
         stim_type: The stimulus name.
         input_node: Where the stimulus should enter, 1-indexed.
         share: The area of that compartment over the soma's.
+        model: "multi", or "cell" for a Cell whose caller asked for this
+            with input_scaling="area": the text is then in its words.
 
     Returns:
         The text, or None for an input that enters as its arguments say.
     """
     if input_node == 1:
         return None
+    if model == "cell":
+        return _asked_quirk(stim_type, input_node, share)
     if stim_type == "step":
         return (
             f"the step enters the soma, not compartment {input_node}: the "
@@ -964,6 +1162,33 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
     )
 
 
+def _asked_quirk(stim_type: str, input_node: int, share: float) -> str | None:
+    """site_quirk for a Cell: msoAxon.m's rule, which its caller asked for."""
+    who = f"{INPUT_SCALING}={BY_AREA!r}, msoAxon.m's rule,"
+    leave = f"Leave {INPUT_SCALING} out for"
+    if stim_type == "step":
+        return (
+            f"the step enters the soma, not compartment {input_node}: {who} "
+            f"puts a step into compartment 1 whatever input_node is. {leave} "
+            f"a step into compartment {input_node}."
+        )
+    if stim_type not in SOMA_SCALED or share == 1:
+        return None
+    synaptic_ = stim_type in ("Synaptic", "SynapticPair")
+    what = (
+        f"the {stim_type} conductance in compartment {input_node} is "
+        f"{share:.4g} times the one SynParams gives (1/{1 / share:.4g} of it)"
+        if synaptic_
+        else f"the {stim_type} puts {share:.4g} times amp into compartment "
+        f"{input_node} (amp / {1 / share:.4g})"
+    )
+    return (
+        f"{what}: {who} divides it by the soma's area, so compartment "
+        f"{input_node} gets its own area over the soma's of it. {leave} "
+        f"{'the whole conductance' if synaptic_ else 'amp pA'} there."
+    )
+
+
 def stimulus_quirk(
     model: str,
     stim_type: str,
@@ -976,22 +1201,23 @@ def stimulus_quirk(
     """Returns StimulusWarning's text for a run, or None if none is due.
 
     Args:
-        model: "multi" or "two".
+        model: "multi", "two", or "cell" for a Cell, whose EPSG is not
+            cut off and whose other texts are in its words.
         stim_type: The stimulus name.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (sine_freq, epsg_tau).
         input_node: Where the stimulus enters, 1-indexed ("Events"
             ignore it).
-        share: The area of that compartment over the soma's ("multi" only).
+        share: The area of that compartment over the soma's (not "two").
 
     Returns:
         The text of each quirk the run meets (_timing_quirk, site_quirk),
         the one of its timing first.
     """
     texts = [_timing_quirk(model, stim_type, start, stop, syn)]
-    if model == "multi":
-        texts.append(site_quirk(stim_type, input_node, share))
+    if model != "two":
+        texts.append(site_quirk(stim_type, input_node, share, model))
     texts = [text for text in texts if text is not None]
     if len(texts) == 2 and "gives no input" in texts[0]:
         # the factor is of an input, and this run has none
@@ -1033,17 +1259,18 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
                 f"least {_epsg_stop(syn.epsg_tau)} ms after start "
                 f"keeps 99% (two_cpt ignores stop)."
             )
-    if model == "multi" and stim_type == "ramp" and start < rise:
+    if model != "two" and stim_type == "ramp" and start < rise:
+        who = "a Cell" if model == "cell" else "the 45-compartment model"
         if stop <= rise:
             return (
-                f"the ramp gives no input: the 45-compartment model (as "
+                f"the ramp gives no input: {who} (as "
                 f"msoAxon.m) applies a ramp only after t = {rise:g} ms, and "
                 f"this one ends at stop={stop:g} ms. Start it at {rise:g} ms "
                 f"or later."
             )
         return (
             f"the ramp from start={start:g} ms is off until t = {rise:g} ms "
-            f"in the 45-compartment model (as msoAxon.m), and there jumps "
+            f"in {who} (as msoAxon.m), and there jumps "
             f"on to {(rise - start) / (stop - start):.0%} of amp. Start it "
             f"at {rise:g} ms or later for a ramp from 0."
         )
@@ -1375,13 +1602,22 @@ def _stops(
     stop_when_settled: bool,
     stim_type: str,
     s: Stimulus,
+    base: float | None = None,
 ) -> list[_solve.Event] | None:
-    """Returns what stops a run: nothing, the spike stop, or both stops."""
+    """Returns what stops a run: nothing, the spike stop, or both stops.
+
+    `base`: the voltage a spike is measured from [mV]; None: the soma's.
+    """
     if stop_on_spike is None:
         if stop_when_settled:
             raise ValueError("stop_when_settled needs stop_on_spike")
         return None
-    events = [_solve.spike_event(axon_col, stop_on_spike)]
+    events = [_solve.spike_event(axon_col, stop_on_spike, base)]
+    if stop_when_settled and base is not None:
+        raise ValueError(
+            "stop_when_settled compares the axon with the soma: it is not "
+            "for a cell whose spikes are measured from its start voltage"
+        )
     if stop_when_settled:
         t_off = _solve.input_end(
             stim_type,

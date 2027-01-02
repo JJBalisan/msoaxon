@@ -55,10 +55,10 @@ impl TwoGateH {
 /// `constants._MAX_EXP`: where the exponents stop growing, beyond any of the
 /// checked range. Else a run that leaves the range could meet 0 * inf, or
 /// 0 / 0, in a term that is off.
-const MAX_EXP: f64 = 650.0;
+pub(crate) const MAX_EXP: f64 = 650.0;
 
 /// `constants._linoid`: x / (1 - exp(-x)), 1 at x = 0, without overflow.
-fn linoid(x: f64) -> f64 {
+pub(crate) fn linoid(x: f64) -> f64 {
     let y = x.abs();
     if y == 0.0 {
         1.0
@@ -70,7 +70,7 @@ fn linoid(x: f64) -> f64 {
 /// d log(`linoid`) / dx, 1/x - 1/(exp(x) - 1): near 1 far below 0, 1/x far
 /// above, and its series 1/2 - x/12 + x^3/720 near 0, where the two terms
 /// cancel. Below -`MAX_EXP` the exponential is constant, which leaves 1/x.
-fn dlog_linoid(x: f64) -> f64 {
+pub(crate) fn dlog_linoid(x: f64) -> f64 {
     if x < -MAX_EXP {
         1.0 / x
     } else if x.abs() < 1e-2 {

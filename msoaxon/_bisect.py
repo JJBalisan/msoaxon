@@ -669,6 +669,39 @@ def check_quiet_prefix(
     )
 
 
+def check_drift(
+    onset: float, drift: float, level: float, no_input: bool = False
+) -> None:
+    """Raises FiresWithoutInputError if the cell drifted above the criterion.
+
+    For a cell whose spikes are measured from its voltage at the start of
+    the run (#621): a drift that reaches the criterion before the input
+    stops a run, so it fires with no input. A cell measured from its soma
+    (the papers' rule) is not checked like this.
+
+    Args:
+        onset: The first onset [ms], or the end of the run (no_input).
+        drift: The most that the compartment read stood above its voltage
+            at the start of the run, before `onset` [mV].
+        level: The criterion [mV].
+        no_input: As in check_quiet_prefix.
+    """
+    if not drift >= level:
+        return
+    at = _shown(onset, "g")
+    before = f"before the input starts, at t = {at} ms,"
+    if no_input:
+        before = f"with no input, by t = {at} ms,"
+    raise FiresWithoutInputError(
+        "the cell fires with no input: it drifts above the criterion from "
+        f"its start voltage. Already {before} the compartment that is read "
+        f"stood up to {drift:.4g} mV above its voltage at the start of the "
+        f"run, and the criterion is {_shown(level, '.4g')} mV, so there is "
+        "no smallest input that fires. The start voltage is not a resting "
+        "potential of this cell: start it at its rest."
+    )
+
+
 def _shown(number: SupportsFloat, spec: str) -> str:
     """A number of a message, as a float in the format `spec`.
 

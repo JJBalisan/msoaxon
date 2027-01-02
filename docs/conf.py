@@ -50,7 +50,8 @@ root_doc = "index"
 nitpicky = True
 # Types that signatures name and the reference does not list: the setting
 # objects of msoaxon.multi and msoaxon.synaptic, which Multi's arguments
-# take, and the standard library's own spelling of its pool. Each is a
+# take, the version of a channel that msoaxon.channels.Channel.version
+# gives, and the standard library's own spelling of its pool. Each is a
 # class that stays out of the reference (or is not msoaxon's); the rest of
 # the cross references are checked.
 nitpick_ignore = [
@@ -59,6 +60,7 @@ nitpick_ignore = [
     ("py:class", "msoaxon.two.TwoCptParams"),
     ("py:class", "msoaxon.constants.TwoGateH"),
     ("py:class", "msoaxon._solve.Decision"),
+    ("py:class", "msoaxon._channel_file.Version"),
     ("py:class", "concurrent.futures._base.Executor"),
     ("py:class", "concurrent.futures.process.ProcessPoolExecutor"),
 ]

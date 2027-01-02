@@ -1714,7 +1714,7 @@ def two_cpt(
     _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past _checks.model
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
-    until = arm = multi._first_input(stim, _decide, s, t_end, _until)
+    until = multi._first_input(stim, _decide, s, t_end, _until)
     onsets, start = multi._cut_at_stretch(
         () if s.events is None else s.events["t"], start, until, t_end
     )
@@ -1729,34 +1729,35 @@ def two_cpt(
         tau_est,
         dataclasses.astuple(P),  # every knob, as resolved
     )
-    quiet = None
-    before = _solve.pre_stimulus_is_quiet(cuts, start, stop)
-    # step and the synaptic inputs are already on at t == start (TwoCptODE uses
-    # t >= start), and the first segment's last step evaluates there, so sharing
-    # a stimulus-free prefix would change their results slightly. They skip the
-    # cache; a search's check then reads a stretch solved for it alone (#476).
-    if _decide == "trials" or (
-        stim not in ("step", "Synaptic", "SynapticPair") and before
-    ):
-        quiet = key, quiet_rhs
-    elif until is None and before and _decide in ("search", "checked"):
-        until = cuts[0]
-    return _common.integrate(
-        (stim, amp, max_step, syn),
+    prepared = _common.Prepared(
         rhs,
+        quiet_rhs,
         x0,
-        t_end,
-        cuts,
+        cache_key=key,
+        column=1,
+        n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
         rtol=RTOL if tol is None else tol,
         atol=ATOL if tol is None else tol,
         max_step=max_step,
-        quiet=quiet,
-        stop_event=_common._stops(1, stop_on_spike, stop_when_settled, stim, s),
-        decide=_decide,
-        n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
-        own=_own,
-        lead=None if until is None else (key, quiet_rhs, until),
-        arm=None if arm is None else (quiet_rhs, arm),
+        # step and the synaptic inputs are already on at t == start
+        # (TwoCptODE uses t >= start), and the first segment's last step
+        # evaluates there, so sharing a stimulus-free prefix would change
+        # their results slightly. They skip the cache.
+        on_at_start=stim in ("step", "Synaptic", "SynapticPair"),
+    )
+    return _common.run_prepared(
+        prepared,
+        (stim, amp, max_step, syn),
+        s,
+        t_end,
+        cuts,
+        start,
+        stop,
+        until,
+        stop_on_spike,
+        stop_when_settled,
+        _decide,
+        _own,
     )
 
 

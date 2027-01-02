@@ -27,9 +27,7 @@ def _row(
     An error of a `fatal` type is raised instead: batch_part's.
     """
     quantity, cell, seed, kw = task
-    row: dict[str, Any] = {
-        "model": "multi" if isinstance(cell, models.Multi) else "two"
-    }
+    row: dict[str, Any] = {"model": models._of(cell).name}
     row |= {f.name: getattr(cell, f.name) for f in dataclasses.fields(cell)}
     row["seed"] = seed
     try:
@@ -78,8 +76,8 @@ def checked(
     """
     cells = list(cells)  # a generator has no length, and is read once
     for cell in cells:
-        if not isinstance(cell, models.Multi | models.Two):
-            raise TypeError(f"cells must be Multi or Two, got {cell!r}")
+        if models._class_kind(cell) is None:
+            raise TypeError(f"cells must be Multi, Two or Cell, got {cell!r}")
     seed = _checks.check_seed("seed", seed, where, generator=False)
     _checks.only_plain("workers", workers, where, whole=True, single=True)
     if isinstance(workers, float | np.floating):
@@ -141,8 +139,9 @@ def batch(
 ) -> list[dict[str, Any]]:
     """Computes `quantity(cell, **kw)` for each cell: one row per cell.
 
-    Row i holds "model" ("multi" or "two"), the cell's fields (v0, node,
-    model_type, ..., tol), "seed", the result's fields (a NamedTuple's
+    Row i holds "model" ("multi", "two", or "general" for a msoaxon.Cell),
+    the cell's fields (v0, node, model_type, ..., tol; for a Cell its own:
+    sections, Ra, ..., hold), "seed", the result's fields (a NamedTuple's
     `_asdict()`, an initiation.Fractions too; any other result, a float, is
     under "value") and "error": None, or
     "<ExceptionType>: <message>" when the run raised, in which case the
@@ -161,8 +160,8 @@ def batch(
         quantity: A new-API entry point taking the cell first, e.g.
             somatic.rheobase_current; a module-level function when the
             cells run in worker processes.
-        cells: The models.Multi or models.Two cells: a list, or anything a
-            for loop reads (a generator too).
+        cells: The cells, each a Multi, a Two or a msoaxon.Cell: a list,
+            or anything a for loop reads (a generator too).
         seed: The base seed rows' seeds are spawned from.
         workers: Without an executor, the size of a pool made for this
             call: a whole number of at least 1 (2.0 is 2), or None
@@ -176,8 +175,8 @@ def batch(
         The rows, in the order of cells.
 
     Raises:
-        TypeError: If a cell is neither a Multi nor a Two, or quantity does
-            not take the cell and kw.
+        TypeError: If a cell is no Multi, Two or msoaxon.Cell, or quantity
+            does not take the cell and kw.
         ValueError: If MSOAXON_MODE asks for a mode that is gone.
     """
     cells, seed, seeded = checked("batch", quantity, cells, seed, workers, kw)

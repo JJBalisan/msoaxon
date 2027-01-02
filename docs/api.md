@@ -6,13 +6,14 @@ other pages are not run when the site is built.
 
 Versions follow [semantic versioning](https://semver.org/): a name on this
 page, and its arguments, stay until the next major version. That holds for the
-six [builders](#builders) too. The other functions of `msoaxon.multi`,
+eight [builders](#builders) too. The other functions of `msoaxon.multi`,
 `msoaxon.two` and `msoaxon.synaptic`, and the fields of the objects that the
 builders return, may change in any version.
 
 ## msoaxon
 
-The names `import msoaxon` provides: the cells, `run` and `batch`,
+The names `import msoaxon` provides: the cells (`Multi`, `Two`, and `Cell`,
+[a cell of your own shape](general-cell.md)), `run` and `batch`,
 `batch_part` and `join_batch`, the input, the warnings, and
 `FiresWithoutInputError`, the error of a search on a cell that fires before its
 input starts.
@@ -161,14 +162,51 @@ The halving search of `BinarySearch.m`.
 ```{public-api} msoaxon.threshold
 ```
 
+## msoaxon.trains
+
+Spike times with their source, and their files. See
+[Spikes, chains and populations](networks.md).
+
+```{public-api} msoaxon.trains
+```
+
+## msoaxon.chains
+
+Cells that drive each other in one direction. See
+[Spikes, chains and populations](networks.md#a-chain-of-cells).
+
+```{public-api} msoaxon.chains
+```
+
+## msoaxon.populations
+
+Many cells with shared input fibres, and the summed rate of each side. See
+[Spikes, chains and populations](networks.md#a-population-of-cells).
+
+```{public-api} msoaxon.populations
+```
+
+## msoaxon.channels
+
+Ion channels as files: the seven that msoaxon ships, and your own. A file
+holds one channel's gates and open fraction, its paper and its licence. A
+`Cell` takes them by name or as loaded files
+([A cell of your own shape](general-cell.md#channels)). The format of a
+file, field by field: [Write a channel file](channel-files.md).
+
+```{public-api} msoaxon.channels
+```
+
 ## Builders
 
 These make the settings of a cell or the input of a search. The keywords of
 `membrane` (but for `v0` and `morph`) are the keys of `Multi(membrane={...})`,
 and those of `get_params` (but for `v0`, `node`, `input_node` and
 `model_type`) the keys of `Two(params={...})`. `with_axon` and
-`with_dendrites` make the `morph` of a `Multi`. `PairSource` is an event source
-for `events=`, and `Inhibition` its `inh`.
+`with_dendrites` make the `morph` of a `Multi`, and `tree` makes one from
+parts of your own. `compartments` gives the compartments of a cell that have a
+role, one of `multi.ROLES`. `PairSource` is an event source for `events=`, and
+`Inhibition` its `inh`.
 
 ### msoaxon.multi
 

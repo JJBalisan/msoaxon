@@ -189,17 +189,32 @@ impl Model for TwoCptRhs {
 /// also #110).
 pub const H0: f64 = 1e-6;
 
-/// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`.
+/// `_solve.spike_event`: stop when x[axon_col] - x[0] rises to `factor`;
+/// with a `base`, when x[axon_col] - base does (a fixed reference, #621).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spike {
     pub axon_col: usize,
     pub factor: f64,
+    /// The voltage that the rise is measured from; None: the soma's, x[0].
+    pub base: Option<f64>,
 }
 
 impl Spike {
-    /// The event function: x[axon_col] - x[0] - factor.
+    /// The rise that the criterion is compared with: x[axon_col] less the
+    /// soma's voltage, or less `base`.
+    /// Whether `peak`, the largest rise of a stretch with no input, means
+    /// a spike: only with a base, where it reached the factor.
+    pub fn drifted(&self, peak: f64) -> bool {
+        self.base.is_some() && peak >= self.factor
+    }
+
+    fn rise(&self, x: &[f64]) -> f64 {
+        x[self.axon_col] - self.base.unwrap_or(x[0])
+    }
+
+    /// The event function: the rise - factor.
     fn margin(&self, x: &[f64]) -> f64 {
-        x[self.axon_col] - x[0] - self.factor
+        self.rise(x) - self.factor
     }
 }
 
@@ -271,7 +286,7 @@ impl Run {
     /// spike stop at factor and a settled stop at or below half of it),
     /// peak the largest axon - soma, NaN if any is (numpy's max).
     pub fn decision(&self, n: usize, spike: &Spike, t_end: f64) -> (bool, f64) {
-        let margin = |row: &[f64]| row[spike.axon_col] - row[0];
+        let margin = |row: &[f64]| spike.rise(row);
         let peak = self
             .y
             .chunks_exact(n)
@@ -281,6 +296,15 @@ impl Run {
         let t_last = self.t[self.t.len() - 1];
         let spiked = t_last < t_end && last > SPIKE_TEST_FRACTION * spike.factor;
         (spiked, peak)
+    }
+
+    /// Whether this run, a stretch with no input, rose to the criterion of
+    /// a spike with a base: such a cell drifts above it from its start
+    /// voltage, and a run with the spike event stops there. Never for the
+    /// papers' rule (no base), whose deciding runs do not look at the
+    /// stretch before the input.
+    pub fn drifts(&self, n: usize, spike: &Spike) -> bool {
+        spike.drifted(self.decision(n, spike, f64::INFINITY).1)
     }
 }
 
@@ -1358,7 +1382,10 @@ impl<R: Model> Integrator<R> {
         let t_end = edges[edges.len() - 1];
         let run = self.run_segments(y0, edges, rtol, atol, max_step, H0, events)?;
         let (spiked, peak) = run.decision(self.nstates(), &spike, t_end);
-        Ok((spiked, nan_max(prefix_peak, peak)))
+        Ok((
+            spiked || spike.drifted(prefix_peak),
+            nan_max(prefix_peak, peak),
+        ))
     }
 
     /// `searches::smallest_crossing` over this model's runs: each probe
@@ -1459,7 +1486,10 @@ impl<R: Model> Integrator<R> {
         let cuts = segments::breakpoints("EPSGpair", start, stop, t_end, &[])
             .map_err(|e| whole(CoreError::Other(e)))?;
         let prefixed = segments::pre_stimulus_is_quiet(&cuts, start, stop);
-        if prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0) {
+        // a spike with a base may start at 0 though a prefix is quiet: its
+        // prefix drifted above the criterion, and the run has to see that
+        let whole_run = spike.base.is_some() && t0 == 0.0;
+        if !whole_run && (prefixed != (t0 > 0.0) || (prefixed && cuts[0] != t0)) {
             return Err(whole(CoreError::Other(
                 "the onsets move the quiet prefix".into(),
             )));
@@ -1480,6 +1510,7 @@ impl<R: Model> Integrator<R> {
         let (rtol, atol, max_step) = tols;
         let run = self.run_segments(y0, &edges, rtol, atol, max_step, H0, &events)?;
         let (spiked, peak) = run.decision(self.nstates(), &spike, t_end);
+        let spiked = spiked || spike.drifted(prefix_peak);
         Ok((spiked, nan_max(prefix_peak, peak), run.t[run.t.len() - 1]))
     }
 
@@ -1525,20 +1556,22 @@ impl<R: Model> Integrator<R> {
     /// events (`Model::set_events`), with the edges and settled stop
     /// rebuilt as the Python run builds them from its onsets: the
     /// breakpoints, the quiet prefix up to the first when no event comes
-    /// before it (`prefix(b)`: the state at b), and `segments::input_end`
+    /// before it (`prefix(b)`: the state at b, or None for a prefix that is
+    /// not to be used, so the run starts at 0: that of a spike with a base
+    /// which drifted above the criterion), and `segments::input_end`
     /// of the slowest decay (when `settled` and it ends before `t_end`).
     /// Returns (spiked, t_last), as `decide_segments` reads the run.
     ///
     /// On failure, returns the failing segment's bounds with the error (a
     /// table `set_events` rejects, over the whole run).
-    fn event_trial(
+    fn event_trial<P: Into<Option<Vec<f64>>>>(
         &mut self,
         table: &EventTable,
         y0: &[f64],
         t_end: f64,
         tols: (f64, f64, f64),
         (spike, settled): (Spike, bool),
-        prefix: impl FnOnce(f64) -> Result<Vec<f64>, RunError>,
+        prefix: impl FnOnce(f64) -> Result<P, RunError>,
     ) -> Result<(bool, f64), RunError> {
         let whole = |e: CoreError| (0.0, t_end, e);
         self.problem.eqn.rhs.set_events(table).map_err(whole)?;
@@ -1551,11 +1584,13 @@ impl<R: Model> Integrator<R> {
         // the edges: 0 without a quiet prefix, the cuts, t_end
         let quiet = segments::pre_stimulus_is_quiet(&cuts, start, stop);
         let mut edges = room(cuts.len() + 2).map_err(short)?;
-        let y = if quiet {
-            prefix(cuts[0])?
-        } else {
-            edges.push(0.0);
-            gather(y0.len(), y0.iter().copied()).map_err(short)?
+        let held = if quiet { prefix(cuts[0])?.into() } else { None };
+        let y = match held {
+            Some(y) => y,
+            None => {
+                edges.push(0.0);
+                gather(y0.len(), y0.iter().copied()).map_err(short)?
+            }
         };
         edges.extend_from_slice(&cuts);
         edges.push(t_end);
@@ -1579,14 +1614,14 @@ impl<R: Model> Integrator<R> {
     /// `event_trial` per table, in one call: each trial's (spiked, t_last),
     /// or the first failure.
     #[allow(clippy::too_many_arguments)]
-    pub fn event_trials(
+    pub fn event_trials<P: Into<Option<Vec<f64>>>>(
         &mut self,
         tables: impl IntoIterator<Item = EventTable>,
         y0: &[f64],
         t_end: f64,
         tols: (f64, f64, f64),
         stops: (Spike, bool),
-        mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
+        mut prefix: impl FnMut(f64) -> Result<P, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
         self.or_undo((0.0, t_end), |it| {
             let tables = tables.into_iter();
@@ -1606,12 +1641,12 @@ impl<R: Model> Integrator<R> {
     /// at start = min(t1, t2), stop = start + (max(t1, t2) - start), as
     /// `_trial` builds the Python run, from `y0` at 0, or from `prefix(b)`
     /// (the stimulus-free state at b) when the onsets leave a quiet prefix
-    /// [0, b]. Returns each trial's (spiked, t_last), or the failing
+    /// [0, b], unless `prefix(b)` is None (as in `event_trial`). Returns each trial's (spiked, t_last), or the failing
     /// segment's bounds with the error. `stops.1` is whether the caller
     /// stops settled runs (`STOP_WHEN_SETTLED`); each trial then has a
     /// settled stop when its own input ends before `t_end`.
     #[allow(clippy::too_many_arguments)]
-    pub fn pair_trials(
+    pub fn pair_trials<P: Into<Option<Vec<f64>>>>(
         &mut self,
         y0: &[f64],
         t_end: f64,
@@ -1619,7 +1654,7 @@ impl<R: Model> Integrator<R> {
         stops: (Spike, bool),
         epsg_tau: (f64, f64),
         trials: &[(f64, f64, f64)],
-        mut prefix: impl FnMut(f64) -> Result<Vec<f64>, RunError>,
+        mut prefix: impl FnMut(f64) -> Result<P, RunError>,
     ) -> Result<Vec<(bool, f64)>, RunError> {
         self.or_undo((0.0, t_end), |it| {
             let short = |e: String| (0.0, t_end, CoreError::Other(e));
@@ -1646,10 +1681,14 @@ impl<R: Model> Integrator<R> {
                 rhs.set_amp(amp).map_err(|e| (0.0, t_end, e))?;
                 let cuts =
                     segments::breakpoints("EPSGpair", start, stop, t_end, &[]).map_err(short)?;
-                let (t0, y) = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
-                    (cuts[0], prefix(cuts[0])?)
+                let held = if segments::pre_stimulus_is_quiet(&cuts, start, stop) {
+                    prefix(cuts[0])?.into()
                 } else {
-                    (0.0, gather(y0.len(), y0.iter().copied()).map_err(short)?)
+                    None
+                };
+                let (t0, y) = match held {
+                    Some(y) => (cuts[0], y),
+                    None => (0.0, gather(y0.len(), y0.iter().copied()).map_err(short)?),
                 };
                 let (pair, ninf) = ((start, stop, epsg_tau), f64::NEG_INFINITY);
                 let (spiked, _, t_last) =
@@ -1777,6 +1816,7 @@ mod tests {
             Spike {
                 axon_col: 2,
                 factor: 20.0,
+                base: None,
             },
             true,
         );
@@ -1880,6 +1920,7 @@ mod tests {
             spike: Some(Spike {
                 axon_col: 10,
                 factor: 0.5 * (d[0] + max),
+                base: None,
             }),
             settled: None,
         };
@@ -1896,6 +1937,7 @@ mod tests {
         let spike = Spike {
             axon_col: 1,
             factor: 20.0,
+            base: None,
         };
         let run = |t_last: f64, rows: &[[f64; 2]]| Run {
             t: (0..rows.len())
@@ -1975,6 +2017,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 1e3, // no run spikes
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2090,6 +2133,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 1.0,
+            base: None,
         };
         let stops = (spike, true);
         let prefix = |_| -> Result<Vec<f64>, RunError> { panic!("no run is made") };
@@ -2171,6 +2215,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor,
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2223,6 +2268,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 0.5 * (d[0] + min),
+            base: None,
         };
         let ev = Events {
             spike: Some(spike),
@@ -2251,6 +2297,7 @@ mod tests {
         let spike = Spike {
             axon_col: 10,
             factor: 0.5 * (d[k - 1] + d[k]),
+            base: None,
         };
         Events {
             spike: Some(spike),
@@ -2811,6 +2858,7 @@ mod tests {
             spike: Some(Spike {
                 axon_col: 1,
                 factor,
+                base: None,
             }),
             settled: None,
         };
@@ -2915,7 +2963,11 @@ mod tests {
             let d = diff(&free, axon_col);
             assert!(d[1] > d[0] + 1e-12);
             let ev = |factor: f64| Events {
-                spike: Some(Spike { axon_col, factor }),
+                spike: Some(Spike {
+                    axon_col,
+                    factor,
+                    base: None,
+                }),
                 settled: None,
             };
             let ends = |it: &mut Integrator, edges: &[f64], ev: &Events| {
@@ -2997,7 +3049,11 @@ mod tests {
     /// A spike event with its criterion on the margin of `y` at `axon_col`.
     fn spike_on(y: &[f64], axon_col: usize) -> Events {
         let factor = y[axon_col] - y[0];
-        let spike = Some(Spike { axon_col, factor });
+        let spike = Some(Spike {
+            axon_col,
+            factor,
+            base: None,
+        });
         Events {
             spike,
             settled: None,
@@ -3052,6 +3108,7 @@ mod tests {
                     spike: Some(Spike {
                         axon_col: 1,
                         factor,
+                        base: None,
                     }),
                     settled: None,
                 };
@@ -3142,7 +3199,11 @@ mod tests {
             below: f64::INFINITY,
         };
         Events {
-            spike: Some(Spike { axon_col, factor }),
+            spike: Some(Spike {
+                axon_col,
+                factor,
+                base: None,
+            }),
             settled: Some(settled),
         }
     }
@@ -3396,6 +3457,7 @@ mod tests {
     const NO_SPIKE: Spike = Spike {
         axon_col: 1,
         factor: 1e3,
+        base: None,
     };
 
     #[test]
@@ -3448,6 +3510,7 @@ mod tests {
         let spike = Spike {
             axon_col: 1,
             factor: 4.4,
+            base: None,
         };
         let (t_end, tols, tau) = (9.0, (TOL, TOL, 0.1), 0.004);
         let t_off = 1.0 + 20.0 * tau;
@@ -3486,5 +3549,77 @@ mod tests {
         let (spiked, t_event) = got.unwrap();
         assert!(!spiked && t_off < t_event && t_event < t_end);
         assert!((free(&mut it, t_event) - 0.5 * spike.factor).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_spike_with_a_base_is_measured_from_it() {
+        let soma = Spike {
+            axon_col: 1,
+            factor: 5.0,
+            base: None,
+        };
+        let fixed = Spike {
+            base: Some(-60.0),
+            ..soma
+        };
+        let x = [-50.0, -45.0];
+        assert_eq!(soma.margin(&x), 0.0);
+        assert_eq!(fixed.margin(&x), 10.0);
+        let run = Run {
+            t: vec![0.0, 1.0],
+            y: vec![-60.0, -60.0, -50.0, -45.0],
+            stopped: true,
+        };
+        assert_eq!(run.decision(2, &soma, 2.0), (true, 5.0));
+        assert_eq!(run.decision(2, &fixed, 2.0), (true, 15.0));
+    }
+
+    #[test]
+    fn a_drift_above_the_criterion_counts_only_with_a_base() {
+        let soma = Spike {
+            axon_col: 1,
+            factor: 5.0,
+            base: None,
+        };
+        let fixed = Spike {
+            base: Some(-60.0),
+            ..soma
+        };
+        // with no input the compartment rises 8 mV from its start, and
+        // stands 6 mV above the soma
+        let run = Run {
+            t: vec![0.0, 1.0],
+            y: vec![-60.0, -60.0, -58.0, -52.0],
+            stopped: false,
+        };
+        assert!(run.drifts(2, &fixed));
+        assert!(!run.drifts(2, &soma), "the papers' rule does not look");
+        let higher = Spike {
+            factor: 9.0,
+            ..fixed
+        };
+        assert!(!run.drifts(2, &higher));
+        assert!(fixed.drifted(5.0) && !fixed.drifted(f64::NAN));
+        // a probe from a quiet prefix fires if the prefix drifted that far
+        let mut it = short_pair(0.0);
+        let y0 = two_y0(-68.0, -68.0);
+        let (pair, tols) = ((1.0, 1.0, (0.1, 0.18)), (1e-6, 1e-6, 1.0));
+        let far = Spike {
+            axon_col: 1,
+            factor: 50.0,
+            base: Some(-68.0),
+        };
+        let papers = Spike { base: None, ..far };
+        let mut fired = |spike, t0, peak| {
+            it.pair_respond(&y0, (t0, 4.0), tols, (spike, false), pair, peak)
+                .map(|found| found.0)
+        };
+        assert!(!fired(far, 1.0, 49.0).unwrap());
+        assert!(fired(far, 1.0, 50.0).unwrap());
+        assert!(!fired(papers, 1.0, 60.0).unwrap());
+        // and it may run from 0 though its prefix is quiet: then the run
+        // itself watches the drift. The papers' rule refuses that start
+        assert!(!fired(far, 0.0, f64::NEG_INFINITY).unwrap());
+        assert!(fired(papers, 0.0, f64::NEG_INFINITY).is_err());
     }
 }

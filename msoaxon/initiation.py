@@ -43,6 +43,27 @@ spike itself is found on all samples.
 For the 45-compartment chain the site is the 1-indexed compartment: 2 or 3 is
 the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 
+The order along the axon (#666). "Most distal", "node 1" and "the next
+compartment down the axon" go by the cell's connections, counted from the
+soma outwards, and not by the compartments' numbers: a chain numbered from
+its far end is read as the same chain numbered from the soma. A morphology
+of a class of your own is read in the order of its numbers, as before.
+
+An axon with side branches (#640). A spike is read along one path. Where
+the sites are on more than one branch, spike_sites reads those in line
+with its `reference`: the sites on the way from the soma to the reference
+(its chain of parents), and those beyond it. The sites of the other
+branches are left out of the reading: none of them is named as the start,
+though each Spike still holds their times. So give the `reference`, the
+last node of the branch to read; with none, such a cell is refused, as
+there is no one most distal node. A reference before the fork is refused
+too, and so is a label of `labels` whose compartments are all off that
+line. site_fractions numbers a node along its own way from the soma, the
+nodes before the fork included: so two branches may each have a "node 2".
+initiation_fractions has no reference to give and refuses such a cell:
+give the compartments of the other branches labels of their own (labels
+not in SITE_LABELS), and the main path is read alone.
+
 `lead` must cover the conduction time from the start site to the reference
 node. LEAD was tuned to the default axon, where the AIS leads the last node
 by 0.35-0.4 ms. On an axon that conducts more slowly the default lead may be
@@ -197,6 +218,204 @@ def _sites(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
     )
 
 
+def _towards_soma(morph: multi.Morphology) -> tuple[list[int], list[int]]:
+    """Returns each compartment's neighbour towards the soma and its depth.
+
+    Both 0-indexed lists of n: the soma, compartment 0, has depth 0 and no
+    such neighbour (-1). A compartment that no edge joins to the soma has
+    depth -1. An edge is read in both directions, so one that is given
+    from the far end towards the soma counts as well.
+    """
+    n = int(morph.n)
+    joined: list[list[int]] = [[] for _ in range(n)]
+    edges = zip(
+        np.ravel(morph.parent).tolist(),
+        np.ravel(morph.child).tolist(),
+        strict=True,
+    )
+    for a, b in edges:
+        if 0 <= a < n and 0 <= b < n:
+            joined[a].append(b)
+            joined[b].append(a)
+    up, depth = [-1] * n, [-1] * n
+    depth[0] = 0
+    reached = [0]
+    for c in reached:  # grows while it is read: breadth first
+        for d in joined[c]:
+            if depth[d] < 0:
+                up[d], depth[d] = c, depth[c] + 1
+                reached.append(d)
+    return up, depth
+
+
+def _by_numbers(morph: multi.Morphology, sites: np.ndarray) -> bool:
+    """Returns whether `sites` are read in the order of their numbers.
+
+    True for a morphology of a class of the caller's, which is not asked
+    for its connections (as in 1.x), for a chain numbered from the soma
+    (its edges are 0-1-2-...) and for fewer than two sites.
+    """
+    if type(morph) is not multi.Morphology or len(sites) < 2:
+        return True
+    return morph.chain is True
+
+
+def _way(c: int, up: list[int], depth: list[int]) -> set[int]:
+    """Returns the chain of parents from compartment c to the soma."""
+    way = set()
+    while c >= 0 and depth[c] >= 0:
+        way.add(c)
+        c = up[c]
+    return way
+
+
+def _stray(
+    sites: np.ndarray, up: list[int], depth: list[int]
+) -> tuple[int, int] | None:
+    """Returns a site off the way to the last one, with that one, or None.
+
+    `sites` sorted by depth. None says that they are on one path from the
+    soma.
+    """
+    last = int(sites[-1])
+    way = _way(last, up, depth)
+    for c in sites:
+        if int(c) not in way:
+            return int(c), last
+    return None
+
+
+def _along(
+    morph: multi.Morphology,
+    labels: Sequence[str],
+    reference: int | None = None,
+) -> np.ndarray:
+    """Returns the sites that are read, in their order along the axon.
+
+    This is the one rule of the order (#666, #640); _rank numbers the
+    nodes by the same connections. The order is that of the cell's
+    connections (parent, child), soma end first: how many compartments
+    lie between a site and the soma. For a chain numbered from the soma,
+    and for with_axon() and with_dendrites(), that is the order of the
+    numbers (_by_numbers).
+
+    Sites on one path from the soma are all read, whatever the reference:
+    so every cell without a side branch is read as before. Where the
+    sites are on more than one branch, those in line with the reference
+    are read: the ones on the chain of parents from the reference to the
+    soma, and the ones beyond the reference. The sites of the other
+    branches are left out.
+
+    Args:
+        morph: The morphology.
+        labels: The labels of the sites (_sites).
+        reference: The 0-indexed compartment that spikes are found on;
+            None if the caller has none to give. Read only where the
+            sites are on more than one branch.
+
+    Raises:
+        ValueError: Where the sites are on more than one branch, or not
+            all joined to the soma: if there is no reference, or it is
+            no compartment of the cell, or it is before a fork (the
+            sites beyond it are on more than one branch), or none of the
+            compartments of one of the labels is in line with it. Where
+            the connections are asked, also if the cell has not one
+            label for each compartment (_check_labels).
+    """
+    sites = _sites(morph, labels)
+    if _by_numbers(morph, sites):
+        return sites
+    # a label too many would be no compartment of the cell
+    _check_labels(len(morph.labels), morph.n)
+    up, depth = _towards_soma(morph)
+    sites = sites[np.argsort([depth[c] for c in sites], kind="stable")]
+    stray = _stray(sites, up, depth)
+    if stray is None:
+        return sites
+    names = " or ".join(f'"{name}"' for name in labels)
+    branches = (
+        f"the compartments labelled {names} are on more than one branch "
+        "(compartment {} is not on the way from the soma to compartment {})"
+    )
+    if reference is None:
+        raise ValueError(
+            "the order along the axon is not defined: "
+            f"{branches.format(stray[0] + 1, stray[1] + 1)}. A spike is "
+            "read along one path: give spike_sites a `reference`, the end "
+            "of the branch to read, or give the compartments of the other "
+            'branches labels of their own, such as "branch node"'
+        )
+    n = len(up)
+    if not 0 <= reference < n:
+        raise ValueError(f"reference must be 1..{n}, got {reference + 1}")
+    in_line = _way(reference, up, depth)  # up to the soma, and beyond
+    beyond = {reference} & in_line
+    for c in np.argsort(depth, kind="stable").tolist():
+        if up[c] in beyond:
+            beyond.add(c)
+    read = [int(c) for c in sites if int(c) in in_line | beyond]
+    for name in labels:
+        own = _sites(morph, (name,))
+        if len(own) and not set(own.tolist()) & set(read):
+            raise ValueError(
+                f'no compartment labelled "{name}" is on the way from the '
+                f"soma to reference {reference + 1}, or beyond it "
+                f"(compartment {int(own[0]) + 1} is on another branch). To "
+                "read it, give a `reference` at it or beyond it"
+            )
+    read = np.array(read, dtype=sites.dtype)
+    stray = _stray(read, up, depth)
+    if stray is not None:
+        raise ValueError(
+            f"reference {reference + 1} is before a fork of the axon: "
+            f"beyond it, {branches.format(stray[0] + 1, stray[1] + 1)}. "
+            "Give a `reference` beyond the fork, at the end of the branch "
+            "to read"
+        )
+    return read
+
+
+def _rank(morph: multi.Morphology, labels: Sequence[str]) -> dict[int, int]:
+    """Returns the number of each compartment with one of `labels`.
+
+    The number counts such compartments along the compartment's own way
+    from the soma, itself included: 1 for the first one. On an axon with
+    side branches, two compartments on two branches may so have the same
+    number. Keys 0-indexed. The order is _along's: that of the numbers
+    where _by_numbers says so, else that of the connections.
+
+    Raises:
+        ValueError: Where the connections are asked: if the cell has not
+            one label for each compartment (_check_labels), or one of
+            the compartments is not joined to the soma.
+    """
+    own = _sites(morph, labels).tolist()
+    if _by_numbers(morph, _sites(morph, SITE_LABELS)):
+        return {c: number for number, c in enumerate(own, start=1)}
+    _check_labels(len(morph.labels), morph.n)
+    up, depth = _towards_soma(morph)
+    counted, rank = set(own), {}
+    for c in np.argsort(depth, kind="stable").tolist():
+        if depth[c] >= 0:
+            rank[c] = rank.get(up[c], 0) + (c in counted)
+    for c in own:
+        if c not in rank:
+            raise ValueError(
+                f"compartment {c + 1} is not joined to the soma: its place "
+                "along the axon is not defined"
+            )
+    return {c: rank[c] for c in own}
+
+
+def _around(sites: np.ndarray, at: int) -> tuple[np.ndarray, np.ndarray]:
+    """Returns the sites up the axon of the site `at` and those down it.
+
+    `sites` as _along returns them, `at` one of them (0-indexed).
+    """
+    k = int(np.flatnonzero(sites == at)[0])
+    return sites[:k], sites[k + 1 :]
+
+
 def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
     """Returns the times v rises through `level`, interpolated linearly."""
     i = np.flatnonzero((v[:-1] < level) & (v[1:] >= level))
@@ -207,6 +426,15 @@ def _crossings(t: np.ndarray, v: np.ndarray, level: float) -> np.ndarray:
 # A run's state has the voltages and then six gates for each compartment, and
 # one more for each of the M gate and the slow h gate (Membrane.blocks)
 _BLOCKS = (7, 8, 9)
+
+
+def _check_labels(labels: int, n: int) -> None:
+    """Raises ValueError unless a cell of n has `labels` labels: n."""
+    if labels != n:
+        raise ValueError(
+            f"morph has {labels} labels for its {n} "
+            "compartments: each compartment has one"
+        )
 
 
 def _check_columns(
@@ -237,11 +465,7 @@ def _check_columns(
     may not keep.
     """
     n = morph.n
-    if len(morph.labels) != n:
-        raise ValueError(
-            f"morph has {len(morph.labels)} labels for its {n} "
-            "compartments: each compartment has one"
-        )
+    _check_labels(len(morph.labels), n)
     columns = shape[1]
     if columns in (n, *(blocks * n for blocks in _BLOCKS)):
         return
@@ -301,11 +525,17 @@ def spike_sites(
         x: The run's state, compartment voltages in the first columns.
         morph: The morphology the run used; None is multi.LUMPED.
         reference: The 1-indexed node spikes are detected on; None is the
-            most distal compartment whose label is in `labels`.
+            most distal compartment whose label is in `labels`: the last
+            one along the axon by the cell's connections, whatever its
+            number. On an axon with side branches it also says which
+            path is read: the sites on the way from the soma to it, and
+            those beyond it. Sites on other branches are left out.
         rise: A spike is the reference rising this far above its resting
             level, its first sample [mV].
         labels: The labels of the compartments eligible as the site. The
-            soma never is: a site must rise faster than it.
+            soma never is: a site must rise faster than it. Of two that
+            rise at the same time, the one nearer the soma is the site.
+            Where they are on more than one branch, see `reference`.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought. It must cover the
             conduction time from the start site to the reference: a rise
@@ -322,7 +552,11 @@ def spike_sites(
         One Spike per spike, in time order; empty if there is none.
 
     Raises:
-        ValueError: If no compartment has a label in `labels`, or
+        ValueError: If no compartment has a label in `labels`. Where
+            those that have one are on more than one branch of the axon:
+            if `reference` is None, or is before the fork, or the
+            compartments of one of the `labels` are all off its line (module
+            docstring). If
             `reference` is out of range or not a whole number, rise is
             nan, lead is nan, negative or too large for a float, t is
             empty or falls anywhere, or
@@ -344,7 +578,9 @@ def spike_sites(
     lead = _lead(lead)
     if reference is not None:
         reference = _checks.whole("reference", reference)
-    eligible = _sites(morph, labels)
+    eligible = _along(
+        morph, labels, None if reference is None else reference - 1
+    )
     if len(eligible) == 0:
         raise ValueError(f"no compartment is labelled any of {tuple(labels)}")
     ref = int(eligible[-1]) if reference is None else reference - 1
@@ -371,9 +607,13 @@ def spike_sites(
 def _groups(morph: multi.Morphology) -> Callable[[int], str]:
     """Returns the function from a 1-indexed compartment to its group."""
     ais = set(_sites(morph, ("AIS",)) + 1)
-    nodes = _sites(morph, ("node",)) + 1
-    # a morphology may have one compartment of that label, or none
-    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
+    # node 1 is the first node on a compartment's way from the soma. A
+    # morphology may have one compartment of that label, or none
+    where = {
+        c + 1: f"node {number}"
+        for c, number in _rank(morph, ("node",)).items()
+        if number <= 2
+    }
     where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
     return lambda compartment: where.get(compartment, "other")
 
@@ -384,7 +624,17 @@ def site_fractions(
     """Sorts spikes into AIS / node 1 / node 2 / other, by label.
 
     Node 1 is the first compartment labelled "node" along the axon, node 2
-    the second; the share of one that morph does not have is 0.
+    the second; the share of one that morph does not have is 0. "Along
+    the axon" is from the soma outwards by the cell's connections, not by
+    the numbers (#666). On an axon with side branches a node is numbered
+    along its own way from the soma, so each branch may have a node 2,
+    or a node 1 (#640).
+
+    A Spike holds one time for each compartment of its run. So spikes of
+    a run of a cell with another number of compartments are refused
+    (#648): their sites would be named by the wrong labels. Two cells
+    with the same number of compartments cannot be told apart: pass the
+    morph that the run used.
 
     Args:
         spikes: spike_sites' result.
@@ -392,9 +642,16 @@ def site_fractions(
 
     Returns:
         The fractions; all nan if there are no spikes.
+
+    Raises:
+        ValueError: If a Spike's `times` are not one for each compartment
+            of morph, or a morph whose connections are asked has not
+            one label for each compartment, or has a node that is not
+            joined to the soma.
     """
     _checks.check_environment()
     morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
+    n = morph.n
     group = _groups(morph)
     counts = dict.fromkeys(GROUPS, 0)
     for i, s in enumerate(spikes):
@@ -420,6 +677,24 @@ def site_fractions(
             if type(times) is not np.ndarray or times.dtype.kind != "f":
                 _checks.only_plain(
                     f"spikes[{i}].times", times, "site_fractions"
+                )
+            if np.ndim(times) != 1:
+                raise _checks.fault(
+                    ValueError,
+                    f"spikes[{i}].times must have one time for each "
+                    f"compartment of morph, shape ({n},), got shape "
+                    f"{np.shape(times)}",
+                    "spikes",
+                    "site_fractions",
+                )
+            if np.shape(times) != (n,):
+                raise _checks.fault(
+                    ValueError,
+                    f"spikes[{i}] is of a run of a cell of {np.size(times)} "
+                    f"compartments, and morph has {n}: pass the morph that "
+                    "the run used",
+                    "spikes",
+                    "site_fractions",
                 )
         counts[group(compartment)] += 1
     total = len(spikes)
@@ -463,7 +738,7 @@ def _window_starts(
         site's time, and its window is counted from the last node's rise
         through RISE.
     """
-    ref = _sites(morph, SITE_LABELS)[-1]
+    ref = _along(morph, SITE_LABELS)[-1]
     t, v = np.asarray(t, np.float64), np.asarray(x, np.float64)[:, ref]
     new = np.r_[True, np.diff(t) > 0]  # the solver repeats some times
     t, v = t[new], v[new]
@@ -500,8 +775,7 @@ def _at_start(
     """
     margin = s.time - start
     if morph.labels[s.compartment - 1] == "node":
-        eligible = _sites(morph, SITE_LABELS)
-        after = eligible[eligible > s.compartment - 1]
+        _, after = _around(_along(morph, SITE_LABELS), s.compartment - 1)
         if len(after):
             hop = s.times[after[0]] - s.time
             if hop > 0:  # not for nan
@@ -534,16 +808,16 @@ def _travelled_from(s: Spike, wide: Spike, morph: multi.Morphology) -> int:
         wide: The same spike as read with the widest window.
         morph: The morphology the run used.
     """
-    eligible = _sites(morph, SITE_LABELS)
     times = wide.times
     at = s.compartment - 1
     if not np.isfinite(times[at]):
         return s.compartment
-    below = [j for j in eligible[eligible > at] if times[j] > times[at]]
+    above, down = _around(_along(morph, SITE_LABELS), at)
+    below = [j for j in down if times[j] > times[at]]
     if not below:
         return s.compartment
     hop = times[below[0]] - times[at]
-    for j in eligible[eligible < at][::-1]:
+    for j in above[::-1]:
         if not np.isfinite(times[j]):
             continue
         delay = times[at] - times[j]
@@ -570,8 +844,8 @@ def _ais_led(s: Spike, wide: Spike, morph: multi.Morphology) -> bool:
         wide: The same spike as read with the widest window.
         morph: The morphology the run used.
     """
-    nodes = _sites(morph, ("node",))
-    ais = _sites(morph, ("AIS",))
+    nodes = _along(morph, ("node",))
+    ais = _along(morph, ("AIS",))
     if len(nodes) < 2 or len(ais) == 0:
         return False
     if s.compartment != nodes[0] + 1 or wide.compartment - 1 not in ais:
@@ -672,7 +946,7 @@ def _doubts(
 
 def _risen(t: np.ndarray, x: np.ndarray, morph: multi.Morphology) -> int:
     """Returns how often the last node rises RISE above its first value."""
-    ref = _sites(morph, SITE_LABELS)[-1]
+    ref = _along(morph, SITE_LABELS)[-1]
     t, v = np.asarray(t, np.float64), np.asarray(x, np.float64)[:, ref]
     new = np.r_[True, np.diff(t) > 0]  # the solver repeats some times
     return len(_crossings(t[new], v[new], v[0] + RISE))
@@ -784,15 +1058,20 @@ def initiation_fractions(
     Raises:
         TypeError: If cell is not a Multi.
         ValueError: If cell.node is out of range, or lead is nan,
-            negative or too large for a float.
+            negative or too large for a float, or the cell's compartments
+            labelled "AIS" or "node" are on more than one branch of the
+            axon: there is no reference here to say which to read
+            (module docstring).
     """
     model, v0, node, kw = models._enter(
         cell,
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    if model != "multi":
-        raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
+    kind = models._by_name(model).of(kw)  # a Cell's own, for its words
+    reason = kind.lack(models._AXON, "initiation_fractions", cell)
+    if reason is not None:
+        raise TypeError(reason)
     lead = _lead(lead)  # before the run
     kw = dict(kw)
     morph = kw.pop("morph", None)
@@ -801,9 +1080,12 @@ def initiation_fractions(
     morph = multi._read_once(
         morph or (mem.morph if mem is not None else multi.LUMPED)
     )
+    _along(morph, SITE_LABELS)  # a branched axon is refused before the run
     syn = synaptic.SynParams(
         t_end=t_end, syn_freq=freq, gE=g_e, random_in=random_in
     )
+    # Every kind but a Multi lacks an axon today. One that has one
+    # needs its own run here, not mso_axon (#622)
     t, x = multi.mso_axon(
         "Synaptic",
         _common.START,

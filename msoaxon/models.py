@@ -15,12 +15,13 @@ import functools
 import inspect
 import math
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
 
 from msoaxon import (
+    _cell,
     _checks,
     _common,
     _keywords,
@@ -490,7 +491,7 @@ def _names_keywords(cls: type) -> None:
 _names_keywords(Multi)
 _names_keywords(Two)
 
-Cell = Multi | Two
+Cell = Multi | Two | _cell.Cell
 
 
 @_checks.own
@@ -518,6 +519,269 @@ class _Resolved(NamedTuple):
 
 
 AnyCell = Cell | _Resolved
+
+
+class _Kind:
+    """What a run asks of a kind of cell, in place of its class (#619).
+
+    One object per kind, in _KINDS under its name, which is a _Resolved's
+    `model`. Private, and not for users to add to. The prepared run
+    itself (the compiled model for a stimulus, the start state and the
+    cache key) is the work of `run`, which hands it as a
+    _common.Prepared to _common.run_prepared.
+
+    Attributes:
+        name: The kind's name: "multi" or "two".
+        cls: The public class of its cells. Its __post_init__ checks a
+            cell's fields, and is run again at each use (_own_cell).
+        run: The model's function, with mso_axon's first ten arguments:
+            (stim, start, stop, amp, node, model_type, t_end, v0,
+            input_node, syn, **keywords). A Multi's and a Two's are
+            looked up in their modules at each use, as rest_warning is:
+            one who replaces multi.mso_axon or two.two_cpt is heard.
+        bundles: Whether its runs take a Membrane and a Morphology (mem=,
+            morph= and the cell's own `morph`), which a run captures and
+            reads once (#487).
+        column: The state column of the compared compartment, where the
+            node does not set it; None: node - 1.
+        rest_warning: (v0, node, input_node, keywords), which issues the
+            warning about the rest that a run would; None: the cell was
+            warned of when it was resolved.
+        silent_events: Whether a search's probe at zero runs with the
+            protocol's events at no conductance (_dispatch.Stretch).
+        typed: Whether its cells have a model_type. False: a run's
+            model_type is refused as a keyword that no such cell has.
+        from_start: What a spike criterion in mV is measured from (#621).
+            False: the soma's voltage at that time, the papers' rule of
+            Multi and Two. True: the voltage that the compared
+            compartment has at the start of the run, so a cell read at
+            its soma has a spike test too. That is the voltage at
+            t = 0, not the one just before the input: a cell that drifts
+            above the criterion with no input stops a run with
+            stop_on_spike there, and a search refuses it
+            (_bisect.check_drift). A protocol of one run watches from
+            the start of its input, as for a Multi: a crossing before
+            it is in the peak and not in spiked (#280). Its run says so
+            as well (_common.Prepared.from_start).
+        height_mv: The criterion [mV] of a protocol that was given
+            none (_height); None: the papers' 10 mV, _common.FACTOR.
+        lacks: What a protocol needs and the kind's cells cannot do
+            (#620): the ability (_SPIKE_TEST, _AXON, _SECOND_SITE,
+            _GNA2, _PARTS) with the reason in words, which the protocol
+            raises
+            before any run (lack).
+    """
+
+    name: str
+    cls: type
+    run: Callable[..., Any]
+    bundles = False
+    column: int | None = None
+    rest_warning: Callable[..., None] | None = None
+    silent_events = False
+    typed = True
+    from_start = False
+    height_mv: float | None = None
+    lacks: Mapping[str, str] = {}
+
+    def of(self, kw: Mapping[str, Any]) -> "_Kind":
+        """The kind of a resolved cell whose `model` is this kind's name.
+
+        Itself, but for a name that two kinds share: a msoaxon.Cell runs
+        as a general cell, and batch's `model` column says "general".
+        `kw` is the resolved cell's, or a run's keywords, which hold it.
+        """
+        del kw
+        return self
+
+    def rest_advice(self, cell: Any) -> str | None:
+        """What to give `cell` so that it starts at rest, after "give".
+
+        None: a Multi's own advice, _bisect.REST_HINT, stands
+        (_dispatch.named).
+        """
+        del cell
+        return None
+
+    def lack(self, ability: str, fn: str = "", cell: Any = None) -> str | None:
+        """Returns why the kind's cells lack an ability, or None if not.
+
+        The reason may name the protocol that asks ({fn}) and the cell
+        as the caller gave it ({cell!r}).
+        """
+        reason = self.lacks.get(ability)
+        return None if reason is None else reason.format(fn=fn, cell=cell)
+
+    def site(self, node: int) -> int:
+        """Returns the compartment that an input at `node` enters."""
+        return node
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:  # noqa: ARG002
+        """Whether a run of the cell starts at rest, so stays at v0.
+
+        False where the kind does not say: the voltage just before an
+        input is then read from the run, which is right for every cell.
+        """
+        return False
+
+    def described(
+        self,
+        cell: Any,  # noqa: ARG002
+        kw: dict[str, Any],
+    ) -> tuple[list[str], dict[str, Any]]:
+        """Returns what _dispatch.describe shows after v0 and node.
+
+        Args:
+            cell: The cell as given, or its _Resolved.
+            kw: The resolved cell's keywords, a copy to take from.
+
+        Returns:
+            The cell's further fields as "name=value", and the keywords
+            to show after the cell. Where the kind does not say: none of
+            the first, and every keyword.
+        """
+        return [], kw
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:
+        """Returns the largest node that an event of a cell may name.
+
+        Args:
+            given: Returns the resolved cell's keywords, with a run's
+                own: a kind whose cells all have one number asks nothing.
+        """
+        raise NotImplementedError
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:  # noqa: ARG002
+        """Returns what a cell of the kind's own class sets itself.
+
+        For msoaxon.run, which refuses such a keyword by name
+        (_dispatch._cells_own): v0 and node are every cell's, tol and
+        model_type a cell's of the class itself.
+
+        Returns:
+            The names that the cell holds among its run's keywords (a
+            Two's params), and for each further keyword that is the
+            cell's, where the cell sets it, as code.
+        """
+        return (), {}
+
+    def resolve(
+        self,
+        cell: Any,
+        mem: multi.Membrane | None,
+        seen: dict[int, list[Any]],
+        uncalibrated: bool,
+    ) -> _Resolved:
+        """Returns the cell that _own_cell gave as a _Resolved (_resolve)."""
+        raise NotImplementedError
+
+    def keywords(
+        self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
+    ) -> dict[str, Any]:
+        """Returns those of a run's four that `run` takes, as keywords.
+
+        Each kind says so itself: none is dropped without a word.
+
+        Raises:
+            ValueError: For one that was given and is not the kind's.
+        """
+        raise NotImplementedError
+
+
+# what a public function takes for the run itself and hands on among the
+# cell's keywords (_enter): a message shows them as the call's
+_RUN_OPTIONS = ("max_step",)
+
+# what a protocol can need of a kind (_Kind.lacks)
+_SPIKE_TEST = "spike test"  # a compartment to compare with the soma
+_AXON = "axon"  # an axon of several compartments, in a Morphology
+_SECOND_SITE = "second site"  # a second site of the plain pair
+_GNA2 = "gNa2"  # an axonal sodium conductance to calibrate
+_PARTS = "parts"  # fields that batch_part can save in a file
+
+
+def _differing(
+    fields: dict[str, Any], kw: dict[str, Any], name: str
+) -> list[str]:
+    """Pops name from kw: ["name=value"] if it is not the class's default."""
+    value = kw.pop(name, fields[name])
+    return [] if value == fields[name] else [f"{name}={_code(value)}"]
+
+
+def _own_kind(cell: Any) -> _Kind | None:
+    """Returns the kind whose class the cell's class is, itself, or None."""
+    for kind in _KINDS.values():
+        if type(cell) is kind.cls:
+            return kind
+    return None
+
+
+def _class_kind(cell: Any) -> _Kind | None:
+    """Returns the kind of a cell of a kind's class or of one derived, or None.
+
+    A class derived from the classes of two kinds is not supported.
+    """
+    for kind in _KINDS.values():
+        if isinstance(cell, kind.cls):
+            return kind
+    return None
+
+
+def _a_kind(cell: Any) -> _Kind | None:
+    """As _class_kind, read from the class of the cell alone (is_a)."""
+    for kind in _KINDS.values():
+        if _checks.is_a(cell, kind.cls):
+            return kind
+    return None
+
+
+def _named(model: Any) -> _Kind | None:
+    """Returns the kind of that name, or None: also for what is no name."""
+    return _KINDS.get(model) if isinstance(model, str) else None
+
+
+def _by_name(model: Any) -> _Kind:
+    """Returns the kind of that name.
+
+    Raises:
+        ValueError: For a model that is no kind's name.
+    """
+    kind = _named(model)
+    if kind is None:
+        raise ValueError(f'model must be "multi" or "two", got {model!r}')
+    return kind
+
+
+NO_CELL = "cell must be a Multi, a Two or a Cell"  # for what is none
+
+
+def _of(cell: AnyCell) -> _Kind:
+    """Returns the kind of a cell in either form, building nothing.
+
+    Raises:
+        TypeError: If cell is neither a Multi, a Two nor a _Resolved.
+        ValueError: For a _Resolved of a model that is no kind's name.
+    """
+    if isinstance(cell, _Resolved):
+        return _by_name(cell.model).of(cell.kw)
+    kind = _class_kind(cell)
+    if kind is None:
+        raise TypeError(f"{NO_CELL}, got {cell!r}")
+    return kind
+
+
+def _height(cell: AnyCell, criterion: Any) -> Any:
+    """Returns the criterion of a call, the kind's own if it gave none.
+
+    A criterion that is _common.FACTOR itself is the default of a
+    protocol: no caller's 10.0 is that object. Every protocol asks here.
+    What comes back is never that object: a Multi's and a Two's height
+    is the plain float 10.0, which means 10 mV to a Cell too.
+    """
+    if criterion is not _common.FACTOR:
+        return criterion
+    own = _of(cell).height_mv
+    return float(criterion) if own is None else own
 
 
 class _ConstantChangedError(Exception):
@@ -635,10 +899,11 @@ def _captured(cell: Any, seen: dict[int, list[Any]], *first: Any) -> Any:
     deleted) is left to the function, which says so where it always
     did. A cell of a class of the caller's is returned as it is.
     """
-    exact = type(cell) is Multi
-    if exact or type(cell) is Two:
+    kind = _own_kind(cell)
+    if kind is not None:
         cell = _checks.own_copy(cell)
-    for bundle in (*first, cell.__dict__.get("morph") if exact else None):
+    held = kind is not None and kind.bundles
+    for bundle in (*first, cell.__dict__.get("morph") if held else None):
         try:
             multi._take(bundle, seen)
         except AttributeError:
@@ -679,7 +944,8 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     the cell is that copy already (_dispatch._run makes it before
     anything else).
     """
-    if type(cell) is not Multi and type(cell) is not Two:
+    kind = _own_kind(cell)
+    if kind is None:
         return cell
     if not taken:
         cell = _captured(cell, seen)
@@ -687,7 +953,7 @@ def _own_cell(cell: Any, seen: dict[int, list[Any]], taken: bool) -> Any:
     # cache of membranes is asked, whose key hashes v0, morph and the
     # settings, and takes 1 for True and for whatever says it equals 1
     type(cell).__post_init__(cell)
-    if type(cell) is Multi:  # its morphology: read once, checked (#487)
+    if kind.bundles:  # its morphology: read once, checked (#487)
         cell.__dict__["morph"] = multi._read_once(cell.__dict__["morph"], seen)
     return cell
 
@@ -766,12 +1032,90 @@ def _resolve(
     """
     if isinstance(cell, _Resolved):
         return cell
-    if not isinstance(cell, Multi | Two):
-        raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    kind = _class_kind(cell)
+    if kind is None:
+        raise TypeError(f"{NO_CELL}, got {cell!r}")
     seen = {} if seen is None else seen
-    cell = _own_cell(cell, seen, taken)
-    kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
-    if isinstance(cell, Multi):
+    return kind.resolve(_own_cell(cell, seen, taken), mem, seen, uncalibrated)
+
+
+class _MultiKind(_Kind):
+    """The 45-compartment model as a kind of cell."""
+
+    name = "multi"
+    cls = Multi
+    bundles = True
+    silent_events = True
+    lacks = {_GNA2: "{fn} needs a Two, got {cell!r}"}
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:
+        """At -68 mV or with rebalance_rest (multi.starts_at_rest)."""
+        return multi.starts_at_rest(v0, kw.get("mem"))
+
+    def described(
+        self, cell: Any, kw: dict[str, Any]
+    ) -> tuple[list[str], dict[str, Any]]:
+        """A Multi's fields as given; a resolved cell's as not at default."""
+        fields = {f.name: f.default for f in dataclasses.fields(Multi)}
+        parts = _differing(fields, kw, "model_type")
+        morph, mem = kw.pop("morph", None), kw.pop("mem", None)
+        if isinstance(cell, Multi):
+            morph = cell.morph
+        if morph is not None:
+            parts.append(f"morph={_code(morph)}")
+        if isinstance(cell, Multi):  # as the user gave it
+            if cell.membrane is not None:
+                parts.append(f"membrane={_code(dict(cell.membrane))}")
+        elif mem is not None:  # a resolved cell: what is not at its default
+            knobs = {k: v for k, v in mem.settings if k not in ("v0", "morph")}
+            if knobs:
+                parts.append(f"membrane={_code(knobs)}")
+        parts += _differing(fields, kw, "tol")
+        return parts, kw
+
+    @property
+    def run(self) -> Callable[..., Any]:  # type: ignore[override]
+        """multi.mso_axon, as it is now."""
+        return multi.mso_axon
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:
+        """The compartments of the morphology that the run uses."""
+        kw = given()
+        morph = multi._read_once(
+            kw.get("morph")
+            or getattr(multi._read_once(kw.get("mem")), "morph", multi.LUMPED)
+        )
+        return morph.n
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        """A morphology and a membrane, where the cell has them."""
+        own = {}
+        if cell.morph is not None:
+            own["morph"] = "Multi(morph=...)"
+        if cell.membrane is not None:
+            own["mem"] = "Multi(membrane={...})"
+        return (), own
+
+    def keywords(
+        self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
+    ) -> dict[str, Any]:
+        """mso_axon takes the four."""
+        return {
+            "mem": mem,
+            "morph": morph,
+            "input_node2": input_node2,
+            "input_scaling": input_scaling,
+        }
+
+    def resolve(
+        self,
+        cell: Any,
+        mem: multi.Membrane | None,
+        seen: dict[int, list[Any]],
+        uncalibrated: bool,  # noqa: ARG002  (a Two's)
+    ) -> _Resolved:
+        """The cell with its membrane built, and warned of its rest."""
+        kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
         if cell.morph is not None:
             kw["morph"] = cell.morph
         if cell.membrane is not None:
@@ -827,10 +1171,111 @@ def _resolve(
                 _common.NotAtRestWarning,
             )
         return _Resolved("multi", cell.v0, cell.node, kw)
-    resolved = _Resolved(
-        "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
-    )
-    return resolved if uncalibrated else _check_calibrated(resolved)
+
+
+class _TwoKind(_Kind):
+    """The two-compartment model as a kind of cell."""
+
+    name = "two"
+    cls = Two
+    column = 1  # the axon compartment, whatever the node
+    lacks = {
+        _AXON: "{fn} needs a Multi, got {cell!r}",
+        _SECOND_SITE: "input_node2 only apply to the multi-compartment model",
+    }
+
+    def site(self, node: int) -> int:
+        """1 is the soma, any other the one axon compartment."""
+        return node if node == 1 else 2
+
+    def rests(self, v0: float, kw: Mapping[str, Any]) -> bool:  # noqa: ARG002
+        """Every Two starts at rest (two.initial_state)."""
+        return True
+
+    def described(
+        self, cell: Any, kw: dict[str, Any]
+    ) -> tuple[list[str], dict[str, Any]]:
+        """A Two's params as given; a run's own keywords after the cell."""
+        run = {k: kw.pop(k) for k in _RUN_OPTIONS if k in kw}
+        fields = {f.name: f.default for f in dataclasses.fields(Two)}
+        parts = _differing(fields, kw, "model_type")
+        tol = _differing(fields, kw, "tol")
+        if isinstance(cell, Two):  # as the user gave it
+            if cell.params is not None:
+                parts.append(f"params={_code(dict(cell.params))}")
+        elif kw:
+            parts.append(f"params={_code(kw)}")
+        return parts + tol, run
+
+    @property
+    def run(self) -> Callable[..., Any]:  # type: ignore[override]
+        """two.two_cpt, as it is now."""
+        return two.two_cpt
+
+    @property
+    def rest_warning(self) -> Callable[..., None]:  # type: ignore[override]
+        """two.warn_rest, as it is now."""
+        return two.warn_rest
+
+    def event_nodes(self, given: Callable[[], Mapping[str, Any]]) -> int:  # noqa: ARG002
+        """1 is the soma, any other to 45 the axon compartment (two_cpt)."""
+        return two.C.N_CPT
+
+    def owned(self, cell: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+        """Its params, which are keywords of its run."""
+        held = tuple(dict(cell.params or ()))
+        return held, {name: f"Two(params={{{name!r}: ...}})" for name in held}
+
+    def keywords(
+        self, mem: Any, morph: Any, input_node2: Any, input_scaling: Any
+    ) -> dict[str, Any]:
+        """two_cpt takes none of the four, and a run says so."""
+        given = [
+            k
+            for k, v in (
+                ("mem", mem),
+                ("morph", morph),
+                ("input_node2", input_node2),
+            )
+            if v is not None
+        ]
+        if given:
+            raise _checks.fault(
+                ValueError,
+                f"{', '.join(given)} only apply to the multi-compartment model",
+                given[0],
+            )
+        if _common.whole_input(input_scaling):
+            option = _common.INPUT_SCALING
+            raise _checks.fault(
+                ValueError,
+                f"{option}={input_scaling!r} applies to a Multi only: a Two "
+                f"does not scale its inputs by compartment area. Leave "
+                f"{option} out",
+                option,
+            )
+        return {}
+
+    def resolve(
+        self,
+        cell: Any,
+        mem: multi.Membrane | None,  # noqa: ARG002  (a Multi's)
+        seen: dict[int, list[Any]],  # noqa: ARG002
+        uncalibrated: bool,
+    ) -> _Resolved:
+        """The cell with its params as keywords, its gNa2 checked."""
+        kw: dict[str, Any] = {"model_type": cell.model_type, "tol": cell.tol}
+        resolved = _Resolved(
+            "two", cell.v0, cell.node, {**kw, **dict(cell.params or ())}
+        )
+        return resolved if uncalibrated else _check_calibrated(resolved)
+
+
+# the kinds of cell by name. A Multi's is first: _class_kind asks in this
+# order, as _resolve always did
+_KINDS: dict[str, _Kind] = {
+    kind.name: kind for kind in (_MultiKind(), _TwoKind())
+}
 
 
 def _rebalanced(cell: Multi) -> str:
@@ -853,11 +1298,7 @@ def _kind(cell: AnyCell) -> str:
     """Returns "multi" or "two" for a cell in either form, building nothing."""
     if isinstance(cell, _Resolved):
         return cell.model
-    if isinstance(cell, Multi):
-        return "multi"
-    if isinstance(cell, Two):
-        return "two"
-    raise TypeError(f"cell must be a Multi or a Two, got {cell!r}")
+    return _of(cell).name
 
 
 def _enter(
@@ -953,7 +1394,7 @@ def _scalar(value: object) -> str | None:
     # not a float16 or float32: it computes in its own type, and 0.1 as one
     # is another number, so it is no plain Python one (review of #453);
     # np.float64 is a float
-    if kind is float or kind is np.float64:
+    if kind is float or kind is np.float64 or kind is _common._PapersHeight:
         number = float(value)
         return repr(number) if math.isfinite(number) else f"float('{number}')"
     return None
