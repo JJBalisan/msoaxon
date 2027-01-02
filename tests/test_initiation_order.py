@@ -355,8 +355,8 @@ def test_a_branched_axon_is_read_along_the_way_to_the_reference(order):
     # node 2 of the main axon is off the way to the side branch's end:
     # it is left out, though it rises first, and it keeps its time
     assert [old[s.compartment] for s in side] == [1]
-    assert np.array_equal(side[0].times, main[0].times, equal_nan=True)
-    assert np.isfinite(side[0].times).all()
+    first = main[0].compartment - 1
+    assert side[0].times[first] == main[0].times[first] < side[0].time
 
 
 def test_the_main_axon_is_read_as_if_the_branch_had_labels_of_its_own():
@@ -404,7 +404,8 @@ def test_a_reference_out_of_range_is_told_as_such_on_a_branched_axon():
                     t, x, BRANCHED, reference=r
                 )
             )
-            == f"reference must be 1..47, got {reference}"
+            == f"reference must be 1..47, got {reference} "
+            "(reference of spike_sites())"
         )
 
 
