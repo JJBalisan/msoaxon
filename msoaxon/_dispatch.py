@@ -394,20 +394,21 @@ def _run(
     input_node, syn = _or(given["input_node"], 1), _or(given["syn"], None)
     token = _held.set(tuple(model_kw))
     try:
-        return _simulate(
-            model,
-            stim,
-            start,
-            stop,
-            amp,
-            node,
-            t_end,
-            v0,
-            input_node,
-            syn,
-            **model_kw,
-            **kw,
-        )
+        with advising(cell):
+            return _simulate(
+                model,
+                stim,
+                start,
+                stop,
+                amp,
+                node,
+                t_end,
+                v0,
+                input_node,
+                syn,
+                **model_kw,
+                **kw,
+            )
     finally:
         _held.reset(token)
 
@@ -1448,8 +1449,10 @@ def _advised(cell: models.AnyCell, text: str) -> str:
 def advising(cell: models.AnyCell) -> Iterator[None]:
     """Gives the error of a cell that fires alone the cell's own advice.
 
-    For a protocol whose error does not name its call: named() does the
-    same for the others. The error of a Multi goes on as it is.
+    Around every run (_run), and around a search whose error does not
+    name its call: one that fires at 0 is refused by the search, not by a
+    run. named() does the same for the others. The error of a Multi goes
+    on as it is.
     """
     try:
         yield
