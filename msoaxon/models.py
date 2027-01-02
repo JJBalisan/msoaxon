@@ -8,7 +8,6 @@ cell, the form msoaxon's own functions pass on (_dispatch takes either),
 so each new entry point computes what the old function does.
 """
 
-import contextlib
 import dataclasses
 import decimal
 import fractions
@@ -25,7 +24,6 @@ from msoaxon import (
     _checks,
     _common,
     _keywords,
-    _removed,
     _watch,
     constants,
     multi,
@@ -136,11 +134,13 @@ def _frozen(
                     single=k in numeric.single,
                 )
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)
                 raise
     try:
         return tuple((k, _kept(k, v)) for k, v in pairs)
     except RecursionError:
+        _checks.let_handlers_pass()
         raise ValueError(
             f"a {what} keyword must not contain itself, got "
             f"{', '.join(sorted(k for k, _ in pairs))}"
@@ -177,8 +177,10 @@ class Multi:
             leak reversal is v0 but the cell rests near -68 mV whatever v0
             is, so another v0 drifts first, and warns
             (msoaxon.NotAtRestWarning).
-        node: The readout compartment, 1-indexed: 1 to 45, and to 46 on
-            a morphology with a hillock.
+        node: The readout compartment, 1-indexed, of the cell's own
+            morphology: 1 to 45, to 46 with a hillock, and to the last
+            compartment of a Morphology built by hand. A dendrite is no
+            node: with dendrites, the last is the one before them.
         model_type: Which channels are active (multi.ACTIVE_GATES).
         morph: multi.LUMPED, with_dendrites(...) or with_axon(...); None
             is LUMPED. Two with the same contents are equal, so the
@@ -358,19 +360,38 @@ _MODEL_TYPES = frozenset(multi.ACTIVE_GATES)
 def _last_node(shape: Any) -> int | None:
     """Returns the last node of a Multi with this morphology, if known.
 
-    45, and one more with a hillock, which the labels say. They are read
-    of a Morphology itself whose labels are a tuple of plain text, so
-    that nothing of a caller's is asked. None for any other: the use
-    reads it, once, and checks the node then.
+    That of the cell's own morphology (multi._last_node): 45 for the
+    default chain, one more with a hillock, the number of compartments
+    of one built by hand, and the one before the first dendrite. It is
+    read of a Morphology itself whose `n` is an int, a whole float or a
+    whole number of NumPy's own (a scalar or an array of no dimensions)
+    and whose dendrites are arrays of whole numbers, so that nothing of
+    a caller's is asked.
+    None for any other: the use reads it, once, and checks the node then.
     """
     if shape is None:
         return constants.N_CPT
-    labels = shape.labels if type(shape) is multi.Morphology else None
-    if type(labels) is not tuple:
+    if type(shape) is not multi.Morphology:
         return None
-    if not all(type(label) is str for label in labels):
+    n, dendrites = shape.n, (shape.lateral, shape.medial)  # each read once
+    if type(n) is np.ndarray and n.ndim == 0 and n.dtype.kind in "iuf":
+        n = n[()]  # NumPy's own scalar
+    if _checks.is_numpy_integer(type(n)):
+        n = int(n)  # a count that NumPy made, as np.sum gives it
+    elif (
+        type(n) is not int
+        and n is not None
+        and id(type(n)) in _checks._PLAIN_IDS
+    ):  # a float: a Morphology takes a whole one, any other is the use's
+        n = int(n) if math.isfinite(n) and n == int(n) else None
+    if type(n) is not int:
         return None
-    return constants.N_CPT + ("hillock" in labels)
+    for dendrite in dendrites:
+        if dendrite is not None and not (
+            type(dendrite) is np.ndarray and dendrite.dtype.kind in "iu"
+        ):
+            return None
+    return multi._last_node(n, *dendrites)
 
 
 def _runnable(cell: Any) -> None:
@@ -387,31 +408,32 @@ def _runnable(cell: Any) -> None:
     Nothing of a caller's is asked. The fields are the cell's own, plain
     by __post_init__. A model_type that is neither text, bytes, a bool
     nor a plain number is left to the use, which compares it as it always did. A
-    Multi's last node is one more with a hillock, which the morphology's
-    labels say (_last_node): they are read only for a node outside 1 to
-    45. A morphology of a class of the caller's is not read before the
-    use, which then checks the node.
+    Multi's last node is that of its own morphology (_last_node, #606):
+    a cell with no morphology has the default chain's 45. A morphology
+    of a class of the caller's is not read before the use, which then
+    checks the node.
 
     Raises:
         ValueError: For one of the three.
     """
     node, mode, tol = cell.node, cell.model_type, cell.tol
+    # a Two's node is one of the default chain's, whose coupling it takes
+    top = _last_node(cell.morph) if type(cell) is Multi else constants.N_CPT
     if (
         type(mode) is str
         and mode in _MODEL_TYPES
-        and 2 <= node <= constants.N_CPT
+        and top is not None
+        and 2 <= node <= top
         and (tol is None or (type(tol) is float and 0 < tol < math.inf))
     ):  # what nearly every cell is: a cell is made in about a microsecond
         return
     where = type(cell).__name__
     low = 1 if where == "Multi" else 2
-    if not low <= node <= constants.N_CPT:
-        top = _last_node(cell.morph) if low == 1 else constants.N_CPT
-        if top is not None and not low <= node <= top:
-            raise ValueError(
-                f"node must be {low}..{top} (1-indexed), got {node}"
-                f"{_checks._of('node', where)}"
-            )
+    if top is not None and not low <= node <= top:
+        raise ValueError(
+            f"node must be {low}..{top} (1-indexed), got {node}"
+            f"{_checks._of('node', where)}"
+        )
     plain = id(type(mode)) in _checks._PLAIN_IDS or any(
         type(mode) is own for own in (str, bool, np.bool_, bytes)
     )
@@ -454,6 +476,7 @@ def _names_keywords(cls: type) -> None:
         try:
             init(self, *args, **kwargs)
         except TypeError as error:
+            _checks.let_handlers_pass()
             better = _keywords.explain(error, init, skip=("self",))
             if better is None:
                 raise
@@ -616,8 +639,10 @@ def _captured(cell: Any, seen: dict[int, list[Any]], *first: Any) -> Any:
     if exact or type(cell) is Two:
         cell = _checks.own_copy(cell)
     for bundle in (*first, cell.__dict__.get("morph") if exact else None):
-        with contextlib.suppress(AttributeError):
+        try:
             multi._take(bundle, seen)
+        except AttributeError:
+            _checks.let_handlers_pass()
     return cell
 
 
@@ -772,6 +797,7 @@ def _resolve(
                     id(type(given[1])), *given, contents, _watch.key()
                 )
             except _ConstantChangedError:  # built again, and not kept
+                _checks.let_handlers_pass()
                 kw["mem"] = multi._silent_membrane(
                     given[0], morph=given[1], **dict(given[2])
                 )
@@ -843,34 +869,35 @@ def _enter(
     late: tuple[str, ...] = (),
     run: Mapping[str, Any] | None = None,
     uncalibrated: bool = False,
+    takes: Any = None,
 ) -> _Resolved:
-    """Resolves a public function's cell, then refuses what 2.0.0 removed.
+    """Resolves a public function's cell and checks its further keywords.
 
-    These are the checks the old names' wrapper made, in its order, after
-    the cell was resolved: MSOAXON_MODE (_checks.check_environment), then
-    a mode= among the call's further keywords, `given` (#323).
+    A function that takes a ** hands the cell's parts on as arguments of
+    the function behind it, so a part among `given`, the call's further
+    keywords, is a TypeError: one it passes by keyword (`early`) before
+    MSOAXON_MODE is checked (_checks.check_environment), and one it
+    passes by position (`late`) after that. The first such keyword in
+    given's order is named, with fn as the function.
 
-    A new name that took a ** handed the cell's parts on as the old
-    function's arguments, so a part among `given` was a TypeError: one
-    the new name passed by keyword (`early`) before these checks, at its
-    call, and one it passed by position (`late`) after them, as the old
-    function bound it. The first such keyword in given's order is named,
-    with fn, the new name, as the function.
+    `takes` is the public function itself: a keyword among `given` that
+    it does not take (_keywords.unknown) is refused here, after
+    MSOAXON_MODE and before anything runs.
 
     `uncalibrated` is _resolve's: calibrated_gna2's alone.
 
-    `run` holds the run options the new name takes itself (max_step,
-    stop_on_spike): each one not None joins the cell's keywords, as the
-    old name's model_kw={"max_step": ...} did, and so every cache key its
-    runs make; None leaves the cell's as they are, so the function's own
+    `run` holds the run options the function takes itself (max_step,
+    stop_on_spike): each one not None joins the cell's keywords, and so
+    every cache key its runs make; None leaves the cell's as they are, so
+    the function's own
     default holds. One the cell's keywords already hold is refused first,
     as Python refuses a keyword given twice at the call (#323,
     briefs/run-options-323.md).
 
     Raises:
-        TypeError: As _resolve, for a mode= in given, for a keyword of
-            given in early or late, or for a run option the cell's
-            keywords already hold.
+        TypeError: As _resolve, for a keyword of given in early or
+            late or one that `takes` does not take, or for a run option
+            the cell's keywords already hold.
         ValueError: For an MSOAXON_MODE other than "native".
     """
     resolved = _resolve(cell, uncalibrated=uncalibrated)
@@ -881,7 +908,10 @@ def _enter(
     given = given or {}
     _twice(fn, given, early, "keyword argument")
     _checks.check_environment()
-    _checks.refuse_mode(given)
+    if takes is not None:
+        refusal = _keywords.unknown(takes, given)
+        if refusal is not None:
+            raise refusal
     _twice(fn, given, late, "argument")
     return resolved
 
@@ -892,9 +922,7 @@ def _twice(
     """Raises Python's TypeError for the first of names among given."""
     for name in given:
         if name in names:
-            text = f"{fn}() got multiple values for {what} {name!r}"
-            removed = _removed.cell_keyword(name)  # a 1.x call's keyword
-            raise TypeError(text if removed is None else f"{text}. {removed}")
+            raise TypeError(f"{fn}() got multiple values for {what} {name!r}")
 
 
 def _constant_name(value: object) -> str | None:
@@ -945,6 +973,7 @@ def _code(value: object) -> str:
         if text is None:
             text = _container(value)
     except Exception:  # noqa: BLE001  (a message's text must not fail)
+        _checks.let_handlers_pass()
         # an int too long for Python to print (#460): no short form either
         text = None
     if text is None:

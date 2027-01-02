@@ -14,8 +14,8 @@ from msoaxon import (
     _common,
     _dispatch,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     models,
     multi,
     spiking,
@@ -113,31 +113,24 @@ def _search(
 
     But for one more run, with no input, after the first: no value it tests
     or returns depends on it (_bisect, #477). Returns the last tested value.
+    The loop is searches.rs's `halving`, as for a search whose runs are in
+    Rust (_dispatch.search); here each run is a call of spiked_at.
 
     Raises:
         ValueError: If zoom is not > 0.
         FiresWithoutInputError: If the run with no input spikes.
     """
     _bisect.check_positive("zoom", zoom)
-    location, previous, distance, first = max_I, 0.0, max_I, 0.0
-    while distance > zoom and location <= max_I:
-        stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
-        I = location
+    stop, syn, _ = sweep_setting(stim_type, i, epsg_pair_dt)
+
+    def fires(I: float) -> bool:
         # BinarySearch.m counts spikes in the full trace (count_spikes). The run
         # now stops at the first spike, so an early end is that count being
         # nonzero: any sampled crossing is a sign change the terminal event
         # catches
-        spiked = spiked_at(stim_type, START, stop, I, syn, factor)
-        if previous == 0:  # the first run
-            _bisect._check_quiet(
-                spiked_at(stim_type, START, stop, 0.0, syn, factor)
-            )
-        tested = location
-        first = location
-        distance = abs((location - previous) / 2)
-        location = location - distance if spiked else location + distance
-        previous = tested
-    return first
+        return spiked_at(stim_type, START, stop, I, syn, factor)
+
+    return _bisect.in_rust("halving", fires, max_I, zoom)
 
 
 def _point(
@@ -174,6 +167,7 @@ def _point(
                 _own=own,
             )
         except RuntimeError as e:
+            _checks.let_handlers_pass()
             own.failed_at(e, I)
             raise
 
@@ -198,6 +192,7 @@ def _point(
             spiked_at, stim_type, i, factor, max_I, zoom, epsg_pair_dt
         )
     except RuntimeError as e:
+        _checks.let_handlers_pass()
         if not own.failed(e):
             raise
         unit = "nS" if stim_type in ("EPSG", "EPSGpair") else "pA"
@@ -270,14 +265,13 @@ def halving_threshold(
         ValueError: If a cell fires with no input.
         RuntimeError: If the solver fails on a run; the message names the
             amplitude. Give a lower max_amp.
-        TypeError: If model_kw has 1.x's mode.
+        TypeError: If model_kw has a keyword that no run takes.
     """
     _checks.check_environment()  # before the arguments, as since #321
     # The keywords as one dict, made once: it is what is checked here and
     # what reaches every run (a mapping that can be read once is read
     # once, and pairs in a list are keywords too)
     kw = dict(model_kw or {})
-    _checks.refuse_mode(kw)
     _dispatch.refuse_handed_on(kw)
     # what both models are handed, before any run and with no point too
     _checks.handed_on(
@@ -331,4 +325,4 @@ def halving_threshold(
     return results[:n_points], results[n_points:]
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

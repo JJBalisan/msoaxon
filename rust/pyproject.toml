@@ -18,10 +18,8 @@ authors = [{ name = "Julius John Balisanyuka-Smith" }]
 # LICENSE is a copy of ../LICENSE, which a package built in this folder cannot
 # reach (tests/test_version.py compares the two). The other one has the licences
 # of the crates that are compiled in: .github/third_party.py writes it.
+license = "GPL-3.0-only"
 license-files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
-classifiers = [
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-]
 
 [project.urls]
 Repository = "https://github.com/JJBalisan/msoaxon"

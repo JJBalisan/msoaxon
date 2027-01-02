@@ -46,7 +46,7 @@ def test_run(name):
             models._Resolved("multi", -60.0, 3, {}), *args, 15.0
         )
         equal(msoaxon.run(Multi(v0=-60.0), *args, 15.0), old)
-    with pytest.raises(TypeError, match="native is the only mode"):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         msoaxon.run(cell, *args, 15.0, mode="native")
 
 

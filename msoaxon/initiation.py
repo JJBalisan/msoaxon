@@ -72,7 +72,7 @@ from msoaxon import (
     _common,
     _fast,
     _keywords,
-    _removed,
+    _namespaces,
     _warn,
     models,
     multi,
@@ -94,7 +94,8 @@ RISE = 60.0  # a reference spike: this far [mV] above its resting level
 # reference's steepest rise to 0.1 ms after it. The AIS leads the last node by
 # 0.35-0.4 ms in the 45-compartment chain; much beyond that an EPSP's own peak
 # in the AIS starts to pass for the upstroke (the share of spikes that start
-# at node 1 or 2 is flat for LEAD 0.4-0.6, then falls: see PYTHON.md).
+# at node 1 or 2 is flat for LEAD 0.4-0.6, then falls; docs/geometry.md,
+# "Where a spike starts", says how to choose it for another axon).
 REACH = 1.5
 LEAD = 0.6
 # The detector's own numbers (consts.rs), for the reader:
@@ -165,9 +166,9 @@ class Spike:
 class Fractions(NamedTuple):
     """The share of spikes starting in each group of compartments.
 
-    A named tuple, as msoaxon's other results are (a frozen dataclass in
-    1.x): it unpacks in the order below. With no spikes the count
-    is 0 and the four fractions are nan.
+    A named tuple, as msoaxon's other results are: it unpacks in the
+    order below. With no spikes the count is 0 and the four fractions are
+    nan.
 
     Attributes:
         n_spikes: The number of spikes counted.
@@ -265,11 +266,13 @@ def _lead(lead: float) -> float:
         _checks.check_finite_or_inf(lead=lead)
         _checks.check_not_negative(lead=lead)
     except ArithmeticError:  # comparing Decimal("NaN")
+        _checks.let_handlers_pass()
         raise ValueError(f"lead must be a number, got {lead!r}") from None
     try:
         out = float(lead)
         fits = not math.isinf(out) or bool(lead == out)  # Decimal("1e999")
     except (OverflowError, TypeError, ValueError):
+        _checks.let_handlers_pass()
         fits = False
     if not fits:
         raise ValueError(
@@ -788,7 +791,6 @@ def initiation_fractions(
         fn="initiation_fractions",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(kw)
     if model != "multi":
         raise TypeError(f"initiation_fractions needs a Multi, got {cell!r}")
     lead = _lead(lead)  # before the run
@@ -825,4 +827,4 @@ def initiation_fractions(
     return site_fractions(spikes, morph)
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

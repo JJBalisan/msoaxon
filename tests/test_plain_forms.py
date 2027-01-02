@@ -76,6 +76,7 @@ NUMBER_ONLY = {
     "spiking criterion",
     "spike_indices criterion",
     "count_spikes criterion",
+    "batch_part seed",  # batch's, by the same check
 }
 
 
@@ -702,7 +703,7 @@ HANDED = {
     "best_frequency kw": ("amp", "kw['amp']", "best_frequency"),
 }
 # batch has its own contract: see test_a_batch_keeps_a_wrong_keyword_in_its_row
-BATCH = "batch **kw"
+BATCH = {"batch **kw", "batch_part **kw"}
 # no keywords of another function: a dict of arrays or of a cell's
 # settings (each has its own check and tests), and what is no dict
 NO_KEYWORDS = {
@@ -738,7 +739,7 @@ def forwarders():
 
 def test_every_function_that_hands_keywords_on_is_listed():
     assert set(FORWARDERS) == set(HANDED)
-    assert forwarders() == {*FORWARDERS, BATCH, *NO_KEYWORDS}
+    assert forwarders() == {*FORWARDERS, *BATCH, *NO_KEYWORDS}
 
 
 @pytest.mark.parametrize("fn", FORWARDERS)

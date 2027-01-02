@@ -12,9 +12,9 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _keywords, _removed
+from msoaxon import _checks, _keywords, _namespaces
 
-_removed.register(__name__)  # batch's hints ask this dict
+_namespaces.register(__name__)  # batch_part asks this dict
 
 # model name -> number of columns spiking() examines; "Two" and "Mult" are
 # the names Spiking.m's callers used, kept for the scripts that port them
@@ -42,6 +42,7 @@ def _floats(
         if not np.issubdtype(array.dtype, np.floating):
             array = array.astype(float)
     except (TypeError, ValueError):
+        _checks.let_handlers_pass()
         raise ValueError(f"{name} must be numbers, got {values!r}") from None
     if array.ndim != ndim:
         raise ValueError(

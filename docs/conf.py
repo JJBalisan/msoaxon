@@ -16,8 +16,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "_ext"))
 
 project = "msoaxon"
-author = "JJ Balisanyuka-Smith"
-copyright = "msoaxon authors (GPL-3.0)"  # noqa: A001 -- Sphinx's name
+author = "Julius John Balisanyuka-Smith"
+copyright = "msoaxon authors (GPL-3.0-only)"  # noqa: A001 -- Sphinx's name
 repository = "https://github.com/JJBalisan/msoaxon"
 
 from msoaxon._version import __version__ as release  # noqa: E402
@@ -41,7 +41,7 @@ MIRRORED = {
     "contributing": "CONTRIBUTING.md",
 }
 
-exclude_patterns = ["_build", "design", "quickstart.py", "README.md"]
+exclude_patterns = ["_build", "quickstart.py", "README.md"]
 source_suffix = {".md": "markdown"}
 root_doc = "index"
 

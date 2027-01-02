@@ -12,8 +12,9 @@ from msoaxon import (
     _bisect,
     _checks,
     _dispatch,
+    _fast,
     _keywords,
-    _removed,
+    _namespaces,
     models,
     synaptic,
 )
@@ -72,6 +73,7 @@ def soma_voltage(
             raise ValueError(f"t1 must be >= t0, got t0={t0}, t1={t1}")
         _checks.check_run(t, x)
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, _SOMA_VOLTAGE)
         raise
     # one number that is no double is the double of its value, as at the
@@ -178,6 +180,12 @@ def passive_response(
     the default membrane (resting a little below v0) reads about 2% above
     the rest-balanced one.
 
+    rin_peak is read between the solver's steps by a cubic spline, so its
+    error is the solver's own: up to 2e-4 (relative) at the default tol of
+    1e-8, 5e-3 at 1e-7 and 4e-2 at 1e-6 in the cells tried (#570). A
+    max_step of 0.02 ms lowers the last two to 3e-4 and 2e-2, and takes a
+    Multi 10 times as long.
+
     Args:
         cell: The model (models.Multi or models.Two). For a Two, the node
             is the compartment it stands for.
@@ -205,12 +213,12 @@ def passive_response(
         fn="passive_response",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(cell.kw)
     if amp == 0:
         raise ValueError("passive_response needs a nonzero step amp")
     try:  # a float of any kind, or a 0-d array of one
         finite = math.isfinite(_checks.scalar(amp))
     except (TypeError, ValueError):
+        _checks.let_handlers_pass()
         finite = True  # no number: the model says so
     if not finite:
         # the model's words, and then whose it is
@@ -230,14 +238,29 @@ def passive_response(
         )
     start = 5
 
-    def soma(current: float) -> np.ndarray:
+    def soma(current: float) -> tuple[np.ndarray, np.ndarray]:
         t, x = _dispatch._run(
             cell, "step", start, 45, current, 50, input_node=1
         )
-        return np.interp(g, t, x[:, 0])
+        # Read the peak between solver steps without moving the steady
+        # resistance or the first grid crossing used for tau.
+        # The step that ends at switch-off has the current off already, so
+        # a spline through it bends back into the response (1.2e-3 too high
+        # on a passive Two at tol 1e-6): that step is read linearly.
+        linear = np.interp(g, t, x[:, 0])
+        hold = (t >= start) & (t < 45)
+        inside = g <= t[hold][-1]
+        smooth = linear.copy()
+        (smooth[inside],) = _fast._ext.cubic_spline(
+            t[hold], x[hold, 0], g[inside], [0]
+        )
+        return linear, smooth
 
     g = np.linspace(start, 44.9, n_grid)
-    dv = soma(amp) - soma(0.0)
+    step, smooth = soma(amp)
+    baseline, rest = soma(0.0)
+    dv = step - baseline
+    peak = np.max((smooth - rest) * np.sign(amp))
     _checks.check_resolved(
         "passive_response", amp, float(np.max(np.abs(dv))), PASSIVE_RESOLUTION
     )
@@ -245,7 +268,7 @@ def passive_response(
     tau = g[np.argmax(w >= w[-1] * (1 - np.exp(-1)))] - start
     return Passive(
         rin_steady=dv[-1] / amp * 1e3,
-        rin_peak=dv[np.argmax(w)] / amp * 1e3,
+        rin_peak=peak / abs(amp) * 1e3,
         tau=tau,
     )
 
@@ -419,7 +442,6 @@ def train_resistance(
         fn="train_resistance",
         run={"max_step": max_step},
     )
-    _checks.refuse_mode(cell.kw)
     _checks.check_finite(freq=freq, amp=amp, probe=probe)
     _checks.check_tau("probe_tau", probe_tau)
     _bisect.check_positive("freq", freq)
@@ -478,4 +500,4 @@ def train_resistance(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

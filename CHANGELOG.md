@@ -9,6 +9,108 @@ same version as the package, bumped in the same release PR. Between releases
 
 ## Unreleased
 
+Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
+[From 2.0 to 2.1](docs/migration-2.0.md#from-20-to-21) says what to do.
+
+### Numbers that change
+
+- A conductance input at the axon of `Two` uses the axon's own voltage, as it
+  always did in `Multi` and for events. Before, it used the soma's. A threshold
+  for such input with a criterion in mV rises: with 10 mV from 2.971 to
+  3.482 nS. `axon_spike_height(Two(), input_node=3)` falls from 56.7 to 37.3 mV,
+  so a small `Relative` criterion gives a lower threshold (`Relative(0.2)`:
+  2.532 nS, was 3.323) and a large one a higher (`Relative(0.5)`: 6.290, was
+  4.848).
+  Input at the soma is the same, bit for bit (#583).
+- `measure.passive_response` reads `rin_peak` with a cubic spline between the
+  solver's steps, not with a straight line. At the default tolerance it was up
+  to 2.2e-3 off in the cells tested, and is now within 2e-4.
+  `Multi(tol=1e-11)` gives 4.7638 MΩ (was 4.7633) and `Two()` 4.8730 (was
+  4.8711). `tau` and `rin_steady` do not change (#570).
+- `spike_probability` draws no onset for an event of 0 nS, so to add one
+  leaves the noise of the other events as it was. Seeded results with such an
+  event can change (#477).
+- `spike_probability` and `spiking_trials` run a trial without its events of
+  0 nS. Before, such an event could make a drift of the cell count as a spike
+  (#649).
+- `Relative` takes a NumPy number or a zero-dimensional array as the plain
+  float: `Relative(np.float16(.5))` gives the result of `Relative(.5)`. Before,
+  the search computed in the narrow type (#343).
+- A noise table is computed again if another thread changed the number of BLAS
+  threads meanwhile, so its last digits no longer depend on that. After five
+  tries it stops with an error (#645).
+
+### Added
+
+- `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
+  `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
+  for a sweep that is split over the jobs of a cluster's queue. Each row is
+  saved as it ends, and a part that was stopped goes on where it was (#346).
+- [A batch on a cluster](docs/cluster.md) and `scripts/cluster_sweep.py` show
+  one sweep as an array of jobs, and with Dask through `executor=`. Dask stays
+  optional (#346).
+- `scripts/neuroml_deposit.py` builds the folder of NeuroML files that is to be
+  published, with msoaxon's curves, checks and metadata (#86).
+
+### Removed
+
+- The errors for names of version 1.x no longer name the new call: Python's
+  plain error is raised. The table in the
+  [migration guide](docs/migration-2.0.md) has the new names.
+- `resonance.epsg_resonance_scan` no longer takes `rates=`; give `freqs=`.
+
+### Changed and repaired
+
+- Worker processes that run only msoaxon's own functions use one BLAS thread.
+  On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
+  of `process_pool` and `map_tasks` does the same for your own functions (#372).
+- Worker processes end when the process that started them is killed (#504).
+- `batch`, `map_tasks` and the searches no longer wait for ever when two tasks
+  cannot be sent to their workers. Ctrl-C while their workers start or end no
+  longer hangs or leaves one running (#607).
+- `batch` refuses a keyword that the function does not take before the first
+  row, also for `msoaxon.run`, the resonance scans and the other functions that
+  hand keywords on. Before, it put the error in every row for these.
+- An error that a signal handler raises while msoaxon works comes back as it
+  is, and is not taken for one of msoaxon's own (#646).
+- That holds in `batch` too: the handler's error ends the call. It was
+  saved as the text of a row, and the batch went on (#646).
+- `plotting.load` finds the file of a name with a dot in it, such as
+  `plot.v1.2`, and reads it as UTF-8.
+- Ctrl-C while msoaxon loads NumPy's C interface gives `KeyboardInterrupt`, not
+  a `PanicException`. `import msoaxon` now loads it (#585).
+- A search refuses a cell for what it does before its input only if a
+  compartment spikes there (a rise of 30 mV, a slope of 100 mV/ms and a voltage
+  of −30 mV or more), whatever the criterion. A cell that starts far below its
+  rest and only returns to it is searched, as in 2.0. A `Two` is checked
+  for every input, and an event of 0 nS no longer makes a drift a spike
+  (#476).
+- `coincident_threshold`'s error for an axon that fires past the node counts
+  only what the input adds to a run without it (#476).
+- `Multi(node=...)` is checked against the cell's own morphology, not against
+  the default chain of 45 compartments (#606).
+- `spiking_trials` names a bad event by its trial and place, except in the
+  first list of each group of 16. A wrong `epsg_tau` or nested `diff` of a
+  `SynParams` is named (#486).
+- `coincidence_window` and `coincidence_window_edges` with an event source
+  return Python floats, also where `max_delay` or `delay_tol` is a NumPy number.
+  The values are the same (#343).
+- A `max_step` that needs more than 10 million steps for the run's length
+  (`t_end / max_step`) is a `ValueError`, raised before the run starts. Such a
+  run kept every step and filled the memory: `max_step=1e-9` took 4.8 GB in
+  22 s. It holds for `run`, `mso_axon`, `two_cpt` and every function that runs
+  them (#664).
+- The packages give their licence as `GPL-3.0-only` in the field that the
+  package index reads (`License-Expression`).
+
+### Documentation
+
+- New pages, among them a glossary, a page for users of NEURON, how to choose a
+  cell and an input, what counts as a spike, and the checks of the input. The
+  models page has a drawing of the cell with its compartment numbers.
+- The design files of the port to Rust are no longer on `main`; they stay at
+  the tag `v2.0.0rc1` (#344).
+
 ## 2.0.0rc2 (1 Jan 2027)
 
 A second trial version of 2.0.0, with two repairs and shorter documentation. No
@@ -1929,7 +2031,7 @@ linux x86_64, the spline behind a native spike amplitude.
   when the quantity takes one, so rows do not depend on the workers and
   each reruns alone (`tests/test_batch.py`).
 - The new Python API's first names (plan row 15b; options and JJ's answers
-  in `docs/design/api-options.md`): the model objects `msoaxon.Multi` and
+  in [`docs/design/api-options.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/api-options.md)): the model objects `msoaxon.Multi` and
   `msoaxon.Two` (`msoaxon/models.py`), frozen and hashable, carrying v0,
   node, model type, morphology and membrane (`Multi`) or `two.get_params`
   keywords (`Two`), and the solver tolerance; and, beside the old names,
@@ -2108,7 +2210,7 @@ linux x86_64, the spline behind a native spike amplitude.
 - `PYTHON.md`'s "Port contract", "Fast mode" and "Native mode" describe the
   crate as it stands, and its current-use text and examples call the new API's
   names (plan row 16, #233). The port's plan and its progress table are
-  `docs/design/rust-port.md` (#178, #225).
+  [`docs/design/rust-port.md`](https://github.com/JJBalisan/msoaxon/blob/v2.0.0rc1/docs/design/rust-port.md) (#178, #225).
 
 - The crate is split (#28 port, PR 1, #180): `rust/msoaxon-core` holds the
   models and the integrator without pyo3, and `msoaxon-fast` is the PyO3
@@ -2825,7 +2927,7 @@ darwin-arm64, the golden traces, the 28 pinned thresholds and the benchmark's
   trait diffsol does not re-export).
 - CI: `Swatinem/rust-cache` in the fast and wheel jobs (second-run job times
   about halved), the `prototype/diffsol-real` crate built and tested on
-  ubuntu, `prototype/diffsol-probe` frozen as a snapshot, and the fast jobs
+  ubuntu, [`prototype/diffsol-probe`](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe) frozen as a snapshot, and the fast jobs
   run on Windows and linux-aarch64 too, so native mode has run on every wheel
   target (#106, #109, #113, #114). On linux-aarch64 Rust fuses the
   multiply-add in `interp` and numpy's build does not, one ulp apart; the
@@ -2864,7 +2966,7 @@ every mode, and the default mode stays `"fast"`.
   integrator in Rust" (#102).
 - `scripts/phase0_harness.py`: golden-margin, search-timing and step-count
   measurements per mode, the baseline the integrator is judged by (#101).
-- `prototype/diffsol-probe/` and `prototype/diffsol-real/`: the Phase 0 probe
+- [`prototype/diffsol-probe/`](https://github.com/JJBalisan/msoaxon/tree/v2.0.0rc1/prototype/diffsol-probe) and `prototype/diffsol-real/`: the Phase 0 probe
   (a toy system with the model's sparsity and its REPORT.md) and the E1
   experiment crate (diffsol over the real right-hand side). Reference code,
   not shipped behaviour (#100, #104).

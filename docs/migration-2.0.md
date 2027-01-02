@@ -9,8 +9,9 @@ For scripts and results of msoaxon 1.14.0.
    for `msoaxon.DriftWarning`.
 3. Give each function a cell, `Multi(...)` or `Two(...)`, in place of
    `"multi"` or `"two"`, `v0`, `node`, `mem=` and `model_kw`.
-4. Use the new names of the table below. An old name raises an error that
-   gives the new one and this page.
+4. Use the new names of the table below. An old name raises Python's plain
+   error for an unknown name (`AttributeError`, `ImportError` or
+   `TypeError`); the table says what replaces it.
 5. Where a function returned a dict, read the result by field:
    `r.amplitude`, not `r["amplitude"]`; `r._asdict()` gives the dict. A
    result that was a tuple still unpacks and indexes. `ap_amplitude` has an
@@ -185,3 +186,63 @@ is refused by name: a search on `Multi(node=1)`, a pair delay below −5 ms or
 from 15 ms up, `workers=0`, and a `Two` with axonal Na at a node other than 3
 or 5 without `gNa2`. `Two(node=7, params={"gNa2": 140.0})` gives 1.14.0's
 result.
+
+## From 2.0 to 2.1
+
+A search refuses a cell that spikes before its input
+(`msoaxon.FiresWithoutInputError`). In 2.1 a spike there is one compartment that rises by at least
+30 mV, with an upstroke of at least 100 mV/ms, and reaches −30 mV or more
+(#476). So:
+
+- changing `criterion` no longer changes whether a cell is refused for what it
+  does before its input (the run with no input at all still goes by the
+  criterion);
+- some cells that drift before their input, and were refused for it, can now be
+  searched. `msoaxon.NotAtRestWarning` still says that they drift;
+- some cells that spike before their input, and were searched, are now refused;
+- a cell that starts far below its rest and only returns to it is searched, as
+  in 2.0.
+
+What to do: if a search now raises `FiresWithoutInputError`, start the cell at
+its rest (`v0`, or `rebalance_rest` for a `Multi`). Do not change `criterion`
+for it.
+
+A run may take at most 10 million steps (#664). A `max_step` so small that the
+run would need more is refused with `ValueError` before the run starts, for
+example `msoaxon.run(Two(), "step", 5, 10, 100, 20, max_step=1e-7)`. What to
+do: give a longer `max_step`, or a shorter run.
+
+`batch` refuses a keyword it does not know with `TypeError` before it starts.
+In 2.0 every row ran and held the error. What to do: correct the name of the
+keyword; there are no rows to read.
+
+A `Multi`'s `node` goes up to the cell's own number of compartments, or the
+compartment before the first dendrite (#606).
+
+A conductance input at the axon of `Two` uses the axon's own voltage, not the
+soma's (#583). Events there always did, and input at the soma gives the same
+numbers. What changes for `Two()` with `input_node=3`:
+
+| | 2.0 | 2.1 |
+|---|---|---|
+| threshold, `criterion=10` | 2.971 nS | 3.482 nS |
+| `axon_spike_height` | 56.7 mV | 37.3 mV |
+| threshold, `criterion=Relative(0.2)` | 3.323 nS | 2.532 nS |
+| threshold, `criterion=Relative(0.5)` | 4.848 nS | 6.290 nS |
+
+A `Relative` criterion is a part of the spike's height, so a small one now gives
+a lower threshold.
+
+In `spike_probability` and `spiking_trials` an event of 0 nS has no effect any
+more: it uses no random draw (#477), and a trial is run without it (#649).
+Results with a seed can change where such an event is given.
+
+A NumPy number inside `Relative` counts as the plain float (#343). A noise table
+no longer depends on another thread that changes the number of BLAS threads
+(#645).
+
+`resonance.epsg_resonance_scan` takes `freqs=` only, no longer `rates=`.
+
+The peak resistance is read by a cubic spline (#570): `rin_peak` of
+`measure.passive_response(Two())` goes from 4.8711 to 4.8730 MΩ. `rin_steady`
+and `tau` do not change.

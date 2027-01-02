@@ -171,11 +171,14 @@ READS = {
     ),
     "_common.py::warn_short_input": (OWN_SYN, ["syn.t_end"]),
     "_dispatch.py::Stretch.of": (AS_1X, ["e.g", "e.t"]),
+    "_dispatch.py::Stretch._inert_1x": (
+        AS_1X,
+        ["e.e_rev", "e.node", "e.t", "e.tau"],
+    ),
     "_dispatch.py::_cells_own": (
         TEXT,
         ["cell.membrane", "cell.morph", "cell.params"],
     ),
-    "_dispatch.py::_removed_keyword": (TEXT, ["cell.params"]),
     "_dispatch.py::_warn_if_proximal_ais": (
         BUNDLE,
         ["mem.morph", "shape.labels"],
@@ -227,12 +230,19 @@ READS = {
             "mem.rate",
         ],
     ),
+    "_parallel.py::worker_init": (
+        OTHER,  # the watcher's Thread.start method
+        ["threading.Thread(target=_exit_with_parent, daemon=True).start"],
+    ),
     "coincidence.py::Relative.__post_init__": (SELF_CHECK, ["self.fraction"]),
     "coincidence.py::_Largest.run": (OWN_SYN, ["e.g", "syn.events"]),
     "coincidence.py::_check_elsewhere": (
         BUNDLE,
         ["morph.lateral", "morph.medial", "morph.n"],
     ),
+    "coincidence.py::_first_event": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_silenced": (OWN_SYN, ["syn.events"]),
+    "coincidence.py::_peaks": (OTHER, ["np.diff"]),
     "coincidence.py::_compartments": (OTHER, ["np.diff"]),
     "coincidence.py::_as_floats": (
         OWN_SOURCE,
@@ -355,9 +365,13 @@ READS = {
         ["self.node", "self.params", "self.tol", "self.v0"],
     ),
     "models.py::_check_calibrated": (RESOLVED, ["cell.node"]),
-    # of a Morphology itself, as a cell is made with a node outside 1 to
-    # 45 (#438); the use reads its own copy
-    "models.py::_last_node": (SELF_CHECK, ["shape.labels"]),
+    # of a Morphology itself, as a cell is made: its compartment count and
+    # dendrite numbers, for its last node (#438, #606); the use reads its
+    # own copy
+    "models.py::_last_node": (
+        SELF_CHECK,
+        ["shape.lateral", "shape.medial", "shape.n"],
+    ),
     "models.py::_membrane": (OTHER, ["_watch.key"]),
     "models.py::_resolve": (
         CELL,
@@ -439,6 +453,8 @@ READS = {
         OWN_SYN,
         [
             "morph.labels",
+            "morph.lateral",
+            "morph.medial",
             "morph.n",
             "morph.sa",
             "s.events",
@@ -462,6 +478,7 @@ READS = {
     "somatic.py::_response": (OWN_SYN, ["syn.events"]),
     "somatic.py::_rest": (RESOLVED, ["cell.v0"]),
     "somatic.py::_run_args": (OWN_SYN, ["syn.events"]),
+    "_solve.py::start_up_spike": (OTHER, ["np.diff"]),
     "somatic.py::_sharpest": (OTHER, ["np.diff"]),
     "somatic.py::_shown": (TEXT, ["value.fraction"]),
     "somatic.py::ap_amplitude": (RESOLVED, ["cell.node", "cell.v0", "np.diff"]),

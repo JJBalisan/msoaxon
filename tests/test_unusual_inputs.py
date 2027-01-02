@@ -40,6 +40,7 @@ from msoaxon import (
     Two,
     _checks,
     _common,
+    _fast,
     _solve,
     coincidence,
     constants,
@@ -329,6 +330,7 @@ OUTSIDE = {
     "DefaultTEnd": "a float that marks SynParams' default t_end",
     "map_tasks": "tried below: it needs a pool",
     "process_pool": "tried below: it needs a pool",
+    "batch_part": "tried in test_batch_parts.py: positional arguments",
 }
 
 
@@ -2182,7 +2184,7 @@ def test_the_docstrings_say_the_result_holds_for_small_amplitudes(fn):
     assert "no upper limit is checked" in text
 
 
-# --- no limit on the cost of a run, and the docstring says so -----------------
+# --- the cost of a run, and the docstring says so -----------------------------
 
 
 @pytest.mark.parametrize("fn", [msoaxon.run, msoaxon.mso_axon, msoaxon.two_cpt])
@@ -2201,8 +2203,9 @@ def test_the_usage_docs_say_what_a_run_costs():
 
 @CELLS
 def test_a_tiny_max_step_is_not_refused(cell, no_run):
+    # 6 million steps for RUN's 12 ms: over 10 million is refused (#664)
     with pytest.raises(RunReachedError):
-        msoaxon.run(cell, *RUN, max_step=1e-7)
+        msoaxon.run(cell, *RUN, max_step=2e-6)
 
 
 # --- spike_sites: the state must be a run on the morphology -------------------
@@ -2439,7 +2442,9 @@ def test_a_solver_failure_names_the_stimulus_and_its_amplitude(cell):
 
 def test_a_synaptic_inputs_failure_names_its_conductance():
     syn = msoaxon.SynParams(t_end=20.0, gE=3e9)
-    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
+    text = "integration failed on [5.0, 20.0]: diffsol: x"
+    error = _fast._ext.SolverError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
     named = _common.input_error(error, "Synaptic", 0.0, 20.0, None, syn)
     assert type(named) is RuntimeError
     assert str(named).endswith(" (stimulus 'Synaptic', syn.gE=3000000000.0)")
@@ -2473,8 +2478,10 @@ def test_a_run_too_short_to_step_in_names_t_end():
 
 
 def test_a_max_step_too_short_to_step_with_is_named_with_its_value():
+    # a t_end of 1e-295 ms: 1e5 steps, within the limit of #664
+    call = Two(), "step", 0.0, 10.0, 100.0, 1e-295
     with pytest.raises(ValueError) as e:
-        msoaxon.run(Two(), "step", 0.0, 10.0, 100.0, 1.0, max_step=1e-300)
+        msoaxon.run(*call, max_step=1e-300)
     assert str(e.value) == (
         "max_step=1e-300 ms is too short: the solver cannot step at 0 ms. "
         "Give a longer max_step"
@@ -3385,3 +3392,9 @@ def test_an_argument_that_is_one_number_is_not_told_to_pass_a_list():
         assert "Pass " not in str(e.value), str(e.value)
     with pytest.raises(ValueError, match="^v0 must be"):
         Two(v0=[0.0])
+
+
+def test_a_callers_error_cannot_gain_a_stimulus_by_its_message():
+    error = RuntimeError("integration failed on [5.0, 20.0]: diffsol: x")
+    syn = msoaxon.SynParams()
+    assert _common.input_error(error, "step", 1.0, 20.0, None, syn) is None

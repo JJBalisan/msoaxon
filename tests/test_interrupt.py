@@ -8,18 +8,22 @@ handler raise at its third call: no time limit, so a slow machine passes too.
 
 import _thread
 import contextlib
+import math
 import signal
-import subprocess
 import sys
 import textwrap
 import threading
 import time
 
+import msoaxon_core
 import numpy as np
+import own_group
 import pytest
 
 import msoaxon
 from msoaxon import (
+    _bisect,
+    _dispatch,
     _solve,
     coincidence,
     models,
@@ -133,6 +137,394 @@ def test_the_handlers_own_error_comes_through():
         CALLS["run"]()
 
 
+class MarkedError(RuntimeError):
+    """A caller's error with the marks of the solver's (_fast._solver)."""
+
+    from_solver = True
+    search = None
+    amplitude = 1.0
+
+
+class UnreadableError(RuntimeError):
+    """A caller's error whose attributes cannot be read or set."""
+
+    @property
+    def from_solver(self):
+        raise LookupError("not to be read")
+
+    search = amplitude = from_solver
+
+
+def _source(delay, amp):
+    return (synaptic.Event(5.0, g=amp), synaptic.Event(5.0 + delay, g=amp))
+
+
+FOREIGN = {
+    name: CALLS[name]
+    for name in (
+        *("run", "quiet prefix", "search", "train search", "halving"),
+        *("delay search", "pair trials", "event trials"),
+    )
+} | {
+    "search in Python": lambda: coincidence.coincident_threshold(
+        msoaxon.Multi(), events=_source, **TINY
+    ),
+    "search with no ceiling": lambda: somatic.rheobase_current(
+        msoaxon.Multi(), ceiling=np.inf, **TINY
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", [MarkedError, UnreadableError])
+@pytest.mark.parametrize("call", FOREIGN)
+def test_a_callers_runtime_error_comes_back_as_the_same_object(call, kind):
+    """No attribute of it decides whose it is: its type does (#343)."""
+    error = kind("unrelated")
+    with pytest.raises(kind) as caught, ctrl_c(error):
+        FOREIGN[call]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+@pytest.mark.parametrize("kind", [MarkedError, UnreadableError])
+@pytest.mark.parametrize("call", ["run", "search"])
+def test_batch_gets_a_callers_runtime_error_as_the_same_object(call, kind):
+    error, seen = kind("unrelated"), []
+
+    def quantity(cell):  # noqa: ARG001
+        try:
+            FOREIGN[call]()
+        except Exception as e:
+            seen.append(e)
+            raise
+
+    # the handler's: it ends the batch, and is no row's text (review f21b)
+    with pytest.raises(kind) as caught, ctrl_c(error):
+        msoaxon.batch(quantity, [msoaxon.Two()], workers=1)
+    assert len(seen) == 1
+    assert seen[0] is error
+    assert caught.value is error
+
+
+def test_a_run_takes_no_plain_error_for_the_solvers():
+    """The mark alone is not enough: the extension's type decides."""
+    error = RuntimeError("unrelated")
+    error.from_solver = True
+    with pytest.raises(RuntimeError) as caught, ctrl_c(error):
+        CALLS["run"]()
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("base", [RuntimeError, ValueError])
+def test_a_callers_error_is_not_even_printed(base):
+    class MuteError(base):
+        def __str__(self):
+            raise LookupError("not to be printed")
+
+    error = MuteError()
+    with pytest.raises(MuteError) as caught, ctrl_c(error):
+        CALLS["run"]()
+    assert caught.value is error
+
+
+class ReadOnlyError(msoaxon_core.SolverError):
+    @property
+    def from_solver(self):
+        raise LookupError("not to be read")
+
+
+class NoisyDict(dict):
+    def get(self, *args):  # noqa: ARG002
+        raise LookupError("not to be called")
+
+
+def _with_a_noisy_dict():
+    error = msoaxon_core.SolverError("caller")
+    error.__dict__ = NoisyDict()
+    return error
+
+
+# errors of a caller that look like the extension's own
+LOOKALIKES = {
+    "SolverError": lambda: msoaxon_core.SolverError("caller"),
+    "its text": lambda: msoaxon_core.SolverError(
+        "integration failed on [5.0, 6.0]: diffsol: caller"
+    ),
+    "SolverBuildError": lambda: msoaxon_core.SolverBuildError("caller"),
+    "a subclass": lambda: type("CallerError", (msoaxon_core.SolverError,), {})(
+        "caller"
+    ),
+    "a subclass of the build's": lambda: type(
+        "CallerError", (msoaxon_core.SolverBuildError,), {}
+    )("caller"),
+    "read-only mark": lambda: ReadOnlyError("caller"),
+    "noisy dict": _with_a_noisy_dict,
+    "too short": lambda: ValueError("max_step is too short to step at caller"),
+    "scan": lambda: TypeError("scan failed in caller"),
+}
+
+
+@pytest.mark.parametrize("look", LOOKALIKES)
+@pytest.mark.parametrize("call", FOREIGN)
+def test_a_handlers_error_is_never_taken_for_the_solvers(call, look):
+    """Rust marks what it makes; what a handler raised it hands on (#343)."""
+    error = LOOKALIKES[look]()
+    with pytest.raises(type(error)) as caught, ctrl_c(error):
+        FOREIGN[call]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+@contextlib.contextmanager
+def raised_as_begins(method, error):
+    """A signal's handler raises `error` as the extension's `method` begins."""
+    hits = []
+
+    def handler(signum, frame):  # noqa: ARG001
+        raise error
+
+    def hook(frame, event, arg):  # noqa: ARG001
+        if event == "c_call" and arg.__name__ == method and not hits:
+            hits.append(method)
+            _thread.interrupt_main()
+
+    old, profile = signal.signal(signal.SIGINT, handler), sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        yield
+    finally:
+        sys.setprofile(profile)
+        signal.signal(signal.SIGINT, old)
+    assert hits == [method]
+
+
+SILENT = msoaxon.Two(model_type="active-H", node=9)
+METHODS = {  # the method, and after a comma which call of it
+    "integrator": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "quiet_prefix": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "smallest_crossing": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf
+    ),
+    "smallest_crossing, scan": (
+        lambda: resonance.epsg_train_threshold_conductance(SILENT, 300.0)
+    ),
+    "decide_segments": lambda: coincidence.coincident_threshold(
+        SILENT, ceiling=np.inf, events=_source
+    ),
+    "run_segments": lambda: step(SILENT, 5.0, 20.0),
+    "halving": lambda: threshold.halving_threshold(
+        "EPSGpair", 1, 3, 10.0, 200.0, workers=1
+    ),
+    "delay_crossing": lambda: coincidence.coincidence_window(
+        msoaxon.Two(), 0.2, threshold=50.0
+    ),
+    "pair_trials": lambda: coincidence.spike_probability(
+        SILENT, [0.1], 50.0, n_trials=2, workers=1
+    ),
+    "event_trials": lambda: coincidence.spiking_trials(
+        SILENT, [(synaptic.Event(5.0, 1, 40.0),)], workers=1
+    ),
+    # the searches over a function in Python
+    "smallest_crossing, of a function": (
+        lambda: coincidence.coincident_threshold(
+            SILENT, ceiling=np.inf, events=_source
+        )
+    ),
+    # after the solver's failure that ends the search in Rust
+    "lowest_crossing": lambda: resonance.epsg_train_threshold_conductance(
+        SILENT, 300.0, ceiling=np.inf
+    ),
+    "crossing": lambda: coincidence.coincidence_window_edges(
+        msoaxon.Two(), 0.2, events=_source
+    ),
+    "smallest_firing": lambda: _bisect.smallest_firing(
+        _fires, 100.0, np.inf, 0.1
+    ),
+    "halving, of a function": lambda: threshold._search(
+        lambda *a: _fires(a[3]), "step", 1, 10.0, 4096.0, 1.0, 0.0
+    ),
+}
+
+
+def _fires(amp):
+    return _dispatch.spikes(SILENT, "step", 5.0, 10.0, amp, 12.0, factor=10.0)
+
+
+@pytest.mark.parametrize("look", LOOKALIKES)
+@pytest.mark.parametrize("method", METHODS)
+def test_an_error_as_a_call_of_rust_begins_is_the_callers(method, look):
+    """A search with no ceiling took it for its end and returned inf."""
+    error, name = LOOKALIKES[look](), method.partition(",")[0]
+    with pytest.raises(type(error)) as caught, raised_as_begins(name, error):
+        METHODS[method]()
+    assert caught.value is error
+    assert vars(error) == {}
+    assert error.__cause__ is None
+
+
+def test_a_solver_failure_raised_again_is_the_callers():
+    """The one inside a public error has no mark left that would claim it."""
+    with pytest.raises(RuntimeError) as failed:
+        msoaxon.run(msoaxon.Two(), "step", 5.0, 10.0, 1e30, 12.0)
+    error = failed.value.__cause__
+    assert type(error) is msoaxon_core.SolverError
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        METHODS["smallest_crossing"]()
+    assert caught.value is error
+
+
+def test_a_failure_raised_again_does_not_end_the_check_of_the_axon():
+    """The search returned inf: it took it for a failure of the extra run."""
+    with pytest.raises(RuntimeError) as failed:
+        msoaxon.run(msoaxon.Two(), "step", 5.0, 10.0, 1e30, 12.0)
+    error = failed.value
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        coincidence.coincident_threshold(msoaxon.Multi(), input_node=4)
+    assert caught.value is error
+
+
+def test_a_run_too_short_raised_again_is_the_callers():
+    with pytest.raises(ValueError, match="too short for a run") as failed:
+        msoaxon.run(msoaxon.Multi(), "step", 0.0, 10.0, 100.0, 1e-20)
+    error = failed.value.__cause__
+    with (
+        pytest.raises(ValueError, match="too short to step") as caught,
+        raised_as_begins("run_segments", error),
+    ):
+        METHODS["run_segments"]()
+    assert caught.value is error
+
+
+# --- #646: an error of msoaxon's own kind that a handler raises -------------
+
+GNA2 = {"rel_tol": 1e-2, "samples": 3, "bracket": (20.0, 400.0)}
+
+
+def _saved(call):
+    """The error of an earlier call, and every error inside it."""
+    with pytest.raises(Exception) as failed:  # noqa: PT011
+        call()
+    chain, error = [], failed.value
+    while error is not None:
+        chain.append(error)
+        error = error.__cause__ or error.__context__
+    return chain
+
+
+def _state(error):
+    return dict(vars(error)), error.args, error.__cause__
+
+
+@pytest.mark.parametrize("depth", [0, 1])
+@pytest.mark.parametrize(
+    "method", ["smallest_crossing", "lowest_crossing", "crossing"]
+)
+def test_a_saved_solver_error_does_not_end_a_search(method, depth):
+    """Case 1: it has the solver's mark, and inside it an old search's."""
+    error = _saved(lambda: somatic.rheobase_current(SILENT, ceiling=1e40))[
+        depth
+    ]
+    assert vars(error)["from_solver"] is True
+    before = _state(error)
+    with (
+        pytest.raises(RuntimeError) as caught,
+        raised_as_begins(method, error),
+    ):
+        METHODS[method]()
+    assert caught.value is error
+    assert _state(error) == before
+
+
+def _calibrate(raise_at, error):
+    """calibrated_gna2; a handler raises `error` at that search of its."""
+    hits = []
+
+    def handler(signum, frame):  # noqa: ARG001
+        raise error
+
+    def hook(frame, event, arg):  # noqa: ARG001
+        if event == "c_call" and arg.__name__ == "smallest_crossing":
+            hits.append(1)
+            if len(hits) == raise_at:
+                _thread.interrupt_main()
+
+    old, profile = signal.signal(signal.SIGINT, handler), sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        coincidence.calibrated_gna2(msoaxon.Two(node=5), 45.0, **GNA2)
+    finally:
+        sys.setprofile(profile)
+        signal.signal(signal.SIGINT, old)
+    return len(hits)
+
+
+@pytest.mark.parametrize("which", ["the first sample", "the last run"])
+def test_a_saved_fires_without_input_is_no_threshold_of_zero(which):
+    """Case 2: calibrated_gna2 read it as a cell that fires with no input."""
+    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+    searches = _calibrate(0, error)  # no signal: how many searches it makes
+    assert searches > 3
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        _calibrate(1 if which == "the first sample" else searches, error)
+    assert caught.value is error
+    assert _state(error) == ({}, ("saved from an earlier search",), None)
+
+
+def test_a_saved_fires_without_input_gets_no_other_text():
+    """The searches put their call into the text of their own (#646)."""
+    error = msoaxon.FiresWithoutInputError("saved from an earlier search")
+    with (
+        pytest.raises(msoaxon.FiresWithoutInputError) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        somatic.rheobase_current(SILENT, ceiling=np.inf)
+    assert caught.value is error
+    assert _state(error) == ({}, ("saved from an earlier search",), None)
+
+
+@pytest.mark.parametrize("kind", [ValueError, TypeError])
+@pytest.mark.parametrize(
+    "text", ["ceiling must be mine", "rel_tol needs a word from me"]
+)
+def test_a_handlers_text_about_an_argument_gets_no_function(kind, text):
+    """Case 3: it became "... (ceiling of coincident_threshold())"."""
+    error = kind(text)
+    with (
+        pytest.raises(kind) as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        METHODS["smallest_crossing"]()
+    assert caught.value is error
+    assert _state(error) == ({}, (text,), None)
+
+
+def test_a_saved_error_about_an_argument_keeps_its_function():
+    (error,) = _saved(
+        lambda: coincidence.coincident_threshold(SILENT, ceiling=math.nan)
+    )
+    assert "(ceiling of coincident_threshold())" in str(error)
+    before = _state(error)
+    with (
+        pytest.raises(ValueError, match="ceiling") as caught,
+        raised_as_begins("smallest_crossing", error),
+    ):
+        somatic.rheobase_current(SILENT, ceiling=np.inf)
+    assert caught.value is error
+    assert _state(error) == before
+
+
 # What the tests below run in a process of their own: a lock-up is then a
 # test that fails, and a slow machine has five minutes.
 SETUP = """
@@ -201,9 +593,10 @@ SETUP = """
 
 def in_its_own_process(code):
     code = textwrap.dedent(SETUP) + textwrap.dedent(code)
-    subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", code], check=True, timeout=300
+    done = own_group.run(
+        [sys.executable, "-W", "ignore", "-c", code], timeout=300
     )
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 def test_a_handler_is_told_busy_and_the_next_run_is_as_if_nothing_had_been():
@@ -410,4 +803,53 @@ def test_waiting_for_a_running_integrator_does_not_lock_up():
         it.run_segments(Y0, [0.0, 5000.0], *TOLS)
         done.set()
         thread.join()
+    """)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot fork")
+def test_a_run_asks_only_in_the_main_thread_of_the_import():
+    # the known limit in docs/port.md (#490): in a process forked from
+    # another thread that thread is Python's main one, but no run asks there.
+    # the calls below are made from C, one after the other: Python cannot call
+    # the handler in between, so no time matters. The last one asks for
+    # signals, as Python's own loop does not in such a process from 3.13 on
+    in_its_own_process("""
+        import ctypes
+        import functools
+        import operator
+        import os
+
+        def made(it):
+            # the calls that ended before KeyboardInterrupt came
+            run = functools.partial(it.run_segments, Y0, [0.0, 50.0], *TOLS)
+            ask = ctypes.pythonapi.PyErr_CheckSignals
+            ended = []
+            try:
+                ended.extend(
+                    map(operator.call, [_thread.interrupt_main, run, ask])
+                )
+            except KeyboardInterrupt:
+                pass
+            return len(ended)
+
+        def fork():
+            pid = os.fork()
+            if not pid:
+                try:
+                    main = threading.current_thread() is threading.main_thread()
+                    os._exit(made(it) if main else 100)
+                finally:
+                    os._exit(101)
+            codes.append(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        it, codes = integrator("none"), []
+        # the first native call with an array loads NumPy's C API with Python
+        # code, which would call the handler: done here, without a run
+        msoaxon_core.interp(Y0, Y0, 0.0)
+        thread = threading.Thread(target=fork)
+        thread.start()
+        thread.join()
+        assert codes == [2], codes  # the run had ended
+        assert made(it) == 1  # the import's main thread: it was stopped
     """)

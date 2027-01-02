@@ -100,6 +100,13 @@ channel has conductance 0 (`two.get_params`).
 | Integration | BDF, RTOL = ATOL = 1e-8, max step 0.1 t_end, restarted at stimulus on and off times | `msoAxon.m` (`ode15s` options) |
 | Input | Current density [pA/µm²] into `input_node`; see "Stimuli" below | `msoAxon.m` |
 
+![Schematic, not to scale. The Multi is a chain: soma (1), axon initial segment (2, 3), first internode (4), first node of Ranvier (5), then internode-node pairs up to 45. Inputs enter compartment 1 and spikes are read in compartment 3 by default. With with_dendrites() a lateral dendrite (46 to 50) and a medial dendrite (51 to 55) join the soma. The Two has a soma (1) and one axon compartment (2).](images/cell.svg)
+
+*The compartments of the two models. A schematic, not to scale: an internode is
+100 times as long as a node of Ranvier. The dendrites are there only with
+`multi.with_dendrites()` (below). `docs/cell_drawing.py` draws it from the
+package's own numbers. The [Glossary](glossary.md) explains "node".*
+
 Per-compartment geometry and densities (`constants.py`, `multi.py`). Channel
 densities are in nS/µm²:
 
@@ -123,15 +130,18 @@ fractions of the resting conductance that are KLT, h and Na
 (`constants.KLT_FRAC`, `H_FRAC`, `NA_FRAC`, computed at -68 mV) are not inputs
 to this model; the two-compartment model reads them (below).
 
-`membrane()` changes the channel set without changing the rows above:
+#### Settings of `membrane()`
+
+`membrane()` changes the channel set without changing the rows above. The two
+sections after the table say more about the rest and about the gate settings:
 
 | Argument | Default | Effect |
 |---|---|---|
 | `soma_klt_scale`, `ais_klt_scale`, `dendrite_klt_scale` | 1.0 | Multiply g_KLT in that region (Scott et al. 2005; Mathews et al. 2010). None of them reaches the nodes of Ranvier, so they cannot halve KLT in the whole cell |
 | `soma_na_vhalf` | -62.5 mV | Somatic Na inactivation midpoint; -77 measured by Scott et al. 2010 (`multi.SCOTT_2010_NA`) |
-| `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above |
+| `rebalance_rest`, `axon_rest` | False, -68 mV | See "Rest" above and [How the rest is rebalanced](#how-the-rest-is-rebalanced) |
 | `klt_to_leak` | None | `"chord"` or `"slope"`: KLT replaced by a leak (Mikiel-Hunter et al. 2016) |
-| `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see "Somatic spike") |
+| `ih_density_scale`, `ih_vhalf`, `ih_tau_scale` | 1.0, -80.4 mV, 1.0 | g_h, the h activation midpoint and τ_a, for the tonotopic gradient (Baumann et al. 2013; #82; see [Gate, density and temperature settings](#gate-density-and-temperature-settings)) |
 | `ih_slope`, `ih_tau_fit` | 10 mV, (79, 417, -61.5, 800) | The h activation slope factor, and the (c, a, v, w) of τ_a at 32 °C, c + a exp(-(V - v)² / w) (#246; the presets in "Whole-cell h and KHT presets" set the slope factor, and Baumann et al.'s also sets τ_a) |
 | `kht_vhalf`, `kht_slope`, `kht_power`, `kht_tau` | -23 mV, 6 mV, 1, None | The KHT gate's midpoint and slope factor, its power in the current (1 or 2), and a constant time constant [ms] at 35 °C in place of τ_p (#246; the same section) |
 | `soma_kht_density` | None (0.1 nS/µm²) | The soma's g_KHT; `constants.G_KHT_NABEL_2019` is Nabel et al. 2019's 0.005449 (#246) |
@@ -145,6 +155,101 @@ to this model; the two-compartment model reads them (below).
 | `ais_cap_scale`, `ais_leak_scale` | 1.0 | Multiply the AIS's capacitance and leak (1.5 in Jing et al. 2025's deprivation scenario) |
 | `morph` | `LUMPED` | The geometry: `with_dendrites`, or the axon builder under "Axon geometry" |
 
+#### How the rest is rebalanced
+
+`rebalance_rest` sets the leak reversals so the soma rests at `v0`, with
+every gate at steady state. Without it, removing KLT makes the cell fire
+with no input. The soma, AIS and any dendrites are rebalanced to `v0` and the
+axon's internodes and nodes to `axon_rest` (default −68 mV, `msoAxon.m`'s
+rest; at `v0 = −68` the whole cable is rebalanced to `v0`). When
+the two differ, current flows along the axon at rest, so `membrane` finds
+the steady state with a root solver (the soma's leak reversal holds it at
+`v0` exactly) and the run starts there. It also linearises the model at that
+rest with every channel active (`active-full`) and issues
+`multi.UnstableRestWarning` when the leading eigenvalue has a positive real
+part, so that a small disturbance can grow, naming the compartments the
+growing mode lives in. A `Multi` with a rebalanced membrane is judged again
+with its own `model_type`'s channels, the other gates held at rest, and warns
+each time a function uses it if that rest is unstable: a passive run can be
+stable where the full model is not, and a sodium-only run unstable where it
+is stable.
+`axon_rest=v0` rebalances the whole cable, which warns above about −60.5 mV.
+A `Multi` whose v0 is not −68 mV and whose membrane has no
+`rebalance_rest` warns too, once a call (`msoaxon.NotAtRestWarning`): it
+only starts at v0. With the other membrane settings at their defaults it
+goes back to about −68 mV within 5 ms, and from a v0 of about −62 mV up
+that start fires a spike in its far axon; other settings can change both
+(with `klt_to_leak="chord"` from −60 mV the soma falls to −81.7 mV and no
+spike is fired). A search (a threshold, a rheobase, a window) refuses a
+cell that fires so, with `FiresWithoutInputError`. It looks at every
+compartment before the input starts, not only at the cell's `node`, and
+counts as a spike a rise of at least 30 mV above the compartment's own
+starting voltage with an upstroke of at least 100 mV/ms that reaches
+−30 mV or more, whatever the search's criterion is. A slow drift is
+searched, with the warning above. So is a cell that starts far below its
+rest and only returns to it, such as `Multi(v0=-140.0)`. So is a cell at rest whose axon rests above its soma, such as
+`Multi(v0=-80.0, node=45, membrane={"rebalance_rest": True})`, whose node
+rests 11.82 mV above it. `ap_amplitude` measures a
+cell off its rest by `peak_above_rest` from the soma's voltage just before
+the step, since the soma has left v0 by then; where the cell starts at
+rest, it is the peak above v0. A sweep over v0 so sees a jump at −68 mV:
+0.13 mV for the default cell, and more where a membrane setting moves the
+rest without `rebalance_rest` (2.24 mV with `soma_klt_scale=2`).
+
+#### Gate, density and temperature settings
+
+These gate knobs are for the cell-to-cell diversity along the frequency map
+that the papers name (Baumann et al. 2013; Bondy et al. 2021; Nabel et al.
+2019). All default to `msoAxon.m`'s literals, so nothing moves:
+
+- `ih_density_scale` (× gh everywhere), `ih_vhalf` (mV, default −80.4) and
+  `ih_tau_scale` (× the h activation time constant). `ih_slope` and
+  `ih_tau_fit` reach the measured whole-cell curves ("Whole-cell h
+  and KHT presets").
+- `na_act_vhalf` (mV, default −46) and `na_act_slope` (mV, default 11): the
+  Na activation curve, the same in every compartment; the inactivation
+  midpoint stays `soma_na_vhalf`.
+- `dendrite_kht_scale`: gKHT in the dendrites, the same along them, as a
+  multiple of the soma's 0.1 nS/µm² (default 0: KHT at the soma only, as in
+  Lehnert et al. 2014, so a multiple of their own density could not switch
+  it on). `with_dendrites()` morphologies only. Nabel et al. 2019 found
+  high-voltage-activated K channels more evenly spread than KLT, with clear
+  expression at distal dendrites, and modelled KHT with equal conductance in
+  every compartment: 0.5449 mS/cm² alongside KLT, a scale of about 0.054. The
+  gate stays Rothman & Manis's `pinf`, closed near rest; `NABEL_2019_KHT`
+  selects Nabel's own gate, part open near rest.
+- `temperature` (°C, default 35), `q10` (default 3) and `q10_conductance`
+  (default 2): every gate's time constant is divided by
+  `q10 ** ((temperature − 35) / 10)`, on top of the Q10 factors `constants.py`
+  already holds for `taup` and `taua`, and every voltage-gated density is
+  multiplied by `q10_conductance ** ((temperature − 35) / 10)`. These are the
+  two values Rothman & Manis 2003 suggested for scaling to 38 °C, as summarised
+  by Manis & Campagnola 2018, who add that no data directly support them;
+  applying the second to every voltage-gated density is this repo's reading.
+  35 °C is `msoAxon.m`'s, so it changes no bit whatever the Q10s. The leak and
+  the synaptic kinetics take no Q10. One rate Q10 for every channel and one for
+  every density are assumptions, not data: the one MSO measurement is
+  Mathews et al. 2010's Q10 of 3.3 for KLT activation, a single channel. Slower conduction also takes spike-site search past
+  `initiation.py`'s `LEAD`, tuned to the default 0.35-0.4 ms: below about 30 °C
+  the reported sites are wrong unless `lead` is raised to match.
+
+The `Membrane` holds every density a run uses, and the capacitance, per
+compartment: `mem.g_na`, `g_kht`, `g_klt`, `g_h`, `g_lk`, `g_m` and `cap`. The
+morphology holds the ones they start from, and `membrane()` never changes it:
+`mem.morph` is the very object it was given. So a membrane built from
+`mem.morph` has only the settings asked for in that call. The numbers the Rust
+right-hand side already takes from Python (`_fast._gating(mem)`) carry the
+knobs, so `rust/` is unchanged, and `tests/test_fast.py` checks the Rust
+right-hand side against the reference with every knob off its default.
+`describe()` names the settings given.
+
+The curve and density knobs (`na_act_*`, `ih_*`, `dendrite_kht_scale`)
+move the model's rest. Without `rebalance_rest=True` the gates start at
+`msoAxon.m`'s literals, so a model type that freezes a gate ignores the
+matching knob (`na_act_*` in a frozen-m model) and the cell can drift from
+`v0` or fire at zero input. Pair them with `rebalance_rest=True`, which
+re-balances the leak at the new gates and keeps rest at `v0`.
+
 ### Two-compartment model (`two.two_cpt`, `TwoCpt.m`)
 
 Soma (1) coupled to one axon compartment (`node`, 2 to 45), after Goldwyn,
@@ -153,8 +258,10 @@ Currents are in pA. Every Na, KHT, KLT and h current has its value at rest
 subtracted, so the model has no rest drift; z is held at z∞(v0) and τz is
 unused; every gate starts at its exact steady state at v0. Integration:
 BDF, RTOL = ATOL = 1e-8, max step 0.1 ms. Input: the soma if `input_node` is 1,
-else the axon compartment; `Events` ignore it, as each event has a node of its
-own.
+else the axon compartment. Each event in `Events` has its own node.
+`EPSG`, `EPSGpair`, `Synaptic` and `SynapticPair` use the voltage where
+they enter, like events. For axonal inputs this differs from `TwoCptODE.m`,
+which uses the soma voltage.
 
 The values below are `two.get_params(-68.0, node, 1, "active-full")`, which
 is what the golden traces and the analyses use for nodes 3 and 5. A
@@ -183,6 +290,35 @@ its model type has no axonal Na and so does not use the value.
 | g_Na2 [nS] | 119 | 25.5 | `TwoCpt.m`, calibrated for nodes 3 and 5 only, apparently at -68 mV; 140 for every other node |
 | g_KHT1 (soma only) [nS] | 822.6 | 825.3 | derived: KHT fraction · g_tot1 / p∞ at v0; not `TwoCpt.m`'s, see "Deliberate differences" |
 | E_Na, E_K (KLT and KHT), E_h, E_lk [mV] | 69, -90, -35, v0 | same | code |
+
+#### Settings of the two-compartment model
+
+The coupling `node` looks up (forward and backward constants, the area ratio,
+the KLT and h fractions and the axonal Na conductance) is a default, not a
+limit: keyword-only arguments of `two_cpt` and `two.get_params` replace any of
+it, each `None` keeping the lookup's value, so a call without them is not
+changed.
+
+| Argument | Meaning | Range |
+|---|---|---|
+| `gC` | coupling conductance [nS]; replaces what `r1` and the constants give, so `r1` stays at its default | > 0 |
+| `couple12`, `couple21` | forward (soma → axon) and backward coupling constants | (0, 1) |
+| `area_ratio` | axon to soma area ratio (sets the axon's time constant and capacitance) | > 0 |
+| `klt1`, `klt2`, `h1`, `h2`, `na1` | fraction of the compartment's resting conductance that is KLT, h and (soma) Na; a compartment's fractions sum to at most 1, less the soma's KHT share (0.46% at the default `gKHT`) | [0, 1] |
+| `gNa2` | axonal Na conductance [nS] | ≥ 0 |
+| `gKHT` | somatic KHT conductance [nS], for model types with KHT; default from its resting fraction; the leak gives up its resting conductance | ≥ 0 |
+| `gKHT2` | axonal KHT conductance [nS], for model types with KHT; default 0 (none, as `TwoCpt.m`); its resting current is subtracted, the leak keeps its value | ≥ 0 |
+| `gh` | fixed maximal h conductance [nS] of both compartments together, in place of the one `h1` and `h2` give (passing both is an error), split between them as that is; default `None`. Its resting current is subtracted and the leak keeps its value, so rest stays at v0 and the resting conductance does not stay at the calibrated total | ≥ 0 |
+| `soma_na_vhalf`, `axon_na_vhalf` | Na inactivation midpoint [mV] (default −62.5); see [Somatic spike](spike-and-resonance.md#somatic-spike) | finite |
+| `klt_to_leak` | replace the soma's and the axon's KLT by a leak that keeps rest: `"chord"` adds the KLT conductance at rest, `"slope"` the slope of the model's own steady-state KLT current (z frozen at rest); `None` keeps KLT. Scaled by `klt1`, `klt2`. See [Resonance](spike-and-resonance.md#resonance) and [Inhibition](events.md#inhibition-the-ipsg-and-dt_inh) | `None`, `"chord"`, `"slope"` |
+
+They are validated before any run. The coupling plane of Goldwyn et al. 2019 is
+a sweep of `couple12` and `couple21`; searches take them in the cell's
+`params` (`coincident_threshold(Two(params={"couple12": 0.5}), 0.1)`). Jing et al.
+2025 ([doi](https://doi.org/10.1007/s10827-025-00902-9)) connect their soma and
+AIS by an axial conductance g_ax of 56.4 nS, which multiplies the voltage
+difference as `gC` does here. On node 3's constants that is
+`two_cpt(..., 3, "active-full", ..., gC=56.4)`.
 
 `ih_vhalf`, `ih_slope` and `ih_tau_fit` set the h curve of both compartments,
 and `kht_vhalf`, `kht_slope`, `kht_power` and `kht_tau` the KHT gate, as
@@ -440,16 +576,32 @@ rest with 45 compartments, but not at rest at node 3, where EDEN is 0.005 mV
 off at 0.25 µs.
 
 NEURON 9.0.2 (through jNeuroML 0.14.0, with CVODE at a tolerance of 1e-9), run
-by hand for every variant, is within 0.02 mV of the same scipy runs, except
-for the
-45-compartment Kv7 variants' spikes: 0.10 (`klt_density`) and 0.09 mV
-(`jing_21.9nS`) at node 45. That is NEURON's integration error: at a tolerance
-of 1e-10 they are 0.011 and 0.009 mV.
+by hand for every variant, is within 0.0007 mV of msoaxon's own voltages
+(version 2's solver, 2.0.0rc2.dev0, tolerance 1e-9, 31 Dec 2026) for
+`two_node3`, 0.007 mV for `multi` and 0.02 mV for every other variant, except
+for the 45-compartment Kv7 variants' spikes at node 45: 0.106 (`klt_density`)
+and 0.095 mV (`jing_21.9nS`). The files themselves ask for a fixed step of
+0.5 µs, and NEURON then uses a first-order method: the axon's spike is up to
+1.5 mV (`two_node3`) and 11 mV (`multi`, node 45) off, everything else up to
+0.17 mV.
+
+Against the scipy runs of the table, the same runs in NEURON are within
+0.02 mV, with the same exception: 0.10 and 0.09 mV. That is NEURON's
+integration error: at a tolerance of 1e-10 they are 0.011 and 0.009 mV.
 
 On Linux, EDEN 0.2.3 (the version in `uv.lock`) crashes with a segmentation
 fault where glibc is newer than 2.28, its own version, as on Ubuntu 24.04. The
 EDEN tests then fail. The nightly CI job therefore runs them in an AlmaLinux 8
 container.
+
+`scripts/neuroml_deposit.py` builds the folder that is published: every variant
+with msoaxon's own voltage curves and check files for Open Source Brain's OMV, a
+README, the licence (`GPL-3.0-only`), the metadata for citing it and checksums.
+The steps of publishing are at the top of the script. The folder will be a
+repository of its own, `JJBalisan/msoaxon-neuroml` on GitHub, and a record on
+Zenodo. Neither exists yet. Besides the sources of the two models, the folder
+cites Scott et al. 2010 and Jing et al. 2025, which its `scott_na`,
+`klt_to_m` and `kv7_deprivation` variants take values from.
 
 The 45-compartment defaults start from `msoAxon.m`'s rounded gates, NeuroML
 from the steady state; the comparisons start both at the steady state. The
@@ -508,11 +660,8 @@ is as before. This is `input_scaling="area"`, the default of `msoaxon.run` and
 with no warning about the site: all of `amp` [pA] for a `step`, `ramp`, `ramp2`
 or `sine`, and for `Synaptic` and `SynapticPair` the whole conductance of the
 table, the total that the soma gets at `input_node=1` (not one per area). At
-the soma it changes no bit, and the EPSGs and `Events` are whole either way:
-
-```python
-msoaxon.run(Multi(), "step", 5, 6, 50.0, 10, input_node=3, input_scaling="none")
-```
+the soma it changes no bit, and the EPSGs and `Events` are whole either way.
+See [the step example](inputs.md#choose-where-the-input-enters).
 
 `"none"` is for a `Multi` only. In the two-compartment model an `input_node`
 other than 1 gives the axon compartment the whole current. No analysis function
@@ -532,7 +681,7 @@ reference spike is measured with the pair at those sites. Without them a
 time constants and compartments, with its pre-pulses and inhibition; for a
 tuple of events the pair read from its excitatory events; a source that is a
 function of your own keeps the call's pair (#428; the table in
-[literature.md](literature.md)).
+[The reference spike of a relative criterion](spike-criterion.md#the-reference-spike-of-a-relative-criterion)).
 
 A spike is counted at the cell's `node`, compared with the soma. An input that
 enters the axon beyond that compartment can fire the axon further down without
@@ -545,8 +694,16 @@ input.
 
 `coincident_threshold` raises that error where its search finds nothing at the
 `node`, but in a run at the largest amplitude that ran another compartment of
-the axon stood the criterion above the soma and above its own start (#506). It
-can also come from an input at the soma: with a short AIS
+the axon stood the criterion above the soma and above its own start at one
+moment (#506). That must come from the input: the cell is run once more without
+it, and only what stands the criterion higher than in that run counts (#476). A
+spike that the input only moves to another time does not. To tell, the peaks of
+the two runs are matched by height, the highest with the highest and so on, and
+one of them must be the criterion above its match. So a drift, a spike or
+repeated firing that the axon has by itself also gives `inf`: with
+`Multi(v0=-60.0)`, `events=synaptic.PairSource(start=0.1)` and `ceiling=0.3` the
+answer is `inf`, although compartment 45 spikes. The error can
+also come from an input at the soma: with a short AIS
 (`multi.with_axon(ais_length=5.0)`), or with a `ceiling` just below the
 threshold at the `node`. A compartment close to the input can meet the
 criterion by the input alone, with no spike. `inf` stays the answer where no

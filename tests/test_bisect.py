@@ -14,6 +14,7 @@ import warnings
 import msoaxon_core
 import numpy as np
 import pytest
+import python_searches
 
 from msoaxon import (
     Multi,
@@ -114,66 +115,40 @@ class Plain(fractions.Fraction):
 def test_the_message_of_a_cell_that_fires_takes_a_fraction(number):
     # Python 3.11: TypeError from the message's ":.4g" (#449), so the caller
     # saw that and not that the cell fires
-    as_float = "reached 12 mV (the criterion is 10.5 mV)"
-    with pytest.raises(_bisect.FiresWithoutInputError, match="t = 5 ms") as e:
-        _bisect.check_quiet_prefix(number(12), number(21, 2), number(5))
-    assert as_float in str(e.value)
+    spiked = (45, 0.4, 111.4, 1907.0)
+    with pytest.raises(_bisect.FiresWithoutInputError, match="t = 0.5 ms") as e:
+        _bisect.check_quiet_prefix(number(1, 2), spiked)
     with pytest.raises(_bisect.FiresWithoutInputError) as plain:
-        _bisect.check_quiet_prefix(12.0, 10.5, 5.0)
+        _bisect.check_quiet_prefix(0.5, spiked)
     assert str(plain.value) == str(e.value)
-    assert _bisect.check_quiet_prefix(number(1), number(21, 2), 5.0) is None
-    # a far compartment crossed it: the other message, of the same numbers
-    far = (40, 1.0, 20.0, 15.0)
-    with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(number(1), number(21, 2), number(5), far)
-    assert "the criterion is 10.5 mV" in str(e.value)
-    assert "reached only 1 mV" in str(e.value)
-
-
-@pytest.mark.parametrize("number", [fractions.Fraction, Plain])
-def test_a_criterion_just_above_the_peak_is_not_reached(number):
-    # as a float the criterion is 12.0, the peak: only the message may use
-    # the float, never the comparison (#449)
-    above = number(12) + number(1, 2**60)
-    assert float(above) == 12.0
-    assert _bisect.check_quiet_prefix(12.0, above, 5.0) is None
-    with pytest.raises(_bisect.FiresWithoutInputError, match="reached 12 mV"):
-        _bisect.check_quiet_prefix(above, above, 5.0)
+    assert _bisect.check_quiet_prefix(number(1, 2), None) is None
 
 
 def test_a_number_too_large_for_a_float_is_no_error_of_its_own():
     huge = fractions.Fraction(10**400)  # float(huge): OverflowError
     # no message, so no float is made
-    assert _bisect.check_quiet_prefix(12.0, huge, 5.0) is None
+    assert _bisect.check_quiet_prefix(huge, None) is None
     # a message: the number as it is written, where it has no float
     with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(huge, 10.5, 5.0)
-    assert f"reached {huge} mV (the criterion is 10.5 mV)" in str(e.value)
-    with pytest.raises(_bisect.FiresWithoutInputError) as e:
-        _bisect.check_quiet_prefix(1.0, huge, huge, (40, 1.0, 20.0, 15.0))
+        _bisect.check_quiet_prefix(huge, (45, 0.4, 111.4, 1907.0))
     assert f"at t = {huge} ms," in str(e.value)
-    assert f"(the criterion is {huge} mV, and both" in str(e.value)
-    assert "reached only 1 mV" in str(e.value)
 
 
-def test_rheobase_takes_the_float_next_above_the_quiet_peak():
+def test_rheobase_takes_a_criterion_on_either_side_of_the_quiet_peak():
     # v0 = -80 mV is not this cell's rest: before the input, axon - soma
-    # reaches the float next below this number, and no more. The public
-    # function takes plain numbers only (#431), so the regression of #449
-    # is held with the two floats on either side; the comparison of a
-    # Fraction as given is held on check_quiet_prefix, above
+    # reaches the float next below this number, and no more. A criterion at
+    # that float was refused; a drift is no spike (#476), so both are searched
     exact = fractions.Fraction("0.02615657380586356")
     peak = float(exact)
     assert peak < exact < math.nextafter(peak, math.inf)
     cell = Multi(v0=-80.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # it says that -80 mV is no rest
-        with pytest.raises(_bisect.FiresWithoutInputError):
-            somatic.rheobase_current(cell, criterion=peak)
+        at = somatic.rheobase_current(cell, criterion=peak)
         got = somatic.rheobase_current(
             cell, criterion=math.nextafter(peak, math.inf)
         )
-    assert got == 1982.666015625  # [pA], as before the message's fix
+    assert got == at == 1982.666015625  # [pA], as before the message's fix
 
 
 def test_rheobase_refuses_a_fraction_criterion():
@@ -215,7 +190,7 @@ def test_smallest_crossing_tries_a_silent_ceiling_once():
     # then halves from the guess, BELOW_STEPS times (deep review B3)
     fake = Fake(np.inf, peak=lambda x: 1.0)
     got = _bisect.smallest_crossing(fake.respond, 1500.0, 2000.0, 1e-4, LEVEL)
-    below = [1500.0 / 2**k for k in range(1, _bisect.BELOW_STEPS + 1)]
+    below = [1500.0 / 2**k for k in range(1, python_searches.BELOW_STEPS + 1)]
     assert got == np.inf and fake.calls == [1500.0, 0.0, 2000.0, *below]
 
 
@@ -382,7 +357,9 @@ def test_smallest_crossing_after_an_overshoot_probes_just_short_of_it():
     # first prediction inside the bracket, 94.47, overshoots
     assert spiked[:7] == [False, False, True, True, False, False, True]
     no, over = fake.calls[5], fake.calls[6]
-    assert fake.calls[7] == pytest.approx(over - _bisect.HEDGE * (over - no))
+    assert fake.calls[7] == pytest.approx(
+        over - python_searches.HEDGE * (over - no)
+    )
     assert not spiked[7]  # just short of the threshold, not the midpoint
     bisection = Fake(94.24, peak=_steepening(94.24))
     _bisect.smallest_firing(bisection.fires, 50.0, 2000.0, 1e-4)
@@ -495,13 +472,17 @@ def test_rheobase_reports_a_cell_that_fires_at_rest(monkeypatch, native):
 
 
 def test_predict_from_a_flat_response_overflows_quietly():
-    # peaks 1e-7 apart extrapolate the log-amplitude to ~5e7, past exp
+    # peaks 1e-7 apart extrapolate the log-amplitude to ~5e7, past exp: the
+    # prediction is inf (searches.rs tests it), so the first probe bisects
+    fake = Fake(30.0, peak=lambda _: 5.0)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        got = _bisect._predict(
-            [(1.0, 5.0), (2.0, 5.0000001)], LEVEL, math.log, _bisect._exp
+        _bisect.crossing(
+            *(fake.respond, 2.0, 100.0, lambda *_: 90.0, LEVEL),
+            [(1.0, 5.0), (2.0, 5.0000001)],
+            log=True,
         )
-    assert got == np.inf
+    assert fake.calls == [51.0]
 
 
 def test_smallest_crossing_climbs_a_flat_response_to_the_ceiling_quietly():
@@ -550,7 +531,7 @@ def test_a_lower_range_just_wide_enough_is_found(shift):
     a = 82.3 * (1 + shift)
     fake = Ranges(83.4, wide(a, 1.12), (82.9, 83.1))
     assert _bisect.smallest_crossing(fake, 50.0, 2000.0, 1e-3, LEVEL) > 82.8
-    assert a <= lowest(fake) <= a * (1 + _bisect.EDGE_TOL)
+    assert a <= lowest(fake) <= a * (1 + python_searches.EDGE_TOL)
 
 
 @pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 7))
@@ -558,7 +539,7 @@ def test_a_lower_range_just_wide_enough_is_found(shift):
 def test_a_range_too_narrow_is_left_out(width, shift):
     a = 82.3 * (1 + shift)
     got = lowest(Ranges(83.4, wide(a, width), (82.9, 83.1)))
-    assert 82.9 <= got <= 82.9 * (1 + _bisect.EDGE_TOL)
+    assert 82.9 <= got <= 82.9 * (1 + python_searches.EDGE_TOL)
 
 
 def test_the_range_the_first_search_lands_in_is_tested_too():
@@ -569,7 +550,11 @@ def test_the_range_the_first_search_lands_in_is_tested_too():
     fake = Ranges(83.4, wide(82.9, 0.8))
     plain = _bisect.smallest_crossing(fake, 82.95, 2000.0, 1e-3, LEVEL)
     assert 82.9 <= plain < 83.0
-    assert 83.4 <= lowest(fake, guess=82.95) <= 83.4 * (1 + _bisect.EDGE_TOL)
+    assert (
+        83.4
+        <= lowest(fake, guess=82.95)
+        <= 83.4 * (1 + python_searches.EDGE_TOL)
+    )
 
 
 @pytest.mark.parametrize("shift", np.linspace(0, 1e-3, 5))
@@ -598,7 +583,7 @@ def test_neither_tolerance_nor_guess_decides_a_clear_range(guess, rel_tol):
     """guess 82.31 and 82.95 lie in narrow ranges."""
     fake = Ranges(83.4, wide(82.3, 0.5), wide(82.6, 1.5), wide(82.9, 0.7))
     got = lowest(fake, rel_tol, guess)
-    assert 82.6 <= got <= 82.6 * (1 + min(rel_tol, _bisect.EDGE_TOL))
+    assert 82.6 <= got <= 82.6 * (1 + min(rel_tol, python_searches.EDGE_TOL))
 
 
 def test_a_range_below_a_lower_range_is_found():
@@ -646,9 +631,13 @@ def test_a_flat_peak_ends_the_scan_at_its_span():
         return x >= 83.4, 0.9 * LEVEL
 
     got = _bisect.lowest_crossing(respond, 50.0, 2000.0, 1e-3, LEVEL)
-    assert 83.4 <= got <= 83.4 * (1 + _bisect.EDGE_TOL)
+    assert 83.4 <= got <= 83.4 * (1 + python_searches.EDGE_TOL)
     scan = [x for x in runs if 77 < x < 83.3]
-    assert _bisect.SCAN_STEPS - 4 <= len(scan) <= _bisect.SCAN_STEPS + 4
+    assert (
+        python_searches.SCAN_STEPS - 4
+        <= len(scan)
+        <= python_searches.SCAN_STEPS + 4
+    )
     assert 0.94 * got < min(scan) < 0.95 * got
 
 
@@ -689,7 +678,7 @@ def test_a_known_firing_value_bounds_the_search_on_upwards(guess, python):
     """guess=100 gave inf: the step up from 99.42 went past the ceiling."""
     fake = Flat((99.38, 99.42), (99.95, 200.0))
     got = rust_or_skip(python)(fake, guess, 100.0, 1e-3, LEVEL)
-    assert 99.95 <= got <= 99.95 * (1 + _bisect.EDGE_TOL)
+    assert 99.95 <= got <= 99.95 * (1 + python_searches.EDGE_TOL)
 
 
 def test_a_wide_range_just_below_a_silent_ceiling_is_found():
@@ -771,7 +760,7 @@ def test_a_silent_cell_costs_one_scan(rust, peak, extra):
     assert search.smallest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     # less the halvings below the guess, which lowest_crossing leaves to its
     # scan (deep review B3)
-    before = len(runs) - _bisect.BELOW_STEPS
+    before = len(runs) - python_searches.BELOW_STEPS
     runs.clear()
     assert search.lowest_crossing(respond, 50.0, 1e4, 1e-3, LEVEL) == math.inf
     assert before < len(runs) <= before + extra
@@ -790,7 +779,7 @@ def test_the_scan_reaches_all_its_steps_below_the_edge(rust):
     """The first point can lie a step above the edge; it ended at 0.9501."""
     fake = Flat((0.948, 0.9495), (1.001, math.inf))
     got = module(rust).lowest_crossing(fake, 1.001, 2.0, 1e-3, LEVEL)
-    assert 0.948 <= got <= 0.948 * (1 + _bisect.EDGE_TOL)
+    assert 0.948 <= got <= 0.948 * (1 + python_searches.EDGE_TOL)
 
 
 def run_search(rust, search, fake, *args):
@@ -869,11 +858,14 @@ def test_searches_stay_in_their_range(search, guess, rust):
 def test_the_scan_starts_at_the_ceiling_itself(rust):
     """The grid's point there rounds to just below it: one run more."""
     fake, top = Fake(math.inf, peak=lambda x: 5.0), 2.2832503046091994
-    n = math.log(top) / _bisect.SCAN_STEP
-    assert math.exp(round(n) * _bisect.SCAN_STEP) < top
+    n = math.log(top) / python_searches.SCAN_STEP
+    assert math.exp(round(n) * python_searches.SCAN_STEP) < top
     module(rust).lowest_crossing(fake.respond, top, top, 1e-3, LEVEL)
     assert fake.calls.pop(1) == 0  # the run with no input (#477)
-    assert len(fake.calls) == 1 + _bisect.SCAN_STEPS + _bisect.SCAN_COARSE
+    assert (
+        len(fake.calls)
+        == 1 + python_searches.SCAN_STEPS + python_searches.SCAN_COARSE
+    )
 
 
 @pytest.mark.parametrize("rust", [False, True])
@@ -930,7 +922,7 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
                 continue
             if got < math.inf:
                 assert got <= ceiling and six_points_fire(fake, got), case
-                tol = min(rel_tol, _bisect.EDGE_TOL)
+                tol = min(rel_tol, python_searches.EDGE_TOL)
                 below = [x for x in fake.calls if x < got]
                 silent = max(x for x in below if not fake(x)[0])
                 assert got - silent <= tol * got * (1 + 1e-9), case
@@ -939,7 +931,7 @@ def test_random_ranges_give_what_the_rule_says(seed, python):
             fires_on = ranges[-1][1] == math.inf and high <= ceiling
             reach = 0.95 * (high if fires_on else ceiling)
             edges = [
-                a * (1 + _bisect.EDGE_TOL)
+                a * (1 + python_searches.EDGE_TOL)
                 for a, b in ranges
                 if b > a * (1 + 1.11 * W)
             ]

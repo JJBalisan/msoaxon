@@ -41,10 +41,10 @@ def test_the_error_of_a_cell_that_fires_alone_is_exported():
 
 
 def test_a_scan_can_catch_exactly_that_error():
-    cell = Multi(v0=-55.0)  # 6.5 mV of axon - soma before the input
+    cell = Multi(v0=-55.0)  # its far axon spikes before the input
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", msoaxon.NotAtRestWarning)
-        with pytest.raises(msoaxon.FiresWithoutInputError, match="reached 6.5"):
+        with pytest.raises(msoaxon.FiresWithoutInputError, match="spiked"):
             coincidence.coincident_threshold(cell, criterion=6.0)
 
 
@@ -217,34 +217,9 @@ def test_the_guide_says_so_too():
     assert "so it is not the same model" in guide
 
 
-# --- msoaxon.run names what replaces a 1.x keyword ---------------------------
+# --- msoaxon.run and a Multi's mem -------------------------------------------
 
 RUN = ("step", 1.0, 2.0, 100.0, 3.0)
-
-
-@pytest.mark.parametrize("cell", [Multi(), Two()], ids=["multi", "two"])
-@pytest.mark.parametrize(
-    ("kw", "says"),
-    [
-        ({"model_kw": {"max_step": 0.1}}, "give its settings to the cell"),
-        ({"v0": -60.0}, "set it on the cell you pass"),
-        ({"node": 5}, "set it on the cell you pass"),
-        ({"model": "two"}, "the cell you pass says which model"),
-    ],
-)
-def test_run_says_what_replaces_a_1x_keyword(cell, kw, says):
-    (name,) = kw
-    with pytest.raises(TypeError) as e:
-        msoaxon.run(cell, *RUN, **kw)
-    text = str(e.value)
-    assert text.startswith(
-        f"msoaxon.run() got an unexpected keyword argument {name!r}. "
-        f"{name}= was removed in msoaxon 2.0; "
-    )
-    assert says in text
-    assert "docs/migration-2.0.md" in text
-    assert " The keywords are: " in text
-    assert "max_step" in text.split(" The keywords are: ")[1]
 
 
 def test_run_still_takes_mem_for_a_multi():

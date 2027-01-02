@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from msoaxon import _checks, _removed, _solve, constants as C, synaptic
+from msoaxon import _bisect, _checks, _solve, constants as C, synaptic
 
 
 class UnstableRestWarning(UserWarning):
@@ -38,7 +38,8 @@ class NotAtRestWarning(UserWarning):
     Without rebalance_rest, multi.membrane(v0) makes only the leak reversal
     v0, and the leak is too small to hold the cell there: started at a v0
     other than -68 mV, it goes back to about -68 mV within a few ms, and
-    from a v0 of about -62 mV up that start fires a spike in the far axon.
+    with the default channels from a v0 of about -62 mV up that start fires
+    a spike in the far axon.
     With klt_to_leak the leak reversal is another one and the cell goes
     elsewhere; the text then names no voltage.
     The results are those of that start, as in msoAxon.m; a search refuses
@@ -141,7 +142,7 @@ MULTI_MODEL_TYPES = tuple(
     name for name in MODEL_TYPES if name != "Active-sodium"
 )
 # those in which a Two has axonal Na: not 'active-sodium', as TwoCpt.m spells
-# its own 'Active-sodium' (PYTHON.md, "Quirks kept on purpose")
+# its own 'Active-sodium' (docs/validation.md, "Quirks kept on purpose")
 TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 
 # The analysis defaults (coincidence, threshold and somatic import them under
@@ -149,7 +150,7 @@ TWO_NA_MODEL_TYPES = ("Active-sodium", "active-full")
 # and the spike criterion, a compartment's rise above the soma [mV] (somatic
 # keeps its own longer run). The rise is node minus soma at the same instant,
 # so at a rebalanced rest other than -68 mV it includes the compartments'
-# resting offset (PYTHON.md, "Spike criterion"; #135).
+# resting offset (docs/spike-criterion.md, "Spike criterion"; #135).
 START = 5.0
 T_END = 20.0
 FACTOR = 10.0
@@ -181,12 +182,14 @@ def check_v0(v0: float, where: str = "") -> None:
         _checks.check_number(v0=v0)
         _checks.check_finite(v0=v0)
     except (ValueError, TypeError) as error:
+        _checks.let_handlers_pass()
         text = getattr(error, "msoaxon_fault", (str(error),))[0]
         kind = "bool" if _checks.is_bool(error) else type(error)
         raise _checks.fault(kind, text, "v0", where) from None
     try:
         number = float(v0)
     except OverflowError:  # an int past any float
+        _checks.let_handlers_pass()
         number = math.inf if v0 > 0 else -math.inf
     if not low <= number <= high:
         raise _checks.fault(
@@ -380,7 +383,7 @@ def check_stimulus(
         check_span(start, stop)
     own = type(syn) is synaptic.SynParams
     if own:
-        syn.only_plain()  # a field may have been set since it was made
+        syn.only_plain(stim_type)  # a field may have been set since
     if stim_type.startswith("EPSG"):
         # it may have been set since (of a class of the caller's: as in 1.x)
         check = synaptic.check_epsg_tau if own else synaptic._epsg_tau_1x
@@ -394,9 +397,9 @@ def check_stimulus(
         try:
             _checks.check_finite(amp=I)
         except ValueError as error:
+            _checks.let_handlers_pass()
             raise _checks.fault(ValueError, str(error), "amp", where) from None
-    # (the fields of a syn of a class of the caller's: as in 1.x)
-    read = getattr if own else synaptic._field_1x
+    read = getattr if own else synaptic._field
     (_checks.check_finite if own else _checks.finite_1x)(
         **{f"syn.{name}": read(syn, name) for name in fields}
     )
@@ -464,6 +467,42 @@ def check_times(
             raise ValueError(f"tol must be finite, got {tol!r}")
 
 
+# The most solver steps a run may need: its t_end / max_step (#664). A run
+# keeps every step, so a max_step of 1e-9 ms filled the memory. The default
+# runs take some hundred to some thousand steps.
+MAX_STEPS = 10_000_000
+
+
+def check_steps(t_end: float, max_step: float | None) -> None:
+    """Refuses a max_step that needs more than MAX_STEPS steps (#664).
+
+    The solver takes no step longer than max_step, so a run takes at least
+    t_end / max_step of them [ms / ms], and keeps each one. A run that
+    stops on a spike may end before t_end; it is refused all the same,
+    since where it ends is not known before it runs.
+
+    Args:
+        t_end: End of the run [ms], > 0 and finite (check_times).
+        max_step: Largest solver step [ms], > 0; inf for no limit. None is
+            a Multi's default, a tenth of t_end, and never refused.
+
+    Raises:
+        ValueError: If t_end / max_step is more than MAX_STEPS. Exactly
+            MAX_STEPS is allowed.
+    """
+    if max_step is None:
+        return
+    steps = t_end / max_step
+    if steps > MAX_STEPS:
+        raise _checks.fault(
+            ValueError,
+            f"max_step={max_step!r} ms needs {steps:.3g} steps for a run of "
+            f"t_end={t_end!r} ms, more than {MAX_STEPS // 10**6} million. "
+            "Give a longer max_step or a shorter t_end",
+            "max_step",
+        )
+
+
 def input_error(
     error: Exception,
     stim_type: str,
@@ -494,27 +533,26 @@ def input_error(
         in, naming t_end, or max_step with its value if the caller gave it;
         None for any other error, which stays as it is.
     """
-    text = str(error)
-    if isinstance(error, RuntimeError) and text.startswith(
-        "integration failed"
-    ):
+    if _bisect.raised_by_solver(error):
         if stim_type not in ("Synaptic", "SynapticPair"):
             size = f"amplitude {I!r}"
         elif type(syn) is synaptic.SynParams:
             size = f"syn.gE={syn.gE!r}"
         else:  # of a class of the caller's: not read once more
             size = "the amplitude is syn.gE"
-        named = RuntimeError(f"{text} (stimulus {stim_type!r}, {size})")
+        named = RuntimeError(f"{error} (stimulus {stim_type!r}, {size})")
         # the solver's mark and the search that claimed the failure
         # (_bisect.solver_failed, Own.claim) stay on it: a search with no
-        # ceiling ends at its own failure, and knows it by them (#429)
+        # ceiling ends at its own failure, and knows it by them (#429). They
+        # leave `error`, its cause: a caller can raise that one again
+        marks = vars(error)
         for mark in ("from_solver", "search"):
-            if hasattr(error, mark):
-                setattr(named, mark, getattr(error, mark))
+            if mark in marks:
+                setattr(named, mark, marks.pop(mark))
         return named
-    short = "max_step is too short to step at "
-    if isinstance(error, ValueError) and text.startswith(short):
-        at = text.removeprefix(short)
+    at = _bisect.marked(error, ValueError, "too_short_at")
+    if at is not None:
+        del vars(error)["too_short_at"]
         if max_step is None:
             return ValueError(
                 f"t_end={t_end!r} ms is too short for a run: the solver "
@@ -550,11 +588,14 @@ def integrate(
         RuntimeError: The solver's failure, with the stimulus and its
             amplitude.
         ValueError: For a run too short to step in, naming t_end or
-            max_step.
+            max_step, and for a max_step that needs too many steps
+            (check_steps), before anything is solved.
     """
+    check_steps(t_end, given[2])
     try:
         return _solve.integrate(rhs, y0, t_end, *args, **kw)
     except (RuntimeError, ValueError) as error:
+        _checks.let_handlers_pass()
         stim_type, amp, max_step, syn = given
         named = input_error(error, stim_type, amp, t_end, max_step, syn)
         if named is None:
@@ -709,8 +750,9 @@ def not_at_rest(v0: float, paste: str, klt_to_leak: bool = False) -> str:
         why = (
             "rebalance_rest only its leak reversal is v0, and the leak is too "
             "small to hold the cell there: it goes back toward about -68 mV, "
-            "where its gates start, within a few ms, and from a v0 of about "
-            "-62 mV up that start fires a spike in the far axon"
+            "where its gates start, within a few ms, and with the default "
+            "channels from a v0 of about -62 mV up that start fires a spike "
+            "in the far axon"
         )
     return (
         f"the 45-compartment cell starts at {v0:g} mV, but without {why}. "
@@ -1198,11 +1240,14 @@ def short_input_is_error() -> bool:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Stimulus(metaclass=_removed.Fields):
+class Stimulus:
     """The stimulus settings of one run (what TwoCpt.m stored on P).
 
     eq=False keeps identity equality and hashing, so the ndarray fields
     never reach a generated __eq__.
+
+    A pickle of an older msoaxon may hold one attribute more, t_end_local.
+    It loads, and the attribute stays on the object: nothing reads it.
 
     Attributes:
         start: Stimulus start [ms].
@@ -1250,19 +1295,9 @@ class Stimulus(metaclass=_removed.Fields):
     inv_peak: float | None = None
     slope: float | None = None
     t_top: float | None = None
-    # by name only: t_end_local was the 14th until 2.0.0, and an old call
-    # by position must not give its value to two_pi_f (_removed.POSITIONAL)
-    _: dataclasses.KW_ONLY
+    _: dataclasses.KW_ONLY  # the two below are given by name
     two_pi_f: float | None = None
     events: dict[str, np.ndarray] | None = None
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what became of a removed field (msoaxon._removed)."""
-        _removed.field(self, name)
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Loads a pickle or copy, without a field that was removed."""
-        _removed.kept(self, state)
 
 
 def stimulus(

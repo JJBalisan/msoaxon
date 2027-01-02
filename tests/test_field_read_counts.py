@@ -248,6 +248,19 @@ def _passes(result, recorded, name, monkeypatch, where):
         return close(_rounded(result), want, (1e-12, 0.0))
 
 
+def test_an_object_is_not_taken_for_one_that_is_gone():
+    """A new object can have the address of an old one: not its values.
+
+    The store is by address. Once, a run on Linux showed an Event's values
+    for the Fractions of the next test.
+    """
+    made = dataclasses.make_dataclass("Made", ["a"])
+    for kind in (table.C.CEvent, table.C.LikeEvent):
+        for _ in range(200):
+            kind(5.0, 1, 30.0)  # gone at once
+            assert _rounded(made(0.5)) == ["Made", {"a": ["float", "0.5"]}]
+
+
 def test_a_fractions_is_held_against_the_recorded_dataclass(monkeypatch):
     # The record has it by field name; it is a named tuple now (#438)
     name = "site_fractions | a Spike"

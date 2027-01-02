@@ -29,7 +29,7 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
-    _removed,
+    _namespaces,
     _solve,
     coincidence,
     models,
@@ -139,7 +139,6 @@ def step_fires(
         ValueError: If amp is not finite.
     """
     cell = models._enter(cell, fn="step_fires", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     (stim, start, stop), amp, syn = _run_args(amp, events)
     return _dispatch.spikes(
         cell,
@@ -223,7 +222,6 @@ def step_response(
         ValueError: If amp is not finite.
     """
     cell = models._enter(cell, fn="step_response", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     return Response(*_response(cell, amp, criterion, events, False))
 
 
@@ -276,7 +274,7 @@ def rheobase_current(
     Returns:
         The rheobase [pA], or inf if none is found: the search steps up
         from `guess` to `ceiling`, then halves down from it
-        (_bisect.BELOW_STEPS times); with events, the scale of the list
+        (up to ten times); with events, the scale of the list
         (inf above `ceiling`).
 
     Raises:
@@ -292,7 +290,6 @@ def rheobase_current(
     cell = models._enter(
         cell, fn="rheobase_current", run={"max_step": max_step}
     )
-    _checks.refuse_mode(cell.kw)
     _bisect.check_positive("rel_tol", rel_tol)
     _bisect.check_positive("guess", guess)
     _checks.check_finite_or_inf(ceiling=ceiling)
@@ -346,6 +343,7 @@ def rheobase_current(
     try:
         return _dispatch.unbounded(find, probes, guess, ceiling, factor, unit)
     except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
         raise _bisect.FiresWithoutInputError(
             _dispatch.named(
                 "somatic.rheobase_current",
@@ -383,6 +381,7 @@ def _shown(**values: object) -> str:
             if coincidence._is_default(value, defaults[name].default):
                 continue
         except Exception:  # noqa: BLE001, S110  (then it is no default)
+            _checks.let_handlers_pass()
             pass
         if isinstance(value, coincidence.Relative):
             fraction = models._code(
@@ -483,9 +482,8 @@ class SpikeAmplitude(NamedTuple):
     """ap_amplitude's result [mV, ms], whether the step fired or not.
 
     A number that does not exist is nan, as in msoaxon's other results,
-    and never None. In 1.x the whole result was None for a step
-    that does not fire: `r is None` is never true now, and a tuple with
-    fields is always true, so ask `r.fired`.
+    and never None. The result of a step that does not fire is no None
+    either, and a tuple with fields is always true, so ask `r.fired`.
 
     ================  =============  ===================  ===============
     field             does not fire  fires, not distinct  fires, distinct
@@ -601,7 +599,6 @@ def ap_amplitude(
     # no stop_on_spike: the runs set their own stops, and one below the peak
     # would cut the sampled run short and give a wrong amplitude
     cell = models._enter(cell, fn="ap_amplitude", run={"max_step": max_step})
-    _checks.refuse_mode(cell.kw)
     _checks.check_finite(amp=amp)
     _dispatch.check_spike_site(cell)  # node 1 would never stop the first run
     factor = _factor(criterion, cell)
@@ -696,4 +693,4 @@ def ap_amplitude(
     return done(result)
 
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

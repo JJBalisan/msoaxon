@@ -19,6 +19,7 @@ from concurrent import futures
 import against_reference
 import numpy as np
 import pytest
+import python_searches
 from against_reference import assert_same_run, multi_reference, two_reference
 from reference import gates, models
 
@@ -32,7 +33,6 @@ from msoaxon import (
     _dispatch,
     _fast,
     _parallel,
-    _removed,
     _solve,
     coincidence,
     constants,
@@ -650,6 +650,7 @@ SHARED = {
     "_common": _common,
     "_solve": _solve,
     "_bisect": _bisect,
+    "python_searches": python_searches,
     "initiation": initiation,
     "synaptic": synaptic,
 }
@@ -664,7 +665,9 @@ def test_rust_consts_equal_python():
     }
     assert got == want
     assert len(got) == 28
-    assert got["_bisect.BELOW_STEPS"] == _bisect.BELOW_STEPS  # #449
+    assert (
+        got["python_searches.BELOW_STEPS"] == python_searches.BELOW_STEPS
+    )  # #449
 
 
 @pytest.mark.repository("rust/")
@@ -777,12 +780,8 @@ TAKES_MODE = {
 
 @pytest.mark.parametrize("mode", ["exact", "fast", "native", None])
 @pytest.mark.parametrize("name", TAKES_MODE)
-def test_a_mode_argument_is_an_error_that_says_what_to_do(name, mode):
-    message = (
-        "mode= was removed in msoaxon 2.0; leave it out: native is the only "
-        f"mode (see {_removed.GUIDE})."
-    )
-    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+def test_a_mode_argument_is_an_error(name, mode):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         TAKES_MODE[name](mode=mode)
 
 
@@ -879,14 +878,6 @@ def test_a_default_run_and_its_quiet_prefix_are_native(
     run = multi.mso_axon if model == "multi" else two.two_cpt
     run(stim, 5, 5.1, 1.0, 3, "active-full", 8, -68.0, 1, syn)
     assert built == [stim, "none"]
-
-
-def test_the_drift_warning_says_that_it_is_gone():
-    # 1.x told users to add a filter that names it
-    with pytest.raises(AttributeError, match="Remove the warnings filter"):
-        msoaxon.DriftWarning  # noqa: B018
-    with pytest.raises(AttributeError, match="has no attribute 'nothing'"):
-        msoaxon.nothing  # noqa: B018
 
 
 @pytest.mark.parametrize("stim", ["ramp", "ramp2"])
@@ -987,21 +978,27 @@ def test_native_argument_errors_stay_value_errors():
         native.segment(1.0, 1.0, y0, 1e-8, 1e-8, 0.8)
 
 
+def _build_error(text):
+    error = _fast._ext.SolverBuildError(text)
+    error.from_solver = True  # as lib.rs marks what it makes
+    return error
+
+
 @pytest.mark.parametrize(
-    ("message", "raised"),
+    ("error", "raised"),
     [
-        ("diffsol: Sparsity error", RuntimeError),
-        ("the pattern indexes 3 of its 4 entries", ValueError),
+        (_build_error("diffsol: Sparsity error"), RuntimeError),
+        (ValueError("the pattern indexes 3 of its 4 entries"), ValueError),
     ],
 )
-def test_building_the_integrator_maps_diffsol_errors_too(message, raised):
+def test_building_the_integrator_maps_diffsol_errors_too(error, raised):
     # the first segment builds the integrator; diffsol failing there is a
     # solver failure like one during the run, a check of ours is not
     class Rhs:
         def integrator(self):
-            raise ValueError(message)
+            raise error
 
-    with pytest.raises(raised, match=message) as e:
+    with pytest.raises(raised, match=str(error)) as e:
         _fast.Native(Rhs()).segment(0.0, 1.0, np.zeros(7), 1e-8, 1e-8, 0.8)
     if raised is RuntimeError:
         assert str(e.value).startswith("integration failed on [0.0, 1.0]")
@@ -1232,7 +1229,10 @@ def test_two_native_spikes_at_an_axonal_epsg_from_rest():
     args = ("EPSG", 5, 10, 108, 3, "active-full", 15, -68.0, 3)
     t, x = two.two_cpt(*args)
     assert np.max(np.diff(t)) <= two.MAX_STEP + 1e-12
-    assert x[:, 1].max() > 0
+    # With local drive the peak stays below reversal but fires by the
+    # same axon-minus-soma criterion as the threshold search (#583).
+    assert x[:, 1].max() == pytest.approx(-6.861896, abs=5e-3)
+    assert (x[:, 1] - x[:, 0]).max() > coincidence.FACTOR
 
 
 def test_two_native_caps_the_first_step_from_rest():
@@ -1327,3 +1327,27 @@ def test_an_older_extension_still_runs_the_other_searches():
 def test_an_older_extension_is_named_when_a_train_needs_the_scan():
     with pytest.raises(RuntimeError, match="older than this.*--reinstall"):
         _old_search()(1.0, 2.0, 1e-3, scan=True)
+
+
+def test_solver_classification_ignores_the_message():
+    class Rhs:
+        def integrator(self):
+            raise ValueError("diffsol: unrelated")
+
+    with pytest.raises(ValueError, match="diffsol: unrelated"):
+        _fast.Native(Rhs())._integrator_for([0.0, 1.0])
+
+    def other():
+        raise RuntimeError("integration failed on [0.0, 1.0]: diffsol: x")
+
+    with pytest.raises(RuntimeError) as caught:
+        _fast._solver(other)
+    assert not getattr(caught.value, "from_solver", False)
+
+
+def test_native_solver_error_keeps_its_type():
+    with pytest.raises(RuntimeError) as caught:
+        multi.mso_axon(*EPSG8[:3], 1e30, *EPSG8[4:])
+    # The model adds the stimulus to the message, keeping the typed cause.
+    assert type(caught.value) is RuntimeError
+    assert type(caught.value.__cause__) is _fast._ext.SolverError

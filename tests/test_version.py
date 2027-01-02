@@ -224,4 +224,6 @@ def test_the_crate_carries_the_repositorys_licence():
     notice = "THIRD-PARTY-LICENSES.txt"
     assert projects[1]["license-files"] == ["LICENSE", notice]
     for project in projects:
-        assert project["classifiers"] == projects[0]["classifiers"]
+        # the field of PEP 639: no licence classifier may stand beside it
+        assert project["license"] == "GPL-3.0-only"
+        assert "classifiers" not in project

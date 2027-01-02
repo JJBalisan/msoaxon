@@ -8,13 +8,14 @@ import math
 
 import msoaxon_core
 import pytest
+import python_searches as reference
 
 from msoaxon import Multi, _bisect, resonance
 
 LEVEL = 10.0
-STEP = _bisect.SCAN_STEP
+STEP = reference.SCAN_STEP
 BOTH = pytest.mark.parametrize(
-    "module", [_bisect, msoaxon_core], ids=["python", "rust"]
+    "module", [reference, msoaxon_core], ids=["python", "rust"]
 )
 
 # (v0, node, sine [Hz], duration [ms]): the lower edge [pA] of the range that
@@ -68,7 +69,7 @@ def test_nothing_is_skipped_within_four_steps(module, below, shift):
     a = b / 1.0012
     respond, _ = quiet(top, (a, b))
     got = module.lowest_crossing(respond, 50.0, 2000.0, 1e-4, LEVEL)
-    assert a <= got <= a * (1 + _bisect.EDGE_TOL)
+    assert a <= got <= a * (1 + reference.EDGE_TOL)
 
 
 @BOTH
@@ -107,7 +108,7 @@ def test_a_silent_ceiling_costs_no_more_runs(module):
 
 # the value whose width is tested lies up to the tolerance above the edge, over
 # itself; a rel_tol above EDGE_TOL acts as EDGE_TOL
-ALWAYS = (1 + _bisect.MIN_WIDTH) / (1 - _bisect.EDGE_TOL) - 1
+ALWAYS = (1 + _bisect.MIN_WIDTH) / (1 - reference.EDGE_TOL) - 1
 
 
 def edge_at(offset, width, rel_tol, module):
@@ -135,7 +136,7 @@ def test_a_range_of_the_promised_width_is_found_wherever_it_lies(
         # just above seven eighths is the worst place: see the next test
         for offset in [k / 64 + d for k in range(64) for d in (0, 2e-7)]:
             a, _, got = edge_at(offset, width, rel_tol, module)
-            assert a <= got <= a * (1 + 1.0002 * _bisect.EDGE_TOL)
+            assert a <= got <= a * (1 + 1.0002 * reference.EDGE_TOL)
 
 
 @BOTH
@@ -143,6 +144,6 @@ def test_a_range_just_under_the_promised_width_can_be_left_out(module):
     """0.110001% wide, of the review of #576; a finer rel_tol finds it."""
     where = 7 / 8 + 1.6e-7, 0.00110001
     _, top, got = edge_at(*where, 1e-4, module)
-    assert top <= got <= top * (1 + _bisect.EDGE_TOL)
+    assert top <= got <= top * (1 + reference.EDGE_TOL)
     a, _, got = edge_at(*where, 1e-6, module)
     assert a <= got <= a * (1 + 1e-6)

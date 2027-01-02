@@ -103,6 +103,7 @@ def _is_checkout(folder: pathlib.Path) -> bool:
     try:
         text = (folder / "pyproject.toml").read_text(encoding="utf-8")
     except OSError:
+        _checks.let_handlers_pass()
         return False
     return 'name = "msoaxon"' in text.splitlines()
 
@@ -162,6 +163,7 @@ def version() -> str:
                 if described:
                     return described
         except (OSError, ValueError, subprocess.SubprocessError):
+            _checks.let_handlers_pass()
             pass
     return f"msoaxon {_version.__version__}"
 
@@ -223,6 +225,14 @@ def meta(args: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
+def _base(path: str | pathlib.Path) -> pathlib.Path:
+    """A figure's name without .png, .pdf, .svg or .json; other dots stay."""
+    base = pathlib.Path(path)
+    if base.suffix.lower() in (*_FORMATS, ".json"):
+        base = base.with_suffix("")
+    return base
+
+
 def save(
     fig: matplotlib.figure.Figure,
     path: str | pathlib.Path,
@@ -250,9 +260,7 @@ def save(
     Returns:
         The paths written, PNG first (the JSON last).
     """
-    base = pathlib.Path(path)
-    if base.suffix.lower() in (*_FORMATS, ".json"):
-        base = base.with_suffix("")
+    base = _base(path)
     kinds = ("png", "pdf", "svg") if svg else ("png", "pdf")
     paths = [base.with_name(f"{base.name}.{kind}") for kind in kinds]
     for p in paths:
@@ -260,7 +268,8 @@ def save(
     plt.close(fig)
     if data is not None:
         paths.append(base.with_name(f"{base.name}.json"))
-        paths[-1].write_text(json.dumps({**data, "meta": meta(args)}, indent=1))
+        text = json.dumps({**data, "meta": meta(args)}, indent=1)
+        paths[-1].write_text(text, encoding="utf-8")
     return paths
 
 
@@ -268,12 +277,15 @@ def load(path: str | pathlib.Path) -> dict[str, Any]:
     """Reads a figure's JSON (see save()) for a replot.
 
     Args:
-        path: The JSON, or its figure (same name, .json beside it).
+        path: The JSON, or its figure (same name, .json beside it), or
+            the name that save() was given.
 
     Returns:
         The data, with its "meta" entry.
     """
-    return json.loads(pathlib.Path(path).with_suffix(".json").read_text())
+    base = _base(path)
+    file = base.with_name(f"{base.name}.json")
+    return json.loads(file.read_text(encoding="utf-8"))
 
 
 def units(label: str, unit: str) -> str:
@@ -713,10 +725,11 @@ def input_trace(
         graph["tEnd"],
         graph["Syn"],
     )
+    column = 0 if graph.get("inputNode", 1) == 1 else 1
     return np.array(
         [
-            two.applied_current(t, V1, graph["stimType"], s)
-            for t, V1 in zip(t2, x[:, 0], strict=True)
+            two.applied_current(t, voltage, graph["stimType"], s)
+            for t, voltage in zip(t2, x[:, column], strict=True)
         ]
     )
 

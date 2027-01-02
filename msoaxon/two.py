@@ -38,7 +38,7 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
-    _removed,
+    _namespaces,
     _solve,
     _watch,
     constants as C,
@@ -46,7 +46,7 @@ from msoaxon import (
     synaptic,
 )
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
 
 # Goldwyn, Remme & Rinzel 2019 (PLoS Comput Biol 15:e1006476), the paper this
 # model's coupling-constant framework comes from: their passive targets, which
@@ -55,7 +55,7 @@ __getattr__ = _removed.hook(__name__)
 # model: the preset keeps TwoCpt.m's channels otherwise (somatic Na, h,
 # gNa2 119 nS, E_K -90 and E_Na 69 mV, against their axon-only Na, no h,
 # E_K -106 and E_Na 55 mV), so its results are TwoCpt.m at Goldwyn's passive
-# targets, not Goldwyn's model's (PYTHON.md, "Lineage"; #162).
+# targets, not Goldwyn's model's (docs/literature.md, "Lineage"; #162).
 GOLDWYN_2019 = {"r1": 8.5, "tau_est": 0.34, "v0": -58.0, "gKHT": 0.0}
 
 # Soma input resistance of TwoCpt.m [MOhm]: the default of r1 below.
@@ -493,8 +493,8 @@ def _channels(
         h1 = h2 = 0.0
 
     # 'Active-sodium' (capital A) is how TwoCpt.m spells it, so 'active-sodium'
-    # gets no Na in this model. Kept as-is; see PYTHON.md, "Quirks kept on
-    # purpose".
+    # gets no Na in this model. Kept as-is; see docs/validation.md,
+    # "Quirks kept on purpose".
     if model_type in _common.TWO_NA_MODEL_TYPES:
         na1 = C.NA_FRAC[0] if na1 is None else na1
         if gNa2 is None:
@@ -1178,7 +1178,7 @@ def get_params(
     )
 
 
-# The two models' inputs look like duplicates but each copies its own MATLAB
+# The two models' inputs follow their respective MATLAB
 # file (msoAxon.m / TwoCptODE.m), and they differ on purpose. Both are in the
 # Rust crate (core.rs, two.rs); the second is here too, for the figures.
 # Merging them would change results. The differences:
@@ -1202,18 +1202,14 @@ def get_params(
 #                 *1e3 round trip
 #   ramp2         rises from start               rises from t = 5 (hardcoded)
 #   EPSG          cut off at stop                never cut off
-#   EPSG, pair    driving force at the input     driving force at the soma,
-#                 node                           even with axonal input
-#   Synaptic*     driving force at the input     driving force at the soma
-#                 node (fixed in PR #103; the
-#                 area is still the soma's)
+#   EPSG, pair,   driving force at the input     same, including the axon
+#   Synaptic*     node                           (unlike TwoCptODE.m, #583)
 #   SynapticPair  -                              second input zeroed once
 #                                                t + diff >= t_end
 
 
 # One return per stimulus, in TwoCptODE.m's if/elseif order, so each branch
 # can be checked against the table above.
-@_checks.renamed
 def applied_current(  # noqa: PLR0911
     t: float, V1: float, stim: str, s: _common.Stimulus
 ) -> float:
@@ -1224,7 +1220,8 @@ def applied_current(  # noqa: PLR0911
 
     Args:
         t: Time [ms].
-        V1: Soma voltage [mV].
+        V1: Voltage [mV] where the input enters, including for axonal
+            input. The keyword keeps its original spelling.
         stim: The stimulus name; "none" means no stimulus.
         s: The stimulus settings (_common.stimulus).
 
@@ -1414,7 +1411,7 @@ def warn_rest(
     _warn_if_unstable(P, node, v0)
 
 
-@_checks.no_mode
+@_checks.model
 def two_cpt(
     stim: str,
     start: float,
@@ -1467,8 +1464,12 @@ def two_cpt(
     tol: float | None = None,
     _decide: bool | str = False,
     _own: Any = None,
+    _until: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | _solve.Decision | _solve.Search | None:
     """Runs the two-compartment model.
+
+    Conductances use the voltage where they enter. This differs from
+    TwoCptODE.m, which uses the soma voltage even for axonal input.
 
     Arguments are as in mso_axon (see its docstring for what start, stop
     and amp mean for each stim), with these differences, all from
@@ -1536,7 +1537,8 @@ def two_cpt(
             0.71; Goldwyn et al 2019: 0.34).
         max_step: Largest solver step: a fixed 0.1 ms, not a fraction of
             t_end, and never None. The cost of a run grows about as
-            t_end / max_step, and nothing limits it.
+            t_end / max_step: more than 10 million is a ValueError,
+            raised before the run starts.
         stop_when_settled: With stop_on_spike, also stop once the run
             has settled (see mso_axon).
         gC: Coupling conductance [nS], > 0; replaces the one r1 and
@@ -1606,6 +1608,8 @@ def two_cpt(
             (_bisect.Own): handed to _solve.integrate, whose calls of
             the solver are then that search's own. Nothing else is
             taken: any other value is refused as an unknown keyword.
+        _until: Private, for a search over an event source's amplitude, as
+            mso_axon's.
 
     Returns:
         (t, x) with x shaped (n_times, 11), (n_times, 13) with the M
@@ -1643,6 +1647,7 @@ def two_cpt(
             "two_cpt",
         )
     _own = _bisect.own_or_none("two_cpt", _own)  # nothing of a caller's
+    multi._check_until("two_cpt", _until)
     _common.check_times(t_end, max_step, tol)
     node, input_node = _common.check_args(
         stim,
@@ -1706,38 +1711,36 @@ def two_cpt(
         start, stop = s.start, s.stop  # the first and last onset
     x0 = initial_state(P)
     _common.warn_fast_sine(stim, start, stop, amp, t_end, s.f, len(x0))
-    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past no_mode
+    _warn_if_unstable(P, node, v0, 4)  # two_cpt's caller, past _checks.model
     rhs = _fast.build_two_native(stim, s, P)
     quiet_rhs = _fast.build_two_native("none", s, P)
-    cuts = _solve.breakpoints(
-        stim,
-        start,
-        stop,
-        t_end,
-        onsets=() if s.events is None else s.events["t"],
+    until = arm = multi._first_input(stim, _decide, s, t_end, _until)
+    onsets, start = multi._cut_at_stretch(
+        () if s.events is None else s.events["t"], start, until, t_end
+    )
+    cuts = _solve.breakpoints(stim, start, stop, t_end, onsets=onsets)
+    key = (
+        "two",
+        node,
+        model_type,
+        float(v0),
+        input_node,
+        r1,
+        tau_est,
+        dataclasses.astuple(P),  # every knob, as resolved
     )
     quiet = None
+    before = _solve.pre_stimulus_is_quiet(cuts, start, stop)
     # step and the synaptic inputs are already on at t == start (TwoCptODE uses
     # t >= start), and the first segment's last step evaluates there, so sharing
     # a stimulus-free prefix would change their results slightly. They skip the
-    # cache.
+    # cache; a search's check then reads a stretch solved for it alone (#476).
     if _decide == "trials" or (
-        stim not in ("step", "Synaptic", "SynapticPair")
-        and _solve.pre_stimulus_is_quiet(cuts, start, stop)
+        stim not in ("step", "Synaptic", "SynapticPair") and before
     ):
-        quiet = (
-            (
-                "two",
-                node,
-                model_type,
-                float(v0),
-                input_node,
-                r1,
-                tau_est,
-                dataclasses.astuple(P),  # every knob, as resolved
-            ),
-            quiet_rhs,
-        )
+        quiet = key, quiet_rhs
+    elif until is None and before and _decide in ("search", "checked"):
+        until = cuts[0]
     return _common.integrate(
         (stim, amp, max_step, syn),
         rhs,
@@ -1750,7 +1753,10 @@ def two_cpt(
         quiet=quiet,
         stop_event=_common._stops(1, stop_on_spike, stop_when_settled, stim, s),
         decide=_decide,
+        n_volt=2,  # soma and axon (C.N_CPT is the 45-compartment cell's)
         own=_own,
+        lead=None if until is None else (key, quiet_rhs, until),
+        arm=None if arm is None else (quiet_rhs, arm),
     )
 
 

@@ -52,8 +52,8 @@ from msoaxon import (
     _dispatch,
     _fast,
     _keywords,
+    _namespaces,
     _parallel,
-    _removed,
     models,
     synaptic,
 )
@@ -674,69 +674,29 @@ _ON_CELL: tuple[Callable[..., Any], ...] = (
     epsg_train_threshold_conductance,
 )
 
-# the name each one's frequency had before 2.0.0 (#438, #550)
-_OLD_FREQUENCY = {
-    soma_impedance: ("f",),
-    sine_threshold_current: ("f",),
-    epsg_train_threshold_conductance: ("rate",),
-}
 # their own first two arguments, which a kw must not give again
 _FIRST = {fn: tuple(inspect.signature(fn).parameters)[:2] for fn in _ON_CELL}
-# the same two under the names they had before 2.0.0: all that a key which
-# is not a plain str is compared with, as it was before the rename
-_FIRST_BEFORE = {
-    fn: (first[0], *_OLD_FREQUENCY[fn]) for fn, first in _FIRST.items()
-}
-
-
-def _old_frequency(fn: Callable[..., Any], k: str) -> TypeError:
-    """The refusal of k, a plain str: the old name of fn's frequency.
-
-    The message is made from the table's own name. A key that is not a
-    plain str never comes here (best_frequency): it has the text it had
-    when the name was fn's own argument.
-    """
-    olds = _OLD_FREQUENCY[fn]
-    old = olds[olds.index(k)]
-    valid = _keywords.describe(old, _keywords.keywords(fn))
-    return TypeError(
-        f"{fn.__name__}() got an unexpected keyword argument {old!r}. "
-        f"{_removed.keyword(fn, old)} {valid}"
-    )
 
 
 def _check_scan_keys(fn: Callable[..., Any], kw: dict[str, Any]) -> None:
     """Refuse keywords that duplicate arguments supplied by the scan."""
-    # fn's own first two arguments (1.x's model and f or rate, now
-    # cell and freq): refused before any pool gets work
+    # fn's own first two arguments, cell and freq: refused before any pool
+    # gets work
     for k in kw:
-        # the type first: nothing of a caller's own key (its __eq__,
-        # __hash__, __repr__) runs for the new name or for a hint. It
-        # is asked what it was asked before the rename, no more
-        names = _FIRST[fn] if type(k) is str else _FIRST_BEFORE[fn]
         if (
             fn is epsg_train_threshold_conductance
             and type(k) is str
-            and k in ("rate", "freq")
+            and k == "freq"
         ):
-            reason = (
-                "rate was renamed to freq"
-                if k == "rate"
-                else "got multiple values for argument 'freq'"
-            )
             raise TypeError(
-                f"{fn.__name__}() {reason}. "
+                f"{fn.__name__}() got multiple values for argument 'freq'. "
                 "best_frequency supplies freq for each run. Please "
-                f"leave {k} out of kw and pass the frequencies as freqs=."
+                "leave freq out of kw and pass the frequencies as freqs=."
             )
-        if k in ("model", *names):
+        if k in ("model", *_FIRST[fn]):
             raise TypeError(
                 f"{fn.__name__}() got multiple values for argument {k!r}"
             )
-        # the name 2.0.0 took from fn's frequency (#438): refused here
-        # too, as it was under its old name
-        if type(k) is str and k in _OLD_FREQUENCY[fn]:
-            raise _old_frequency(fn, k)
 
 
 @_keywords.checked
@@ -818,7 +778,14 @@ def best_frequency(
     _checks.check_increasing("freqs", freqs)
     n_fine = _checks.count("n_fine", n_fine, 0)
     if ours:
-        _checks.refuse_mode(kw)  # as each of its runs would
+        # any keyword fn does not take: each run would refuse it, but
+        # only once the pool is up. Not model, which was fn's own first
+        # argument and is refused as given twice (_check_scan_keys)
+        refusal = _keywords.unknown(
+            fn, {k: 0 for k in kw if type(k) is not str or k != "model"}
+        )
+        if refusal is not None:
+            raise refusal
         _checks.handed_on("kw", kw, "best_frequency", fn)
         _check_scan_keys(fn, kw)
         if fn is soma_impedance and "cycles" in kw:
@@ -895,7 +862,7 @@ def _dip(r: Scan) -> ThresholdResonance:
 
 def _scan_on(
     fn: Callable[..., Any],
-    names: tuple[str, str],
+    name: str,
     cell: models.Cell,
     freqs: tuple[float, ...] | np.ndarray | None,
     maximum: bool,
@@ -905,29 +872,25 @@ def _scan_on(
 ) -> Scan:
     """best_frequency of fn on cell, after the checks every scan makes.
 
-    names: (the scan's name, for errors; 1.x's name of the grid, "freqs" or
-    "rates"). options: (workers, executor, n_fine). kw: fn's own keywords.
+    name: the scan's name. options: (workers, executor, n_fine). kw: fn's
+    own keywords.
 
-    1.x's scans called their old function as old(model, *grid,
-    model_kw=..., workers=..., executor=..., n_fine=..., v0=..., node=...,
-    **kw), with grid empty for freqs None. Its binding stays, before
-    anything else is looked at (#323): a kw that gives one of those is a
-    TypeError, and after MSOAXON_MODE and mode= (the old names' wrapper
-    looked at those first) so is one that gives model, or the grid when
-    freqs is given too. With freqs None the grid may come in kw (epsg's
-    rates=).
+    A kw that gives model_kw, workers, executor, n_fine, v0 or node is a
+    TypeError before anything else is looked at (#323), and after
+    MSOAXON_MODE so is one that neither the scan nor fn takes
+    (_keywords.unknown), and then one that gives model.
     """
-    name, grid = names
     on = models._enter(
         cell,
         kw,
         fn=name,
         early=("model_kw", "workers", "executor", "n_fine", "v0", "node"),
-        late=("model", grid) if freqs is not None else ("model",),
+        late=("model",),
+        takes=globals()[name],
     )
     kw = dict(kw)
     if freqs is None:
-        freqs = kw.pop(grid, _GRIDS[fn])
+        freqs = _GRIDS[fn]
     workers, executor, n_fine = options
     try:
         return best_frequency(
@@ -942,6 +905,7 @@ def _scan_on(
             n_fine=n_fine,
         )
     except TypeError as error:
+        _checks.let_handlers_pass()
         better = _scan_refusal(error, fn, name, kw)
         if better is None:
             raise
@@ -959,36 +923,22 @@ def _scan_refusal(
     None for any other error, which stays as it was.
     """
     found = _keywords.refused_by(error, fn)
-    if found is None:
+    if found is None or found not in kw:
         return None
-    # The old name of fn's frequency (#438) is looked for among the keys
-    # that are plain strs, found by their type alone, and never in the
-    # caller's dict: a lookup there asks any key of the same hash whether
-    # it is that name. Any other refusal is looked up as it always was.
-    old = found in _OLD_FREQUENCY.get(fn, ())
-    if old:
-        if found not in [k for k in kw if type(k) is str]:
-            return None
-    elif found not in kw:
-        return None
-    own = _keywords.keywords(globals()[name])
-    # not fn's cell and frequency, which the scan sets
-    skip = {*own, "freq"}
-    handed = [k for k in _keywords.keywords(fn) if k not in skip]
-    valid = _keywords.describe(found, [*own, *handed])
-    removed = _removed.keyword(globals()[name], found)
-    if removed is not None:
-        valid = f"{removed} {valid}"
-    if old:
-        # 2.0.0 named fn's frequency anew (#438): no scan ever took it
-        new = _FIRST[fn][1]
-        valid = (
-            f"{name}() gives each run its {new} itself, and takes the "
-            f"frequencies to scan as freqs=. {valid}"
-        )
+    valid = _keywords.describe(found, _scan_keywords(globals()[name], fn))
     return TypeError(
         f"{name}() got an unexpected keyword argument {found!r}. {valid}"
     )
+
+
+def _scan_keywords(
+    scan: Callable[..., Any], fn: Callable[..., Any]
+) -> list[str]:
+    """The keywords a scan takes: its own, then those it hands on to fn."""
+    own = _keywords.keywords(scan)
+    # not fn's cell and frequency, which the scan sets
+    skip = {*own, "freq"}
+    return [*own, *(k for k in _keywords.keywords(fn) if k not in skip)]
 
 
 def _given(kw: dict[str, Any], **options: float | None) -> dict[str, Any]:
@@ -1042,7 +992,7 @@ def subthreshold_resonance_scan(
     """
     r = _scan_on(
         soma_impedance,
-        ("subthreshold_resonance_scan", "freqs"),
+        "subthreshold_resonance_scan",
         cell,
         freqs,
         True,
@@ -1110,7 +1060,7 @@ def spike_resonance_scan(
     return _dip(
         _scan_on(
             sine_threshold_current,
-            ("spike_resonance_scan", "freqs"),
+            "spike_resonance_scan",
             cell,
             freqs,
             False,
@@ -1144,8 +1094,7 @@ def epsg_resonance_scan(
         n_fine: Points of the second pass (see best_frequency).
         max_step: The solver's largest step [ms]; None: the function's default.
         **kw: dur, rel_tol, guess or ceiling for
-            epsg_train_threshold_conductance(); with freqs None, also
-            rates, 1.x's name of the rates. With ceiling=inf, as
+            epsg_train_threshold_conductance(). With ceiling=inf, as
             spike_resonance_scan(): inf and a warning, or the solver's
             RuntimeError where the run at the guess fails or something
             spikes next to a failed run.
@@ -1161,7 +1110,7 @@ def epsg_resonance_scan(
     return _dip(
         _scan_on(
             epsg_train_threshold_conductance,
-            ("epsg_resonance_scan", "rates"),
+            "epsg_resonance_scan",
             cell,
             freqs,
             False,
@@ -1171,4 +1120,16 @@ def epsg_resonance_scan(
     )
 
 
-__getattr__ = _removed.hook(__name__)
+# what each scan takes through its **: so that it, and batch, can refuse
+# any other keyword before a pool starts. The cell's parts are refused in
+# the scan's own words (_scan_on).
+for _scan, _fn in (
+    (subthreshold_resonance_scan, soma_impedance),
+    (spike_resonance_scan, sine_threshold_current),
+    (epsg_resonance_scan, epsg_train_threshold_conductance),
+):
+    _keywords.through(
+        _scan, _scan_keywords(_scan, _fn), ("model", "model_kw", "v0", "node")
+    )
+
+_namespaces.register(__name__)

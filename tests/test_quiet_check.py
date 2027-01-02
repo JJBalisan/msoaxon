@@ -15,6 +15,7 @@ import re
 
 import msoaxon_core as core
 import pytest
+import python_searches as reference
 
 import msoaxon
 from msoaxon import (
@@ -45,7 +46,9 @@ SEARCHES = {
         respond, guess, top, 1e-3, LEVEL
     ),
 }
-ENGINES = pytest.mark.parametrize("engine", [_bisect, core], ids=["py", "rust"])
+ENGINES = pytest.mark.parametrize(
+    "engine", [reference, core], ids=["py", "rust"]
+)
 
 
 class Cell:

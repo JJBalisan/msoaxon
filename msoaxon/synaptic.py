@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from msoaxon import _checks, _removed, _watch
+from msoaxon import _checks, _namespaces, _watch
 
 EPSG_TAU = (
     0.1,
@@ -266,7 +266,7 @@ class Inhibition:
         """Refuses True or False as one of its numbers (#431).
 
         Of an Inhibition itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is Inhibition:
             _checks.plain_fields(self)
@@ -306,7 +306,7 @@ class Fixed:
 
         An Event itself is checked here as it is now (it may have been
         changed since it was made). An event of a class of the caller's
-        is used as in 1.x; Fixed.of() converts it.
+        is used unchecked; Fixed.of() converts it.
 
         Raises:
             ValueError: If amp is not finite.
@@ -360,7 +360,7 @@ class PairSource:
         """Refuses True or False as one of its numbers (#431).
 
         Of a PairSource itself: an object of a class derived from it is
-        made as in 1.x, unread.
+        made unread.
         """
         if type(self) is PairSource:
             _checks.plain_fields(self)
@@ -372,7 +372,7 @@ class PairSource:
         The pre-pulses and the time constants of a PairSource itself are
         checked again here, and its Inhibition if that is an Inhibition
         itself: a field may have changed since the source was made. An
-        object of a class of the caller's is used as in 1.x;
+        object of a class of the caller's is used unchecked;
         PairSource.of() converts it.
 
         Raises:
@@ -664,6 +664,7 @@ def fibre_events(
             for i in order
         )
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, fibre_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -717,6 +718,7 @@ def bilateral_events(
         second = fibre_events(n, rng, t0 + delay, node=nodes[1], **kw)
         return tuple(sorted(first + second, key=lambda e: e.t))
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.name_caller(error, bilateral_events.numbers)  # type: ignore[attr-defined]
         raise
 
@@ -730,31 +732,33 @@ bilateral_events.numbers = _checks.numeric_arguments(bilateral_events)  # type: 
 
 
 def _check_event(
-    i: int, read: tuple[Any, ...], n_max: int | None, t_end: float
+    name: str, read: tuple[Any, ...], n_max: int | None, t_end: float
 ) -> None:
     """check_events for one Event itself, as _event_read returned it."""
     t, node, g, tau, e_rev = read
+    if isinstance(tau, list | tuple) and len(tau) != 2:
+        raise ValueError(f"{name}.tau needs (rise, decay), got {tau}")
     rise, decay = tau
     if n_max is not None and not 1 <= node <= n_max:
         raise ValueError(
-            f"events[{i}].node must be 1..{n_max} (1-indexed), got {node}"
+            f"{name}.node must be 1..{n_max} (1-indexed), got {node}"
         )
     if not _checks.starts_in_run(t, t_end):
-        raise ValueError(
-            f"events[{i}].t must be in [0, t_end={t_end}), got {t}"
-        )
+        raise ValueError(f"{name}.t must be in [0, t_end={t_end}), got {t}")
     if not 0 < rise < decay:
-        raise ValueError(f"events[{i}].tau needs 0 < rise < decay, got {tau}")
+        raise ValueError(f"{name}.tau needs 0 < rise < decay, got {tau}")
     if not np.isfinite(decay):
-        raise ValueError(f"events[{i}].tau must be finite, got {tau}")
+        raise ValueError(f"{name}.tau must be finite, got {tau}")
     if not (np.isfinite(g) and np.isfinite(e_rev)):
-        raise ValueError(
-            f"events[{i}] needs finite g and e_rev, got {g}, {e_rev}"
-        )
+        raise ValueError(f"{name} needs finite g and e_rev, got {g}, {e_rev}")
 
 
 def check_events(
-    events: tuple[Event, ...], n_max: int | None, t_end: float
+    events: tuple[Event, ...],
+    n_max: int | None,
+    t_end: float,
+    *,
+    name: str = "events",
 ) -> None:
     """Rejects an "Events" list the right-hand sides could not evaluate.
 
@@ -763,6 +767,7 @@ def check_events(
         n_max: The number of compartments an event may enter, or None
             to skip that check.
         t_end: End of the run [ms].
+        name: What a message calls the list.
 
     Raises:
         ValueError: If there is no event, a node is out of range, an
@@ -776,28 +781,28 @@ def check_events(
         if type(e) is Event:
             # an Event itself: read once, checked as plain, and judged
             # as read
-            read = _event_read(e, f"events[{i}]", "check_events")
-            _check_event(i, read, n_max, t_end)
+            read = _event_read(e, f"{name}[{i}]", "check_events")
+            _check_event(f"{name}[{i}]", read, n_max, t_end)
             continue
         # an event of a class of the caller's: as in 1.x
         rise, decay = e.tau
         if n_max is not None and not 1 <= e.node <= n_max:
             raise ValueError(
-                f"events[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
+                f"{name}[{i}].node must be 1..{n_max} (1-indexed), got {e.node}"
             )
         if not _checks.starts_in_run(e.t, t_end):
             raise ValueError(
-                f"events[{i}].t must be in [0, t_end={t_end}), got {e.t}"
+                f"{name}[{i}].t must be in [0, t_end={t_end}), got {e.t}"
             )
         if not 0 < rise < decay:
             raise ValueError(
-                f"events[{i}].tau needs 0 < rise < decay, got {e.tau}"
+                f"{name}[{i}].tau needs 0 < rise < decay, got {e.tau}"
             )
         if not np.isfinite(decay):
-            raise ValueError(f"events[{i}].tau must be finite, got {e.tau}")
+            raise ValueError(f"{name}[{i}].tau must be finite, got {e.tau}")
         if not (np.isfinite(e.g) and np.isfinite(e.e_rev)):
             raise ValueError(
-                f"events[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
+                f"{name}[{i}] needs finite g and e_rev, got {e.g}, {e.e_rev}"
             )
 
 
@@ -873,6 +878,37 @@ def first_input(ev: dict[str, np.ndarray], t_end: float) -> float:
     """
     real = ev["t"][ev["g"] != 0]
     return float(real.min()) if real.size else float(t_end)
+
+
+def _is_input(ev: dict[str, np.ndarray]) -> np.ndarray:
+    """Which events a trial is run with: a mask over event_arrays' rows.
+
+    Those with a conductance. One of zero conductance is no input
+    (first_input), yet listed it is a cut of the run, and the first
+    listed is where a trial's watch for a spike starts: a trial is run
+    without it, so it changes no trial's result (#649). Where no event has
+    a conductance a run still needs one, and all are kept: such a trial
+    is watched from the first event listed.
+
+    Args:
+        ev: event_arrays' dict.
+    """
+    real = ev["g"] != 0
+    return real if real.any() else ~real
+
+
+def _input_alone(ev: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """event_arrays' dict with the rows of _is_input, read-only as it is.
+
+    The dict itself where that is every row: nothing is copied.
+    """
+    keep = _is_input(ev)
+    if keep.all():
+        return ev
+    out = {name: a[keep] for name, a in ev.items()}
+    for a in out.values():
+        a.flags.writeable = False
+    return out
 
 
 def epsg_near(rise: Any, decay: Any) -> Any:
@@ -1062,7 +1098,6 @@ class DefaultTEnd(float):
 
 
 @_checks.input_class
-@_removed.renamed_inputs
 @dataclasses.dataclass
 class SynParams:
     """Stand-in for the MATLAB `Syn` struct.
@@ -1102,6 +1137,33 @@ class SynParams:
 
     of = _checks.of
 
+    # no attributes (_checks.OLD_FIELDS), also of a derived class's object:
+    # one set there would never be read
+    freq = _checks.NoAttribute()
+    f = _checks.NoAttribute()
+
+    def __setstate__(self, state: Any) -> None:
+        """Loads a pickle or a copy, also one that msoaxon 1.x wrote.
+
+        There syn_freq was freq and sine_freq was f: left under those
+        names, the two would load as the defaults, in silence.
+        """
+        # (fields, slots) for a derived class that has __slots__
+        fields, slots = state if type(state) is tuple else (state, None)
+        fields = dict(fields or {})
+        for after, before in _checks.OLD_FIELDS["SynParams"].items():
+            if before in fields:
+                value = fields.pop(before)
+                if after in fields and fields[after] != value:
+                    raise ValueError(
+                        f"Conflicting values for {before!r} and {after!r} "
+                        "in a SynParams pickle."
+                    )
+                fields.setdefault(after, value)
+        vars(self).update(fields)
+        for name, value in (slots or {}).items():
+            setattr(self, name, value)
+
     def __post_init__(self) -> None:
         """Checks the EPSG kinetics (check_epsg_tau).
 
@@ -1116,10 +1178,12 @@ class SynParams:
             # for its epsg_tau, as in 1.x
             _epsg_tau_1x(self.epsg_tau)
 
-    def only_plain(self) -> None:
+    def only_plain(self, stim: str = "") -> None:
         """Raises TypeError for one of its numbers that is not plain (#431).
 
-        When it is made, and again before a run: a field can be set later.
+        When it is made, and again before a run of `stim`: a field can be
+        set later. Also for an epsg_tau that is no pair, and for a nested
+        diff where the run converts it.
         """
         if not (
             type(self.t_end) is float
@@ -1137,10 +1201,45 @@ class SynParams:
             try:
                 _checks.only_plain("epsg_tau", self.epsg_tau, "SynParams")
             except _checks.TooDeepError:
+                _checks.let_handlers_pass()
                 pass  # no pair of numbers: an EPSG's own check refuses it
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)
                 raise
+            else:
+                _check_pair(
+                    self.epsg_tau, "syn.epsg_tau" if stim else "epsg_tau"
+                )
+        # a list in "SynapticPair" is named by the run's own check
+        nested = (np.ndarray, list, tuple)[: 3 if stim == "Synaptic" else 1]
+        if (
+            stim in ("Synaptic", "SynapticPair")
+            and isinstance(self.diff, nested)
+            and (not isinstance(self.diff, np.ndarray) or self.diff.ndim)
+        ):
+            text = f"syn.diff must be a number, got {_checks.shown(self.diff)}"
+            raise TypeError(text)
+
+
+def _check_pair(tau: Any, name: str) -> None:
+    """Raises for an epsg_tau of plain numbers that is not two of them.
+
+    A NotPlainError is a TypeError and a ValueError: which of them it was
+    depended on the stimulus.
+    """
+    held = isinstance(tau, list | tuple) or np.ndim(tau) > 0
+    pair = tuple(tau) if held else ()
+    if len(pair) != 2 or any(
+        isinstance(x, list | tuple) or np.ndim(x) > 0 for x in pair
+    ):
+        raise _checks.fault(
+            _checks.NotPlainError,
+            f"{name} must be two numbers (rise, decay), "
+            f"got {_checks.shown(tau)}",
+            name,
+            "SynParams",
+        )
 
 
 # a run uses only the fields of its stimulus (_checks._fields_of)
@@ -1164,6 +1263,7 @@ def _own_events(events: Any, where: str) -> None:
             try:
                 _event_read(e, f"events[{i}]", where)
             except (TypeError, ValueError) as error:
+                _checks.let_handlers_pass()
                 _checks.settle(error)  # the holder's, not a later caller's
                 raise
 
@@ -1180,9 +1280,9 @@ def _own_copy(syn: SynParams) -> SynParams:
     return _checks.own_copy(syn)
 
 
-def _field_1x(syn: Any, name: str) -> Any:
-    """Reads a field of a syn of a class of the caller's: as in 1.x."""
-    return _checks.field_1x(SynParams, syn, name)
+def _field(syn: Any, name: str) -> Any:
+    """Reads a field of a syn of a class of the caller's (_checks.field)."""
+    return _checks.field(SynParams, syn, name)
 
 
 def _epsg_tau_1x(epsg_tau: Any) -> None:
@@ -1223,6 +1323,7 @@ def check_epsg_tau(
             _checks.only_plain("epsg_tau", rise, where)
             _checks.only_plain("epsg_tau", decay, where)
     except (TypeError, ValueError) as error:
+        _checks.let_handlers_pass()
         _checks.settle(error)  # SynParams's, not the run's that was given it
         raise
     if not (rise > 0 and decay > 0 and rise != decay):
@@ -1266,6 +1367,12 @@ def event_syn(
 # finalizer that computes a table in the middle of one.
 _blas_lock = threading.RLock()
 
+# How often a table is computed before it is given up, when another thread
+# changes the BLAS thread count during each pass (#645). One pass more is
+# enough for a limit that ends; only a thread that sets limits all the time
+# uses them up.
+_TABLE_TRIES = 5
+
 
 def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     """The library of this file if the process has it, or None.
@@ -1281,6 +1388,7 @@ def _loaded(path: pathlib.Path) -> ctypes.CDLL | None:
     try:
         return ctypes.CDLL(str(path), mode=os.RTLD_NOLOAD)
     except OSError:
+        _checks.let_handlers_pass()
         return None
 
 
@@ -1314,8 +1422,15 @@ def _wheel_blas() -> tuple[tuple[Any, Any], ...]:
 
 
 @contextlib.contextmanager
-def _one_blas_thread() -> Iterator[None]:
+def _one_blas_thread() -> Iterator[Callable[[], bool]]:
     """Gives NumPy's BLAS one thread, and then the number it had.
+
+    Yields a function that says if the count is still one. Ask it after the
+    work: False means that another thread changed the count meanwhile, and
+    that the work may have the last digits of several threads (#645). It
+    reads the library of NumPy's wheel only, so with another BLAS (conda,
+    MKL, Accelerate) such a change is not seen. Nor is one that was set
+    back to one before the question.
 
     In two ways, always both. threadpoolctl knows a library by its file name
     and says nothing when it does not know one (NumPy 2.6.0 on Windows,
@@ -1333,7 +1448,7 @@ def _one_blas_thread() -> Iterator[None]:
                 try:
                     for _, limit, _ in had:
                         limit(1)
-                    yield
+                    yield lambda: all(get() == 1 for get, _, _ in had)
                 finally:  # before threadpoolctl puts back what it found
                     left = [get() for get, _, _ in had]
         finally:
@@ -1343,7 +1458,7 @@ def _one_blas_thread() -> Iterator[None]:
 
 def _synaptic_1x(syn: Any) -> tuple[np.ndarray, np.ndarray]:
     """synaptic() for a syn of a class of the caller's: as in 1.x."""
-    given = {f"syn.{k}": _field_1x(syn, k) for k in ("t_end", "syn_freq", "gE")}
+    given = {f"syn.{k}": _field(syn, k) for k in ("t_end", "syn_freq", "gE")}
     _checks.number_1x(**given)
     t_end = float(given["syn.t_end"])
     if not 0 <= t_end < float("inf"):
@@ -1375,6 +1490,8 @@ def synaptic(syn: SynParams) -> tuple[np.ndarray, np.ndarray]:
     Raises:
         ValueError: If t_end, syn_freq or gE is not a number, t_end is not
             finite and >= 0, or random_in not a whole number >= 0.
+        RuntimeError: If another thread kept changing the BLAS thread
+            count while a noise table was computed (docs/port.md).
     """
     if type(syn) is not SynParams:
         return _synaptic_1x(syn)
@@ -1428,9 +1545,21 @@ def _table(
     # np.convolve is BLAS dot products. One BLAS thread keeps the table's bits
     # the same however many threads the machine has, and stops pool workers
     # each starting a BLAS thread per core (a sweep ran 50x slower that way).
-    with _one_blas_thread():
-        rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
-        g = np.convolve(rect_gam, epsg)[:nt]
+    # A pass during which another thread changed the count is thrown away
+    # (#645): its digits must not reach the caller or the cache.
+    for _ in range(_TABLE_TRIES):
+        with _one_blas_thread() as still_one:
+            rect_gam = np.maximum(np.convolve(gam_filter, n)[:nt], 0)
+            g = np.convolve(rect_gam, epsg)[:nt]
+            if still_one():
+                break
+    else:
+        raise RuntimeError(
+            "another thread changed the BLAS thread count during each of "
+            f"{_TABLE_TRIES} passes over a noise table, so its last digits "
+            "are not sure. Do not set BLAS limits in other threads while "
+            "msoaxon computes"
+        )
     t.flags.writeable = g.flags.writeable = False  # shared by every caller
     return t, g
 
@@ -1462,6 +1591,7 @@ def interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
         _checks.check_curve("t_syn", table[0], "g_syn", table[1])
         _checks.all_finite("g_syn", table[1])
     except ValueError:
+        _checks.let_handlers_pass()
         if table[0] is t_syn and table[1] is g_syn:
             raise
         # in the words for what was given: a list is shown as a list
@@ -1482,4 +1612,4 @@ def _interp_g(t_syn: np.ndarray, g_syn: np.ndarray, t: float) -> float:
 
 _watch.watch(__name__)  # caches are keyed by its constants (_watch.key)
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)

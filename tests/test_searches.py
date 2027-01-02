@@ -1,5 +1,8 @@
 """P7 for the searches (#28, PR 8): Rust probes the x sequence Python does.
 
+Python's searches are those of tests/python_searches.py, which the package
+had until #343; _bisect's are run beside Rust's, as the package calls them.
+
 msoaxon-engine's `searches` module holds `smallest_firing`, `crossing`,
 `_predict` and `smallest_crossing`, generic over the response; the binding
 runs them over a Python callable. Each test gives Python's search and
@@ -13,8 +16,9 @@ import itertools
 
 import numpy as np
 import pytest
+import python_searches as reference
 
-from msoaxon import _bisect, _dispatch, _fast, coincidence, models
+from msoaxon import _bisect, _dispatch, _fast, coincidence, models, threshold
 
 
 def ext():
@@ -33,15 +37,20 @@ def recorded(respond):
 
 
 def both(search, respond, *args, **kw):
-    """(result or exception, probes) of Python's and Rust's search."""
+    """(result or exception, probes) of Python's and Rust's search.
+
+    And of _bisect's, which must do what Python's does.
+    """
     out = []
-    for impl in (getattr(_bisect, search), getattr(ext(), search)):
+    for module in (reference, ext(), _bisect):
+        impl = getattr(module, search)
         call, xs = recorded(respond)
         try:
             got = impl(call, *args, **kw)
         except Exception as e:  # noqa: BLE001 (compared below)
             got = (type(e), str(e))
         out.append((got, xs))
+    np.testing.assert_equal(out.pop(), out[0])
     return out
 
 
@@ -145,7 +154,7 @@ def spy(monkeypatch):
     calls = []
 
     def wrap(name):
-        py = getattr(_bisect, name)
+        py = getattr(reference, name)
 
         def spied(respond, *args, **kw):
             cache = {}
@@ -267,14 +276,14 @@ def test_absurd_inputs_end_as_in_python(search, respond):
     cases += [(np.float64(-1.0), 2e3, 1e-3), (50.0, np.float32(NAN), 1e-3)]
     for guess, ceiling, rel_tol in cases:
         out = []
-        for impl in (getattr(_bisect, search), getattr(ext(), search)):
-            runs = []
+        for module in (reference, ext(), _bisect):
+            impl, runs = getattr(module, search), []
             try:
                 got = impl(bounded, guess, ceiling, rel_tol, *level)
             except ValueError as e:
                 got = type(e), str(e)
             out.append((got, runs))
-        assert out[0] == out[1], (guess, ceiling, rel_tol)
+        assert out[0] == out[1] == out[2], (guess, ceiling, rel_tol)
         if guess == 1e308 and ceiling == 1e305 and search != "smallest_firing":
             # above the ceiling: as from the ceiling (deep review B4)
             runs = []
@@ -317,3 +326,104 @@ def test_lowest_crossings_errors_are_pythons():
         "lowest_crossing", lambda x: (True, 20.0), 4.0, 2e3, 1e-4, 10.0
     )
     assert got[0] is _bisect.FiresWithoutInputError
+
+
+# a search over a Python function that ends at the function's own error
+RAISING = {
+    "crossing": lambda f: _bisect.crossing(
+        f, 1.0, 9.0, lambda lo, hi: 0.1, 10.0
+    ),
+    "smallest_firing": lambda f: _bisect.smallest_firing(f, 1.0, 9.0, 0.1),
+    "smallest_crossing": lambda f: _bisect.smallest_crossing(
+        f, 1.0, 9.0, 0.1, 10.0
+    ),
+    "lowest_crossing": lambda f: _bisect.lowest_crossing(f, 1.0, 9.0, 0.1, 1.0),
+    "halving": lambda f: threshold._search(
+        lambda *a: f(a[3]), "step", 1, 10.0, 4096.0, 1.0, 0.0
+    ),
+}
+
+# the same searches, up to amplitudes at which the solver fails
+REAL = {
+    "crossing": lambda f: _bisect.crossing(
+        f, 1e3, 1e30, lambda lo, hi: 0.1, 1e9
+    ),
+    "smallest_firing": lambda f: _bisect.smallest_firing(
+        lambda x: f(x)[0], 1e3, np.inf, 0.1
+    ),
+    "smallest_crossing": lambda f: _bisect.smallest_crossing(
+        f, 1e3, np.inf, 0.1, 1e9
+    ),
+    "lowest_crossing": lambda f: _bisect.lowest_crossing(
+        f, 1e3, np.inf, 0.1, 1e9
+    ),
+    "halving": lambda f: threshold._search(
+        lambda *a: f(a[3])[0], "step", 1, 1e9, 1e30, 1.0, 0.0
+    ),
+}
+
+
+def ended_at(search, error):
+    """What the search raises when its first run raises `error`."""
+
+    def raises(x):
+        raise error
+
+    with pytest.raises(BaseException) as caught:
+        RAISING[search](raises)
+    return caught.value
+
+
+@pytest.mark.parametrize("search", RAISING)
+def test_a_solver_failure_of_a_run_leaves_the_search_plain(search):
+    """SolverError is for msoaxon's own code, never for the user (#343)."""
+    error = ext().SolverError("diffsol: x")
+    error.from_solver = True  # as lib.rs marks what it makes
+    got = ended_at(search, error)
+    assert type(got) is RuntimeError and got.args == ("diffsol: x",)
+    assert _bisect.solver_failed(got)
+    assert got.__cause__ is None and got.__context__ is None
+
+
+@pytest.mark.parametrize("search", RAISING)
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("diffsol: x"),
+        ext().SolverError("not marked, so a caller's"),
+        KeyError(1),
+        KeyboardInterrupt(),
+    ],
+)
+def test_any_other_error_of_a_run_leaves_the_search_as_it_is(search, error):
+    got = ended_at(search, error)
+    assert got is error
+    assert not _bisect.solver_failed(got)
+    assert got.__cause__ is None and got.__context__ is None
+
+
+@pytest.mark.parametrize("cell", [models.Two(), models.Multi()])
+@pytest.mark.parametrize("search", REAL)
+def test_a_real_solver_failure_ends_the_search(search, cell):
+    """Neither inf nor nan comes out, and the failure is still its run's."""
+    own, amps, raised = _bisect.Own(), [], []
+
+    def respond(amp):
+        amps.append(amp)
+        try:
+            return _dispatch.response(
+                *(cell, "step", 5.0, 10.0, amp, 12.0), factor=1e9, _own=own
+            )
+        except RuntimeError as e:
+            raised.append(e)
+            raise
+
+    with pytest.raises(RuntimeError, match="diffsol: ") as caught:
+        REAL[search](respond)
+    assert raised == [caught.value]
+    assert type(caught.value) is RuntimeError
+    assert own.failed(caught.value)
+    assert not _bisect.Own().failed(caught.value)
+    assert amps[-1] == max(amps)
+    # these two start where it fails
+    assert len(amps) > 2 or search in ("halving", "crossing")

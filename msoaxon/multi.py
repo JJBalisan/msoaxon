@@ -49,14 +49,14 @@ from msoaxon import (
     _checks,
     _common,
     _fast,
-    _removed,
+    _namespaces,
     _solve,
     _watch,
     constants as C,
     synaptic,
 )
 
-__getattr__ = _removed.hook(__name__)
+_namespaces.register(__name__)
 
 N = C.N_CPT
 
@@ -315,10 +315,6 @@ class _Bundle:
     def __post_init__(self) -> None:
         """Takes read-only copies of the arrays."""
         _freeze(self)
-
-    def __getattr__(self, name: str) -> Any:
-        """Says what became of a field 1.x had (msoaxon._removed)."""
-        _removed.field(self, name)
 
     def __getstate__(self) -> Any:
         """Returns what a copy or a pickle keeps: not _contents' result."""
@@ -693,8 +689,8 @@ def _own_array(name: str, value: Any) -> np.ndarray:
 
     Raises:
         TypeError: If an index array does not hold integers, or another one
-            does not hold float64: 1.x computed with float32 or integer
-            densities in their own type, and 2.0 would in double (#322).
+            does not hold float64: float32 or integer densities would
+            be computed with in double, not in their own type (#322).
     """
     a = _array_of(name, value)
     return _fixed(a, np.int64) if name in _INDICES else _fixed(a)
@@ -1073,6 +1069,7 @@ def _checked(
             _freeze_fields(inner, Morphology, inner.__dict__, whole, whole)
         _freeze_fields(bundle, own, values, True, whole)
     except TypeError as error:
+        _checks.let_handlers_pass()
         # "rate of Membrane()": not of the function that was given it
         _checks.settle(error)
         raise
@@ -1288,6 +1285,7 @@ def _own_pattern(jac: sparse.csc_array, copies: bool) -> Any:
     try:
         made = sparse.csc_array(tuple(parts), shape=held["_shape"])
     except (TypeError, ValueError, IndexError) as error:
+        _checks.let_handlers_pass()
         return _checks.Unmade(error)
     return made if copies else jac
 
@@ -1372,6 +1370,7 @@ def _examine(seen: dict[int, list[Any]]) -> None:
                 entry[3] if inner is None else [*inner[3], *entry[3]],
             )
         except BaseException as error:
+            _checks.let_handlers_pass()
             if isinstance(error, TypeError):
                 _checks.settle(error)
             entry[2] = error
@@ -1405,6 +1404,7 @@ def _finish(entry: list[Any], seen: dict[int, list[Any]]) -> None:
             examined and (inner is None or inner[4]),
         )
     except BaseException as error:
+        _checks.let_handlers_pass()
         entry[2] = error
         raise
     if inner is not None:
@@ -1682,6 +1682,7 @@ def _plain_numbers(build: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return build(*args, **kw)
         except (TypeError, ValueError) as error:
+            _checks.let_handlers_pass()
             # stored tests pin a builder's own text, so only tagged errors
             _checks.name_caller(error, numbers)
             raise
@@ -2537,6 +2538,7 @@ def membrane(
             (float(temperature) - 35.0) / 10
         )
     except OverflowError:
+        _checks.let_handlers_pass()
         conductance = math.inf
     if not (math.isfinite(conductance) and conductance > 0):
         raise ValueError(
@@ -2558,6 +2560,7 @@ def membrane(
     try:
         rate = float(q10) ** ((float(temperature) - 35.0) / 10)
     except OverflowError:
+        _checks.let_handlers_pass()
         rate = math.inf
     ih_rate = rate / float(ih_tau_scale)
     if not (0 < rate < math.inf and 0 < ih_rate < math.inf):
@@ -3036,6 +3039,19 @@ def initial_state(morph: Morphology, mem: Membrane, v0: float) -> np.ndarray:
     return np.concatenate([np.full(n, float(v0)), *mem.y0_gates])
 
 
+def _check_until(name: str, until: Any) -> None:
+    """Refuses a model's private _until, but for a search's own (Stretch).
+
+    Raises:
+        TypeError: As for an unknown keyword, unless `until` is None or a
+            float from 0 up and finite.
+    """
+    if until is not None and not (
+        type(until) is float and 0 <= until < math.inf
+    ):
+        raise TypeError(f"{name}() got an unexpected keyword argument '_until'")
+
+
 def _first_input(
     stim_type: str,
     decide: bool | str,
@@ -3046,13 +3062,14 @@ def _first_input(
     """Up to when a search's run has no input [ms]: the stretch it checks.
 
     Events of no conductance are no input: the check for a cell that
-    crosses the criterion before its input (_solve.integrate's `lead`)
+    spikes before its input (_solve.integrate's `lead`)
     reads up to the first event that has one, and the whole run if none
     has (synaptic.first_input). `until`, given, is that stretch as the
     search gives it for this probe (_dispatch.Stretch): this run's own
     events then do not count, which at an amplitude of zero have no
-    conductance where the protocol's have. None for another stimulus and
-    for a run that is no search's.
+    conductance where the protocol's have. None for another stimulus,
+    whose input starts at the run's first breakpoint, and for a run that
+    is no search's.
     """
     if stim_type != "Events" or decide not in ("search", "checked"):
         return None
@@ -3074,7 +3091,8 @@ def _cut_at_stretch(
     on, also before the first event still listed (fifth review of #468).
     No copy of that event reads the stretch's samples. A search's probe
     at zero has the protocol's other onsets too: they come in its event
-    list, at no conductance (_dispatch.Stretch, sixth review).
+    list, at no conductance (_dispatch.Stretch, sixth review; a Two's has
+    only this one).
 
     Returns:
         (onsets, start) for _solve.breakpoints and
@@ -3084,6 +3102,29 @@ def _cut_at_stretch(
     if until is None or not until < t_end:
         return onsets, start
     return [*onsets, until], min(start, until)
+
+
+def _last_node(n: int, lateral: Any, medial: Any) -> int:
+    """Returns the last compartment that a run reads as its node.
+
+    The cell's own number of compartments `n`, not the default chain's
+    45 (#606): 45 for LUMPED and with_axon(), 46 with a hillock, and
+    what a Morphology built by hand says. Spikes are read on the soma
+    and the axon, so with dendrites (`lateral`, `medial`: 1-indexed
+    numbers or None) it is the compartment before the first of them:
+    with_dendrites() appends them after the axon, and its last node
+    stays 45. A number that is no compartment of the cell after the
+    soma, which nothing refuses in a Morphology, is not counted. `n` may
+    be a whole float, which a Morphology takes: the result is an int.
+    """
+    last = int(n)
+    for dendrite in (lateral, medial):
+        if dendrite is not None:
+            numbers = np.asarray(dendrite)
+            numbers = numbers[(numbers >= 2) & (numbers <= last)]
+            if numbers.size:
+                last = int(numbers.min()) - 1
+    return last
 
 
 def _morphology(mem: Any, morph: Any) -> tuple[Any, Any, Any]:
@@ -3151,7 +3192,7 @@ def _membrane_for(mem: Any, shape: Any, morph: Any) -> Any:
     return mem
 
 
-@_checks.no_mode
+@_checks.model
 def mso_axon(
     stim: str,
     start: float,
@@ -3233,7 +3274,8 @@ def mso_axon(
             constants.
         max_step: Largest solver step; defaults to 0.1 * t_end, ode15s's
             default MaxStep. The cost of a run grows about as
-            t_end / max_step, and nothing limits it.
+            t_end / max_step: more than 10 million is a ValueError,
+            raised before the run starts.
         stop_on_spike: If given (mV, above 0), stop as soon as compartment
             `node` rises that far above the soma; t then ends before t_end. The
             last sample is the crossing to within rounding, so its
@@ -3311,12 +3353,7 @@ def mso_axon(
             (starts_at_rest): the cell is then not at rest at v0.
     """
     _own = _bisect.own_or_none("mso_axon", _own)  # nothing of a caller's
-    if _until is not None and not (
-        type(_until) is float and 0 <= _until < math.inf
-    ):
-        raise TypeError(
-            "mso_axon() got an unexpected keyword argument '_until'"
-        )
+    _check_until("mso_axon", _until)
     mem, shape, morph = _morphology(mem, morph)
     if mem is not None:
         check_built_now(mem)
@@ -3330,7 +3367,11 @@ def mso_axon(
         stop=stop,
         stim_types=MSO_STIM_TYPES,
         n_max=morph.n,
-        node_max=C.N_CPT + ("hillock" in morph.labels),
+        # one of a class of the caller's as in 2.0, which took it for
+        # the default chain: its labels, for a hillock, and no other field
+        node_max=_last_node(morph.n, morph.lateral, morph.medial)
+        if type(morph) is Morphology
+        else C.N_CPT + ("hillock" in morph.labels),
         listed=_common.MULTI_MODEL_TYPES,
     )
     _common.check_times(t_end, max_step, tol)
@@ -3367,7 +3408,7 @@ def mso_axon(
     # the whole input is what the arguments say, as one at the soma is
     site = 1 if whole else input_node
     _common.warn_stimulus("multi", stim, start, stop, syn, site, share)
-    # frame 1 is no_mode's wrapper, 2 the caller
+    # frame 1 is _checks.model's wrapper, 2 the caller
     caller = sys._getframe(2).f_globals.get("__name__", "")
     if not _checks.internal(caller) and not starts_at_rest(v0, mem):
         _warn_not_at_rest(v0, mem, morph)
@@ -3420,6 +3461,7 @@ def mso_axon(
         n_volt=morph.n,
         own=_own,
         lead=None if until is None else (key, quiet_rhs, until),
+        arm=None if until is None else (quiet_rhs, until),
     )
 
 

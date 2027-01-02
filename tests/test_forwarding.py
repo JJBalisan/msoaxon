@@ -465,10 +465,22 @@ def others(k, p):
     return [marker(k, p, False)] + [x for t in kinds for x in real.get(t, [])]
 
 
+# a keyword that each of these takes only through its **: they refuse any
+# other before they hand it on
+THROUGH = dict.fromkeys(
+    (
+        "coincidence.bilateral_spike_probability",
+        "coincidence.fibre_window",
+        "coincidence.itd_tuning",
+    ),
+    "t0",
+)
+
+
 def spread_names(name):
-    """Returns the words of Row.params, and an unknown keyword for a **."""
+    """Returns the words of Row.params, and a further keyword for a **."""
     names = TABLE[name].params.split()
-    return names + ["further"] * ("**" in names)
+    return names + [THROUGH.get(name, "further")] * ("**" in names)
 
 
 def choices(options):
@@ -614,6 +626,7 @@ EXPORTED = {
     *("NotAtRestWarning", "ShortInputWarning", "StimulusWarning"),
     *("SearchLimitWarning", "ShortLeadWarning", "UnstableRestWarning"),
     "__version__",
+    *("batch_part", "join_batch"),
     *("batch", "map_tasks", "mso_axon", "process_pool", "run", "two_cpt"),
 }
 
@@ -650,7 +663,7 @@ def test_every_new_name_has_a_row():
         if inspect.isfunction(f := getattr(msoaxon, k))
         and f not in OLD.values()
     }
-    assert top - kept == {"batch", "run"}
+    assert top - kept == {"batch", "batch_part", "join_batch", "run"}
 
 
 RUN_ARGS = ("stim", "start", "stop", "amp", "t_end")
@@ -723,7 +736,7 @@ def test_run_hands_every_field_of_the_cell_to_the_model(cell, monkeypatch):
 
 
 def test_refusals():
-    with pytest.raises(TypeError, match="native is the only mode"):
+    with pytest.raises(TypeError, match="keyword argument 'mode'"):
         msoaxon.run(Two(), "step", 5.0, 10.0, 1.0, 15.0, mode="native")
     with pytest.raises(TypeError, match="needs a Multi"):
         ini.initiation_fractions(Two())
