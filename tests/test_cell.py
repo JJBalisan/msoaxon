@@ -801,6 +801,76 @@ def test_a_cell_that_fires_alone_is_advised_what_a_cell_has():
             assert others not in text
 
 
+FIRE_ALONE = {  # the protocols whose error names no call (review f22c)
+    "ap_amplitude": lambda c: somatic.ap_amplitude(c, 500.0),
+    "sine_threshold": lambda c: resonance.sine_threshold_current(c, 200.0),
+    "train_threshold": lambda c: resonance.epsg_train_threshold_conductance(
+        c, 200.0
+    ),
+    "sine_scan": lambda c: resonance.spike_resonance_scan(
+        c, freqs=[200.0], workers=1
+    ),
+    "train_scan": lambda c: resonance.epsg_resonance_scan(
+        c, freqs=[200.0], workers=1
+    ),
+    "rheobase": somatic.rheobase_current,
+    "pair": lambda c: coincidence.coincident_threshold(c, 0.1),
+}
+
+
+@pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
+@pytest.mark.filterwarnings("ignore::msoaxon.UnstableRestWarning")
+@pytest.mark.parametrize(
+    ("name", "hold"),
+    [(name, None) for name in FIRE_ALONE]
+    # a held cell leaves its rest too slowly to fire in the 5 ms before
+    # the step of ap_amplitude
+    + [(name, "offset") for name in FIRE_ALONE if name != "ap_amplitude"],
+)
+def test_every_protocol_advises_a_cell_that_fires_alone(name, hold):
+    """In a Cell's words, and never the hold that the cell has."""
+    extra = {} if hold is None else {"hold": hold}
+    cell = msoaxon.Cell(
+        sections=[
+            {"role": "soma", "L": 20.0, "diam": 20.0, "nseg": 1},
+            {
+                "role": "axon",
+                "L": 30.0,
+                "diam": 1.0,
+                "nseg": 3,
+                "parent": 1,
+            },
+        ],
+        channels=[
+            {"channel": "na", "gbar": 0.4, "role": "axon"},
+            {"channel": "na", "gbar": 0.02, "role": "soma"},
+            {"channel": "klt", "gbar": 0.015},
+            {"channel": "ih", "gbar": 0.002},
+        ],
+        **{"Ra": 150.0, "cm": 1.0, "g_pas": 5e-5, "e_pas": -68.0},
+        **{"v0": -50.0, "ena": 69.0, "ek": -90.0, "node": 4},
+        **extra,
+    )
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        FIRE_ALONE[name](cell)
+    advice = {
+        None: 'give the cell hold="offset", or the v0 that it settles at.',
+        "offset": "give the cell a v0 that it stays at.",
+    }[hold]
+    assert advice in str(caught.value)
+    assert "rebalance_rest" not in str(caught.value)
+
+
+# ap_amplitude takes a Multi that is not at rest, as it always did
+@pytest.mark.parametrize("name", [n for n in FIRE_ALONE if n != "ap_amplitude"])
+def test_every_protocol_keeps_the_advice_of_a_multi(name):
+    """The words it had: a Multi that fires alone is told of its own."""
+    cell = msoaxon.Multi(v0=-50.0)
+    with pytest.raises(msoaxon.FiresWithoutInputError) as caught:
+        FIRE_ALONE[name](cell)
+    assert _bisect.REST_HINT in str(caught.value)
+
+
 def test_a_multi_that_fires_alone_keeps_its_advice():
     error = f"the cell fires with no input. {_bisect.REST_HINT}"
     assert _dispatch.named("f", msoaxon.Multi(), error).endswith(

@@ -7,11 +7,12 @@ stand-in in its place). What differs between the kinds of cell is asked
 of the cell's models._Kind, never of its class (#619).
 """
 
+import contextlib
 import contextvars
 import dataclasses
 import functools
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -1431,6 +1432,35 @@ def untested(
     return raised
 
 
+def _advised(cell: models.AnyCell, text: str) -> str:
+    """The text of an error, with this cell's advice in place of a Multi's."""
+    if _bisect.REST_HINT not in text:
+        return text
+    advice = models._of(cell).rest_advice(cell)
+    if advice is None:
+        return text
+    return text.replace(
+        _bisect.REST_HINT, f"To start it at rest, give {advice}."
+    )
+
+
+@contextlib.contextmanager
+def advising(cell: models.AnyCell) -> Iterator[None]:
+    """Gives the error of a cell that fires alone the cell's own advice.
+
+    For a protocol whose error does not name its call: named() does the
+    same for the others. The error of a Multi goes on as it is.
+    """
+    try:
+        yield
+    except _bisect.FiresWithoutInputError as e:
+        _checks.let_handlers_pass()
+        text = _advised(cell, str(e))
+        if text == str(e):
+            raise
+        raise _bisect.FiresWithoutInputError(text) from e
+
+
 def named(
     function: str,
     cell: models.AnyCell,
@@ -1458,14 +1488,7 @@ def named(
             "<angle brackets>: a value with no short form, to be replaced by "
             "your own)"
         )
-    text = str(error)
-    if _bisect.REST_HINT in text:  # a Multi's advice: the cell has its own
-        advice = models._of(cell).rest_advice(cell)
-        if advice is not None:
-            text = text.replace(
-                _bisect.REST_HINT, f"To start it at rest, give {advice}."
-            )
-    return f"{function}({config}){note}: {text}"
+    return f"{function}({config}){note}: {_advised(cell, str(error))}"
 
 
 # for batch: a keyword that no run takes is refused before the first row.

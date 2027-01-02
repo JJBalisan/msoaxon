@@ -617,20 +617,21 @@ def ap_amplitude(
     # A cell measured from its start is checked as a search's probe is:
     # one that met the criterion before the step has no spike to read
     decide = "checked" if models._of(cell).from_start else True
-    first = _dispatch._run(
-        models._Resolved(
-            cell.model,
-            cell.v0,
-            cell.node,
-            {**cell.kw, "stop_on_spike": factor, "_decide": decide},
-        ),
-        "step",
-        START,
-        STOP,
-        amp,
-        T_END,
-        input_node=1,
-    )
+    with _dispatch.advising(cell):
+        first = _dispatch._run(
+            models._Resolved(
+                cell.model,
+                cell.v0,
+                cell.node,
+                {**cell.kw, "stop_on_spike": factor, "_decide": decide},
+            ),
+            "step",
+            START,
+            STOP,
+            amp,
+            T_END,
+            input_node=1,
+        )
     if isinstance(first, _solve.Decision):
         ts = np.float64(first.t_last)  # the type a run's last time has
     else:  # a stand-in's (t, x)
@@ -638,7 +639,8 @@ def ap_amplitude(
     if ts <= START and models._of(cell).from_start:
         # the run stopped before the step: the cell met the criterion
         # with no input, and there is no spike of the step to read
-        _bisect.check_drift(START, factor, factor)
+        with _dispatch.advising(cell):
+            _bisect.check_drift(START, factor, factor)
     if ts >= T_END:
         return SpikeAmplitude(
             amplitude=math.nan,
