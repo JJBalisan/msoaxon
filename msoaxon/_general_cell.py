@@ -192,15 +192,13 @@ def _warn_of_drift(held: _Held, tol: float | None) -> None:
     call that is refused looks for no drift and warns of none.
     """
     moved = _drift(held, multi.RTOL if tol is None else tol)
-    # a held cell has the hold: it is never advised it
-    advice = "the cell a v0 that it stays at" if held.held else held.advice
     if moved > DRIFT_MV:
         _common.warn_deferred(
             f"{_KINDS_WORDS[held.kind]} starts away from its rest: with no "
             "input a "
             f"compartment moves {moved:.3g} mV from its start within "
             f"{DRIFT_MS:g} ms. The results are those of that start. To "
-            f"start at rest, give {advice}",
+            f"start at rest, give {held.advice}",
             _common.NotAtRestWarning,
         )
 
@@ -501,6 +499,12 @@ class _CellKind(_GeneralKind):
         if ability != models._PARTS  # its fields are plain data
     }
 
+    def rest_advice(self, cell: Any) -> str | None:
+        """As the general cell's; one with the hold is never advised it."""
+        if getattr(cell, "hold", None) == "offset":
+            return "the cell a v0 that it stays at"
+        return super().rest_advice(cell)
+
     def resolve(
         self,
         cell: Any,
@@ -513,7 +517,7 @@ class _CellKind(_GeneralKind):
         own = Cell(data, files, cell.node, cell.tol)
         resolved = super().resolve(own, mem, seen, uncalibrated)
         resolved.kw["cell"].held = cell.hold == "offset"
-        resolved.kw["cell"].advice = self.advice
+        resolved.kw["cell"].advice = self.rest_advice(cell)
         resolved.kw["cell"].kind = CELL
         return resolved
 

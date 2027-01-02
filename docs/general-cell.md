@@ -137,10 +137,12 @@ outside counts as 0.
 
 With `"take": "centre"` in the rule, a compartment gets the value at its
 middle, or 0 if its middle is before `begin` or after `end`. For a
-constant and a line the two are the same number.
+constant and a line the two are the same number, unless `begin` or `end`
+falls inside the compartment.
 
-A rule that gives a density below 0 anywhere in a compartment is refused,
-and so is a rule that reaches no compartment.
+A rule that gives a density below 0 anywhere in a compartment is refused.
+With `"take": "centre"` only the middle of each compartment counts for
+this. A rule that reaches no compartment is refused too.
 
 `role` keeps an entry to the sections of that role. A rule is asked only
 there. Numbers that you give must be finite and 0 or above in every

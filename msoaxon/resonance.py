@@ -517,9 +517,10 @@ def _threshold(
     # with ceiling=inf, a cell that cannot fire is driven until the solver
     # fails: inf then, with a warning (#429)
     unit = "nS" if stim == "Events" else "pA"
-    return _dispatch.unbounded(
-        find, probes, guess, ceiling, factor, unit, width=_bisect.MIN_WIDTH
-    )
+    with _dispatch.advising(cell):
+        return _dispatch.unbounded(
+            find, probes, guess, ceiling, factor, unit, width=_bisect.MIN_WIDTH
+        )
 
 
 def _train(freq: float, dur: float, node: int) -> tuple[synaptic.Event, ...]:
@@ -577,12 +578,13 @@ def epsg_train_threshold_conductance(
     Searches. The events are epsg_train_events(freq, dur=dur) at the
     soma, all of one peak conductance (the waveform of the Events
     stimulus, rise and decay 0.1 and 0.18 ms, reversal 0 mV); a spike is
-    cell.node rising FACTOR mV above the soma. Near resonance the cell
-    can fire in several ranges of the conductance; this is the lower edge
-    of the lowest one found that is at least 0.1% wide. Narrower ranges
-    can exist below it and are left out on purpose, and a range almost
-    exactly 0.1% wide can tip either way, so the threshold can step from
-    one frequency to the next (_bisect.lowest_crossing).
+    cell.node rising FACTOR mV above the soma (in a msoaxon.Cell 23.5 mV
+    above its start). Near resonance the cell can fire in several ranges
+    of the conductance; this is the lower edge of the lowest one found
+    that is at least 0.1% wide. Narrower ranges can exist below it and
+    are left out on purpose, and a range almost exactly 0.1% wide can tip
+    either way, so the threshold can step from one frequency to the next
+    (_bisect.lowest_crossing).
 
     What it can still miss (#557): it returns the lowest such range that
     it finds, and it does not test every amplitude. A range 0.111% wide or
