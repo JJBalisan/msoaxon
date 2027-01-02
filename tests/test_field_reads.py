@@ -215,6 +215,14 @@ READS = {
     ),
     "_cell.py::_built": (
         CELL,
+        ["cell.v0"],
+    ),
+    "_cell.py::_shaped": (
+        CELL,
+        ["cell.node"],
+    ),
+    "_cell.py::_channels": (
+        CELL,
         ["cell.node", "cell.v0"],
     ),
     "_general_cell.py::_CellKind.resolve": (

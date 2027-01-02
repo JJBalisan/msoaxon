@@ -327,6 +327,9 @@ EXTRA = {
     "subthreshold_resonance_scan": {"workers": 1},
     # one number for each internode and for each node, as with_axon takes
     "with_axon": {"internode_scale": (1.0,) * 21, "node_scale": (1.0,) * 21},
+    # sections and their passive numbers have a default, None, since a
+    # cell of compartments has none of them: the cell here is of sections
+    "Cell": OWN["Cell"],
 }
 # The modules whose public functions and classes take the inputs of a run
 # or read its result. constants (the gates' formulas) and plotting (the
@@ -1262,6 +1265,9 @@ def test_every_public_annotation_is_one_of_the_forms_read():
         "Cell-sections",
         "Cell-channels",
         "Cell-g_pas",
+        # lists of dicts, of a cell of whole compartments (_cell._whole)
+        "Cell-compartments",
+        "Cell-links",
         "SynParams-epsg_tau",
         "epsg_near-rise",
         "epsg_near-decay",
