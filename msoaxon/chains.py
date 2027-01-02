@@ -21,6 +21,12 @@ What a link stands for, and what msoaxon does not know:
   unless the link gives its own `tau` and `e_rev`. An inhibitory link is
   made with synaptic.IPSG_TAU and synaptic.IPSG_E_REV, or the modeller's
   own numbers.
+- A link does not tire, unless it gives `u` and `recovery_ms`: then it
+  has short-term depression, by the rule of trains.depressing_events.
+  Its events are those of depressing_events for the times at which its
+  spikes arrive, with `strength` as the peak of the rested link. Each
+  link tires by itself, also two links from one source, and starts
+  every run rested.
 - Multi and Two are models of MSO cells. In the models and abstracts
   that were read for #608, no published evidence of functional synapses
   from one mature MSO cell to another was found. That was a study of
@@ -79,12 +85,21 @@ class Link:
             an EPSG's by default.
         e_rev: The event's reversal potential [mV], as Event.e_rev: 0, an
             EPSG's, by default. Below rest, the link is inhibitory.
+        u: With recovery_ms, the link has short-term depression: the part
+            of its strength that it uses at each spike, from 0 to 1 (no
+            unit), as the u of trains.depressing_events. `strength` is
+            then the peak of the rested link. No default: None, with
+            recovery_ms None, is a link that does not tire.
+        recovery_ms: The time constant with which the link comes back
+            [ms], above 0, as that of trains.depressing_events. Given
+            with u, or not at all.
 
     Raises:
         ValueError: For a delay or a strength that is negative or not
             finite, a site below 1 or not whole, a tau that is not
-            0 < rise < decay, an e_rev that is not finite, or a name that
-            trains.Train would refuse.
+            0 < rise < decay, an e_rev that is not finite, a name that
+            trains.Train would refuse, only one of u and recovery_ms, or
+            a u or a recovery_ms that trains.depressing_events refuses.
         TypeError: For True or False as a number, another value than True
             or False as hypothesis, a tau that is not two numbers, or a
             name that is not text.
@@ -98,6 +113,8 @@ class Link:
     hypothesis: bool = False
     tau: tuple[float, float] = synaptic.EPSG_TAU
     e_rev: float = 0.0
+    u: float | None = None
+    recovery_ms: float | None = None
 
     def __post_init__(self) -> None:
         """Checks the fields; keeps the numbers as floats and an int."""
@@ -127,6 +144,17 @@ class Link:
         object.__setattr__(self, "site", site)
         object.__setattr__(self, "tau", (rise, decay))
         object.__setattr__(self, "e_rev", float(e_rev))
+        u, recovery_ms = self.u, self.recovery_ms
+        if (u is None) != (recovery_ms is None):
+            raise ValueError(
+                "a Link that tires needs both u and recovery_ms, or neither, "
+                f"got u={u!r}, recovery_ms={recovery_ms!r}"
+            )
+        if u is not None:
+            # the one place that knows the rule also checks its numbers
+            trains.depressing_events((), strength, u, recovery_ms)
+            object.__setattr__(self, "u", float(u))
+            object.__setattr__(self, "recovery_ms", float(recovery_ms))
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -158,6 +186,8 @@ def _link_events(
 
     Link after link in the order given, spike after spike. An event that
     would start at t_end or later is left out: the run is over by then.
+    A link with u and recovery_ms tires by itself, from rested, in the
+    order in which its spikes arrive (trains.depressing_events).
 
     Args:
         links: The links into one cell.
@@ -171,6 +201,13 @@ def _link_events(
     for link in links:
         delay, strength, site = link.delay, link.strength, link.site
         tau, e_rev = link.tau, link.e_rev
+        if link.u is not None:
+            arrive = [t + delay for t in spikes[link.source].times_ms]
+            tired = trains.depressing_events(
+                arrive, strength, link.u, link.recovery_ms, site, tau, e_rev
+            )
+            out += [e for e in tired if _checks.starts_in_run(e.t, t_end)]
+            continue
         for spike in spikes[link.source].times_ms:
             if _checks.starts_in_run(spike + delay, t_end):
                 out.append(
