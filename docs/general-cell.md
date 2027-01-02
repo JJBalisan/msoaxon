@@ -329,7 +329,7 @@ What is refused, each with a message that says why:
   cell has one form.
 - A loop of links, two links between one pair, and a compartment that
   the links do not join to the first. The links make a tree.
-- A compartment with no leak and no channel: it has no rest.
+- A compartment with no leak and no channel: it has no rest of its own.
 - `input_scaling="area"`: such a cell has no area to scale by.
 - A function that reads the parts of a `Multi`'s axon, as for every
   `Cell`.

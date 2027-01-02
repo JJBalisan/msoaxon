@@ -470,7 +470,7 @@ def _whole(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
     for k in np.flatnonzero(~has):
         raise ValueError(
             f"compartment {k + 1} has no leak and no channel, so it has no "
-            "rest: give it a g_leak_ns above 0, or a channel"
+            "rest of its own: give it a g_leak_ns above 0, or a channel"
         )
     return data, files
 
@@ -809,12 +809,19 @@ class Cell:
                 name and the line; for a length or a diameter out of
                 Cell's bounds, with the file's name and the point;
                 and as Cell.
-            TypeError: For `sections`, for a path that is no str and
-                no path of text, and as Cell.
+            TypeError: For `sections`, `compartments` or `links`, for
+                a path that is no str and no path of text, and as
+                Cell.
             OSError: For a file that cannot be read.
         """
         if "sections" in values:
             raise TypeError("from_swc() takes no sections: the file gives them")
+        for name in ("compartments", "links"):
+            if name in values:
+                raise TypeError(
+                    f"from_swc() takes no {name}: the file's cell is of "
+                    "sections"
+                )
         made = _swc.sections(
             path,
             cut=cut,

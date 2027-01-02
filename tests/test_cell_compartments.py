@@ -339,6 +339,25 @@ def test_the_scaling_by_area_is_refused_since_it_has_no_area():
     quiet(lambda: msoaxon.run(made.small(), *run, input_scaling="area"))
 
 
+@pytest.mark.parametrize("value", ["bogus", 123, True])
+def test_a_scaling_that_is_none_is_refused_as_for_sections(value):
+    # not as a scaling by area, which it is not (review d622)
+    said = []
+    for one in (cell(), made.small()):
+        with pytest.raises(ValueError) as caught:
+            msoaxon.run(one, "step", 5.0, 10.0, 20.0, 1.0, input_scaling=value)
+        said.append(str(caught.value))
+    assert said[0] == said[1]
+    assert said[0].startswith("input_scaling must be 'area'")
+
+
+@pytest.mark.parametrize("name", ["compartments", "links"])
+def test_a_shape_from_a_file_takes_no_field_of_this_form(name, tmp_path):
+    missing = tmp_path / "none.swc"  # refused before the file is read
+    with pytest.raises(TypeError, match=f"from_swc.. takes no {name}"):
+        msoaxon.Cell.from_swc(missing, v0=-65.0, **{name: TWO[name]})
+
+
 def test_a_function_that_needs_a_shape_refuses_it():
     with pytest.raises(TypeError, match="needs a Multi: a Cell has no Morph"):
         initiation.initiation_fractions(cell())
@@ -512,8 +531,8 @@ REFUSED = {
             "channels": [{"channel": "klt", "g": [5.0, 0.0]}],
         },
         ValueError,
-        "compartment 2 has no leak and no channel, so it has no rest: give "
-        "it a g_leak_ns above 0, or a channel",
+        "compartment 2 has no leak and no channel, so it has no rest of its "
+        "own: give it a g_leak_ns above 0, or a channel",
     ),
     "no such node": (
         {"node": 3},

@@ -334,13 +334,13 @@ def run_cell(
     plain = cell.kind == CELL
     if plain and _common.given_scaling(input_scaling) is None:
         input_scaling = _common.UNSCALED  # a Cell's own: the input as given
-    if not cell.shaped and input_scaling != _common.UNSCALED:
+    whole = _common.whole_input(input_scaling)
+    if not (cell.shaped or whole):
         raise ValueError(
             f"{_common.INPUT_SCALING}={input_scaling!r} scales an input by "
             "the area of its compartment: a cell of compartments has no "
             "area. Leave it out: the input goes whole where input_node says"
         )
-    whole = _common.whole_input(input_scaling)
     if input_node2 is not None:
         input_node2 = _checks.whole("input_node2", input_node2)
     if (stim == "EPSGbilateral") != (input_node2 is not None) or not (
