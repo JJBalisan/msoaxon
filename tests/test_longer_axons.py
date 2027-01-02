@@ -210,3 +210,22 @@ def test_the_start_of_a_spike_is_read_with_a_near_reference():
     t, x = msoaxon.run(Multi(node=3, morph=BRANCHED), *STEP)
     spikes = initiation.spike_sites(t, x, BRANCHED, reference=45)
     assert [BRANCHED.labels[s.compartment - 1] for s in spikes] == ["AIS"]
+
+
+def test_the_branch_is_read_with_its_label_and_its_end_as_reference():
+    # docs/geometry.md: the sites are then on two branches, and those in
+    # line with the reference are read (#640). The spike takes 0.81 ms
+    # from the AIS to the branch's end, so the lead of 1.0 ms has 0.19 ms
+    # to spare; with the default 0.6 ms node 11 is named.
+    t, x = msoaxon.run(Multi(node=3, morph=BRANCHED), *STEP)
+    names = ("AIS", "node", "branch node")
+    end = BRANCHED.n
+    spikes = initiation.spike_sites(
+        t, x, BRANCHED, labels=names, reference=end, lead=1.0
+    )
+    assert [BRANCHED.labels[s.compartment - 1] for s in spikes] == ["AIS"]
+    assert 0.7 < spikes[0].times[end - 1] - spikes[0].time < 0.9
+    with pytest.raises(ValueError, match="give spike_sites a `reference`"):
+        initiation.spike_sites(t, x, BRANCHED, labels=names)
+    with pytest.raises(ValueError, match="reference 43 is before a fork"):
+        initiation.spike_sites(t, x, BRANCHED, labels=names, reference=43)

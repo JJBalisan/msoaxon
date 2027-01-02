@@ -46,12 +46,23 @@ the AIS, 5 node 1, 7 node 2 (Morphology.labels names them).
 The order along the axon (#666). "Most distal", "node 1" and "the next
 compartment down the axon" go by the cell's connections, counted from the
 soma outwards, and not by the compartments' numbers: a chain numbered from
-its far end is read as the same chain numbered from the soma. The
-compartments that take part must then be on one path from the soma. Sites
-on more than one branch are refused: the order of two branches is not
-defined here. Give the compartments of a side branch labels of their own
-(labels not in SITE_LABELS), and the main path is read alone. A morphology
+its far end is read as the same chain numbered from the soma. A morphology
 of a class of your own is read in the order of its numbers, as before.
+
+An axon with side branches (#640). A spike is read along one path. Where
+the sites are on more than one branch, spike_sites reads those in line
+with its `reference`: the sites on the way from the soma to the reference
+(its chain of parents), and those beyond it. The sites of the other
+branches are left out of the reading: none of them is named as the start,
+though each Spike still holds their times. So give the `reference`, the
+last node of the branch to read; with none, such a cell is refused, as
+there is no one most distal node. A reference before the fork is refused
+too, and so is a label of `labels` that no compartment in line with the
+reference has. site_fractions numbers a node along its own way from the
+soma: the second node on each branch is a "node 2". initiation_fractions
+has no reference to give and refuses such a cell: give the compartments of
+the other branches labels of their own (labels not in SITE_LABELS), and
+the main path is read alone.
 
 `lead` must cover the conduction time from the start site to the reference
 node. LEAD was tuned to the default axon, where the AIS leads the last node
@@ -237,50 +248,163 @@ def _towards_soma(morph: multi.Morphology) -> tuple[list[int], list[int]]:
     return up, depth
 
 
-def _along(morph: multi.Morphology, labels: Sequence[str]) -> np.ndarray:
-    """Returns _sites in their order along the axon, soma end first (#666).
+def _by_numbers(morph: multi.Morphology, sites: np.ndarray) -> bool:
+    """Returns whether `sites` are read in the order of their numbers.
 
-    The order is that of the cell's connections (parent, child): how many
-    compartments lie between a site and the soma. For a chain numbered
-    from the soma, and for with_axon() and with_dendrites(), that is the
-    order of the numbers. A morphology of a class of the caller's is not
-    asked for its connections: its order is that of its numbers, as in
-    1.x.
+    True for a morphology of a class of the caller's, which is not asked
+    for its connections (as in 1.x), for a chain numbered from the soma
+    (its edges are 0-1-2-...) and for fewer than two sites.
+    """
+    if type(morph) is not multi.Morphology or len(sites) < 2:
+        return True
+    return morph.chain is True
+
+
+def _way(c: int, up: list[int], depth: list[int]) -> set[int]:
+    """Returns the chain of parents from compartment c to the soma."""
+    way = set()
+    while c >= 0 and depth[c] >= 0:
+        way.add(c)
+        c = up[c]
+    return way
+
+
+def _stray(
+    sites: np.ndarray, up: list[int], depth: list[int]
+) -> tuple[int, int] | None:
+    """Returns a site off the way to the last one, with that one, or None.
+
+    `sites` sorted by depth. None says that they are on one path from the
+    soma.
+    """
+    last = int(sites[-1])
+    way = _way(last, up, depth)
+    for c in sites:
+        if int(c) not in way:
+            return int(c), last
+    return None
+
+
+def _along(
+    morph: multi.Morphology,
+    labels: Sequence[str],
+    reference: int | None = None,
+) -> np.ndarray:
+    """Returns the sites that are read, in their order along the axon.
+
+    This is the one rule of the order (#666, #640); _rank numbers the
+    nodes by the same connections. The order is that of the cell's
+    connections (parent, child), soma end first: how many compartments
+    lie between a site and the soma. For a chain numbered from the soma,
+    and for with_axon() and with_dendrites(), that is the order of the
+    numbers (_by_numbers).
+
+    Sites on one path from the soma are all read, whatever the reference:
+    so every cell without a side branch is read as before. Where the
+    sites are on more than one branch, those in line with the reference
+    are read: the ones on the chain of parents from the reference to the
+    soma, and the ones beyond the reference. The sites of the other
+    branches are left out.
+
+    Args:
+        morph: The morphology.
+        labels: The labels of the sites (_sites).
+        reference: The 0-indexed compartment that spikes are found on;
+            None if the caller has none to give. Read only where the
+            sites are on more than one branch.
 
     Raises:
-        ValueError: If the sites are not on one path from the soma: on
-            more than one branch, or not joined to the soma at all.
-            Where the connections are asked (a Morphology itself that
-            is no chain numbered from the soma), also if the cell has
-            not one label for each compartment (_check_labels).
+        ValueError: Where the sites are on more than one branch, or not
+            all joined to the soma: if there is no reference, or it is
+            no compartment of the cell, or it is before a fork (the
+            sites beyond it are on more than one branch), or none of the
+            compartments of one of the labels is in line with it. Where
+            the connections are asked, also if the cell has not one
+            label for each compartment (_check_labels).
     """
     sites = _sites(morph, labels)
-    if type(morph) is not multi.Morphology or len(sites) < 2:
-        return sites
-    if morph.chain is True:  # the edges are 0-1-2-...: the numbers' order
+    if _by_numbers(morph, sites):
         return sites
     # a label too many would be no compartment of the cell
     _check_labels(len(morph.labels), morph.n)
     up, depth = _towards_soma(morph)
     sites = sites[np.argsort([depth[c] for c in sites], kind="stable")]
-    last = int(sites[-1])
-    path, c = set(), last
-    while c >= 0 and depth[c] >= 0:
-        path.add(c)
-        c = up[c]
-    for c in sites:
-        if int(c) not in path:
-            names = " or ".join(f'"{name}"' for name in labels)
+    stray = _stray(sites, up, depth)
+    if stray is None:
+        return sites
+    names = " or ".join(f'"{name}"' for name in labels)
+    branches = (
+        f"the compartments labelled {names} are on more than one branch "
+        "(compartment {} is not on the way from the soma to compartment {})"
+    )
+    if reference is None:
+        raise ValueError(
+            "the order along the axon is not defined: "
+            f"{branches.format(stray[0] + 1, stray[1] + 1)}. A spike is "
+            "read along one path: give spike_sites a `reference`, the end "
+            "of the branch to read, or give the compartments of the other "
+            'branches labels of their own, such as "branch node"'
+        )
+    n = len(up)
+    if not 0 <= reference < n:
+        raise ValueError(f"reference must be 1..{n}, got {reference + 1}")
+    in_line = _way(reference, up, depth)  # up to the soma, and beyond
+    beyond = {reference} & in_line
+    for c in np.argsort(depth, kind="stable").tolist():
+        if up[c] in beyond:
+            beyond.add(c)
+    read = [int(c) for c in sites if int(c) in in_line | beyond]
+    for name in labels:
+        own = _sites(morph, (name,))
+        if len(own) and not set(own.tolist()) & set(read):
             raise ValueError(
-                "the order along the axon is not defined: the compartments "
-                f"labelled {names} are on more than one branch (compartment "
-                f"{int(c) + 1} is not on the way from the soma to "
-                f"compartment {last + 1}). Where a spike starts and how it "
-                "travels is read along one path: give the compartments of "
-                "the other branches labels of their own, such as "
-                '"branch node"'
+                f'no compartment labelled "{name}" is on the way from the '
+                f"soma to reference {reference + 1}, or beyond it "
+                f"(compartment {int(own[0]) + 1} is on another branch). To "
+                "read it, give a `reference` at it or beyond it"
             )
-    return sites
+    read = np.array(read, dtype=sites.dtype)
+    stray = _stray(read, up, depth)
+    if stray is not None:
+        raise ValueError(
+            f"reference {reference + 1} is before a fork of the axon: "
+            f"beyond it, {branches.format(stray[0] + 1, stray[1] + 1)}. "
+            "Give a `reference` beyond the fork, at the end of the branch "
+            "to read"
+        )
+    return read
+
+
+def _rank(morph: multi.Morphology, labels: Sequence[str]) -> dict[int, int]:
+    """Returns the number of each compartment with one of `labels`.
+
+    The number counts such compartments along the compartment's own way
+    from the soma, itself included: 1 for the first one. On an axon with
+    side branches, two compartments on two branches may so have the same
+    number. Keys 0-indexed. The order is _along's: that of the numbers
+    where _by_numbers says so, else that of the connections.
+
+    Raises:
+        ValueError: Where the connections are asked: if the cell has not
+            one label for each compartment (_check_labels), or one of
+            the compartments is not joined to the soma.
+    """
+    own = _sites(morph, labels).tolist()
+    if _by_numbers(morph, _sites(morph, SITE_LABELS)):
+        return {c: number for number, c in enumerate(own, start=1)}
+    _check_labels(len(morph.labels), morph.n)
+    up, depth = _towards_soma(morph)
+    counted, rank = set(own), {}
+    for c in np.argsort(depth, kind="stable").tolist():
+        if depth[c] >= 0:
+            rank[c] = rank.get(up[c], 0) + (c in counted)
+    for c in own:
+        if c not in rank:
+            raise ValueError(
+                f"compartment {c + 1} is not joined to the soma: its place "
+                "along the axon is not defined"
+            )
+    return {c: rank[c] for c in own}
 
 
 def _around(sites: np.ndarray, at: int) -> tuple[np.ndarray, np.ndarray]:
@@ -403,13 +527,15 @@ def spike_sites(
         reference: The 1-indexed node spikes are detected on; None is the
             most distal compartment whose label is in `labels`: the last
             one along the axon by the cell's connections, whatever its
-            number.
+            number. On an axon with side branches it also says which
+            path is read: the sites on the way from the soma to it, and
+            those beyond it. Sites on other branches are left out.
         rise: A spike is the reference rising this far above its resting
             level, its first sample [mV].
         labels: The labels of the compartments eligible as the site. The
-            soma never is: a site must rise faster than it. These
-            compartments must be on one path from the soma; of two that
+            soma never is: a site must rise faster than it. Of two that
             rise at the same time, the one nearer the soma is the site.
+            Where they are on more than one branch, see `reference`.
         lead: How long before the reference's steepest rise [ms] a
             compartment's steepest rise is sought. It must cover the
             conduction time from the start site to the reference: a rise
@@ -426,9 +552,11 @@ def spike_sites(
         One Spike per spike, in time order; empty if there is none.
 
     Raises:
-        ValueError: If no compartment has a label in `labels`, or those
-            that have one are on more than one branch of the axon (give
-            the other branches labels of their own), or
+        ValueError: If no compartment has a label in `labels`. Where
+            those that have one are on more than one branch of the axon:
+            if `reference` is None, or is before the fork, or one of the
+            `labels` has no compartment in line with it (module
+            docstring). If
             `reference` is out of range or not a whole number, rise is
             nan, lead is nan, negative or too large for a float, t is
             empty or falls anywhere, or
@@ -450,7 +578,9 @@ def spike_sites(
     lead = _lead(lead)
     if reference is not None:
         reference = _checks.whole("reference", reference)
-    eligible = _along(morph, labels)
+    eligible = _along(
+        morph, labels, None if reference is None else reference - 1
+    )
     if len(eligible) == 0:
         raise ValueError(f"no compartment is labelled any of {tuple(labels)}")
     ref = int(eligible[-1]) if reference is None else reference - 1
@@ -477,14 +607,13 @@ def spike_sites(
 def _groups(morph: multi.Morphology) -> Callable[[int], str]:
     """Returns the function from a 1-indexed compartment to its group."""
     ais = set(_sites(morph, ("AIS",)) + 1)
-    nodes = _sites(morph, ("node",)) + 1
-    if type(morph) is multi.Morphology:
-        # all sites, as spike_sites asks them: on one path, soma end
-        # first. One of a class of the caller's is read as in 1.x
-        sites = _along(morph, SITE_LABELS) + 1
-        nodes = sites[np.isin(sites, nodes)]  # node 1 is the first
-    # a morphology may have one compartment of that label, or none
-    where = dict(zip(nodes.tolist(), ("node 1", "node 2"), strict=False))
+    # node 1 is the first node on a compartment's way from the soma. A
+    # morphology may have one compartment of that label, or none
+    where = {
+        c + 1: f"node {number}"
+        for c, number in _rank(morph, ("node",)).items()
+        if number <= 2
+    }
     where.update(dict.fromkeys((int(c) for c in ais), "AIS"))
     return lambda compartment: where.get(compartment, "other")
 
@@ -497,7 +626,9 @@ def site_fractions(
     Node 1 is the first compartment labelled "node" along the axon, node 2
     the second; the share of one that morph does not have is 0. "Along
     the axon" is from the soma outwards by the cell's connections, not by
-    the numbers (#666).
+    the numbers (#666). On an axon with side branches a node is numbered
+    along its own way from the soma, so each branch may have a node 2,
+    or a node 1 (#640).
 
     A Spike holds one time for each compartment of its run. So spikes of
     a run of a cell with another number of compartments are refused
@@ -514,10 +645,9 @@ def site_fractions(
 
     Raises:
         ValueError: If a Spike's `times` are not one for each compartment
-            of morph, or the compartments labelled "AIS" or "node" are on
-            more than one branch of the axon (as spike_sites), or a
-            morph whose connections are asked has not one label for
-            each compartment.
+            of morph, or a morph whose connections are asked has not
+            one label for each compartment, or has a node that is not
+            joined to the soma.
     """
     _checks.check_environment()
     morph = multi._read_once(multi._given("morph", morph) or multi.LUMPED)
@@ -930,7 +1060,8 @@ def initiation_fractions(
         ValueError: If cell.node is out of range, or lead is nan,
             negative or too large for a float, or the cell's compartments
             labelled "AIS" or "node" are on more than one branch of the
-            axon (spike_sites).
+            axon: there is no reference here to say which to read
+            (module docstring).
     """
     model, v0, node, kw = models._enter(
         cell,
