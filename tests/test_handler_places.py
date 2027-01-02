@@ -812,9 +812,9 @@ TOURS |= {
     # _cell._dense, which names the entry that a rule is in
     "a cell of sections": _cell_tour,
     "a cell from an SWC file": _swc_tour,
-    # comparison.compare, which keeps an error as a row's reason
-    "a table of models": lambda: msoaxon.compare(
-        {"two": TWO}, msoaxon.comparison.Protocol(spike_rules=("paper",))
+    # comparison._rows, which keeps an error as a row's reason
+    "a table of models": lambda: msoaxon.Compare({"two": TWO}).run(
+        msoaxon.comparison.Protocol(spike_rules=("paper",))
     ),
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
