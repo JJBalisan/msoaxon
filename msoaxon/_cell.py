@@ -5,6 +5,10 @@ checks, and turns it into what _general.General takes (built()); the
 kind that runs it is in _general_cell. The words and units are NEURON's
 where the quantity is the same: L and diam [um], nseg, Ra [Ohm cm], cm
 [uF/cm^2], g_pas and gbar [S/cm^2], e_pas, ena and ek [mV], celsius.
+
+A cell has a second form, with no shape: whole compartments, each with
+its capacitance [pF] and leak [nS], and the links between them [nS]
+(_whole). It is the same data for _general, with an area of 1 um^2.
 """
 
 import copy
@@ -30,6 +34,15 @@ from msoaxon import (
 )
 
 _SECTION = frozenset(_cable._SECTION[0] + _cable._SECTION[1])
+# a cell of whole compartments: each one's fields, a link's, and what is
+# only a cell of sections'
+_COMPARTMENT = ("cap_pf", "g_leak_ns", "e_leak_mv")
+_LINK = ("from", "to", "g_ns")
+_OF_SECTIONS = ("sections", "Ra", "cm", "g_pas", "e_pas")
+# A whole compartment is run with this area [um^2]: a capacitance in pF
+# and a conductance in nS are then the numbers per um^2 that _general
+# takes, with no rounding. Nothing that comes out depends on it.
+_WHOLE_UM2 = 1.0
 _PLACED = frozenset(("channel", "version", "gbar", "g", "role"))
 _S_CM2 = 10.0  # 1 S/cm^2 in nS/um^2
 _KEPT = (int, float, str)  # what a cell keeps as it is
@@ -166,6 +179,8 @@ def _placed(
 ) -> tuple[_channel_file.Channel, dict[str, Any]]:
     """Returns one entry of `channels` as its file and _general's entry."""
     where = f"channel {i + 1}"
+    if "distance" not in parts:  # whole compartments: no area, no place
+        _whole_g(where, entry, len(sa))
     if "channel" not in entry:
         raise ValueError(f"{where}: channel is missing")
     file = _file(where, entry["channel"])
@@ -221,6 +236,25 @@ def _placed(
     return file, out
 
 
+def _whole_g(where: str, entry: dict[str, Any], n: int) -> None:
+    """Raises unless a channel of whole compartments has a g for each."""
+    if "gbar" in entry:
+        raise ValueError(
+            f"{where}: gbar is a density, and a whole compartment has no "
+            "area. Give g, the conductance of each compartment [nS]"
+        )
+    if "role" in entry:
+        raise ValueError(
+            f"{where}: role is of a section: a whole compartment has none"
+        )
+    g = entry.get("g")
+    if not isinstance(g, tuple) or _is_rule(g) or len(g) != n:
+        raise ValueError(
+            f"{where}: g must be a list of one number for each compartment, "
+            f"{n}, each in nS and 0 where the channel is not; got {g!r}"
+        )
+
+
 def _above_zero(name: str, value: Any, n: int) -> np.ndarray:
     """Returns Ra or cm of each compartment, in a Cell's own words."""
     given = list(value) if isinstance(value, tuple) else value
@@ -270,7 +304,9 @@ def built(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
 HELD_MV_MS = 1e-9  # a held voltage moves less than this at v0 [mV/ms]
 
 
-def _hold(data: dict[str, Any], files: dict[str, Any], v0: float) -> None:
+def _hold(
+    data: dict[str, Any], files: dict[str, Any], v0: float, leak: str
+) -> None:
     """Gives each compartment the leak reversal that holds it at v0.
 
     A constant current into a compartment is a moved leak reversal:
@@ -278,6 +314,8 @@ def _hold(data: dict[str, Any], files: dict[str, Any], v0: float) -> None:
     stops the voltage at v0, every gate settled there. It is worked out
     with the leak at v0, where the leak passes nothing: the reversal is
     the one that adding to e_pas gives, without e_pas and its rounding.
+
+    `leak` is the cell's name for a leak: g_pas, or g_leak_ns.
 
     Raises:
         ValueError: If a compartment then still moves at v0: its leak
@@ -296,7 +334,7 @@ def _hold(data: dict[str, Any], files: dict[str, Any], v0: float) -> None:
         raise ValueError(
             f'hold="offset" cannot hold compartment {k + 1} at v0 = {v0} mV: '
             "its leak is too small to pass the current that this takes. "
-            "Give the compartment a larger g_pas, or leave hold out"
+            f"Give the compartment a larger {leak}, or leave hold out"
         )
 
 
@@ -306,15 +344,185 @@ def _moves(data: dict[str, Any], files: dict[str, Any]) -> np.ndarray:
     return still(0.0, still.rest())[: len(data["cap"])]
 
 
-@functools.lru_cache(maxsize=64)
-def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-    """built() for a cell and the types of its values: the cache's key."""
+def _one(where: str, entry: dict[str, Any], key: str) -> float:
+    """Returns one finite number of an entry, which must have it."""
+    if key not in entry:
+        raise ValueError(f"{where}: {key} is missing")
+    return _general._finite(f"{where}: {key}", entry[key])
+
+
+def _link(where: str, link: dict[str, Any], n: int) -> tuple[int, int, float]:
+    """Returns a link's two compartments, from 0, and conductance [nS]."""
+    ends = []
+    for key in _LINK[:2]:
+        if key not in link:
+            raise ValueError(f"{where}: {key} is missing")
+        end = _checks.whole(f"{where}: {key}", link[key])
+        if not 1 <= end <= n:
+            raise ValueError(
+                f"{where}: {key} must be a compartment of the cell, 1 to "
+                f"{n}, got {end}"
+            )
+        ends.append(end - 1)
+    g = _one(where, link, "g_ns")
+    if not g > 0.0:
+        raise ValueError(f"{where}: g_ns must be above 0, got {g}")
+    if ends[0] == ends[1]:
+        raise ValueError(
+            f"{where}: from and to are both compartment {ends[0] + 1}: a "
+            "link is between two compartments"
+        )
+    return ends[0], ends[1], g
+
+
+def _linked(cell: "Cell", n: int) -> dict[str, np.ndarray]:
+    """Returns the links of a cell of compartments as the edges of a tree.
+
+    Compartment 1 is the root, and each edge is named by the end that is
+    farther from it, in rising order: neither the direction nor the order
+    in which the links were written changes what is run.
+
+    Raises:
+        ValueError: For a link that is not as Cell describes, a pair that
+            is linked twice, a loop, and a compartment that no link
+            joins to the first.
+    """
+    pairs: dict[frozenset[int], int] = {}
+    group = list(range(n))  # of each compartment: one that it is joined to
+    near: list[list[tuple[int, float]]] = [[] for _ in range(n)]
+
+    def first(k: int) -> int:
+        while group[k] != k:
+            group[k] = k = group[group[k]]
+        return k
+
+    for i, given in enumerate(cell.links):
+        where = f"link {i + 1}"
+        a, b, g = _link(where, dict(given), n)
+        if pairs.setdefault(frozenset((a, b)), i) != i:
+            raise ValueError(
+                f"{where}: compartments {min(a, b) + 1} and {max(a, b) + 1} "
+                f"are linked already, by link {pairs[frozenset((a, b))] + 1}"
+                ". Add the two conductances up"
+            )
+        if first(a) == first(b):
+            raise ValueError(
+                f"{where} closes a loop: compartments {a + 1} and {b + 1} "
+                "are joined already through the other links. A cell of "
+                "compartments is a tree: a loop is not taken"
+            )
+        group[first(a)] = first(b)
+        near[a].append((b, g))
+        near[b].append((a, g))
+    parent, g_ax = np.full(n, -1), np.zeros(n)
+    reached, walk = {0}, [0]
+    for k in walk:  # from compartment 1 outwards
+        for other, g in near[k]:
+            if other not in reached:
+                reached.add(other)
+                walk.append(other)
+                parent[other], g_ax[other] = k, g
+    for k in range(n):
+        if k not in reached:
+            raise ValueError(
+                f"compartment {k + 1} cannot be reached from compartment 1 "
+                "through the links: a cell is one piece"
+            )
+    return {
+        "parent": parent[1:],
+        "child": np.arange(1, n),
+        "g_ax": g_ax[1:] * 1e-9,  # [S]
+    }
+
+
+def _whole(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
+    """built() for a cell of whole compartments."""
+    n = len(cell.compartments)
+    if not 1 <= n <= _general.MAX_COMPARTMENTS:
+        raise ValueError(
+            "compartments must be a list of 1 to "
+            f"{_general.MAX_COMPARTMENTS} dicts, got {n}"
+        )
+    rows = np.empty((n, 3))
+    for k, pairs in enumerate(cell.compartments):
+        where = f"compartment {k + 1}"
+        rows[k] = [_one(where, dict(pairs), key) for key in _COMPARTMENT]
+        cap, leak, _ = rows[k]
+        if not cap > 0.0:
+            raise ValueError(f"{where}: cap_pf must be above 0, got {cap}")
+        if leak < 0.0:
+            raise ValueError(
+                f"{where}: g_leak_ns must be 0 or above, got {leak}"
+            )
+    sa = np.full(n, _WHOLE_UM2)
+    data = {
+        "cap": rows[:, 0] / sa,
+        "sa": sa,
+        "g_lk": rows[:, 1] / sa,
+        "vlk": rows[:, 2].copy(),
+        **_linked(cell, n),
+    }
+    parts = {"L": sa, "roles": (None,) * n}
+    files = _channels(cell, data, parts, "add the conductances up")
+    has = data["g_lk"] > 0.0
+    for entry in data["channels"]:
+        has[list(entry["density"])] = True
+    for k in np.flatnonzero(~has):
+        raise ValueError(
+            f"compartment {k + 1} has no leak and no channel, so it has no "
+            "rest of its own: give it a g_leak_ns above 0, or a channel"
+        )
+    return data, files
+
+
+def _channels(
+    cell: "Cell", data: dict[str, Any], parts: dict[str, Any], advice: str
+) -> dict[str, Any]:
+    """Adds a cell's channels, start and reversals to `data`; its files."""
+    n = len(data["sa"])
+    if not 1 <= cell.node <= n:
+        raise ValueError(
+            f"node must be a compartment of the cell, 1 to {n}, got {cell.node}"
+        )
+    if len(cell.channels) > _general.MAX_CHANNELS:
+        raise ValueError(
+            f"channels must be a list of at most {_general.MAX_CHANNELS} "
+            f"dicts, got {len(cell.channels)}"
+        )
+    files: dict[str, Any] = {}
+    channels = []
+    places: dict[str, dict[int, int]] = {}  # of a channel: who has it where
+    reversals = {"na": cell.ena, "k": cell.ek}
+    for i, pairs in enumerate(cell.channels):
+        file, entry = _placed(i, dict(pairs), parts, data["sa"], reversals)
+        if files.setdefault(file.name, file) != file:
+            raise ValueError(
+                f"channel {i + 1}: another channel file of this cell is "
+                f"named {file.name!r} too, and is not the same file"
+            )
+        here = places.setdefault(file.name, {})
+        for k in entry["density"]:
+            if here.setdefault(k, i) != i:
+                raise ValueError(
+                    f"channel {i + 1}: the channel {file.name} is in "
+                    f"compartment {k + 1} already, by channel {here[k] + 1}"
+                    f". Give one entry per place: {advice}"
+                )
+        channels.append(entry)
+    data.update(channels=channels, rest_mv=cell.v0, temperature_c=cell.celsius)
+    for ion, value in reversals.items():
+        if value is not None:
+            data[f"e_{ion}_mv"] = value
+    return files
+
+
+def _shaped(cell: "Cell") -> tuple[dict[str, Any], dict[str, Any]]:
+    """built() for a cell of sections."""
     parts = _cable.split([dict(section) for section in cell.sections])
     n = len(parts["L"])
-    node = cell.node
-    if not 1 <= node <= n:
+    if not 1 <= cell.node <= n:  # before the passive numbers, as it was
         raise ValueError(
-            f"node must be a compartment of the cell, 1 to {n}, got {node}"
+            f"node must be a compartment of the cell, 1 to {n}, got {cell.node}"
         )
     leak = _dense("g_pas", cell.g_pas, parts)
     for k in np.flatnonzero(~(leak > 0.0)):
@@ -331,56 +539,68 @@ def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         made = _cable.cylinders(parts, **passive, gbar_lk=leak)
     finally:
         multi._words.reset(words)
-    if len(cell.channels) > _general.MAX_CHANNELS:
-        raise ValueError(
-            f"channels must be a list of at most {_general.MAX_CHANNELS} "
-            f"dicts, got {len(cell.channels)}"
-        )
     e_pas = list(cell.e_pas) if isinstance(cell.e_pas, tuple) else cell.e_pas
-    files: dict[str, Any] = {}
-    channels = []
-    places: dict[str, dict[int, int]] = {}  # of a channel: who has it where
-    reversals = {"na": cell.ena, "k": cell.ek}
-    for i, pairs in enumerate(cell.channels):
-        file, entry = _placed(i, dict(pairs), parts, made["sa"], reversals)
-        if files.setdefault(file.name, file) != file:
-            raise ValueError(
-                f"channel {i + 1}: another channel file of this cell is "
-                f"named {file.name!r} too, and is not the same file"
-            )
-        here = places.setdefault(file.name, {})
-        for k in entry["density"]:
-            if here.setdefault(k, i) != i:
-                raise ValueError(
-                    f"channel {i + 1}: the channel {file.name} is in "
-                    f"compartment {k + 1} already, by channel {here[k] + 1}"
-                    ". Give one entry per place: add the densities up, or "
-                    "give each entry its own role"
-                )
-        channels.append(entry)
     data = {
         "cap": made["cap"],
         "sa": made["sa"],
         "g_lk": made["g_lk"],
-        "vlk": _general._floats("e_pas", e_pas, n, "compartment", fill=True),
         "parent": np.array(parts["parents"], dtype=int) - 1,
         "child": np.arange(1, n),
         "g_ax": made["g_ax"],
-        "channels": channels,
-        "rest_mv": cell.v0,
-        "temperature_c": cell.celsius,
     }
-    for ion, value in reversals.items():
-        if value is not None:
-            data[f"e_{ion}_mv"] = value
+    advice = "add the densities up, or give each entry its own role"
+    files = _channels(cell, data, parts, advice)
+    data["vlk"] = _general._floats("e_pas", e_pas, n, "compartment", fill=True)
+    return data, files
+
+
+@functools.lru_cache(maxsize=64)
+def _built(cell: "Cell", _kinds: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """built() for a cell and the types of its values: the cache's key."""
+    whole = cell.compartments is not None
+    data, files = _whole(cell) if whole else _shaped(cell)
     _general._checked(data, files)
     if cell.hold == "offset":
-        _hold(data, files, cell.v0)
+        _hold(data, files, cell.v0, "g_leak_ns" if whole else "g_pas")
     return data, files
 
 
 built.cache_clear = _built.cache_clear  # type: ignore[attr-defined]
 built.cache_info = _built.cache_info  # type: ignore[attr-defined]
+
+
+def _one_form(cell: "Cell") -> None:
+    """Raises unless a cell is of sections or of compartments, not both."""
+    if cell.compartments is None:
+        if cell.sections is None:
+            raise ValueError(
+                "a Cell needs sections or compartments: sections with Ra, "
+                "cm, g_pas and e_pas, or compartments with links"
+            )
+        if cell.links is not None:
+            raise ValueError(
+                "links is of a cell of compartments: a cell of sections "
+                "has none"
+            )
+        for name in _OF_SECTIONS[1:]:
+            if getattr(cell, name) is None:
+                raise TypeError(
+                    "Cell.__init__() missing 1 required keyword-only "
+                    f"argument: {name!r}"
+                )
+        return
+    for name in _OF_SECTIONS:
+        if getattr(cell, name) is not None:
+            raise ValueError(
+                f"{name} was given beside compartments: a cell is of "
+                "sections (with Ra, cm, g_pas and e_pas) or of compartments "
+                "(with links), not of both"
+            )
+    if cell.links is None:
+        raise TypeError(
+            "a cell of compartments needs links: a list of dicts, which is "
+            "empty for a cell of one compartment"
+        )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -397,6 +617,11 @@ class Cell:
     by default 23.5 mV. No height fits every cell: for a cell of one
     compartment with small spikes it is not reliable, so give your own
     `criterion` there.
+
+    A cell with no shape is written as whole compartments: give
+    `compartments` and `links` in place of `sections`, Ra, cm, g_pas
+    and e_pas, and each channel its `g`. Nothing is cut and nothing is
+    per area. A cell has one form or the other.
 
     Every argument is a keyword. A cell is checked when it is made, and
     it keeps its own copy of what it was given: a dict as its sorted
@@ -464,6 +689,20 @@ class Cell:
             If that rest is unstable, the first run warns
             (msoaxon.UnstableRestWarning); a cell of more than 2000
             state variables, its compartments and gates, is not judged.
+        compartments: In place of sections: a list of dicts, one for
+            each compartment, the first where an input enters unless
+            the call says otherwise. cap_pf: its capacitance [pF],
+            above 0. g_leak_ns: its leak [nS], 0 or above. e_leak_mv:
+            the leak's reversal [mV]. A compartment with no leak needs
+            a channel. Each channel of such a cell has `g`, one number
+            for each compartment [nS], 0 where the channel is not; it
+            has no gbar and no role.
+        links: With compartments: a list of dicts, empty for a cell of
+            one compartment. from and to: the two compartments that
+            the link joins, counted from 1; which is which does not
+            matter. g_ns: the conductance between them [nS], above 0.
+            The links make a tree that reaches every compartment: a
+            loop is refused.
 
     Raises:
         ValueError: For a value that is not as described; the message
@@ -471,12 +710,12 @@ class Cell:
         TypeError: For a value of the wrong kind.
     """
 
-    sections: Any
-    Ra: float | Sequence[float]
-    cm: float | Sequence[float]
-    g_pas: Any
-    e_pas: float | Sequence[float]
-    v0: float
+    sections: Any = None
+    Ra: float | Sequence[float] | None = None
+    cm: float | Sequence[float] | None = None
+    g_pas: Any = None
+    e_pas: float | Sequence[float] | None = None
+    v0: float = dataclasses.field(kw_only=True)
     channels: Any = ()
     ena: float | None = None
     ek: float | None = None
@@ -484,15 +723,23 @@ class Cell:
     node: int = 1
     tol: float | None = None
     hold: str | None = None
+    compartments: Any = None
+    links: Any = None
 
     def __post_init__(self) -> None:
         """Keeps the values as the cell's own, and checks the cell."""
         _checks.plain_fields(self)
         put = functools.partial(object.__setattr__, self)
-        put("sections", _dicts("sections", self.sections, _SECTION))
+        _one_form(self)
+        if self.compartments is None:
+            put("sections", _dicts("sections", self.sections, _SECTION))
+            for name in ("Ra", "cm", "g_pas", "e_pas"):
+                put(name, _own(name, getattr(self, name)))
+        else:
+            keys = frozenset(_COMPARTMENT)
+            put("compartments", _dicts("compartments", self.compartments, keys))
+            put("links", _dicts("links", self.links, frozenset(_LINK)))
         put("channels", _dicts("channels", self.channels, _PLACED))
-        for name in ("Ra", "cm", "g_pas", "e_pas"):
-            put(name, _own(name, getattr(self, name)))
         put("node", _checks.whole("node", self.node, "Cell"))
         for name in ("v0", "celsius", "ena", "ek", "tol"):
             put(name, _number(getattr(self, name)))
@@ -562,12 +809,19 @@ class Cell:
                 name and the line; for a length or a diameter out of
                 Cell's bounds, with the file's name and the point;
                 and as Cell.
-            TypeError: For `sections`, for a path that is no str and
-                no path of text, and as Cell.
+            TypeError: For `sections`, `compartments` or `links`, for
+                a path that is no str and no path of text, and as
+                Cell.
             OSError: For a file that cannot be read.
         """
         if "sections" in values:
             raise TypeError("from_swc() takes no sections: the file gives them")
+        for name in ("compartments", "links"):
+            if name in values:
+                raise TypeError(
+                    f"from_swc() takes no {name}: the file's cell is of "
+                    "sections"
+                )
         made = _swc.sections(
             path,
             cut=cut,

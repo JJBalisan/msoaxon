@@ -107,7 +107,8 @@ class Population:
         Raises:
             ValueError: If a cell has no side or a side names no cell, a
                 fibre's source is there twice or is a cell's name, a
-                link's source is no fibre or its target no cell, a link's
+                link's source is no fibre or its target no cell, a link
+                tires (u and recovery_ms: not in a population yet), a link's
                 site is not a compartment of its target, or for a Multi
                 with node=1, which has no spike test.
             TypeError: For a cell that is no Multi, Two or msoaxon.Cell, a
@@ -133,6 +134,12 @@ class Population:
                 )
             self.fibres[fibre.source] = fibre
         for link in self.links:
+            if type(link) is chains.Link and link.u is not None:
+                raise ValueError(
+                    f"the link from {link.source!r} to {link.target!r} is a "
+                    "tiring link (u and recovery_ms). A population does not "
+                    "take one yet: only a chains.Chain does"
+                )
             if type(link) is not chains.Link or link.source in self.fibres:
                 continue  # the chain below refuses what is no Link
             if link.source in self.cells:

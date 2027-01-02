@@ -738,18 +738,17 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def read(raw: bytes, name: str) -> Channel:
-    """Checks the bytes of a channel file.
+def _decode(raw: bytes, name: str) -> Any:
+    """Returns what the bytes of a file of strict JSON hold.
+
+    Model cards are read so too. See load for what is refused.
 
     Args:
-        raw: The file's bytes (see load).
+        raw: The file's bytes.
         name: The file's name, for the messages.
 
-    Returns:
-        The channel.
-
     Raises:
-        ChannelFileError: If they are not such a file, or as parse.
+        ChannelFileError: If they are not such a file; the message names it.
     """
     try:
         if len(raw) > MAX_BYTES:
@@ -771,7 +770,23 @@ def read(raw: bytes, name: str) -> Channel:
     except ChannelFileError as error:
         _checks.let_handlers_pass()
         raise ChannelFileError(f"{name}{error}") from None
-    return parse(data, name)
+    return data
+
+
+def read(raw: bytes, name: str) -> Channel:
+    """Checks the bytes of a channel file.
+
+    Args:
+        raw: The file's bytes (see load).
+        name: The file's name, for the messages.
+
+    Returns:
+        The channel.
+
+    Raises:
+        ChannelFileError: If they are not such a file, or as parse.
+    """
+    return parse(_decode(raw, name), name)
 
 
 def load(path: str | os.PathLike[str]) -> Channel:

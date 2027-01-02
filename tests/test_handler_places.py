@@ -44,6 +44,7 @@ import pytest
 import msoaxon
 from msoaxon import (
     _bisect,
+    _card,
     _channel_file,
     _checks,
     _common,
@@ -701,6 +702,15 @@ def _channel_tour():
         _refused(lambda: _channel_file.load(path))
 
 
+def _card_tour():
+    """Reads a card that is no JSON, and one that is JSON and no card."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "card.json")
+        for text in ("{", "{}"):
+            path.write_text(text, encoding="utf-8")
+            _refused(lambda: _card.load(path))
+
+
 def _trains_tour():
     """Writes a file of spike times and reads it."""
     with tempfile.TemporaryDirectory() as folder:
@@ -785,6 +795,7 @@ TOURS |= {
     "halving in Python": _halving_tour,
     "parts": _parts_tour,
     "a channel file": _channel_tour,
+    "a model card": _card_tour,
     "a file of spike times": _trains_tour,
     # multi._doubles, which tree() and cylinders() read their numbers with
     "a tree of cylinders": lambda: multi.tree(
@@ -801,6 +812,10 @@ TOURS |= {
     # _cell._dense, which names the entry that a rule is in
     "a cell of sections": _cell_tour,
     "a cell from an SWC file": _swc_tour,
+    # comparison._rows, which keeps an error as a row's reason
+    "a table of models": lambda: msoaxon.Compare({"two": TWO}).run(
+        msoaxon.comparison.Protocol(spike_rules=("paper",))
+    ),
     "the name of a call": lambda: coincidence._call_of(
         "coincident_threshold",
         inspect.signature(coincidence.coincident_threshold),

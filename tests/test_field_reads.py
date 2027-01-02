@@ -148,6 +148,7 @@ IS_NONE = (
 OTHER = "no input object: a module, a NumPy function, a range, a result"
 
 READS = {
+    "_card.py::<module>": (OTHER, ["pathlib.Path(__file__).parent"]),
     "_checks.py::_safely_shown": (OTHER, ["value.start"]),
     "_checks.py::check_increasing": (OTHER, ["np.diff"]),
     "_common.py::<module>": (OTHER, ["synaptic.SynParams.t_end"]),
@@ -215,6 +216,14 @@ READS = {
     ),
     "_cell.py::_built": (
         CELL,
+        ["cell.v0"],
+    ),
+    "_cell.py::_shaped": (
+        CELL,
+        ["cell.node"],
+    ),
+    "_cell.py::_channels": (
+        CELL,
         ["cell.node", "cell.v0"],
     ),
     "_general_cell.py::_CellKind.resolve": (
@@ -229,6 +238,9 @@ READS = {
         OWN_SYN,
         ["s.events", "s.start", "syn.events"],
     ),
+    # compare's question "has it sodium": of what models._resolve made
+    "comparison.py::_dense": (BUNDLE, ["morph.g_na"]),
+    "comparison.py::_drives": (BUNDLE, ["kw['mem'].morph"]),
     "_fast.py::_build_two": (
         STIMULUS,
         ["s.VsynE", "s.diff", "s.epsg_tau", "s.events", "s.start", "s.t_end"],

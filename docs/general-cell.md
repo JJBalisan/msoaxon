@@ -277,6 +277,63 @@ diameters in um, for its near and its far half, which give the axial
 resistance of the file's cones. You can give `axial_diam` to a section
 of your own that tapers. It needs `nseg` 1 and is not for the soma.
 
+## A cell of whole compartments
+
+Some models have no shape. They are a few compartments, each with a
+capacitance and its conductances, and a conductance between them. Write
+such a cell with `compartments` and `links` in place of `sections`:
+
+```python
+import msoaxon
+from msoaxon import somatic
+
+cell = msoaxon.Cell(
+    compartments=[
+        {"cap_pf": 30.0, "g_leak_ns": 16.0, "e_leak_mv": -58.0},
+        {"cap_pf": 14.0, "g_leak_ns": 4.0, "e_leak_mv": -60.0},
+    ],
+    links=[{"from": 1, "to": 2, "g_ns": 56.0}],
+    channels=[
+        {"channel": "klt", "g": [200.0, 50.0]},
+        {"channel": "kht", "g": [0.0, 100.0]},
+        {"channel": "na", "version": "scott_2010", "g": [0.0, 3000.0]},
+    ],
+    ena=55.0,
+    ek=-106.0,
+    v0=-58.0,
+    node=2,
+    hold="offset",
+)
+t, x = msoaxon.run(cell, "step", 5.0, 10.0, 200.0, 20.0)
+print(x[:, 1].max())
+print(somatic.rheobase_current(cell))
+```
+
+Each compartment has exactly three numbers: `cap_pf`, its capacitance in
+pF, above 0; `g_leak_ns`, its leak in nS, 0 or above; and `e_leak_mv`,
+the leak's reversal in mV. A link joins two compartments, counted from
+1, with `g_ns` nS between them. Which end is `from` and which is `to`
+does not matter, and neither does the order of the links. A cell of one
+compartment has `links=[]`.
+
+A channel has `g`: one number for each compartment, in nS, and 0 where
+the channel is not. `gbar` and `role` are of sections and are refused
+here. The rest is as for sections: `ena`, `ek`, `celsius`, `v0`, `node`,
+`tol` and `hold`, the warning of a start that is no rest, and every
+place a `Cell` goes. Compartment 1 is where an input enters unless
+`input_node` names another, and the input goes whole into it.
+
+What is refused, each with a message that says why:
+
+- `sections`, `Ra`, `cm`, `g_pas` or `e_pas` beside `compartments`. A
+  cell has one form.
+- A loop of links, two links between one pair, and a compartment that
+  the links do not join to the first. The links make a tree.
+- A compartment with no leak and no channel: it has no rest of its own.
+- `input_scaling="area"`: such a cell has no area to scale by.
+- A function that reads the parts of a `Multi`'s axon, as for every
+  `Cell`.
+
 ## Limits
 
 What `Cell` does not check:

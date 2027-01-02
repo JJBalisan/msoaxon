@@ -25,6 +25,8 @@ MODULES = (
     "chains",
     "populations",
     "channels",
+    "cards",
+    "comparison",
 )
 
 # What a cell's or a search's settings are made with, in modules that are not
