@@ -57,12 +57,12 @@ branches are left out of the reading: none of them is named as the start,
 though each Spike still holds their times. So give the `reference`, the
 last node of the branch to read; with none, such a cell is refused, as
 there is no one most distal node. A reference before the fork is refused
-too, and so is a label of `labels` that no compartment in line with the
-reference has. site_fractions numbers a node along its own way from the
-soma: the second node on each branch is a "node 2". initiation_fractions
-has no reference to give and refuses such a cell: give the compartments of
-the other branches labels of their own (labels not in SITE_LABELS), and
-the main path is read alone.
+too, and so is a label of `labels` whose compartments are all off that
+line. site_fractions numbers a node along its own way from the soma, the
+nodes before the fork included: so two branches may each have a "node 2".
+initiation_fractions has no reference to give and refuses such a cell:
+give the compartments of the other branches labels of their own (labels
+not in SITE_LABELS), and the main path is read alone.
 
 `lead` must cover the conduction time from the start site to the reference
 node. LEAD was tuned to the default axon, where the AIS leads the last node
@@ -554,8 +554,8 @@ def spike_sites(
     Raises:
         ValueError: If no compartment has a label in `labels`. Where
             those that have one are on more than one branch of the axon:
-            if `reference` is None, or is before the fork, or one of the
-            `labels` has no compartment in line with it (module
+            if `reference` is None, or is before the fork, or the
+            compartments of one of the `labels` are all off its line (module
             docstring). If
             `reference` is out of range or not a whole number, rise is
             nan, lead is nan, negative or too large for a float, t is

@@ -649,11 +649,12 @@ Three cases are refused, with an error that says what to give:
 
 - No `reference`: a branched axon has no one last node.
 - A `reference` before the fork: the sites beyond it are on two branches.
-- A label of `labels` that no compartment on the read path has: give a
-  `reference` at such a compartment or beyond it.
+- A label of `labels` whose compartments are all on other branches: give a
+  `reference` at one of them or beyond it.
 
-`site_fractions` numbers a node along its own way from the soma, so the
-second node of each branch is a node 2. `initiation_fractions` takes no
+`site_fractions` numbers a node along its own way from the soma, and the
+nodes before the fork count: here the branch's first node is a node 21. Two
+branches may each have a node 2. `initiation_fractions` takes no
 `reference`: it refuses a cell whose `"AIS"` and `"node"` compartments are
 on two branches. Give the other branches labels of their own, as above, and
 it reads the main axon.

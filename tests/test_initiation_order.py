@@ -454,3 +454,31 @@ def test_a_node_has_its_number_along_its_own_way_from_the_soma():
         assert initiation.site_fractions(moved, morph) == msoaxon.Fractions(
             5, 0.2, 0.2, 0.4, 0.2
         )
+
+
+@pytest.mark.parametrize("order", [FORWARD, BACKWARD, MIXED])
+def test_of_two_sites_that_tie_on_a_branch_the_nearer_one_wins(order):
+    t, x, old = made_by_hand(order)
+    new = {o: number for number, o in old.items()}
+    x[:, new[2] - 1] = x[:, new[1] - 1]  # the two AIS compartments
+    morph = renumbered(order, branch=BRANCH)
+    side = initiation.spike_sites(t, x, morph, reference=new[46])
+    assert [old[s.compartment] for s in side] == [1]
+    assert side[0].times[new[1] - 1] == side[0].times[new[2] - 1]  # a tie
+
+
+def test_a_node_that_is_not_joined_to_the_soma_is_refused():
+    # no builder makes such a cell: the last edge is taken away by hand
+    built = multi.with_dendrites(n_seg=1)
+    morph = dataclasses.replace(
+        built,
+        parent=built.parent[:-1],
+        child=built.child[:-1],
+        g_ax=built.g_ax[:-1],
+        labels=(*built.labels[:-1], "node"),
+    )
+    spike = msoaxon.Spike(5, 1.0, np.zeros(47))
+    assert refusal(lambda: initiation.site_fractions([spike], morph)) == (
+        "compartment 47 is not joined to the soma: its place along the axon "
+        "is not defined"
+    )
