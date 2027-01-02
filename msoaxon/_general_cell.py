@@ -153,6 +153,7 @@ class _Held:
         self.size = general.compartments
         self.looked = False  # whether a run has looked for a drift
         self.held = False  # whether an offset holds it at its start
+        self.shaped = True  # whether its compartments have an area
         self.kind = KIND  # its kind's key in models._KINDS (_GeneralKind.of)
         # how its maker starts it at rest, for the warning of a drift
         self.advice = _GeneralKind.advice
@@ -333,6 +334,12 @@ def run_cell(
     plain = cell.kind == CELL
     if plain and _common.given_scaling(input_scaling) is None:
         input_scaling = _common.UNSCALED  # a Cell's own: the input as given
+    if not cell.shaped and input_scaling != _common.UNSCALED:
+        raise ValueError(
+            f"{_common.INPUT_SCALING}={input_scaling!r} scales an input by "
+            "the area of its compartment: a cell of compartments has no "
+            "area. Leave it out: the input goes whole where input_node says"
+        )
     whole = _common.whole_input(input_scaling)
     if input_node2 is not None:
         input_node2 = _checks.whole("input_node2", input_node2)
@@ -529,6 +536,7 @@ class _CellKind(_GeneralKind):
         resolved.kw["cell"].held = cell.hold == "offset"
         resolved.kw["cell"].advice = self.rest_advice(cell)
         resolved.kw["cell"].kind = CELL
+        resolved.kw["cell"].shaped = cell.compartments is None
         return resolved
 
 
