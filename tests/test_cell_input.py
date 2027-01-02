@@ -90,18 +90,31 @@ def test_an_input_into_the_soma_is_the_same_run_as_before(name):
 
 
 def test_the_protocols_that_inject_into_the_soma_give_the_same_numbers():
-    # as printed before this change, on fix/622-messages (60a78044)
+    # as printed before this change, on fix/622-messages (60a78044), on
+    # Windows. Other systems differ from the 15th digit on; an input by
+    # the other rule changes the first ones
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        assert somatic.rheobase_current(cell()) == 22.7923749602446
-        assert somatic.step_response(cell(), 300.0).peak == 23.500000000000078
         height = somatic.ap_amplitude(cell(), 300.0)
-        assert float(height.amplitude) == 63.817388553011284
-        assert float(height.t_spike) == 5.531404847570007
-        assert coincidence.coincident_threshold(cell(), 0.1) == (
-            1.4088949327092826
-        )
-        assert coincidence.axon_spike_height(cell()) == 109.86164055381168
+        found = [
+            somatic.rheobase_current(cell()),
+            somatic.step_response(cell(), 300.0).peak,
+            height.amplitude,
+            height.t_spike,
+            coincidence.coincident_threshold(cell(), 0.1),
+            coincidence.axon_spike_height(cell()),
+        ]
+    assert found == pytest.approx(
+        [
+            22.7923749602446,
+            23.500000000000078,
+            63.817388553011284,
+            5.531404847570007,
+            1.4088949327092826,
+            109.86164055381168,
+        ],
+        rel=1e-7,
+    )
 
 
 def test_an_epsg_of_a_cell_is_not_cut_off_at_stop():
