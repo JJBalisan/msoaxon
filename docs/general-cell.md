@@ -197,6 +197,20 @@ leak of a compartment is too small to pass it, the cell is refused. If
 the rest it makes is unstable, every call that runs it warns once with
 an `UnstableRestWarning`.
 
+## Where an input goes
+
+An input to a `Cell` goes whole into the compartment that `input_node`
+names, by default the soma: a step, a ramp and a sine give it `amp` pA,
+and a `"Synaptic"` conductance is the one `SynParams` gives. An `"EPSG"`
+is never cut off, so its `stop` means nothing. This is not what a `Multi`
+does. It keeps the habits of msoAxon.m: a step enters the soma whatever
+`input_node` is, the other inputs are scaled by the area of their
+compartment over the soma's, and an EPSG ends at `stop`. Pass
+`input_scaling="area"` for msoAxon.m's step and scaling on a `Cell`; the
+run then warns with a `StimulusWarning`, and its EPSG stays whole. One
+habit is a `Cell`'s too: a `"ramp"` is off before 5 ms, and a run that
+starts one earlier warns. Start a ramp at 5 ms or later.
+
 ## What counts as a spike
 
 For a `Cell`, a spike is `node` rising a criterion above the voltage it

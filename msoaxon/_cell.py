@@ -390,7 +390,9 @@ class Cell:
     It goes wherever a Multi goes: msoaxon.run, the protocols, batch, a
     Chain and a Population. Compartment 1 is the soma, where an input
     enters unless the call says otherwise; the compartments of each
-    section follow in the order of `sections`. A spike is `node` rising
+    section follow in the order of `sections`. An input goes whole into
+    the compartment that the call's input_node names, and an "EPSG" is
+    never cut off: its stop means nothing. A spike is `node` rising
     a criterion [mV] above the voltage it had at the start of the run,
     by default 23.5 mV. No height fits every cell: for a cell of one
     compartment with small spikes it is not reliable, so give your own
