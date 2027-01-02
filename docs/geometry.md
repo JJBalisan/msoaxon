@@ -616,9 +616,48 @@ cell = multi.tree(
 The spike goes down both branches, at the same times if they are alike. The
 branch point delays it by 23 µs behind the point and by less than 0.1 µs
 at the first ten nodes. Each branch ends at its last node, a closed end, as
-the axon does. The branch's compartments have labels of their own: with the
-labels `"node"` and `"AIS"` on two branches, the `initiation` functions
-refuse the cell (see "How a cell built by hand is used").
+the axon does.
+
+Where a spike starts is read along one path. The branch's compartments have
+labels of their own here, so `initiation` reads the main axon as it does
+without the branch. To read the branch, name its label and give its last
+node as the `reference`:
+
+```python
+from msoaxon import initiation
+
+t, x = msoaxon.run(Multi(node=3, morph=cell), "step", 1.0, 2.0, 6000.0, 8.0)
+side = initiation.spike_sites(
+    t,
+    x,
+    cell,
+    labels=("AIS", "node", "branch node"),
+    reference=cell.n,  # the last node of the branch
+    lead=1.0,  # ms: the spike takes 0.8 ms to get there
+)
+```
+
+With these labels the sites are on two branches. `spike_sites` then reads
+the sites on the way from the soma to the `reference`, and those beyond it:
+here the AIS, nodes 1 to 20 and the branch's nodes. Nodes 21 to 40 of the
+main axon are off that way. They are left out of the reading: none of them
+is named as the start of a spike, though each `Spike` still holds their
+times. The same holds if both branches have the label `"node"`: the
+`reference` says which branch is read. New in 2.1.0.
+
+Three cases are refused, with an error that says what to give:
+
+- No `reference`: a branched axon has no one last node.
+- A `reference` before the fork: the sites beyond it are on two branches.
+- A label of `labels` whose compartments are all on other branches: give a
+  `reference` at one of them or beyond it.
+
+`site_fractions` numbers a node along its own way from the soma, and the
+nodes before the fork count: here the branch's first node is a node 21. Two
+branches may each have a node 2. `initiation_fractions` takes no
+`reference`: it refuses a cell whose `"AIS"` and `"node"` compartments are
+on two branches. Give the other branches labels of their own, as above, and
+it reads the main axon.
 
 ## Dendrites
 
@@ -906,10 +945,12 @@ The `initiation` functions read the order of an axon from the cell's
 connections, from the soma outwards, and not from the numbers. A chain
 numbered from its far end gives the same sites and fractions as the same
 chain numbered from the soma. The compartments labelled `"AIS"` and
-`"node"` must be on one path from the soma. If they are on more than one
-branch, the functions refuse the cell: give the compartments of a side
-branch labels of their own, such as `"branch node"`, and the main path is
-read alone.
+`"node"` are read along one path from the soma. If they are on more than
+one branch, `spike_sites` reads the path to its `reference` and leaves the
+other branches out. With no `reference`, and in `initiation_fractions`,
+such a cell is refused: give the compartments of a side branch labels of
+their own, such as `"branch node"`, and the main path is read alone (see
+"Longer axons and a side branch").
 
 The numbers above are examples, not a published cell. `multi.tree`,
 `multi.compartments` and `multi.ROLES` are new in 2.1.0. They are among the

@@ -350,10 +350,9 @@ READS = {
     "initiation.py::Fractions.distal": (OTHER, ["self.node2"]),
     # the cell's connections, for the order along the axon (#666): of
     # msoaxon's copy only, a class of the caller's is not asked
-    "initiation.py::_along": (
-        BUNDLE,
-        ["morph.chain", "morph.labels", "morph.n"],
-    ),
+    "initiation.py::_along": (BUNDLE, ["morph.labels", "morph.n"]),
+    "initiation.py::_by_numbers": (BUNDLE, ["morph.chain"]),
+    "initiation.py::_rank": (BUNDLE, ["morph.labels", "morph.n"]),
     "initiation.py::_towards_soma": (
         BUNDLE,
         ["morph.child", "morph.n", "morph.parent"],

@@ -76,7 +76,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   that get weaker when the input is used often: short-term depression with one
   recovery time. `u` and `recovery_ms` have no default (#636).
 - `multi.with_axon(n_nodes=...)` gives the axon 1 to 999 nodes. With 21, the
-  default, the cell is the same to the bit (#640).
+  default, the cell is the same to the bit. On an axon with side branches,
+  `initiation.spike_sites` reads the sites on the way from the soma to its
+  `reference` and those beyond it; sites on other branches are left out (#640).
 - `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
   `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
   for a sweep that is split over the jobs of a cluster's queue. Each row is
@@ -98,7 +100,9 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
 
 - `initiation` reads the order of an axon from the cell's connections, not
   from its numbers. A chain numbered from its far end gives the same sites
-  and fractions. Sites on more than one branch are refused (#666).
+  and fractions. Sites on more than one branch are read along the path to
+  `reference`; with no `reference`, and in `initiation_fractions`, they are
+  refused (#666, #640).
 - Worker processes that run only msoaxon's own functions use one BLAS thread.
   On Windows each then needs about 0.1 GB, not 1.5 GB. `one_blas_thread=True`
   of `process_pool` and `map_tasks` does the same for your own functions (#372).
