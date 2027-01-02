@@ -413,11 +413,15 @@ def _place(draft: pathlib.Path, path: pathlib.Path) -> None:
         os.replace(draft, path)
 
 
+_COMPARED = ("package", "python", "quantity", "arguments", "cells")
+
+
 def _shapes(says: Any, k: int) -> dict[str, Any]:
     """Checks what is read of part k's manifest; returns its morphologies.
 
-    These are all its fields that msoaxon reads. The others are only
-    compared, as text, with those of this batch (_same).
+    These are all its fields that msoaxon reads. The others (_COMPARED)
+    must be there, and are only compared, as text, with those of this
+    batch (_same).
 
     Raises:
         TypeError, KeyError, ValueError: For a field that is missing, or not
@@ -427,6 +431,8 @@ def _shapes(says: Any, k: int) -> dict[str, Any]:
         raise TypeError("no manifest")
     if type(says["version"]) is not str:
         raise TypeError("no version")
+    for name in _COMPARED:
+        says[name]  # a KeyError if it is missing
     form, part, count, rows = (
         says[name] for name in ("format", "part", "count", "rows")
     )

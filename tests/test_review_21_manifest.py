@@ -83,6 +83,11 @@ DAMAGE = {
     "a shape cut off": field("shapes", {"a": ["float", "00"]}),
     "a shape of a float": field("shapes", {"a": 1.5}),
     "no version": field("version", ABSENT),
+    "no cells": field("cells", ABSENT),
+    "no quantity": field("quantity", ABSENT),
+    "no arguments": field("arguments", ABSENT),
+    "no package": field("package", ABSENT),
+    "no python": field("python", ABSENT),
     "version 2": field("version", 2),
     "version a list": field("version", ["2.1.0"]),
 }
