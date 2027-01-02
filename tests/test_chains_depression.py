@@ -14,9 +14,9 @@ import pytest
 import msoaxon
 from msoaxon import Multi, Two, chains, populations, synaptic, trains
 
-T_END = 60.0
+T_END = 70.0
 U, RECOVERY = 0.15, 25.0  # Brughera et al 2021, Table 1
-TIMES = (5.0, 7.5, 10.0, 12.5, 15.0, 52.0)
+TIMES = (5.0, 7.5, 10.0, 12.5, 15.0, 65.0)
 FIBRE = trains.Train("fibre", "input", TIMES)
 
 
