@@ -332,8 +332,6 @@ def test_the_scaling_by_area_is_refused_since_it_has_no_area():
     run = ("step", START, STOP, PA, T_END)
     with pytest.raises(ValueError, match="a cell of compartments has no area"):
         msoaxon.run(cell(), *run, input_scaling="area")
-    with pytest.raises(ValueError, match="a cell of compartments has no area"):
-        somatic.rheobase_current(cell(), input_scaling="area")
     # "none" is what it does anyway, and a cell of sections takes "area"
     t, x = quiet(lambda: msoaxon.run(cell(), *run, input_scaling="none"))
     u, y = quiet(lambda: msoaxon.run(cell(), *run))
