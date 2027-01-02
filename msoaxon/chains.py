@@ -206,7 +206,11 @@ def _link_events(
             tired = trains.depressing_events(
                 arrive, strength, link.u, link.recovery_ms, site, tau, e_rev
             )
-            out += [e for e in tired if _checks.starts_in_run(e.t, t_end)]
+            out += [
+                event
+                for t, event in zip(arrive, tired, strict=True)
+                if _checks.starts_in_run(t, t_end)
+            ]
             continue
         for spike in spikes[link.source].times_ms:
             if _checks.starts_in_run(spike + delay, t_end):
