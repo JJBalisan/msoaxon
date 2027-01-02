@@ -1,7 +1,17 @@
 """Models side by side: one table from the same inputs (#626).
 
-compare(models, protocol) runs what the package already has on each
-model and puts the numbers in one table:
+Compare(models) holds the models, and each run(protocol) of it runs
+what the package already has on each model and puts the numbers in one
+table, a Comparison:
+
+    models = msoaxon.Compare({"multi": Multi(), "two": Two()})
+    usual = models.run()
+    strong = models.run(Protocol(name="strong", step_pa=5000.0))
+    (usual + strong).to_csv("models.csv")
+
+Two tables added are one table, side by side: the `inputs` of a row, the
+name of its Protocol, says which comparison the row is from, so each
+Protocol of such a table needs its own name. The quantities:
 
     input_resistance_mohm, time_constant_ms   measure.passive_response
     threshold_pa    somatic.rheobase_current: the smallest 100 ms step
@@ -146,7 +156,7 @@ def _number(
 
 @dataclasses.dataclass(frozen=True)
 class Protocol:
-    """One set of inputs: what compare() gives each measure.
+    """One set of inputs: what Compare.run gives each measure.
 
     Every field is checked when the Protocol is made, with the bounds of
     the measure that takes it, so a wrong number is refused also where
@@ -261,7 +271,7 @@ def _text(value: Any) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class Comparison:
-    """compare()'s result: the table, a row for each number.
+    """Compare.run's result: the table, a row for each number.
 
     Attributes:
         rows: The rows, model by model in the order given.
@@ -269,17 +279,66 @@ class Comparison:
 
     rows: tuple[Row, ...]
 
-    def row(self, model: str, quantity: str, spike_rule: str = "none") -> Row:
+    def row(
+        self,
+        model: str,
+        quantity: str,
+        spike_rule: str = "none",
+        *,
+        inputs: str | None = None,
+    ) -> Row:
         """Returns the one row of a model, a quantity and a spike rule.
+
+        Args:
+            model: The model's name.
+            quantity: What was measured (see the module).
+            spike_rule: "paper" or "common"; "none" for a quantity that
+                needs no spike.
+            inputs: The name of the Protocol, for a table of several
+                comparisons; None where the table has one.
 
         Raises:
             KeyError: If the table has no such row.
+            ValueError: If it has several, of different inputs, and
+                `inputs` does not say which.
         """
         key = (model, quantity, spike_rule)
-        for row in self.rows:
-            if (row.model, row.quantity, row.spike_rule) == key:
-                return row
-        raise KeyError(key)
+        found = [
+            row
+            for row in self.rows
+            if (row.model, row.quantity, row.spike_rule) == key
+            and inputs in (None, row.inputs)
+        ]
+        if not found:
+            raise KeyError(key if inputs is None else (*key, inputs))
+        if len(found) > 1:
+            names = ", ".join(repr(row.inputs) for row in found)
+            raise ValueError(
+                f"the table has this row for the inputs {names}: say which "
+                "with inputs="
+            )
+        return found[0]
+
+    def __add__(self, other: Any) -> "Comparison":
+        """Two tables as one, side by side: this one's rows, then other's.
+
+        A row's `inputs` says which comparison it is from.
+
+        Raises:
+            ValueError: If both tables have a row of the same model and
+                the same inputs: give each Protocol its own name.
+        """
+        if not isinstance(other, Comparison):
+            return NotImplemented
+        mine = {(row.model, row.inputs) for row in self.rows}
+        for row in other.rows:
+            if (row.model, row.inputs) in mine:
+                raise ValueError(
+                    f"both tables have rows of the model {row.model!r} "
+                    f"with the inputs {row.inputs!r}: give the Protocol of "
+                    "each comparison its own name"
+                )
+        return Comparison(self.rows + other.rows)
 
     def _lines(self) -> list[tuple[str, ...]]:
         return [
@@ -491,50 +550,85 @@ def _measured(
     return out
 
 
-def compare(
-    models: Mapping[str, Any],
-    protocol: Protocol | Mapping[str, Protocol] = COMMON,
-) -> Comparison:
-    """Measures each model with the same protocols, into one table.
+@dataclasses.dataclass(frozen=True, repr=False)
+class Compare:
+    """Several models, to compare as often as wanted.
 
     See the module for the quantities, the two spike rules and the input
-    scale. A model that cannot give a number, or raises an error, has
-    the reason in its row; the others are measured all the same.
+    scale. The object is a plain value: it holds the models as they were
+    given, so a dict that changes later changes nothing here, and it
+    keeps no result: every run() measures anew.
 
-    Args:
-        models: The models by name: each a Multi, a Two or a Cell.
-        protocol: The inputs: one Protocol for all the models, by
-            default COMMON, or a dict with one for each model's name,
-            its paper's own.
-
-    Returns:
-        The Comparison: its rows, its text (str) and to_csv.
+    Attributes:
+        models: Given as a dict of the models by name, each a Multi, a
+            Two or a Cell; held as the (name, model) pairs in the order
+            given, which is the order of the table.
 
     Raises:
-        TypeError: If models is no dict with text for names, or protocol
-            no Protocol and no dict of them.
-        ValueError: For no model, or a model without inputs.
+        TypeError: If models is no dict with text for names.
+        ValueError: For no model, or a name that is empty or of more
+            lines.
     """
-    if not isinstance(models, Mapping):
-        raise TypeError(
-            f"models must be a dict of the models by name, got {models!r}"
-        )
-    if not models:
-        raise ValueError("models must have at least one model")
-    given = []  # every model's inputs, before the first run
-    for name, cell in models.items():
-        _named("a model's name", name)
-        p = protocol
-        if isinstance(protocol, Mapping):
-            if name not in protocol:
-                raise ValueError(f"protocol has no inputs for {name!r}")
-            p = protocol[name]
-        if not isinstance(p, Protocol):
+
+    models: Mapping[str, Any] | tuple[tuple[str, Any], ...]
+
+    def __post_init__(self) -> None:
+        """Checks the names and keeps the pairs."""
+        models = self.models
+        if not isinstance(models, Mapping):
             raise TypeError(
-                "protocol must be a Protocol, or a dict of one for each "
-                f"model, got {p!r}"
+                f"models must be a dict of the models by name, got {models!r}"
             )
-        given.append((name, cell, p))
+        if not models:
+            raise ValueError("models must have at least one model")
+        pairs = tuple(models.items())  # read once
+        for name, _ in pairs:
+            _named("a model's name", name)
+        object.__setattr__(self, "models", pairs)
+
+    def __repr__(self) -> str:
+        """The call that makes this object again."""
+        return f"Compare({dict(self.models)!r})"
+
+    def run(
+        self, protocol: Protocol | Mapping[str, Protocol] = COMMON
+    ) -> Comparison:
+        """Measures each model with a set of inputs, into one table.
+
+        A model that cannot give a number, or raises an error, has the
+        reason in its row; the others are measured all the same.
+
+        Args:
+            protocol: The inputs: one Protocol for all the models, by
+                default COMMON, or a dict with one for each model's
+                name, its paper's own.
+
+        Returns:
+            The Comparison: its rows, its text (str) and to_csv. Two of
+            them added are one table of both.
+
+        Raises:
+            TypeError: If protocol is no Protocol and no dict of them.
+            ValueError: For a model without inputs.
+        """
+        given = []  # every model's inputs, before the first run
+        for name, cell in self.models:
+            p = protocol
+            if isinstance(protocol, Mapping):
+                if name not in protocol:
+                    raise ValueError(f"protocol has no inputs for {name!r}")
+                p = protocol[name]
+            if not isinstance(p, Protocol):
+                raise TypeError(
+                    "protocol must be a Protocol, or a dict of one for "
+                    f"each model, got {p!r}"
+                )
+            given.append((name, cell, p))
+        return Comparison(tuple(_rows(given)))
+
+
+def _rows(given: list[tuple[str, Any, Protocol]]) -> list[Row]:
+    """The rows of the models, each with its inputs."""
     rows = []
     for name, cell, p in given:
         for quantity, rule, find in _measured(cell, p):
@@ -554,4 +648,4 @@ def compare(
                     *(SCALE, reason),
                 )
             )
-    return Comparison(tuple(rows))
+    return rows

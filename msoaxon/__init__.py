@@ -23,7 +23,7 @@ objects, Multi and Two (msoaxon.models), and Cell, a cell of any shape
 with its channels from files, run, one model run
 (msoaxon._dispatch.run), and batch, which computes one quantity over many
 cells, with batch_part and join_batch, which do it in saved parts, and
-compare, which measures several models with the same inputs into one table
+Compare, which measures several models with the same inputs into one table
 (msoaxon.comparison).
 
 The pages that messages and docstrings name as docs/... are not in the
@@ -53,7 +53,7 @@ from msoaxon._parts import batch_part, join_batch
 from msoaxon._version import __version__
 from msoaxon._warn import ShortLeadWarning
 from msoaxon.cards import get_model
-from msoaxon.comparison import compare
+from msoaxon.comparison import Compare
 from msoaxon.initiation import Fractions, Spike
 from msoaxon.models import Multi, Two
 from msoaxon.multi import UnstableRestWarning, mso_axon
@@ -64,6 +64,7 @@ _watch.seal()  # what is set on a watched module from here is a change
 
 __all__ = [
     "Cell",
+    "Compare",
     "Event",
     "FiresWithoutInputError",
     "Fractions",
@@ -81,7 +82,6 @@ __all__ = [
     "batch",
     "batch_part",
     "get_model",
-    "compare",
     "join_batch",
     "map_tasks",
     "mso_axon",
