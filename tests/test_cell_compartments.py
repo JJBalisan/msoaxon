@@ -47,7 +47,7 @@ TWO = {
         {"channel": "klt", "g": [208.65, 52.16]},
         {"channel": "ih", "g": [76.87, 19.22]},
         {"channel": "kht", "g": [0.0, 100.0]},
-        {"channel": "na", "g": [0.0, 3000.0]},
+        {"channel": "na", "version": "scott_2010", "g": [0.0, 3000.0]},
     ],
     "ena": 55.0,
     "ek": -106.0,
@@ -110,7 +110,7 @@ def exact(t, node):
 
     def decay(start, dt):
         modes = np.linalg.solve(vectors, start)
-        return (vectors * np.exp(-np.outer(dt, rates))) @ modes
+        return (np.exp(-np.outer(dt, rates)) * modes) @ vectors.T
 
     on = np.clip(t - START, 0.0, STOP - START)
     rise = steady - decay(steady, on)  # from 0 towards steady
@@ -326,6 +326,19 @@ def test_batch_batch_part_a_chain_and_a_population_take_it(tmp_path):
         ).run(20.0, workers=1)
     )
     assert rates.spikes[0].times_ms == run["c"].train.times_ms
+
+
+def test_the_scaling_by_area_is_refused_since_it_has_no_area():
+    run = ("step", START, STOP, PA, T_END)
+    with pytest.raises(ValueError, match="a cell of compartments has no area"):
+        msoaxon.run(cell(), *run, input_scaling="area")
+    with pytest.raises(ValueError, match="a cell of compartments has no area"):
+        somatic.rheobase_current(cell(), input_scaling="area")
+    # "none" is what it does anyway, and a cell of sections takes "area"
+    t, x = quiet(lambda: msoaxon.run(cell(), *run, input_scaling="none"))
+    u, y = quiet(lambda: msoaxon.run(cell(), *run))
+    assert np.array_equal(t, u) and np.array_equal(x, y)
+    quiet(lambda: msoaxon.run(made.small(), *run, input_scaling="area"))
 
 
 def test_a_function_that_needs_a_shape_refuses_it():
