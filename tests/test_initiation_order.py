@@ -153,9 +153,10 @@ OWN_LABELS = renumbered(
 REFUSAL = (
     "the order along the axon is not defined: the compartments labelled "
     '"AIS" or "node" are on more than one branch (compartment 47 is not '
-    "on the way from the soma to compartment 45). Where a spike starts "
-    "and how it travels is read along one path: give the compartments of "
-    'the other branches labels of their own, such as "branch node"'
+    "on the way from the soma to compartment 45). A spike is read along "
+    "one path: give spike_sites a `reference`, the end of the branch to "
+    "read, or give the compartments of the other branches labels of their "
+    'own, such as "branch node"'
 )
 
 
@@ -172,21 +173,16 @@ def test_the_branched_cell_is_what_it_is_meant_to_be():
     assert OWN_LABELS.labels[45:] == ("internode", "branch node")
 
 
-def test_a_branched_axon_is_refused_by_spike_sites():
+def test_a_branched_axon_with_no_reference_is_refused_by_spike_sites():
+    # with a reference it is read along the way to it (#640): below
     t, x = msoaxon.run(Multi(node=3, morph=BRANCHED), *STEP)
     assert refusal(lambda: initiation.spike_sites(t, x, BRANCHED)) == REFUSAL
-    # also with a reference: the sites' order breaks a tie of two rises
-    assert (
-        refusal(lambda: initiation.spike_sites(t, x, BRANCHED, reference=45))
-        == REFUSAL
-    )
 
 
-def test_a_branched_axon_is_refused_by_site_fractions():
+def test_a_branched_axon_is_sorted_by_site_fractions():
+    # no refusal since #640: a node is numbered along its own way
     spike = msoaxon.Spike(3, 1.0, np.zeros(47))
-    assert (
-        refusal(lambda: initiation.site_fractions([spike], BRANCHED)) == REFUSAL
-    )
+    assert initiation.site_fractions([spike], BRANCHED).ais == 1.0
 
 
 def test_a_branched_axon_is_refused_by_initiation_fractions():
@@ -223,25 +219,30 @@ def test_a_dendrite_labelled_as_a_node_is_a_branch():
         labels=(*built.labels[:45], "node", "node"),
         **{name: getattr(built, name) for name in FIELDS},
     )
-    spike = msoaxon.Spike(3, 1.0, np.zeros(47))
+    t, x = msoaxon.run(Multi(node=3, morph=built), *STEP)
     assert "more than one branch" in refusal(
-        lambda: initiation.site_fractions([spike], morph)
+        lambda: initiation.spike_sites(t, x, morph)
     )
+    # read to the end of the axon, the dendrites are left out (#640)
+    read = initiation.spike_sites(t, x, morph, reference=45)
+    plain = initiation.spike_sites(t, x, built)
+    assert [(s.compartment, s.time) for s in read] == [
+        (s.compartment, s.time) for s in plain
+    ]
+    assert len(plain) == 1
 
 
 # --- after the review e648 ---------------------------------------------------
 
 
-def test_an_ais_on_two_branches_is_refused_by_all_three():
+def test_an_ais_on_two_branches_is_refused_where_no_reference_is():
     # one more AIS compartment, as a side branch on the soma
     morph = renumbered(FORWARD, branch=(1,))
     assert morph.labels[45] == "AIS" and morph.parent[44] == 0
     text = REFUSAL.replace("compartment 47", "compartment 46")
     t, x = msoaxon.run(Multi(node=3, morph=morph), *STEP)
-    spike = msoaxon.Spike(3, 1.0, np.zeros(46))
     for call in (
         lambda: initiation.spike_sites(t, x, morph),
-        lambda: initiation.site_fractions([spike], morph),
         lambda: initiation.initiation_fractions(
             Multi(node=3, morph=morph), t_end=20.0
         ),
