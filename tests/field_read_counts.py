@@ -85,7 +85,8 @@ from msoaxon.synaptic import Fixed, Inhibition, PairSource, SynParams
 
 READS = collections.Counter()  # (Class.field, the object's number) -> readings
 _NUMBER = itertools.count()  # an id can be given again; a number is not
-_STORE = {}
+_STORE = {}  # (the object's id, field) -> value
+_ALIVE = []  # the objects of _STORE: their ids are not given again
 _ON = [False]  # whether readings count: not while an object is made
 MODE = ["count"]
 UNUSED = set()  # the Class.field names that `main` does not read in a case
@@ -157,6 +158,7 @@ def counting(cls, dunders=False):
         FIELDS.add(f"{cls.__name__}.{field.name}")
 
     def init(self, *args, **kw):
+        _ALIVE.append(self)
         before = _ON[0]
         _ON[0] = False  # the making is not the call
         try:
@@ -185,6 +187,7 @@ def like(cls, name, dunders=False):
         FIELDS.add(f"{name}.{field.name}")
 
     def init(self, *args, **kw):
+        _ALIVE.append(self)
         made = cls(*args, **kw)
         for field in dataclasses.fields(cls):
             _STORE[id(self), field.name] = getattr(made, field.name)
@@ -1687,6 +1690,7 @@ def outcome(name, mode="count", unused=()):
     """
     make, call = CASES[name]
     _STORE.clear()
+    _ALIVE.clear()
     READS.clear()
     UNUSED.clear()
     UNUSED.update(unused)
