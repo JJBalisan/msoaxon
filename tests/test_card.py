@@ -300,7 +300,10 @@ TARGET = {"what": "R [MOhm]", "accepted": "10.8 to 12", "value": "13.4"}
         (lambda d: d.update(level="parity"), "parity: missing"),
         (lambda d: cell(d).pop("Ra"), "cell.Ra: missing"),
         (lambda d: cell(d).update(sections=[]), "cell.sections: must be"),
-        (lambda d: cell(d).update(model="Two"), "sections or model"),
+        (
+            lambda d: cell(d).update(model="Two"),
+            "sections, compartments or model",
+        ),
         (lambda d: cell(d).update(gbar_na=1.0), "cell.gbar_na: unknown"),
         (
             lambda d: only(d).update(targets=[{**TARGET, "met": "yes"}]),
