@@ -15,7 +15,7 @@ strict JSON, read as a channel file is (_channel_file), one model:
 
 A version is one complete model:
 
-    cell              the cell as plain data, in one of two forms
+    cell              the cell as plain data, in one of three forms
     changed           every value that is not the source's: value, from,
                       to, why. An empty list says that none is.
     about             one line on the version (may be left out)
@@ -32,22 +32,23 @@ refused, as is any unknown field. These may be left out of a card:
     not_built         the parts of the source's model that are not here
     notes             anything else
 
-The cell is either the keywords that msoaxon.Cell takes
-(`sections` and the names of _CELL, NEURON's names and units; a section
-may have a `name`, for people only), or, for a model that is a class of
-msoaxon, `model` (its class), `settings` (its keywords) and `values` (its
+The cell is either the keywords that msoaxon.Cell takes (a form of
+`sections` with Ra, cm, g_pas and e_pas, or a form of whole
+`compartments` with `links`, where a section or compartment may have a
+`name` for people only), or, for a model that is a class of msoaxon,
+`model` (its class), `settings` (its keywords) and `values` (its
 numbers, by name, for a reader and for the test that compares them with
 the code).
 
 Two rules hold for the whole document, whatever the field (_walk): every
 value is text of 1 to 2,000 characters, a finite number of at most 1e15
 in size, a list or an object; true and false stand only in a target's
-`met`; null stands nowhere; a count (version, nseg, parent, at, node) is
-a whole number; nothing is nested deeper than MAX_DEPTH, and no list or
-object has more than MAX_ITEMS entries. And every name that can become a
-path (the card's, a version's, a channel's and its version's) is a name
-as a channel file's is: a lower-case letter, then up to 31 letters,
-digits or _.
+`met`; null stands nowhere; a count (version, nseg, parent, at, node,
+and a link's from and to) is a whole number; nothing is nested deeper
+than MAX_DEPTH, and no list or object has more than MAX_ITEMS entries.
+And every name that can become a path (the card's, a version's, a
+channel's and its version's) is a name as a channel file's is: a
+lower-case letter, then up to 31 letters, digits or _.
 
 Beyond that, this module checks the cell's form only: which fields it
 has. What a length, a density or a rule may be is the general cell's to
@@ -85,7 +86,8 @@ FOLDER = pathlib.Path(__file__).parent / "data" / "cards"
 # where a whole number must stand, and where true or false may
 _IN = r"versions\.[^.]+\."
 _COUNT = re.compile(
-    rf"version|{_IN}cell\.(node|sections\.\d+\.(nseg|parent|at))"
+    rf"version|{_IN}cell\.(node|sections\.\d+\.(nseg|parent|at)"
+    rf"|links\.\d+\.(from|to))"
 )
 _BOOL = re.compile(rf"{_IN}targets\.\d+\.met")
 _DOI = re.compile(r"10\.\d{4,9}/\S+")
@@ -102,21 +104,12 @@ _NEEDED = (
 )
 _TEXTS = ("erratum", "parity", "notes")
 # msoaxon.Cell's keywords, without tol, which is the solver's
-_CELL = (
-    "sections",
-    "Ra",
-    "cm",
-    "g_pas",
-    "e_pas",
-    "channels",
-    "ena",
-    "ek",
-    "celsius",
-    "v0",
-    "node",
-    "hold",
-)
+_SHARED = ("channels", "ena", "ek", "celsius", "v0", "node", "hold")
+_SECTIONS = ("sections", "Ra", "cm", "g_pas", "e_pas", *_SHARED)
+_COMPARTMENTS = ("compartments", "links", *_SHARED)
+_CELL = (*_SECTIONS, "compartments", "links")
 _CELL_NEEDED = ("sections", "Ra", "cm", "g_pas", "e_pas", "v0")
+_COMPARTMENTS_NEEDED = ("compartments", "links", "v0")
 _TARGET = ("what", "accepted", "value", "met")
 
 
@@ -375,21 +368,32 @@ def _targets(version: dict, where: str) -> tuple[Target, ...]:
 
 
 def _cell(cell: Any, where: str) -> dict[str, Any]:
-    """Returns the cell: sections, or a model with settings and values."""
+    """Returns the cell: sections, whole compartments, or a model class."""
     _fields(cell, where, (), None)
-    if ("sections" in cell) == ("model" in cell):
-        raise CardError(f"{where}: must have sections or model, and not both")
+    forms = [k for k in ("sections", "compartments", "model") if k in cell]
+    if len(forms) != 1:
+        raise CardError(
+            f"{where}: must have sections, compartments or model, and only one"
+        )
     if "model" in cell:
         _fields(cell, where, ("model", "settings", "values"))
         _channel_file._choice(cell, "model", where, MODELS)
         for key in ("settings", "values"):
             _fields(cell[key], f"{where}.{key}", (), None)
         return cell
-    _fields(cell, where, _CELL_NEEDED, _CELL)
-    _items(cell, "sections", f"{where}.", 1)
-    for i, section in enumerate(_rows(cell, "sections", f"{where}.")):
-        if "name" in section:
-            _text(section, "name", f"{where}.sections.{i}.")
+    if "sections" in cell:
+        _fields(cell, where, _CELL_NEEDED, _SECTIONS)
+        _items(cell, "sections", f"{where}.", 1)
+        for i, section in enumerate(_rows(cell, "sections", f"{where}.")):
+            if "name" in section:
+                _text(section, "name", f"{where}.sections.{i}.")
+    else:
+        _fields(cell, where, _COMPARTMENTS_NEEDED, _COMPARTMENTS)
+        _items(cell, "compartments", f"{where}.", 1)
+        for i, comp in enumerate(_rows(cell, "compartments", f"{where}.")):
+            if "name" in comp:
+                _text(comp, "name", f"{where}.compartments.{i}.")
+        _rows(cell, "links", f"{where}.")
     for i, channel in enumerate(_rows(cell, "channels", f"{where}.")):
         at = f"{where}.channels.{i}"
         _fields(channel, at, ("channel",), None)

@@ -110,13 +110,19 @@ def get_model(name: str) -> Any:
     card = get(name)
     if card.name in _CLASSES:
         return _CLASSES[card.name]
-    if "sections" not in card.cell:
-        raise ValueError(
-            f"the model card {card.name!r} must hold a cell of sections: "
-            f"only {', '.join(_CLASSES)} are classes of msoaxon"
-        )
-    sections = [  # a section's name is for people only
-        {key: value for key, value in section.items() if key != "name"}
-        for section in card.cell["sections"]
-    ]
-    return _cell.Cell(**{**card.cell, "sections": sections})
+    if "sections" in card.cell:
+        sections = [  # a section's name is for people only
+            {key: value for key, value in section.items() if key != "name"}
+            for section in card.cell["sections"]
+        ]
+        return _cell.Cell(**{**card.cell, "sections": sections})
+    if "compartments" in card.cell:
+        compartments = [  # a compartment's name is for people only
+            {key: value for key, value in comp.items() if key != "name"}
+            for comp in card.cell["compartments"]
+        ]
+        return _cell.Cell(**{**card.cell, "compartments": compartments})
+    raise ValueError(
+        f"the model card {card.name!r} must hold a cell of sections or "
+        f"compartments: only {', '.join(_CLASSES)} are classes of msoaxon"
+    )
