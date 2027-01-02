@@ -37,6 +37,7 @@ from msoaxon import (
     populations,
     resonance,
     somatic,
+    synaptic,
     trains,
 )
 
@@ -815,7 +816,19 @@ FIRE_ALONE = {  # the protocols whose error names no call (review f22c)
     ),
     "rheobase": somatic.rheobase_current,
     "pair": lambda c: coincidence.coincident_threshold(c, 0.1),
+    "window": lambda c: coincidence.coincidence_window(c, 0.03, threshold=10.0),
+    "edges": lambda c: coincidence.coincidence_window_edges(
+        c, 0.03, events=synaptic.PairSource(), reference=(0.0, 10.0)
+    ),
+    "response": lambda c: _dispatch.response(
+        *(c, "EPSGpair", 5.0, 5.0, 10.0, 20.0), factor=23.5, check_quiet=True
+    ),
 }
+
+
+# these look at the 5 ms before the input only: a held cell leaves its rest
+# too slowly to fire in them
+EARLY = ("ap_amplitude", "window", "edges", "response")
 
 
 @pytest.mark.filterwarnings("ignore::msoaxon.NotAtRestWarning")
@@ -823,9 +836,7 @@ FIRE_ALONE = {  # the protocols whose error names no call (review f22c)
 @pytest.mark.parametrize(
     ("name", "hold"),
     [(name, None) for name in FIRE_ALONE]
-    # a held cell leaves its rest too slowly to fire in the 5 ms before
-    # the step of ap_amplitude
-    + [(name, "offset") for name in FIRE_ALONE if name != "ap_amplitude"],
+    + [(name, "offset") for name in FIRE_ALONE if name not in EARLY],
 )
 def test_every_protocol_advises_a_cell_that_fires_alone(name, hold):
     """In a Cell's words, and never the hold that the cell has."""
