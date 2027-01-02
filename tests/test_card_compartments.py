@@ -45,8 +45,8 @@ def whole_card():
                     ],
                     "links": [{"from": 1, "to": 2, "g_ns": 56.0}],
                     "channels": [
-                        {"channel": "klt_khurana_2011", "g": [200.0, 50.0]},
-                        {"channel": "ih_jing_2025", "g": [70.0, 20.0]},
+                        {"channel": "klt", "g": [200.0, 50.0]},
+                        {"channel": "ih_khurana_2011", "g": [70.0, 20.0]},
                     ],
                     "ek": -106.0,
                     "v0": -58.0,
@@ -72,7 +72,7 @@ def test_card_reader_accepts_compartments_with_links_and_empty_links():
     _cell(one)["compartments"] = [_cell(one)["compartments"][0]]
     _cell(one)["links"] = []
     _cell(one)["channels"] = [
-        {"channel": "klt_khurana_2011", "version": "paper", "g": [190.0]}
+        {"channel": "klt", "version": "code", "g": [190.0]}
     ]
     _cell(one)["node"] = 1
     parsed = _card.parse(one, "whole.json")
