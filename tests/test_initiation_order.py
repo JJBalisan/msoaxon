@@ -302,3 +302,142 @@ def test_labels_of_the_wrong_number_are_refused_in_plain_words():
         )
         == LABELS_TEXT
     )
+
+
+# --- a branched axon is read along the way to the reference (#640) -----------
+
+MAIN_END, SIDE_END = 45, 47  # 1-indexed: the last node of each branch
+BEFORE_THE_FORK = (
+    "reference 5 is before a fork of the axon: beyond it, the compartments "
+    'labelled "AIS" or "node" are on more than one branch (compartment 47 '
+    "is not on the way from the soma to compartment 45). Give a "
+    "`reference` beyond the fork, at the end of the branch to read"
+)
+OFF_THE_WAY = (
+    'no compartment labelled "branch node" is on the way from the soma to '
+    "reference 45, or beyond it (compartment 47 is on another branch). To "
+    "read it, give a `reference` at it or beyond it"
+)
+
+
+def made_by_hand(order=FORWARD):
+    """A run of BRANCHED in another order, and where its spike starts.
+
+    Each site rises 0.01 or 0.02 ms after the one before it. But
+    node 2 of the main axon (compartment 6 of the forward cell, 0-based)
+    rises first of all, 0.1 ms before the AIS: no real cell does that,
+    and so the two branches are told apart. Read to the end of the main
+    axon the spike starts there; read to the end of the side branch it
+    starts in the first AIS compartment, 0.06 ms before the branch's node.
+    """
+    t = np.linspace(0.0, 6.0, 6001)
+    x = np.full((t.size, 47), -60.0)
+    x[:, 0] += 10.0 / (1.0 + np.exp(-(t - 2.0) / 0.3))  # the soma: slow
+    starts = {1: 3.0, 2: 3.02, 4: 3.04, 6: 2.9}
+    starts.update({old: 3.06 + 0.01 * (old - 8) for old in range(8, 45, 2)})
+    new = {int(old): number for number, old in enumerate(order)}
+    new[46] = 46  # the branch's node keeps its number in each order
+    starts[46] = 3.06
+    for old, start in starts.items():
+        x[:, new[old]] += 100.0 / (1.0 + np.exp(-(t - start) / 0.05))
+    return t, x, {number + 1: old for old, number in new.items()}
+
+
+@pytest.mark.parametrize("order", [FORWARD, BACKWARD, MIXED])
+def test_a_branched_axon_is_read_along_the_way_to_the_reference(order):
+    morph = renumbered(order, branch=BRANCH)
+    t, x, old = made_by_hand(order)
+    ends = {o: number for number, o in old.items() if o in (44, 46)}
+    main = initiation.spike_sites(t, x, morph, reference=ends[44])
+    side = initiation.spike_sites(t, x, morph, reference=ends[46])
+    assert [old[s.compartment] for s in main] == [6]
+    # node 2 of the main axon is off the way to the side branch's end:
+    # it is left out, though it rises first, and it keeps its time
+    assert [old[s.compartment] for s in side] == [1]
+    assert np.array_equal(side[0].times, main[0].times, equal_nan=True)
+    assert np.isfinite(side[0].times).all()
+
+
+def test_the_main_axon_is_read_as_if_the_branch_had_labels_of_its_own():
+    cell = Multi(node=2, morph=BRANCHED)
+    syn = msoaxon.SynParams(t_end=60.0, syn_freq=450.0, gE=2e7)
+    t, x = msoaxon.run(cell, "Synaptic", 5.0, 60.0, 0.0, 60.0, syn=syn)
+    read = initiation.spike_sites(t, x, BRANCHED, reference=MAIN_END)
+    plain = initiation.spike_sites(t, x, OWN_LABELS)
+    assert len(plain) >= 5 and len({s.compartment for s in plain}) >= 2
+    assert [(s.compartment, s.time) for s in read] == [
+        (s.compartment, s.time) for s in plain
+    ]
+    # and the side branch as if the main axon beyond the fork had
+    main_node = tuple(
+        "main node" if name == "node" and 5 < c < 45 else name
+        for c, name in enumerate(BRANCHED.labels)
+    )
+    other = dataclasses.replace(BRANCHED, labels=main_node)
+    read = initiation.spike_sites(t, x, BRANCHED, reference=SIDE_END)
+    plain = initiation.spike_sites(t, x, other)
+    assert len(plain) >= 5
+    assert [(s.compartment, s.time) for s in read] == [
+        (s.compartment, s.time) for s in plain
+    ]
+    assert {s.compartment for s in read} <= {2, 3, 5, 47}
+
+
+@pytest.mark.parametrize("reference", [1, 3, 5])
+def test_a_reference_before_the_fork_is_refused(reference):
+    t, x, _ = made_by_hand()
+    text = refusal(
+        lambda: initiation.spike_sites(t, x, BRANCHED, reference=reference)
+    )
+    assert text == BEFORE_THE_FORK.replace(
+        "reference 5", f"reference {reference}"
+    )
+
+
+def test_a_reference_out_of_range_is_told_as_such_on_a_branched_axon():
+    t, x, _ = made_by_hand()
+    for reference in (0, 48):
+        assert (
+            refusal(
+                lambda r=reference: initiation.spike_sites(
+                    t, x, BRANCHED, reference=r
+                )
+            )
+            == f"reference must be 1..47, got {reference}"
+        )
+
+
+def test_a_named_label_that_is_off_the_way_is_refused():
+    t, x, _ = made_by_hand()
+    names = ("node", "branch node")
+    assert (
+        refusal(
+            lambda: initiation.spike_sites(
+                t, x, OWN_LABELS, labels=names, reference=MAIN_END
+            )
+        )
+        == OFF_THE_WAY
+    )
+    # with a reference beyond it, it is read: node 1 leads the branch
+    side = initiation.spike_sites(
+        t, x, OWN_LABELS, labels=names, reference=SIDE_END
+    )
+    assert [s.compartment for s in side] == [5]
+
+
+def test_a_node_has_its_number_along_its_own_way_from_the_soma():
+    # 3 the AIS, 5 node 1, 7 and 47 node 2 of either branch, 9 node 3
+    spikes = [msoaxon.Spike(c, 1.0, np.zeros(47)) for c in (3, 5, 7, 47, 9)]
+    assert initiation.site_fractions(spikes, BRANCHED) == msoaxon.Fractions(
+        5, 0.2, 0.2, 0.4, 0.2
+    )
+    for order in (BACKWARD, MIXED):
+        morph = renumbered(order, branch=BRANCH)
+        new = {int(o) + 1: number + 1 for number, o in enumerate(order)}
+        new[47] = 47
+        moved = [
+            msoaxon.Spike(new[s.compartment], 1.0, s.times) for s in spikes
+        ]
+        assert initiation.site_fractions(moved, morph) == msoaxon.Fractions(
+            5, 0.2, 0.2, 0.4, 0.2
+        )
