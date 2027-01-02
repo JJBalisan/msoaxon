@@ -833,6 +833,11 @@ if sys.platform == "win32":
     NOT_ENTERED["synaptic.py:_loaded:OSError"] = (
         "Windows asks for a loaded library without a try"
     )
+else:
+    NOT_ENTERED["_parts.py:_open:PermissionError"] = (
+        "only Windows refuses to open a file that is being named, so "
+        "only there is it tried again"
+    )
 
 
 class _Watch:
