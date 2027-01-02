@@ -531,7 +531,7 @@ conduction to fail once and for good as the capacitance rises:
 `multi.with_axon(n_nodes=...)` gives the axon another number of nodes than
 the 21 of `msoAxon.m`: 1 to 999 internode and node pairs, each like those of
 the default chain. The first node stays compartment 5. With 21 nodes the cell
-is the default one, to the bit. New in 2.2.0.
+is the default one, to the bit. New in 2.1.0.
 
 **What is not known.** The far part of the MSO axon is poorly measured, and
 no conduction time from the MSO to the inferior colliculus was found. More

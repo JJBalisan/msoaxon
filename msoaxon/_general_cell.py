@@ -300,7 +300,8 @@ def run_cell(
         stop_when_settled: Whether the run stops once it has settled.
         cell: The cell (models._resolve).
         tol: The solver's rtol = atol; None: multi.RTOL and ATOL.
-        input_scaling: As mso_axon's.
+        input_scaling: As mso_axon's; for a Cell whose caller gave
+            none, "none": the whole input where input_node says.
 
     Returns:
         (t, x) as mso_axon's: x[:, k - 1] is the voltage of compartment
@@ -326,6 +327,12 @@ def run_cell(
             f"{MODEL_TYPE!r}, got {model_type!r}"
         )
     _common.check_times(t_end, max_step, tol)
+    # a msoaxon.Cell has none of msoAxon.m's habits: its input is whole
+    # where input_node says unless the call asks for the scaling, its
+    # EPSG is not cut, and its warnings are in its words
+    plain = cell.kind == CELL
+    if plain and _common.given_scaling(input_scaling) is None:
+        input_scaling = _common.UNSCALED  # a Cell's own: the input as given
     whole = _common.whole_input(input_scaling)
     if input_node2 is not None:
         input_node2 = _checks.whole("input_node2", input_node2)
@@ -342,11 +349,14 @@ def run_cell(
         _common.check_span(start, stop)
     if stim == "Events":
         synaptic.check_events(tuple(syn.events), n, t_end)
+    if plain and stim == "EPSG":
+        stop = max(stop, t_end)  # a Cell's EPSG is whole: no cut at stop
     _common.warn_short_input(stim, stop, t_end, syn)
     sa = cell.data["sa"]
     share = float(sa[input_node - 1] / sa[0])
     site = 1 if whole else input_node  # as mso_axon: the input as given
-    _common.warn_stimulus("multi", stim, start, stop, syn, site, share)
+    model = "cell" if plain else "multi"
+    _common.warn_stimulus(model, stim, start, stop, syn, site, share)
     s = _common.stimulus(stim, start, stop, amp, t_end, syn)
     if stim == "Events":
         start, stop = s.start, s.stop  # the first and last onset

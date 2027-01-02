@@ -1048,7 +1048,45 @@ SOMA_SCALED = ("ramp", "ramp2", "sine", "Synaptic", "SynapticPair")
 # the option of msoaxon.run and mso_axon that gives the whole input (#472):
 # its name, its default (the soma's area divides, msoAxon.m's) and the other
 INPUT_SCALING = "input_scaling"
-BY_AREA, UNSCALED = "area", "none"
+
+
+class _MsoAxons(str):
+    """BY_AREA: "area" as the default of input_scaling, and known as that.
+
+    It is the text "area" in every use. given_scaling tells by it that a
+    caller gave no input_scaling: a Cell then takes the whole input. A
+    copy and a pickle of it are BY_AREA itself (as _PapersHeight).
+    """
+
+    __slots__ = ()
+
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        """BY_AREA of the process that reads the pickle."""
+        return _by_area, ()
+
+    def __copy__(self) -> "_MsoAxons":
+        """Itself."""
+        return self
+
+    def __deepcopy__(self, memo: Any) -> "_MsoAxons":
+        """Itself."""
+        return self
+
+
+def _by_area() -> str:
+    return BY_AREA
+
+
+BY_AREA, UNSCALED = _MsoAxons("area"), "none"
+
+
+def given_scaling(input_scaling: Any) -> Any:
+    """Returns the input_scaling that a call gave, None if it gave none.
+
+    The "area" of a caller is not BY_AREA, the default. The one place
+    that tells them apart, as models._height does for a criterion.
+    """
+    return None if input_scaling is BY_AREA else input_scaling
 
 
 def whole_input(input_scaling: str) -> bool:
@@ -1069,7 +1107,9 @@ def whole_input(input_scaling: str) -> bool:
     return input_scaling == UNSCALED
 
 
-def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
+def site_quirk(
+    stim_type: str, input_node: int, share: float, model: str = "multi"
+) -> str | None:
     """Returns the text for a 45-compartment input away from the soma (#441).
 
     msoAxon.m divides a current, and the Synaptic conductance, by the
@@ -1081,12 +1121,16 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
         stim_type: The stimulus name.
         input_node: Where the stimulus should enter, 1-indexed.
         share: The area of that compartment over the soma's.
+        model: "multi", or "cell" for a Cell whose caller asked for this
+            with input_scaling="area": the text is then in its words.
 
     Returns:
         The text, or None for an input that enters as its arguments say.
     """
     if input_node == 1:
         return None
+    if model == "cell":
+        return _asked_quirk(stim_type, input_node, share)
     if stim_type == "step":
         return (
             f"the step enters the soma, not compartment {input_node}: the "
@@ -1118,6 +1162,33 @@ def site_quirk(stim_type: str, input_node: int, share: float) -> str | None:
     )
 
 
+def _asked_quirk(stim_type: str, input_node: int, share: float) -> str | None:
+    """site_quirk for a Cell: msoAxon.m's rule, which its caller asked for."""
+    who = f"{INPUT_SCALING}={BY_AREA!r}, msoAxon.m's rule,"
+    leave = f"Leave {INPUT_SCALING} out for"
+    if stim_type == "step":
+        return (
+            f"the step enters the soma, not compartment {input_node}: {who} "
+            f"puts a step into compartment 1 whatever input_node is. {leave} "
+            f"a step into compartment {input_node}."
+        )
+    if stim_type not in SOMA_SCALED or share == 1:
+        return None
+    synaptic_ = stim_type in ("Synaptic", "SynapticPair")
+    what = (
+        f"the {stim_type} conductance in compartment {input_node} is "
+        f"{share:.4g} times the one SynParams gives (1/{1 / share:.4g} of it)"
+        if synaptic_
+        else f"the {stim_type} puts {share:.4g} times amp into compartment "
+        f"{input_node} (amp / {1 / share:.4g})"
+    )
+    return (
+        f"{what}: {who} divides it by the soma's area, so compartment "
+        f"{input_node} gets its own area over the soma's of it. {leave} "
+        f"{'the whole conductance' if synaptic_ else 'amp pA'} there."
+    )
+
+
 def stimulus_quirk(
     model: str,
     stim_type: str,
@@ -1130,22 +1201,23 @@ def stimulus_quirk(
     """Returns StimulusWarning's text for a run, or None if none is due.
 
     Args:
-        model: "multi" or "two".
+        model: "multi", "two", or "cell" for a Cell, whose EPSG is not
+            cut off and whose other texts are in its words.
         stim_type: The stimulus name.
         start: Stimulus start [ms].
         stop: Stimulus stop [ms].
         syn: The run's SynParams (sine_freq, epsg_tau).
         input_node: Where the stimulus enters, 1-indexed ("Events"
             ignore it).
-        share: The area of that compartment over the soma's ("multi" only).
+        share: The area of that compartment over the soma's (not "two").
 
     Returns:
         The text of each quirk the run meets (_timing_quirk, site_quirk),
         the one of its timing first.
     """
     texts = [_timing_quirk(model, stim_type, start, stop, syn)]
-    if model == "multi":
-        texts.append(site_quirk(stim_type, input_node, share))
+    if model != "two":
+        texts.append(site_quirk(stim_type, input_node, share, model))
     texts = [text for text in texts if text is not None]
     if len(texts) == 2 and "gives no input" in texts[0]:
         # the factor is of an input, and this run has none
@@ -1187,17 +1259,18 @@ def _timing_quirk(  # noqa: PLR0911  (one return per quirk)
                 f"least {_epsg_stop(syn.epsg_tau)} ms after start "
                 f"keeps 99% (two_cpt ignores stop)."
             )
-    if model == "multi" and stim_type == "ramp" and start < rise:
+    if model != "two" and stim_type == "ramp" and start < rise:
+        who = "a Cell" if model == "cell" else "the 45-compartment model"
         if stop <= rise:
             return (
-                f"the ramp gives no input: the 45-compartment model (as "
+                f"the ramp gives no input: {who} (as "
                 f"msoAxon.m) applies a ramp only after t = {rise:g} ms, and "
                 f"this one ends at stop={stop:g} ms. Start it at {rise:g} ms "
                 f"or later."
             )
         return (
             f"the ramp from start={start:g} ms is off until t = {rise:g} ms "
-            f"in the 45-compartment model (as msoAxon.m), and there jumps "
+            f"in {who} (as msoAxon.m), and there jumps "
             f"on to {(rise - start) / (stop - start):.0%} of amp. Start it "
             f"at {rise:g} ms or later for a ramp from 0."
         )

@@ -46,7 +46,8 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   channels, in NEURON's words and units. It goes wherever a `Multi` goes. A
   spike of a `Cell` is its `node` rising a criterion above the voltage at the
   start of the run, 23.5 mV if a protocol is given none; `Multi` and `Two`
-  keep their 10 mV and every number
+  keep their 10 mV and every number. An input goes whole into the
+  compartment that `input_node` names, as in NEURON
   ([A cell of your own shape](docs/general-cell.md), #622).
 - `Cell.from_swc` makes a cell with the shape of an SWC file and cuts it into
   compartments by the length constant. A section that tapers can have
@@ -71,6 +72,11 @@ Version 2.1.0. Some numbers move; "Numbers that change" lists them, and
   and `multi.compartments` and `multi.ROLES` name the parts of a cell (#609).
 - `multi.cylinders` gives `multi.tree` its numbers from lengths and diameters
   (#609). With `side=` a part leaves the middle of its parent (#667).
+- `trains.depressing_events` turns the spike times of one input into events
+  that get weaker when the input is used often: short-term depression with one
+  recovery time. `u` and `recovery_ms` have no default (#636).
+- `multi.with_axon(n_nodes=...)` gives the axon 1 to 999 nodes. With 21, the
+  default, the cell is the same to the bit (#640).
 - `msoaxon.batch_part(quantity, cells, folder, k, n)` computes part k of n of a
   `batch`, and `msoaxon.join_batch(folder)` returns all rows, as `batch` would:
   for a sweep that is split over the jobs of a cluster's queue. Each row is
