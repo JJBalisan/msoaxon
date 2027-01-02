@@ -8,6 +8,7 @@ compartment: never from Compare itself.
 import csv
 import dataclasses
 import math
+import pickle
 
 import numpy as np
 import pytest
@@ -531,3 +532,101 @@ def test_a_window_wider_than_was_tried_has_that_reason():
 def test_the_names_are_where_the_docs_say():
     assert "Compare" in msoaxon.__all__
     assert msoaxon.Compare is comparison.Compare
+
+
+# One object, many comparisons (the owner's wish, 2 January 2027)
+
+PAPER = comparison.Protocol(spike_rules=("paper",))
+STRONG = comparison.Protocol(
+    name="strong", step_pa=5000.0, spike_rules=("paper",)
+)
+
+
+@pytest.fixture(scope="module")
+def pair():
+    return msoaxon.Compare({"two": MODELS["two"], "multi": MODELS["multi"]})
+
+
+def test_one_object_gives_many_comparisons_of_the_same_models(pair, table):
+    usual, strong = pair.run(PAPER), pair.run(STRONG)
+    for name in ("two", "multi"):
+        same = table.row(name, "threshold_pa", "paper")
+        assert usual.row(name, "threshold_pa", "paper") == same
+        got = strong.row(name, "threshold_pa", "paper")
+        assert got.value == same.value and got.inputs == "strong"
+    # nothing is kept from a run: the same again gives the same rows
+    assert pair.run(PAPER) == usual
+    assert [row.model for row in usual.rows[::5]] == ["two", "multi"]
+
+
+def test_with_no_inputs_given_the_comparison_is_the_common_one(table):
+    assert msoaxon.Compare(MODELS).run(COMMON) == table
+
+
+def test_the_object_keeps_the_models_it_was_given():
+    given = {"two": MODELS["two"]}
+    models = msoaxon.Compare(given)
+    given["multi"] = MODELS["multi"]
+    del given["two"]
+    assert models.models == (("two", MODELS["two"]),)
+    assert {row.model for row in models.run(PAPER).rows} == {"two"}
+
+
+def test_the_models_are_checked_when_the_object_is_made():
+    with pytest.raises(ValueError, match="at least one model"):
+        msoaxon.Compare({})
+    with pytest.raises(TypeError, match="a dict"):
+        msoaxon.Compare([MODELS["two"]])
+    with pytest.raises(ValueError, match="one line"):
+        msoaxon.Compare({"a\nb": MODELS["two"]})
+
+
+def test_the_object_is_a_plain_value(pair):
+    same = msoaxon.Compare({"two": MODELS["two"], "multi": MODELS["multi"]})
+    assert pair == same and hash(pair) == hash(same)
+    other = msoaxon.Compare({"multi": MODELS["multi"], "two": MODELS["two"]})
+    assert pair != other  # another order is another table
+    assert pickle.loads(pickle.dumps(pair)) == pair  # noqa: S301
+    assert repr(pair).startswith("Compare({'two': Two(")
+    names = {"Compare": msoaxon.Compare, "Two": msoaxon.Two}
+    assert eval(repr(pair), {**names, "Multi": msoaxon.Multi}) == pair  # noqa: S307
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        pair.models = ()
+
+
+def test_comparisons_go_side_by_side_in_one_table(pair, tmp_path):
+    usual, strong = pair.run(PAPER), pair.run(STRONG)
+    both = usual + strong
+    assert type(both) is comparison.Comparison
+    assert both.rows == usual.rows + strong.rows
+    # the label of a comparison is the name of its inputs
+    assert {row.inputs for row in both.rows} == {"common", "strong"}
+    got = both.row("two", "spiked", "paper", inputs="strong")
+    assert got == strong.row("two", "spiked", "paper")
+    assert both.row("two", "spiked", "paper", inputs="common") in usual.rows
+    with pytest.raises(ValueError, match="inputs="):
+        both.row("two", "spiked", "paper")
+    with pytest.raises(KeyError):
+        both.row("two", "spiked", "paper", inputs="weak")
+    path = tmp_path / "both.csv"
+    both.to_csv(path)
+    with path.open(encoding="utf-8", newline="") as file:
+        lines = list(csv.reader(file, strict=True))
+    assert [line[1] for line in lines[1:]] == [r.inputs for r in both.rows]
+    assert len(str(both).splitlines()) == 1 + len(both.rows)
+
+
+def test_two_comparisons_with_one_label_are_not_joined(pair):
+    usual = pair.run(PAPER)
+    with pytest.raises(ValueError, match="its own name"):
+        usual + usual
+    with pytest.raises(TypeError):
+        usual + usual.rows
+    # other models with the same inputs are other rows
+    more = msoaxon.Compare({"passive": PASSIVE}).run(PAPER)
+    assert len((usual + more).rows) == len(usual.rows) + len(more.rows)
+
+
+def test_the_function_form_is_gone():
+    assert not hasattr(msoaxon, "compare")
+    assert not hasattr(comparison, "compare")

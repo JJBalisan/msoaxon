@@ -14,7 +14,7 @@ builders return, may change in any version.
 
 The names `import msoaxon` provides: the cells (`Multi`, `Two`, and `Cell`,
 [a cell of your own shape](general-cell.md)), `run` and `batch`,
-`batch_part` and `join_batch`, `compare`, the input, the warnings, and
+`batch_part` and `join_batch`, `Compare`, the input, the warnings, and
 `FiresWithoutInputError`, the error of a search on a cell that fires before its
 input starts.
 
@@ -208,9 +208,10 @@ model that a card describes.
 
 ## msoaxon.comparison
 
-Several models measured with the same inputs, in one table: `msoaxon.compare`
-is `comparison.compare`. A row holds one number with the spike rule and the
-input scale it was found with, or the reason that there is none.
+Several models measured with the same inputs, in one table: `msoaxon.Compare`
+is `comparison.Compare`. It holds the models, and each `run` of it is one
+comparison. A row holds one number with the spike rule and the input scale it
+was found with, or the reason that there is none.
 
 A spike is read by two rules, and each row names its own. By the common rule
 the compartment `node` rises 23.5 mV above the voltage it had at the start of
@@ -230,9 +231,24 @@ then in it:
 ```python
 import msoaxon
 
-table = msoaxon.compare({"multi": msoaxon.Multi(), "two": msoaxon.Two()})
+models = msoaxon.Compare({"multi": msoaxon.Multi(), "two": msoaxon.Two()})
+table = models.run()
 print(table)
 table.to_csv("models.csv")
+```
+
+Several comparisons of the same models: run the object again with other
+inputs, and add the tables. The column `inputs` holds the name of each
+`Protocol`, which says where a row is from, so give each its own name.
+
+```python
+from msoaxon.comparison import Protocol
+
+strong = models.run(Protocol(name="strong", step_pa=5000.0))
+wide = models.run(Protocol(name="wide", margin=0.1))
+both = table + strong + wide
+print(both.row("two", "spiked", "paper", inputs="strong").value)
+both.to_csv("comparisons.csv")
 ```
 
 ```{public-api} msoaxon.comparison
