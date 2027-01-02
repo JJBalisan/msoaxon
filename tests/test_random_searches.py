@@ -468,11 +468,23 @@ def left_out(cell, criterion, question, found):
     return below is not None and above[0] / below[0] - 1 < LEFT_OUT
 
 
+def thin_range(cell, criterion, question, found):
+    """Whether a pair's answer is the edge of a range narrower than OFF.
+
+    The search for a pair closes the first bracket it meets, and says so: its
+    answer fires, with a silent input just below. Where the range that starts
+    there ends within OFF, the input tried above it is silent again, and the
+    answer itself is the one to hold against a whole run.
+    """
+    return fires(cell, question.at(found), criterion - SLACK)
+
+
 def wrong_claims(cell, criterion, question, on_reference=False, counts=None):
     """The claims of the search's answer that a whole run contradicts.
 
-    `counts`, if given, counts the answers that are #506's error, and those of
-    a train's search with a narrow range left out below them (left_out).
+    `counts`, if given, counts the answers that are #506's error, those of
+    a train's search with a narrow range left out below them (left_out), and
+    those of a pair's search that are a thin range's edge (thin_range).
     """
     wrong, found = [], None
     try:
@@ -518,6 +530,16 @@ def wrong_claims(cell, criterion, question, on_reference=False, counts=None):
         wrong = [claim for claim in wrong if claim[1] is not False]
         if counts is not None:
             counts["narrow range left out"] += 1
+    if (
+        found is not None
+        and question.ask.func is coincidence.coincident_threshold
+        and np.isfinite(found)
+        and wrong == [("fires", True, question.at(found * (1 + OFF)))]
+        and thin_range(cell, criterion, question, found)
+    ):
+        wrong = []
+        if counts is not None:
+            counts["edge of a thin range"] += 1
     return wrong
 
 
@@ -632,6 +654,24 @@ def narrow_range(f=297.3783502349319, dur=27.494424650851236):
     return asked(Multi(-58.0, 6, membrane=REST), ask, at, 2e4, rel_tol=1e-4)
 
 
+def thin_pair(delay=0.92343240042427, vhalf=-76.55121063369286):
+    """Draw 802 of seed 53295673695 (#672).
+
+    It fires from 128.637 nS over about 0.03%, is silent above that, and
+    fires for good from about 3% higher on. The search gives the first edge.
+    """
+    membrane = {**REST, "soma_na_vhalf": vhalf}
+    at = functools.partial(pair, delay)
+    ask = functools.partial(
+        coincidence.coincident_threshold,
+        Multi(-58.0, 3, membrane=membrane),
+        delay,
+        criterion=5.0,
+    )
+    question = Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
+    return Multi(-58.0, 3, membrane=membrane), 5.0, question
+
+
 together = functools.partial(pair, 0.0)
 THRESHOLD = coincidence.coincident_threshold
 FIXED = {
@@ -654,6 +694,7 @@ FIXED = {
     "#305, a range left out": narrow_range(),
     # an error: the axon fires, but not at the cell's node
     "#506": (DRAW_503, 20.0, question_503()),
+    "#672, a thin range": thin_pair(),
 }
 
 
@@ -894,6 +935,33 @@ def test_a_range_that_reaches_the_threshold_is_not_left_out(ranged):
     # nor does one that is narrow, with the threshold inside it
     wrong, _ = ranged(1000.0, [(999.5, 1000.31)])
     assert [claim[:2] for claim in wrong] == [("fires", False)]
+
+
+@pytest.mark.parametrize(
+    ("ranges", "kept"),
+    [
+        ([(1000.0, 1000.2), (1030.0, np.inf)], []),  # the edge of a thin one
+        ([(1000.1, 1000.2), (1030.0, np.inf)], [True]),  # no edge: silent
+        ([(1030.0, np.inf)], [True]),
+        ([(999.0, 1000.2), (1030.0, np.inf)], [True, False]),
+    ],
+)
+def test_a_pair_s_answer_may_be_the_edge_of_a_thin_range(
+    ranges, kept, monkeypatch
+):
+    def fires(_cell, stimulus, _criterion):
+        amp = stimulus[-1].events[0].g
+        return any(lo <= amp < hi for lo, hi in ranges)
+
+    monkeypatch.setitem(globals(), "fires", fires)
+    monkeypatch.setattr(
+        coincidence, "coincident_threshold", lambda *_, **__: 1000.0
+    )
+    at = functools.partial(pair, 0.5)
+    ask = functools.partial(coincidence.coincident_threshold, Two(), 0.5)
+    question = Question(ask, around(at, 2000.0), at(0.0), at, 2000.0)
+    wrong = wrong_claims(Two(), 10.0, question)
+    assert [wanted for _, wanted, _ in wrong] == kept
 
 
 @pytest.mark.parametrize(

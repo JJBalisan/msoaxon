@@ -3601,7 +3601,11 @@ def coincident_threshold(
         search steps up from `guess` to `ceiling`, then halves down from
         `guess` (up to ten times), and with a Relative criterion
         at delay 0 starts again from the amplitude its spike-height
-        reference fired at. inf means that none of the amplitudes tried
+        reference fired at. The cell fires there and not just below.
+        It can be silent again above: a few cells also fire in a range
+        of less than 0.1% below the one where they fire for good, and a
+        search that meets such a range gives its edge (#672). inf means
+        that none of the amplitudes tried
         met the criterion at the cell's node, and that at the largest
         that ran the input made no other compartment of the axon meet it,
         or that the cell has no sodium current and cannot fire. It does
