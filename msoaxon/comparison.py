@@ -570,7 +570,7 @@ class Compare:
             lines.
     """
 
-    models: Any
+    models: Mapping[str, Any] | tuple[tuple[str, Any], ...]
 
     def __post_init__(self) -> None:
         """Checks the names and keeps the pairs."""
